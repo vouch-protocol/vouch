@@ -10,7 +10,9 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from types import SimpleNamespace
+from typing import Any, Callable, Dict
+from unittest import mock
 
 VECTORS = Path(__file__).resolve().parents[1]
 
@@ -25,11 +27,35 @@ def _load(path: Path) -> Any:
 guard = _load(VECTORS / "guard-decision" / "generate.py")
 
 
+def decide(
+    case: Dict[str, Any],
+    ask: Callable[[Any, Any], Any],
+    make: Callable[[Dict[str, Any], Any], Any] = guard.guard_for,
+) -> Dict[str, Any]:
+    """What ``../guard-decision`` writes for a case (``expect``, ``replay`` and
+    ``asked``), when ``ask(guard, host)`` puts the question to the guard that
+    ``make(case, host)`` made, and gives its decision."""
+
+    def asked(given: Dict[str, Any], host: Any) -> Any:
+        made = make(given, host)
+        return SimpleNamespace(check=lambda credential, call: ask(made, host))
+
+    bare = {"credential": None, "call": {"action": "-", "resource": "-"}}
+    with mock.patch.object(guard, "guard_for", asked):
+        return guard.decide({"can": [], "answers": {}, "store": "first", **case, **bare})
+
+
 def stricter(case: Dict[str, Any], **wanted: Any) -> Dict[str, Any]:
     """``case`` with the answer every SDK is to give, written by hand. While
     Python gives another one, ``notYet`` says so. It goes away by itself when
     Python gives this answer and the generator runs again."""
-    if all(case[name] == value for name, value in wanted.items()):
+    free = ("note", "log") if wanted.get("freeNote") else ()
+
+    def plain(name: str, value: Any) -> Any:
+        same = isinstance(value, dict) and name == "expect"
+        return {k: v for k, v in value.items() if k not in free} if same else value
+
+    if all(plain(name, case.get(name)) == plain(name, value) for name, value in wanted.items()):
         return case
     return {**case, **wanted, "notYet": ["python"]}
 

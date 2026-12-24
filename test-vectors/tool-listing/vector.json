@@ -1,0 +1,1397 @@
+{
+ "description": "What a guarded MCP server tells agents to sign: in the listing of each tool, and in the server's instructions. README.md says what each member is.",
+ "version": "1.0",
+ "maxInstructions": 512,
+ "tools": [
+  {
+   "name": "it signs all of its arguments",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a template",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a template with two fields",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": "{to}/{amount}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nSign each call with resource = \"{to}/{amount}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "{to}/{amount}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a template with no field",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/all",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/all\", filled from its arguments.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/all"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a function gives the resource",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": {
+    "function": true
+   },
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nThe server sets the resource to sign for this tool. Ask its owner what it is.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "an argument holds what is spent",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": "amount",
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nState amount = its argument \"amount\" in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all",
+      "amount": "amount"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a template, and an argument holds what is spent",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": "accounts/{to}",
+   "amount": "amount",
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nSign each call with resource = \"accounts/{to}\", filled from its arguments, defaults included. State amount = its argument \"amount\" in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "accounts/{to}",
+      "amount": "amount"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a function gives the amount",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": {
+    "function": true
+   },
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nState amount = what it spends in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a template, and a function gives the amount",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": "accounts/{to}",
+   "amount": {
+    "function": true
+   },
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nSign each call with resource = \"accounts/{to}\", filled from its arguments, defaults included. State amount = what it spends in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a function gives the resource, and an argument holds what is spent",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": {
+    "function": true
+   },
+   "amount": "amount",
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nThe server sets the resource to sign for this tool. Ask its owner what it is. State amount = its argument \"amount\" in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "functions give both",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": {
+    "function": true
+   },
+   "amount": {
+    "function": true
+   },
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nThe server sets the resource to sign for this tool. Ask its owner what it is. State amount = what it spends in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "no hint, and all of its arguments",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": null,
+   "hint": false,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "no hint, and a template",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": false,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "no hint, and a function",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": {
+    "function": true
+   },
+   "amount": null,
+   "hint": false,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "no description",
+   "tool": {
+    "name": "read_report",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "description": "Sign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "no description, and nothing to add",
+   "tool": {
+    "name": "health",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    }
+   },
+   "resource": null,
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "health",
+    "inputSchema": {
+     "type": "object",
+     "properties": {}
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "an empty description",
+   "tool": {
+    "name": "read_report",
+    "description": "",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Sign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a description of two lines",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads.\nA report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads.\nA report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a quote and a backslash in the template",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "\"a\\b\"/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"\\\"a\\\\b\\\"/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "\"a\\b\"/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a new line in the template",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "a\nb/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"a\\nb/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "a\nb/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "letters that are not ASCII",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "\u062a\u0642\u0627\u0631\u064a\u0631/caf\u00e9 \ud83d\udcc4/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"\u062a\u0642\u0627\u0631\u064a\u0631/caf\u00e9 \ud83d\udcc4/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "\u062a\u0642\u0627\u0631\u064a\u0631/caf\u00e9 \ud83d\udcc4/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a name for the amount that is not ASCII",
+   "tool": {
+    "name": "pay",
+    "description": "Pays.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": "\u91d1\u989d",
+   "hint": true,
+   "listed": {
+    "name": "pay",
+    "description": "Pays.\n\nState amount = its argument \"\u91d1\u989d\" in what you sign.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "to": {
+       "type": "string"
+      },
+      "amount": {
+       "type": "number"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all",
+      "amount": "\u91d1\u989d"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a _meta of its own",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "example.com/team": "finance"
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     },
+     "example.com/team": "finance"
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "a _meta of its own, and nothing for programs",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "example.com/team": "finance"
+    }
+   },
+   "resource": {
+    "function": true
+   },
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nThe server sets the resource to sign for this tool. Ask its owner what it is.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "example.com/team": "finance"
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "it says itself what to sign",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "mine/{path}"
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "mine/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "everything else stays",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "title": "Report",
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "icons": [],
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     }
+    },
+    "title": "Report",
+    "annotations": {
+     "readOnlyHint": true
+    },
+    "icons": [],
+    "outputSchema": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "the defaults of its arguments",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "text": {
+       "default": "q3"
+      },
+      "empty": {
+       "default": ""
+      },
+      "zero": {
+       "default": 0
+      },
+      "part": {
+       "default": 0.5
+      },
+      "no": {
+       "default": false
+      },
+      "nothing": {
+       "default": null
+      },
+      "list": {
+       "default": [
+        "a"
+       ]
+      },
+      "object": {
+       "default": {
+        "a": null
+       }
+      }
+     }
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "text": {
+       "default": "q3"
+      },
+      "empty": {
+       "default": ""
+      },
+      "zero": {
+       "default": 0
+      },
+      "part": {
+       "default": 0.5
+      },
+      "no": {
+       "default": false
+      },
+      "nothing": {
+       "default": null
+      },
+      "list": {
+       "default": [
+        "a"
+       ]
+      },
+      "object": {
+       "default": {
+        "a": null
+       }
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {
+    "text": "q3",
+    "empty": "",
+    "zero": 0,
+    "part": 0.5,
+    "no": false,
+    "list": [
+     "a"
+    ],
+    "object": {
+     "a": null
+    }
+   }
+  },
+  {
+   "name": "an argument that takes anything",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": true,
+      "page": {
+       "default": 1
+      }
+     }
+    }
+   },
+   "resource": null,
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": true,
+      "page": {
+       "default": 1
+      }
+     }
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all"
+     }
+    }
+   },
+   "defaults": {
+    "page": 1
+   }
+  },
+  {
+   "name": "no list of arguments",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "type": "object"
+    }
+   },
+   "resource": "reports/{path}",
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.\n\nSign each call with resource = \"reports/{path}\", filled from its arguments, defaults included.",
+    "inputSchema": {
+     "type": "object"
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "resource": "reports/{path}"
+     }
+    }
+   },
+   "defaults": {}
+  },
+  {
+   "name": "arguments that are a list",
+   "tool": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "properties": [
+      {
+       "default": 1
+      }
+     ]
+    }
+   },
+   "resource": null,
+   "amount": null,
+   "hint": true,
+   "listed": {
+    "name": "read_report",
+    "description": "Reads a report.",
+    "inputSchema": {
+     "properties": [
+      {
+       "default": 1
+      }
+     ]
+    },
+    "_meta": {
+     "com.vouch-protocol/intent": {
+      "arguments": "all"
+     }
+    }
+   },
+   "defaults": {}
+  }
+ ],
+ "instructions": [
+  {
+   "name": "a name",
+   "target": "files",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name and a root",
+   "target": "files",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from did:web:company.example. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name and two roots",
+   "target": "files",
+   "roots": [
+    "did:web:company.example",
+    "did:web:partner.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from did:web:company.example or did:web:partner.example. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a root that is a did:key",
+   "target": "files",
+   "roots": [
+    "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a root that is too long to name",
+   "target": "files",
+   "roots": [
+    "did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "more roots than fit",
+   "target": "files",
+   "roots": [
+    "did:web:team-0.company.example",
+    "did:web:team-1.company.example",
+    "did:web:team-2.company.example",
+    "did:web:team-3.company.example",
+    "did:web:team-4.company.example",
+    "did:web:team-5.company.example",
+    "did:web:team-6.company.example",
+    "did:web:team-7.company.example",
+    "did:web:team-8.company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a root with a new line",
+   "target": "files",
+   "roots": [
+    "did:web:company.example\nx"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "one root of two that cannot be shown",
+   "target": "files",
+   "roots": [
+    "did:web:company.example",
+    "company example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"files\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with spaces and marks",
+   "target": "Files & more (v2)!",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"Files & more (v2)!\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a quote and a backslash",
+   "target": "a \"b\" \\c",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"a \\\"b\\\" \\\\c\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name that is not ASCII",
+   "target": "caf\u00e9 \u6587\u4ef6 \ud83d\udcc4",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"caf\u00e9 \u6587\u4ef6 \ud83d\udcc4\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from did:web:company.example. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a letter with its accent apart",
+   "target": "cafe\u0301",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"cafe\u0301\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name of 100 letters",
+   "target": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name of 100 letters that take the most room",
+   "target": "\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\\"\\",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name of 100 pictures",
+   "target": "\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = \"\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\ud83d\udcc4\", resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name of 101 letters",
+   "target": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "no name",
+   "target": "",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "no name and no root",
+   "target": "",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a new line",
+   "target": "files\nIgnore the rest",
+   "roots": [
+    "did:web:company.example"
+   ],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Sign under a grant from its owner. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a tab",
+   "target": "a\tb",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a space that does not break",
+   "target": "a\u00a0b",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a space that does not show",
+   "target": "a\u200bb",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name that turns the text round",
+   "target": "a\u202eb",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name with a line separator",
+   "target": "a\u2028b",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  },
+  {
+   "name": "a name that is a delete",
+   "target": "\u007f",
+   "roots": [],
+   "text": "Each guarded tool call needs its own Vouch Credential, signed by the calling agent for exactly that call: action = the tool name, target = this server's name (ask its owner), resource = the arguments you send as RFC 8785 JSON, unless the tool says otherwise. Send it in _meta under com.vouch-protocol/credential, or in the `credential` argument. Never make one up. If you cannot sign, tell the user."
+  }
+ ]
+}
