@@ -1,31 +1,1426 @@
 //! Who wrote which line: the person or the AI.
+//!
+//! When an AI assistant and a person both edit a file, git gives every line
+//! to the person who commits. Here each edit the assistant makes is signed
+//! with the assistant's own session key, and the person signs the list of who
+//! wrote which lines when they commit. The reference is
+//! `vouch/profiles/media/attribution.py`.
+//!
+//! Requests:
+//!
+//! ```text
+//! attributionObserve  {"seedB64", "state": text | null, "path", "content", "now"}  -> {"changed", "state": text}
+//! attributionRecord   {"seedB64", "state": text | null, "path", "before"?, "after",
+//!                      "model"?, "now"}                                            -> {"attestation": text, "state": text}
+//! attributionFinalize {"state": text | null, "aiKey"?, "files": {path: text}, "commit"?,
+//!                      "humanDid"?, "humanSeedB64", "model"?, "now"}             -> {"manifest": text}
+//! attributionVerify   {"manifest": text, "humanKey", "aiKey"?, "files"?,
+//!                      "trustManifestAiKey"?}                                    -> {"valid", "reasons"}
+//! attributionBlame    the same as attributionVerify, and "path"?                  -> {"valid", "reasons", "lines", "summary"}
+//! ```
+//!
+//! `seedB64` is the AI session's seed. Only the edit hook holds it: the
+//! person's `attributionFinalize` never asks for it. The state is text the
+//! host keeps and hands back. It is signed with the AI session's key and
+//! checked every time, so a state changed by hand is refused. Keys to check
+//! with (`humanKey`, `aiKey`) are a did:key, a Multikey or a JWK.
+//!
+//! What a manifest cannot show: the person signs it, so the person can leave
+//! the AI's attestation out and call every line their own. Compare it with
+//! the hook's own record of the attestations it signed.
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 
-use crate::error::Result;
-use crate::rule_request::not_built;
+use crate::error::{CoreError, Result};
+use crate::keys::Ed25519KeyPair;
+use crate::line_diff::{opcodes, Op};
+use crate::provenance::{
+    document, document_text, key_pair, optional_bool, optional_text, public_key, refuse, text,
+    whole_second,
+};
+use crate::rule_request::object;
 
-/// Take in a file as it stands before an edit.
-pub(crate) fn attribution_observe_json(_request: &Value) -> Result<Value> {
-    not_built("attributionObserve")
+const CONTEXT: &str = "https://vouch-protocol.com/attribution/v1";
+const MANIFEST_TYPE: &str = "VouchAttributionManifest";
+const ATTESTATION_TYPE: &str = "VouchAuthorshipAttestation";
+const STATE_TYPE: &str = "VouchAttributionState";
+
+const SOURCE_AI: &str = "ai-assistant";
+const SOURCE_HUMAN: &str = "human";
+const SOURCE_PREEXISTING: &str = "preexisting";
+
+// ---------------------------------------------------------------------------
+// Lines and tags
+// ---------------------------------------------------------------------------
+
+/// Who wrote a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Ai,
+    Human,
+    Preexisting,
 }
 
-/// The AI's signed note of an edit.
-pub(crate) fn attribution_record_json(_request: &Value) -> Result<Value> {
-    not_built("attributionRecord")
+impl Source {
+    fn word(self) -> &'static str {
+        match self {
+            Source::Ai => SOURCE_AI,
+            Source::Human => SOURCE_HUMAN,
+            Source::Preexisting => SOURCE_PREEXISTING,
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Self> {
+        match word {
+            SOURCE_AI => Some(Source::Ai),
+            SOURCE_HUMAN => Some(Source::Human),
+            SOURCE_PREEXISTING => Some(Source::Preexisting),
+            _ => None,
+        }
+    }
 }
 
-/// The person's signed list for a commit.
-pub(crate) fn attribution_finalize_json(_request: &Value) -> Result<Value> {
-    not_built("attributionFinalize")
+/// The writer of one line, and the model when the AI wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Tag {
+    source: Source,
+    model: Option<String>,
 }
 
-/// Whether such a list is signed and sound.
-pub(crate) fn attribution_verify_json(_request: &Value) -> Result<Value> {
-    not_built("attributionVerify")
+impl Tag {
+    fn of(source: Source) -> Self {
+        Tag {
+            source,
+            model: None,
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        json!({"source": self.source.word(), "model": self.model})
+    }
+
+    fn from_value(value: &Value) -> Option<Self> {
+        let tag = value.as_object()?;
+        if tag.keys().any(|k| k != "source" && k != "model") {
+            return None;
+        }
+        let source = Source::from_word(tag.get("source")?.as_str()?)?;
+        let model = model_of(tag.get("model"))?;
+        Some(Tag { source, model })
+    }
 }
 
-/// The writer of each line.
-pub(crate) fn attribution_blame_json(_request: &Value) -> Result<Value> {
-    not_built("attributionBlame")
+/// A model name: text, or none at all. Anything else is None (refused).
+fn model_of(value: Option<&Value>) -> Option<Option<String>> {
+    match value {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        Some(_) => None,
+    }
+}
+
+/// The lines of a text: split at each newline, and one empty last piece
+/// dropped, so a file that ends in a newline has no extra blank line.
+fn split_lines(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    lines
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn line_digests(lines: &[&str]) -> Vec<String> {
+    lines.iter().map(|line| sha256_hex(line)).collect()
+}
+
+/// The writers of `after`, line by line. Lines that are the same as in
+/// `before` keep their writer from `prior`. New and changed lines get
+/// `new_tag`, or the person's tag when there is none. When `prior` does not
+/// fit `before`, every line of `before` counts as there from the start.
+fn retag(before: &str, after: &str, prior: &[Tag], new_tag: Option<&Tag>) -> Vec<Tag> {
+    let before_lines = split_lines(before);
+    let after_lines = split_lines(after);
+    let fresh;
+    let prior = if prior.len() == before_lines.len() {
+        prior
+    } else {
+        fresh = vec![Tag::of(Source::Preexisting); before_lines.len()];
+        &fresh[..]
+    };
+    let human = Tag::of(Source::Human);
+    let changed = new_tag.unwrap_or(&human);
+    let mut result = Vec::with_capacity(after_lines.len());
+    for step in opcodes(&before_lines, &after_lines) {
+        match step.op {
+            Op::Equal => result.extend_from_slice(&prior[step.i1..step.i2]),
+            Op::Insert | Op::Replace => {
+                result.extend((step.j1..step.j2).map(|_| changed.clone()));
+            }
+            Op::Delete => {}
+        }
+    }
+    result
+}
+
+/// The 1-based, inclusive line ranges whose writer is `source`.
+fn ranges_for(tags: &[Tag], source: Source) -> Vec<[usize; 2]> {
+    let mut ranges = Vec::new();
+    let mut start = None;
+    for (index, tag) in tags.iter().enumerate() {
+        let line = index + 1;
+        if tag.source == source {
+            start.get_or_insert(line);
+        } else if let Some(s) = start.take() {
+            ranges.push([s, line - 1]);
+        }
+    }
+    if let Some(s) = start {
+        ranges.push([s, tags.len()]);
+    }
+    ranges
+}
+
+// ---------------------------------------------------------------------------
+// The state the hook keeps
+// ---------------------------------------------------------------------------
+
+/// What the hook knows about one file: its text at the last look, the writer
+/// of each line, and the attestation of the AI's last edit.
+#[derive(Debug, Clone)]
+struct FileState {
+    snapshot: String,
+    authorship: Vec<Tag>,
+    attestation: Option<Value>,
+}
+
+impl FileState {
+    fn to_value(&self) -> Value {
+        json!({
+            "snapshot": self.snapshot,
+            "authorship": self.authorship.iter().map(Tag::to_value).collect::<Vec<_>>(),
+            "attestation": self.attestation,
+        })
+    }
+}
+
+/// The state, file by file, in the order the files were first seen.
+type Files = Vec<(String, FileState)>;
+
+fn file_mut<'a>(files: &'a mut Files, path: &str) -> Option<&'a mut FileState> {
+    files.iter_mut().find(|(p, _)| p == path).map(|(_, f)| f)
+}
+
+const STATE_UNSIGNED: &str = "the state is not signed (it is from an older version, or was \
+                              written by hand). Start a new session";
+const STATE_CHANGED: &str = "the state was changed outside the assistant's edit channel: its \
+                             AI-session signature does not verify";
+
+/// Read a state text, check that `key` signed it for `session`, and take
+/// out its files.
+fn read_state(text: &str, key: &[u8; 32], session: &str) -> Result<Files> {
+    let state = document(text).map_err(|_| CoreError::Json(STATE_UNSIGNED.into()))?;
+    if state.get("type").and_then(Value::as_str) != Some(STATE_TYPE) {
+        return refuse(STATE_UNSIGNED);
+    }
+    let signed = crate::proof_json::verify_eddsa(&state, key).unwrap_or(false);
+    if !signed || state.get("session").and_then(Value::as_str) != Some(session) {
+        return refuse(STATE_CHANGED);
+    }
+    let files = match state.get("files") {
+        None => return Ok(Vec::new()),
+        Some(Value::Object(files)) => files,
+        Some(_) => return refuse("the state's files are not an object"),
+    };
+    let mut out = Vec::with_capacity(files.len());
+    for (path, entry) in files {
+        let broken = || CoreError::Json(format!("the state of {path} cannot be read"));
+        let entry = entry.as_object().ok_or_else(broken)?;
+        let snapshot = entry
+            .get("snapshot")
+            .and_then(Value::as_str)
+            .ok_or_else(broken)?;
+        let authorship = entry
+            .get("authorship")
+            .and_then(Value::as_array)
+            .ok_or_else(broken)?
+            .iter()
+            .map(Tag::from_value)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(broken)?;
+        let attestation = match entry.get("attestation") {
+            None | Some(Value::Null) => None,
+            Some(a @ Value::Object(_)) => Some(a.clone()),
+            Some(_) => return Err(broken()),
+        };
+        out.push((
+            path.clone(),
+            FileState {
+                snapshot: snapshot.to_string(),
+                authorship,
+                attestation,
+            },
+        ));
+    }
+    Ok(out)
+}
+
+/// The signed state text for `files`.
+fn write_state(files: &Files, pair: &Ed25519KeyPair, session: &str, now: &str) -> Result<String> {
+    let files: Map<String, Value> = files
+        .iter()
+        .map(|(path, file)| (path.clone(), file.to_value()))
+        .collect();
+    let state = json!({
+        "@context": CONTEXT,
+        "type": STATE_TYPE,
+        "session": session,
+        "files": files,
+    });
+    document_text(&sign_as(&state, pair, &format!("{session}#attribution"), now)?)
+}
+
+fn sign_as(document: &Value, pair: &Ed25519KeyPair, method: &str, now: &str) -> Result<Value> {
+    let options = crate::data_integrity::BuildProofOptions::new(method, now);
+    crate::data_integrity::sign(document, &pair.seed()[..], &options)
+}
+
+/// The AI session's key, its DID, and its state, from a request that holds
+/// the session's seed.
+fn hook_session(request: &Map<String, Value>) -> Result<(Ed25519KeyPair, String, Files)> {
+    let pair = key_pair(request, "seedB64")?;
+    let session = pair.did_key();
+    let files = match optional_text(request, "state")? {
+        Some(state) => read_state(state, &pair.public_key(), &session)?,
+        None => Vec::new(),
+    };
+    Ok((pair, session, files))
+}
+
+fn file_path<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
+    match text(request, name)? {
+        "" => refuse(format!("\"{name}\" must not be empty")),
+        path => Ok(path),
+    }
+}
+
+/// Take in a file as it stands, before the assistant runs a command. Lines
+/// that changed since the last look are the person's. A file seen for the
+/// first time counts as there from the start.
+pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let request = object(request, &["fn", "seedB64", "state", "path", "content", "now"])?;
+    let now = whole_second(request, "now")?;
+    let path = file_path(request, "path")?;
+    let content = text(request, "content")?;
+    let (pair, session, mut files) = hook_session(request)?;
+    match file_mut(&mut files, path) {
+        None => files.push((
+            path.to_string(),
+            FileState {
+                snapshot: content.to_string(),
+                authorship: vec![Tag::of(Source::Preexisting); split_lines(content).len()],
+                attestation: None,
+            },
+        )),
+        Some(file) if file.snapshot == content => {
+            return Ok(json!({"changed": false, "state": request["state"].clone()}));
+        }
+        Some(file) => {
+            file.authorship = retag(&file.snapshot, content, &file.authorship, None);
+            file.snapshot = content.to_string();
+        }
+    }
+    let state = write_state(&files, &pair, &session, &now)?;
+    Ok(json!({"changed": true, "state": state}))
+}
+
+/// The AI's signed note of an edit: which lines of the new text it wrote,
+/// with the SHA-256 of each, so a list made later without the AI's key can
+/// only give the AI lines it wrote.
+pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let request = object(
+        request,
+        &[
+            "fn", "seedB64", "state", "path", "before", "after", "model", "now",
+        ],
+    )?;
+    let now = whole_second(request, "now")?;
+    let path = file_path(request, "path")?;
+    let after = text(request, "after")?;
+    let before = optional_text(request, "before")?;
+    let model = optional_text(request, "model")?
+        .filter(|m| !m.is_empty())
+        .map(str::to_string);
+    let (pair, session, mut files) = hook_session(request)?;
+
+    let prior = file_mut(&mut files, path).map(|f| (f.snapshot.clone(), f.authorship.clone()));
+    let before = match (before, &prior) {
+        (Some(b), _) => b.to_string(),
+        (None, Some((snapshot, _))) => snapshot.clone(),
+        (None, None) => String::new(),
+    };
+    // Lines that changed since the last look, and not through the assistant,
+    // are the person's.
+    let interim = match prior {
+        Some((snapshot, tags)) if snapshot != before => retag(&snapshot, &before, &tags, None),
+        Some((_, tags)) => tags,
+        None => vec![Tag::of(Source::Preexisting); split_lines(&before).len()],
+    };
+    let ai = Tag {
+        source: Source::Ai,
+        model: model.clone(),
+    };
+    let authorship = retag(&before, after, &interim, Some(&ai));
+
+    let after_lines = split_lines(after);
+    let ai_lines: Vec<&str> = after_lines
+        .iter()
+        .zip(&authorship)
+        .filter(|(_, tag)| tag.source == Source::Ai)
+        .map(|(line, _)| *line)
+        .collect();
+    let attestation = json!({
+        "@context": CONTEXT,
+        "type": ATTESTATION_TYPE,
+        "session": session,
+        "path": path,
+        "model": model,
+        "sha256": sha256_hex(after),
+        "aiLines": ranges_for(&authorship, Source::Ai),
+        "aiLineDigests": line_digests(&ai_lines),
+        "recordedAt": now,
+    });
+    let attestation = sign_as(&attestation, &pair, &format!("{session}#attribution"), &now)?;
+    let file = FileState {
+        snapshot: after.to_string(),
+        authorship,
+        attestation: Some(attestation.clone()),
+    };
+    match file_mut(&mut files, path) {
+        Some(slot) => *slot = file,
+        None => files.push((path.to_string(), file)),
+    }
+    let state = write_state(&files, &pair, &session, &now)?;
+    Ok(json!({"attestation": document_text(&attestation)?, "state": state}))
+}
+
+// ---------------------------------------------------------------------------
+// The person's manifest
+// ---------------------------------------------------------------------------
+
+/// The public key of a did:key, as a JWK.
+fn jwk_of(key: &[u8; 32]) -> Value {
+    use base64::Engine;
+    json!({
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "x": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key),
+    })
+}
+
+fn did_key_of(key: &[u8; 32]) -> Result<String> {
+    crate::keys::ed25519_to_did_key(key)
+}
+
+/// One line range of a manifest, with the writer's DID.
+fn regions(tags: &[Tag], human_did: &str, ai_did: &str) -> Vec<Map<String, Value>> {
+    let mut out: Vec<Map<String, Value>> = Vec::new();
+    let mut last: Option<&Tag> = None;
+    for (index, tag) in tags.iter().enumerate() {
+        let line = index + 1;
+        if last == Some(tag) {
+            if let Some(region) = out.last_mut() {
+                region.insert("endLine".into(), json!(line));
+            }
+            continue;
+        }
+        let author = match tag.source {
+            Source::Ai => Some(ai_did),
+            Source::Human => Some(human_did),
+            Source::Preexisting => None,
+        };
+        let mut region = Map::new();
+        region.insert("startLine".into(), json!(line));
+        region.insert("endLine".into(), json!(line));
+        region.insert("source".into(), json!(tag.source.word()));
+        region.insert("author".into(), json!(author));
+        region.insert("model".into(), json!(tag.model));
+        out.push(region);
+        last = Some(tag);
+    }
+    out
+}
+
+/// A line range `[start, end]` of an attestation, 1-based and in order.
+fn span(value: &Value) -> Option<(u64, u64)> {
+    let pair = value.as_array().filter(|p| p.len() == 2)?;
+    let (start, end) = (line_number(&pair[0])?, line_number(&pair[1])?);
+    (start <= end).then_some((start, end))
+}
+
+/// The person's signed list of who wrote which lines, for a commit. The AI
+/// session's private key is never asked for: the list carries the
+/// attestations the hook signed.
+pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let request = object(
+        request,
+        &[
+            "fn",
+            "state",
+            "aiKey",
+            "files",
+            "commit",
+            "humanDid",
+            "humanSeedB64",
+            "model",
+            "now",
+        ],
+    )?;
+    let now = whole_second(request, "now")?;
+    let commit = optional_text(request, "commit")?.unwrap_or("working-tree");
+    let session_model = optional_text(request, "model")?;
+    let human = key_pair(request, "humanSeedB64")?;
+    let human_did = match optional_text(request, "humanDid")? {
+        None => human.did_key(),
+        Some(d) if d.starts_with("did:key:") && d != human.did_key() => {
+            return refuse("\"humanDid\" is a did:key of another key than the seed's");
+        }
+        Some(d) if d.starts_with("did:") && d.len() > 4 && !d.contains('#') => d.to_string(),
+        Some(_) => return refuse("\"humanDid\" must be a DID"),
+    };
+    let finals = match request.get("files") {
+        Some(Value::Object(files)) => files,
+        _ => return refuse("\"files\" must be an object of path and text"),
+    };
+
+    // The AI session: the one the state names, which must be the key given
+    // when one is given.
+    let pinned = match request.get("aiKey") {
+        None | Some(Value::Null) => None,
+        Some(given) => Some(
+            public_key(given)
+                .ok_or_else(|| CoreError::Json("\"aiKey\" is not an Ed25519 public key".into()))?,
+        ),
+    };
+    let state_text = optional_text(request, "state")?;
+    let ai_key = match (state_text, pinned) {
+        (_, Some(key)) => key,
+        (Some(state), None) => {
+            let named = document(state)
+                .ok()
+                .and_then(|s| s.get("session").and_then(Value::as_str).map(str::to_string))
+                .ok_or_else(|| CoreError::Json(STATE_UNSIGNED.into()))?;
+            let raw = crate::keys::did_key_to_ed25519(&named)
+                .map_err(|_| CoreError::Json(STATE_CHANGED.into()))?;
+            raw.try_into()
+                .map_err(|_| CoreError::Json(STATE_CHANGED.into()))?
+        }
+        (None, None) => return refuse("give the \"state\", or the AI session's \"aiKey\""),
+    };
+    let ai_did = did_key_of(&ai_key)?;
+    let files = match state_text {
+        Some(state) => read_state(state, &ai_key, &ai_did)?,
+        None => Vec::new(),
+    };
+
+    let mut manifest_files = Vec::new();
+    let mut attestations = Vec::new();
+    for (path, final_text) in finals {
+        if path.is_empty() {
+            return refuse("a file in \"files\" has an empty path");
+        }
+        let final_text = final_text
+            .as_str()
+            .ok_or_else(|| CoreError::Json(format!("the text of {path} must be text")))?;
+        let final_lines = split_lines(final_text);
+        let state = files.iter().find(|(p, _)| p == path).map(|(_, f)| f);
+        let mut authorship = match state {
+            None => vec![Tag::of(Source::Human); final_lines.len()],
+            Some(file) => retag(&file.snapshot, final_text, &file.authorship, None),
+        };
+        if let Some(attested) = state.and_then(|f| f.attestation.as_ref()) {
+            if attested.get("sha256").and_then(Value::as_str) == Some(sha256_hex(final_text).as_str()) {
+                // Exactly the text the AI attested, so its lines are the
+                // AI's, also one changed and typed back since.
+                let model = model_of(attested.get("model")).ok_or_else(|| {
+                    CoreError::Json(format!("the attestation of {path} names no model"))
+                })?;
+                let spans = match attested.get("aiLines") {
+                    None => Vec::new(),
+                    Some(Value::Array(spans)) => spans.iter().collect(),
+                    Some(_) => return refuse(format!("the attestation of {path} has no lines")),
+                };
+                for value in spans {
+                    let (start, end) = span(value)
+                        .filter(|(_, end)| *end as usize <= authorship.len())
+                        .ok_or_else(|| {
+                            CoreError::Json(format!("the attestation of {path} has a bad line"))
+                        })?;
+                    for tag in &mut authorship[start as usize - 1..end as usize] {
+                        if tag.source != Source::Ai {
+                            *tag = Tag {
+                                source: Source::Ai,
+                                model: model.clone(),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        let mut file_regions = regions(&authorship, &human_did, &ai_did);
+        let mut has_ai = false;
+        for region in &mut file_regions {
+            if region["source"] == SOURCE_AI {
+                has_ai = true;
+                let start = region["startLine"].as_u64().unwrap_or(1) as usize;
+                let end = region["endLine"].as_u64().unwrap_or(0) as usize;
+                region.insert(
+                    "lineDigests".into(),
+                    json!(line_digests(&final_lines[start - 1..end])),
+                );
+            }
+        }
+        if has_ai {
+            if let Some(attested) = state.and_then(|f| f.attestation.as_ref()) {
+                attestations.push(attested.clone());
+            }
+        }
+        manifest_files.push(json!({
+            "path": path,
+            "sha256": sha256_hex(final_text),
+            "lineCount": final_lines.len(),
+            "regions": file_regions,
+        }));
+    }
+
+    let manifest = json!({
+        "@context": CONTEXT,
+        "type": MANIFEST_TYPE,
+        "commit": commit,
+        "createdBy": human_did,
+        "aiSession": {
+            "did": ai_did,
+            "model": session_model,
+            "publicKeyJwk": jwk_of(&ai_key),
+        },
+        "files": manifest_files,
+        "aiAttestations": attestations,
+        "createdAt": now,
+    });
+    let signed = sign_as(&manifest, &human, &format!("{human_did}#vouch"), &now)?;
+    Ok(json!({ "manifest": document_text(&signed)? }))
+}
+
+// ---------------------------------------------------------------------------
+// Checking a manifest
+// ---------------------------------------------------------------------------
+
+/// A 1-based line number: a whole number of at least 1.
+fn line_number(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|n| *n >= 1)
+}
+
+fn is_text(value: Option<&Value>) -> bool {
+    value.and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+}
+
+fn are_digests(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|items| items.iter().all(|d| is_text(Some(d))))
+}
+
+/// Python's `str()` of a value, as the reference's messages quote it.
+fn py_str(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(s)) => s.clone(),
+        other => crate::grant_chain::py_repr(other),
+    }
+}
+
+/// The name of a value's Python type.
+fn py_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
+/// A refusal of the core, in the words Python's proof check raises it with.
+fn py_message(error: &CoreError) -> String {
+    let text = error.to_string();
+    if let Some(rest) = text.strip_prefix("crypto error: ") {
+        return rest.to_string();
+    }
+    let mut message = text.as_str();
+    for prefix in [
+        "json error: ",
+        "invalid did: ",
+        "invalid multikey: ",
+        "unknown multicodec prefix: ",
+        "threshold signing error: ",
+    ] {
+        if let Some(rest) = message.strip_prefix(prefix) {
+            message = rest;
+            break;
+        }
+    }
+    if message.starts_with("json: ") {
+        format!("JCS: {message}")
+    } else {
+        message.to_string()
+    }
+}
+
+/// Why `manifest` is not an attribution manifest anyone can check, or None
+/// when its shape is right. The reference's words.
+fn shape_problem(manifest: &Value) -> Option<String> {
+    let Some(m) = manifest.as_object() else {
+        return Some(format!(
+            "this is not an attribution manifest (its type is not {MANIFEST_TYPE})"
+        ));
+    };
+    if m.get("type").and_then(Value::as_str) != Some(MANIFEST_TYPE) {
+        return Some(format!(
+            "this is not an attribution manifest (its type is not {MANIFEST_TYPE})"
+        ));
+    }
+    let created_by = m.get("createdBy").and_then(Value::as_str);
+    if !created_by.is_some_and(|c| !c.is_empty() && c.starts_with("did:")) {
+        return Some("createdBy is not a DID".into());
+    }
+    if !matches!(m.get("aiSession"), None | Some(Value::Null | Value::Object(_))) {
+        return Some("aiSession is not an object".into());
+    }
+    match m.get("aiAttestations") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items)) if items.iter().all(Value::is_object) => {}
+        Some(_) => return Some("aiAttestations is not a list of attestations".into()),
+    }
+    let Some(files) = m.get("files").and_then(Value::as_array) else {
+        return Some("files is not a list".into());
+    };
+    for entry in files {
+        let Some(entry) = entry.as_object().filter(|e| is_text(e.get("path"))) else {
+            return Some("a file has no path".into());
+        };
+        let path = py_str(entry.get("path"));
+        if !is_text(entry.get("sha256")) {
+            return Some(format!("{path}: the file has no sha256"));
+        }
+        if let Some(count) = entry.get("lineCount") {
+            if count.as_u64().is_none() {
+                return Some(format!("{path}: lineCount is not a number of lines"));
+            }
+        }
+        let Some(regions) = entry.get("regions").and_then(Value::as_array) else {
+            return Some(format!("{path}: regions is not a list"));
+        };
+        for region in regions {
+            let Some(region) = region.as_object() else {
+                return Some(format!("{path}: a region is not an object"));
+            };
+            let (start, end) = match (
+                region.get("startLine").and_then(line_number),
+                region.get("endLine").and_then(line_number),
+            ) {
+                (Some(s), Some(e)) if s <= e => (s, e),
+                _ => {
+                    return Some(format!(
+                        "{path}: a region has no startLine and endLine in order"
+                    ))
+                }
+            };
+            if !region
+                .get("source")
+                .and_then(Value::as_str)
+                .is_some_and(|s| Source::from_word(s).is_some())
+            {
+                return Some(format!("{path}: lines {start}-{end} have an unknown source"));
+            }
+            if let Some(digests) = region.get("lineDigests").filter(|d| !d.is_null()) {
+                if !are_digests(digests) {
+                    return Some(format!("{path}: lines {start}-{end} have no usable lineDigests"));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Why a signed AI attestation cannot be used, or None.
+fn attestation_problem(att: &Map<String, Value>) -> Option<&'static str> {
+    if att.get("type").and_then(Value::as_str) != Some(ATTESTATION_TYPE) {
+        return Some("its type is not VouchAuthorshipAttestation");
+    }
+    if !is_text(att.get("path")) || !is_text(att.get("sha256")) {
+        return Some("it names no file");
+    }
+    let spans_ok = att
+        .get("aiLines")
+        .and_then(Value::as_array)
+        .is_some_and(|spans| spans.iter().all(|s| span(s).is_some()));
+    if !spans_ok {
+        return Some("its aiLines are not line ranges");
+    }
+    if let Some(digests) = att.get("aiLineDigests").filter(|d| !d.is_null()) {
+        if !are_digests(digests) {
+            return Some("its aiLineDigests are not digests");
+        }
+    }
+    None
+}
+
+/// A region of a manifest whose shape is checked.
+struct Region<'m> {
+    start: u64,
+    end: u64,
+    source: Source,
+    author: Option<&'m Value>,
+    digests: Option<Vec<&'m str>>,
+}
+
+impl<'m> Region<'m> {
+    fn read(region: &'m Value) -> Self {
+        let get = |name: &str| region.get(name).and_then(line_number).unwrap_or(1);
+        Region {
+            start: get("startLine"),
+            end: get("endLine"),
+            source: region
+                .get("source")
+                .and_then(Value::as_str)
+                .and_then(Source::from_word)
+                .unwrap_or(Source::Preexisting),
+            author: region.get("author"),
+            digests: region
+                .get("lineDigests")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).collect()),
+        }
+    }
+
+    fn span(&self) -> String {
+        format!("{}-{}", self.start, self.end)
+    }
+
+    fn size(&self) -> u64 {
+        self.end - self.start + 1
+    }
+}
+
+/// A signed AI attestation that checked.
+struct Attested<'m> {
+    sha256: &'m str,
+    lines: Vec<(u64, u64)>,
+    digests: Option<Vec<&'m str>>,
+}
+
+/// The first line of the ranges `lines` that no region holds, or None.
+/// `regions` are in order.
+fn first_line_not_in(lines: &[(u64, u64)], regions: &[&Region]) -> Option<u64> {
+    for &(start, end) in lines {
+        let mut line = u128::from(start);
+        for region in regions {
+            if u128::from(region.start) <= line && line <= u128::from(region.end) {
+                line = u128::from(region.end) + 1;
+            }
+        }
+        if line <= u128::from(end) {
+            return Some(line as u64);
+        }
+    }
+    None
+}
+
+/// Whether every line of `start..=end` is inside one of `ranges`, or inside
+/// them taken together.
+fn within_any(start: u64, end: u64, ranges: &[(u64, u64)]) -> bool {
+    if ranges.iter().any(|&(a, b)| a <= start && end <= b) {
+        return true;
+    }
+    let mut sorted = ranges.to_vec();
+    sorted.sort_unstable();
+    let mut need = u128::from(start);
+    for (a, b) in sorted {
+        if u128::from(a) > need {
+            break;
+        }
+        need = need.max(u128::from(b) + 1);
+    }
+    need > u128::from(end)
+}
+
+fn count<'a>(digests: impl IntoIterator<Item = &'a str>) -> HashMap<&'a str, usize> {
+    let mut counts = HashMap::new();
+    for d in digests {
+        *counts.entry(d).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// Why the AI regions of one file and its AI attestation do not agree.
+fn ai_region_problems(
+    path: &str,
+    entry_sha: &str,
+    regions: &[Region],
+    att: Option<&Attested>,
+    disk_lines: Option<&[&str]>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let ai_regions: Vec<&Region> = regions.iter().filter(|r| r.source == Source::Ai).collect();
+    let Some(att) = att else {
+        for r in &ai_regions {
+            problems.push(format!(
+                "{path}: AI region {} has no signed AI attestation",
+                r.span()
+            ));
+        }
+        return problems;
+    };
+    let same_bytes = att.sha256 == entry_sha;
+    if !att.lines.is_empty() && ai_regions.is_empty() {
+        problems.push(format!(
+            "{path}: the AI attested writing lines, and the manifest gives no line to the AI"
+        ));
+    }
+    if same_bytes {
+        if let Some(missing) = first_line_not_in(&att.lines, &ai_regions) {
+            problems.push(format!(
+                "{path}: the manifest does not give line {missing} to the AI, and the AI \
+                 attested writing it in this very text"
+            ));
+        }
+    }
+    let available = count(att.digests.iter().flatten().copied());
+    let mut claimed: Vec<&str> = Vec::new();
+    for r in &ai_regions {
+        let span = r.span();
+        let Some(digests) = &r.digests else {
+            // An older manifest: only places in unchanged bytes can be checked.
+            if !(same_bytes && within_any(r.start, r.end, &att.lines)) {
+                problems.push(format!(
+                    "{path}: AI region {span} has no signed AI attestation"
+                ));
+            }
+            continue;
+        };
+        if digests.len() as u64 != r.size() {
+            problems.push(format!(
+                "{path}: AI region {span} does not list one digest per line"
+            ));
+            continue;
+        }
+        if same_bytes && !within_any(r.start, r.end, &att.lines) {
+            problems.push(format!(
+                "{path}: AI region {span} has no signed AI attestation"
+            ));
+        }
+        if let Some(lines) = disk_lines {
+            let from = usize::try_from(r.start - 1).unwrap_or(usize::MAX).min(lines.len());
+            let to = usize::try_from(r.end).unwrap_or(usize::MAX).min(lines.len());
+            let actual = line_digests(&lines[from.min(to)..to]);
+            if actual.iter().map(String::as_str).ne(digests.iter().copied()) {
+                problems.push(format!(
+                    "{path}: AI region {span} does not match the file's lines"
+                ));
+            }
+        }
+        claimed.extend(digests.iter().copied());
+    }
+    let none_attested = att.digests.as_ref().map_or(true, Vec::is_empty);
+    if !claimed.is_empty() && none_attested {
+        problems.push(format!(
+            "{path}: the AI attestation lists no AI lines to back these regions"
+        ));
+    } else if count(claimed)
+        .iter()
+        .any(|(d, n)| available.get(d).copied().unwrap_or(0) < *n)
+    {
+        problems.push(format!(
+            "{path}: AI regions claim lines the AI attestation does not cover"
+        ));
+    }
+    problems
+}
+
+/// Python's `posixpath.normpath`: `.` and empty parts gone, `..` taken back
+/// where it can be, two leading slashes kept, one for three or more.
+fn normpath(path: &str) -> String {
+    if path.is_empty() {
+        return ".".into();
+    }
+    let initial = if !path.starts_with('/') {
+        ""
+    } else if path.starts_with("//") && !path.starts_with("///") {
+        "//"
+    } else {
+        "/"
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part != ".."
+            || (initial.is_empty() && parts.is_empty())
+            || parts.last() == Some(&"..")
+        {
+            parts.push(part);
+        } else if !parts.is_empty() {
+            parts.pop();
+        }
+    }
+    let out = format!("{initial}{}", parts.join("/"));
+    if out.is_empty() {
+        ".".into()
+    } else {
+        out
+    }
+}
+
+/// What a verify request asks: the keys, the files on disk, and whether the
+/// manifest's own AI key may be used.
+struct Check<'r> {
+    human_key: Option<[u8; 32]>,
+    ai_key: Option<&'r Value>,
+    trust_manifest_ai_key: bool,
+    files: Option<&'r Map<String, Value>>,
+}
+
+fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
+    let human_key = request
+        .get("humanKey")
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| CoreError::Json("\"humanKey\" is missing".into()))?;
+    let files = match request.get("files") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(files)) if files.values().all(Value::is_string) => Some(files),
+        Some(_) => return refuse("\"files\" must be an object of path and text"),
+    };
+    Ok(Check {
+        human_key: public_key(human_key),
+        ai_key: request.get("aiKey").filter(|v| !v.is_null()),
+        trust_manifest_ai_key: optional_bool(request, "trustManifestAiKey")?.unwrap_or(false),
+        files,
+    })
+}
+
+/// Every reason a manifest does not hold, in the reference's order and words.
+/// Empty when it holds.
+fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
+    if let Some(problem) = shape_problem(manifest) {
+        return vec![problem];
+    }
+    let mut reasons = Vec::new();
+    let human_did = manifest["createdBy"].as_str().unwrap_or_default();
+
+    // The person's proof, and who made it.
+    match check.human_key {
+        None => reasons.push("human proof error: the human key is not an Ed25519 public key".into()),
+        Some(key) => match crate::proof_json::verify_eddsa(manifest, &key) {
+            Err(e) => reasons.push(format!("human proof error: {}", py_message(&e))),
+            Ok(signed) => {
+                if !signed {
+                    reasons.push("human proof signature invalid".into());
+                }
+                match manifest["proof"].get("verificationMethod") {
+                    None => reasons.push("human proof error: 'verificationMethod'".into()),
+                    Some(Value::String(method)) => {
+                        let signed_as = method.split('#').next().unwrap_or_default();
+                        let own = did_key_of(&key).unwrap_or_default();
+                        if signed_as != human_did
+                            || (human_did.starts_with("did:key:") && human_did != own)
+                        {
+                            reasons.push(format!(
+                                "createdBy names {human_did}, which is not the DID that signed"
+                            ));
+                        }
+                    }
+                    Some(other) => reasons.push(format!(
+                        "human proof error: '{}' object has no attribute 'split'",
+                        py_type(other)
+                    )),
+                }
+            }
+        },
+    }
+
+    // The AI session's key: the one the caller pins.
+    let session = manifest.get("aiSession").and_then(Value::as_object);
+    let mut given = check.ai_key;
+    let from_manifest = session.and_then(|s| s.get("publicKeyJwk")).filter(|k| truthy(k));
+    if given.is_none() && check.trust_manifest_ai_key {
+        given = from_manifest;
+    }
+    let mut ai_key = None;
+    if let Some(given) = given {
+        let usable = if check.ai_key.is_some() {
+            public_key(given)
+        } else {
+            given.is_object().then(|| public_key(given)).flatten()
+        };
+        match usable {
+            Some(key) => ai_key = Some(key),
+            None => reasons.push(
+                "the pinned AI key is not an Ed25519 key: it is not a did:key, Multikey or \
+                 JWK of an Ed25519 public key"
+                    .into(),
+            ),
+        }
+    }
+    let ai_did = ai_key.and_then(|k| did_key_of(&k).ok());
+
+    let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let has_ai_regions = files.iter().any(|f| {
+        f["regions"]
+            .as_array()
+            .is_some_and(|rs| rs.iter().any(|r| r["source"] == SOURCE_AI))
+    });
+    let attestations = manifest
+        .get("aiAttestations")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if (!attestations.is_empty() || has_ai_regions) && ai_key.is_none() {
+        reasons.push(
+            "AI lines are claimed but no AI key is pinned: pass the AI session's key \
+             (ai_public_key_jwk, or --ai-key), not the one the manifest names"
+                .into(),
+        );
+    }
+    if let Some(ai_did) = &ai_did {
+        match session.and_then(|s| s.get("did")) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(did)) if did == ai_did => {}
+            Some(_) => reasons.push("the manifest names another AI session than the pinned AI key".into()),
+        }
+    }
+
+    // The AI's attestations.
+    let mut attested: Vec<(&str, Attested)> = Vec::new();
+    if let (Some(key), Some(ai_did)) = (ai_key, &ai_did) {
+        for att in attestations {
+            let path = py_str(att.get("path"));
+            match crate::proof_json::verify_eddsa(att, &key) {
+                Ok(true) => {}
+                Ok(false) => {
+                    reasons.push(format!("AI attestation proof invalid for {path}"));
+                    continue;
+                }
+                Err(e) => {
+                    reasons.push(format!("AI attestation error for {path}: {}", py_message(&e)));
+                    continue;
+                }
+            }
+            if att.get("session").and_then(Value::as_str) != Some(ai_did.as_str()) {
+                reasons.push(format!("AI attestation for {path} is from another AI session"));
+                continue;
+            }
+            let att = att.as_object().expect("the shape check saw an object");
+            if let Some(problem) = attestation_problem(att) {
+                reasons.push(format!("AI attestation for {path}: {problem}"));
+                continue;
+            }
+            let name = att["path"].as_str().unwrap_or_default();
+            if attested.iter().any(|(p, _)| *p == name) {
+                reasons.push(format!("more than one AI attestation for {path}"));
+                continue;
+            }
+            attested.push((
+                name,
+                Attested {
+                    sha256: att["sha256"].as_str().unwrap_or_default(),
+                    lines: att["aiLines"]
+                        .as_array()
+                        .map(|spans| spans.iter().filter_map(span).collect())
+                        .unwrap_or_default(),
+                    digests: att
+                        .get("aiLineDigests")
+                        .and_then(Value::as_array)
+                        .map(|items| items.iter().filter_map(Value::as_str).collect()),
+                },
+            ));
+        }
+    }
+    for (path, _) in &attested {
+        if !files.iter().any(|f| f["path"] == *path) {
+            reasons.push(format!(
+                "the AI attested lines in {path}, which the manifest does not list"
+            ));
+        }
+    }
+
+    // Each file.
+    let mut seen: Vec<String> = Vec::new();
+    for entry in files {
+        let path = entry["path"].as_str().unwrap_or_default();
+        let name = normpath(&path.replace('\\', "/"));
+        if seen.contains(&name) {
+            reasons.push(format!("{path}: the manifest lists this file more than once"));
+        } else {
+            seen.push(name);
+        }
+        let mut regions: Vec<Region> = entry["regions"]
+            .as_array()
+            .map(|rs| rs.iter().map(Region::read).collect())
+            .unwrap_or_default();
+        regions.sort_by_key(|r| r.start);
+        // Every line once, with no gap and no overlap.
+        let mut expected: u128 = 1;
+        for r in &regions {
+            if u128::from(r.start) != expected {
+                reasons.push(format!("{path}: gap or overlap at line {expected}"));
+            }
+            expected = u128::from(r.end) + 1;
+            let author_of_source = match r.source {
+                Source::Human => Some(human_did),
+                Source::Ai => ai_did.as_deref(),
+                Source::Preexisting => None,
+            };
+            let author_matches = match (r.author, author_of_source) {
+                (None | Some(Value::Null), None) => true,
+                (Some(Value::String(a)), Some(want)) => a == want,
+                _ => false,
+            };
+            if !author_matches && (r.source != Source::Ai || ai_did.is_some()) {
+                reasons.push(format!(
+                    "{path}: the author of lines {} is not the one a {} line has",
+                    r.span(),
+                    r.source.word()
+                ));
+            }
+        }
+        let covered = expected - 1;
+        if let Some(count) = entry.get("lineCount") {
+            if count.as_u64().map(u128::from) != Some(covered) {
+                reasons.push(format!(
+                    "{path}: regions do not cover all {} lines",
+                    py_str(Some(count))
+                ));
+            }
+        }
+        let disk = check
+            .files
+            .and_then(|f| f.get(path))
+            .and_then(Value::as_str);
+        let disk_lines = disk.map(split_lines);
+        let sha = entry["sha256"].as_str().unwrap_or_default();
+        let att = attested.iter().find(|(p, _)| *p == path).map(|(_, a)| a);
+        reasons.extend(ai_region_problems(path, sha, &regions, att, disk_lines.as_deref()));
+        if let Some(disk) = disk {
+            if sha256_hex(disk) != sha {
+                reasons.push(format!("{path}: content hash does not match current file"));
+            } else if let Some(lines) = &disk_lines {
+                if lines.len() as u128 != covered {
+                    reasons.push(format!(
+                        "{path}: the file has {} lines and the manifest describes {covered}",
+                        lines.len()
+                    ));
+                }
+            }
+        }
+    }
+    reasons
+}
+
+/// Python's truth of a value.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+const CHECK_MEMBERS: &[&str] = &[
+    "fn",
+    "manifest",
+    "humanKey",
+    "aiKey",
+    "files",
+    "trustManifestAiKey",
+];
+
+/// The manifest of a check request and every reason it does not hold.
+fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<String>)> {
+    let check = check_request(request)?;
+    let manifest = match document(text(request, "manifest")?) {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            return Ok((
+                None,
+                vec![format!("the manifest is not JSON text that can be read: {}", py_message(&e))],
+            ))
+        }
+    };
+    let reasons = manifest_reasons(&manifest, &check);
+    Ok((Some(manifest), reasons))
+}
+
+/// Whether a manifest is signed and sound: every reason it does not hold.
+pub(crate) fn attribution_verify_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let request = object(request, CHECK_MEMBERS)?;
+    let (_, reasons) = checked_manifest(request)?;
+    Ok(json!({"valid": reasons.is_empty(), "reasons": reasons}))
+}
+
+/// Python's `round(x, 1)` for a share between 0 and 100: the nearest tenth
+/// of the double's exact value, a tie to the even tenth.
+fn round_tenth(x: f64) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let bits = x.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mantissa, power) = if exponent == 0 {
+        (fraction, -1074)
+    } else {
+        (fraction | (1u64 << 52), exponent - 1075)
+    };
+    if power >= 0 {
+        return x;
+    }
+    let shift = -power;
+    if shift > 120 {
+        return 0.0;
+    }
+    let tenths = u128::from(mantissa) * 10;
+    let mut whole = tenths >> shift;
+    let rest = tenths & ((1u128 << shift) - 1);
+    let half = 1u128 << (shift - 1);
+    if rest > half || (rest == half && whole % 2 == 1) {
+        whole += 1;
+    }
+    format!("{}.{}", whole / 10, whole % 10)
+        .parse()
+        .unwrap_or(x)
+}
+
+/// The writer of each line of one file, and the count of lines of each
+/// writer over the whole manifest. Given only for a manifest that holds.
+pub(crate) fn attribution_blame_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let mut members = CHECK_MEMBERS.to_vec();
+    members.push("path");
+    let request = object(request, &members)?;
+    let path = optional_text(request, "path")?;
+    let (manifest, reasons) = checked_manifest(request)?;
+    let Some(manifest) = manifest.filter(|_| reasons.is_empty()) else {
+        return Ok(json!({"valid": false, "reasons": reasons, "lines": null, "summary": null}));
+    };
+    let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut lines = Vec::new();
+    let (mut ai, mut human, mut preexisting) = (0u64, 0u64, 0u64);
+    for file in files {
+        let regions = file["regions"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let wanted = path.is_some_and(|p| file["path"] == p);
+        for region in regions {
+            let r = Region::read(region);
+            match r.source {
+                Source::Ai => ai += r.size(),
+                Source::Human => human += r.size(),
+                Source::Preexisting => preexisting += r.size(),
+            }
+            if wanted {
+                for line in r.start..=r.end {
+                    lines.push(json!({
+                        "line": line,
+                        "source": r.source.word(),
+                        "author": region.get("author").cloned().unwrap_or(Value::Null),
+                        "model": region.get("model").cloned().unwrap_or(Value::Null),
+                    }));
+                }
+            }
+        }
+    }
+    let total = match ai + human + preexisting {
+        0 => 1,
+        n => n,
+    };
+    let share = |n: u64| round_tenth(100.0 * n as f64 / total as f64);
+    Ok(json!({
+        "valid": true,
+        "reasons": [],
+        "lines": lines,
+        "summary": {
+            "lines": {SOURCE_AI: ai, SOURCE_HUMAN: human, SOURCE_PREEXISTING: preexisting},
+            "aiPercent": share(ai),
+            "humanPercent": share(human),
+        },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounds_as_python_does() {
+        // round(x, 1) in Python 3.13.
+        for (x, want) in [
+            (0.25, 0.2),
+            (0.35, 0.3),
+            (0.75, 0.8),
+            (33.33333333333333, 33.3),
+            (66.66666666666667, 66.7),
+            (12.25, 12.2),
+            (12.35, 12.3),
+            (100.0, 100.0),
+            (0.05, 0.1),
+            (2.675, 2.7),
+            (14.285714285714286, 14.3),
+        ] {
+            assert_eq!(round_tenth(x), want, "{x}");
+        }
+    }
+
+    #[test]
+    fn normpath_is_pythons() {
+        for (path, want) in [
+            ("a/b", "a/b"),
+            ("./a//b/", "a/b"),
+            ("a/../b", "b"),
+            ("../a", "../a"),
+            ("/../a", "/a"),
+            ("//a", "//a"),
+            ("///a", "/a"),
+            ("a/..", "."),
+            ("a/b/../../..", ".."),
+        ] {
+            assert_eq!(normpath(path), want, "{path}");
+        }
+    }
+
+    #[test]
+    fn within_any_is_the_union() {
+        assert!(within_any(2, 3, &[(1, 5)]));
+        assert!(within_any(2, 6, &[(5, 7), (1, 4)]));
+        assert!(!within_any(2, 6, &[(5, 7), (1, 3)]));
+        assert!(within_any(1, u64::MAX, &[(1, u64::MAX)]));
+        assert!(!within_any(1, 3, &[]));
+    }
 }
