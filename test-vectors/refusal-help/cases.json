@@ -3454,6 +3454,11 @@
       "why": "group identity-choice contains"
     },
     {
+      "message": "before is the did:key of a different key after",
+      "help": "It is not clear which saved identity to use. Set VOUCH_DID to one that vouch whoami lists, or pass --did.",
+      "why": "group identity-choice contains"
+    },
+    {
       "message": "before is damaged after",
       "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "why": "group identity-damaged contains"
@@ -3504,6 +3509,21 @@
       "why": "group key-file contains"
     },
     {
+      "message": "before cannot read the key file after",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "group key-file contains"
+    },
+    {
+      "message": "before cannot read the keyring entry for  after",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "group key-file contains"
+    },
+    {
+      "message": "before cannot read the identity for  after",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "group key-file contains"
+    },
+    {
       "message": "before can be read by other users after",
       "help": "A file this command reads is not private to you, so it is not used. Make it yours and private with chmod 600, then try again.",
       "why": "group file-permissions contains"
@@ -3534,6 +3554,56 @@
       "why": "group file-permissions contains"
     },
     {
+      "message": "before the revoked list cannot be used after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before the revoked list is not there after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before the revoked list is not UTF-8 text after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "before cannot read the revoked list after",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "group revoked-list contains"
+    },
+    {
+      "message": "Error: cannot read something",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
+      "message": "Error: not valid JSONsomething",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
+      "message": "Error: invalid JSONsomething",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
+      "message": "Error: credential is not valid JSONsomething",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
+      "message": "Error: file not found: something",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
+      "message": "Error: the file is empty: something",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "group input-file prefix"
+    },
+    {
       "message": "no policy filesomething",
       "help": "No policy file was found, so nothing is allowed. Write one with vouch policy init, or name yours with --policy.",
       "why": "group policy-missing prefix"
@@ -3544,7 +3614,7 @@
       "why": "group policy-missing contains"
     },
     {
-      "message": "before cannot read the  after",
+      "message": "before cannot read the policy file after",
       "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
       "why": "group policy-unreadable contains"
     },
@@ -3654,36 +3724,6 @@
       "why": "group replay-store contains"
     },
     {
-      "message": "before the revoked list cannot be used after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "before the revoked list is not there after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "before the revoked list is not UTF-8 text after",
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "why": "group revoked-list contains"
-    },
-    {
-      "message": "Error: cannot read something",
-      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
-      "why": "group input-file prefix"
-    },
-    {
-      "message": "Error: not valid JSONsomething",
-      "help": "The policy file is not valid JSON or YAML, and the message says where. Fix that spot, then run vouch policy check to find anything else.",
-      "why": "group input-file prefix"
-    },
-    {
-      "message": "Error: invalid JSONsomething",
-      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
-      "why": "group input-file prefix"
-    },
-    {
       "message": "that is not a web addresssomething",
       "help": "The connection to the MCP server could not be made, and the message says why. Check the server's address or command, then connect again.",
       "why": "group connect prefix"
@@ -3705,7 +3745,7 @@
     },
     {
       "message": "cannot read the certificatesomething",
-      "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
+      "help": "The connection to the MCP server could not be made, and the message says why. Check the server's address or command, then connect again.",
       "why": "group connect prefix"
     },
     {
@@ -3760,6 +3800,76 @@
       "message": "vouch-sidecar-ts: something",
       "help": "The sidecar could not start, and the message says why. Fix the problem it names, then start the sidecar again.",
       "why": "group sidecar-startup prefix"
+    },
+    {
+      "message": "Error: --header sends one credentialsomething",
+      "help": "Two options given to this command do not work together. Drop the one the message names, then run the command again.",
+      "why": "group option-conflict prefix"
+    },
+    {
+      "message": "Error: --key: cannot read the key file (PermissionError)",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "real message, group key-file"
+    },
+    {
+      "message": "VOUCH_KEY: cannot read the key file (FileNotFoundError)",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "real message, group key-file"
+    },
+    {
+      "message": "cannot read the keyring entry for did:key:z6Mk: not found",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "real message, group key-file"
+    },
+    {
+      "message": "cannot read the identity for did:key:z6Mk: permission denied",
+      "help": "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.",
+      "why": "real message, group key-file"
+    },
+    {
+      "message": "cannot read the certificate: no such file",
+      "help": "The connection to the MCP server could not be made, and the message says why. Check the server's address or command, then connect again.",
+      "why": "real message, group connect"
+    },
+    {
+      "message": "/srv/vouch-policy.json: cannot read the policy file (not a regular file)",
+      "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
+      "why": "real message, group policy-unreadable"
+    },
+    {
+      "message": "/srv/revoked.json: cannot read the revoked list (not a regular file)",
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "why": "real message, group revoked-list"
+    },
+    {
+      "message": "/srv/vouch-policy.json: not valid JSON at line 3",
+      "help": "The policy file is not valid JSON or YAML, and the message says where. Fix that spot, then run vouch policy check to find anything else.",
+      "why": "real message, group policy-syntax"
+    },
+    {
+      "message": "Error: credential is not valid JSON: Expecting value",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "real message, group input-file"
+    },
+    {
+      "message": "Error: file not found: cred.json",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "real message, group input-file"
+    },
+    {
+      "message": "Error: the file is empty: cred.json",
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "why": "real message, group input-file"
+    },
+    {
+      "message": "Error: VOUCH_DID did:key:z6Mk is the did:key of a different key",
+      "help": "It is not clear which saved identity to use. Set VOUCH_DID to one that vouch whoami lists, or pass --did.",
+      "why": "real message, group identity-choice"
+    },
+    {
+      "message": "Error: --header sends one credential; a sub-grant's output is a grant chain",
+      "help": "Two options given to this command do not work together. Drop the one the message names, then run the command again.",
+      "why": "real message, group option-conflict"
     },
     {
       "message": "policy.json: /rules/0/action: must be a string",

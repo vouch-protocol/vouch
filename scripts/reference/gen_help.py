@@ -585,6 +585,34 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
             addm("before " + s + " after", why=f"group {name} contains")
         for e in group.get("exit", []):
             addm("nothing anyone says", e, why=f"group {name} exit code")
+    # Real messages the code prints, each pinned to the group whose help fits
+    # it, so a broad pattern added later cannot pull one into the wrong group.
+    group_help = {name: group["help"] for name, group in table["groups"].items()}
+    for text, name in [
+        ("Error: --key: cannot read the key file (PermissionError)", "key-file"),
+        ("VOUCH_KEY: cannot read the key file (FileNotFoundError)", "key-file"),
+        ("cannot read the keyring entry for did:key:z6Mk: not found", "key-file"),
+        ("cannot read the identity for did:key:z6Mk: permission denied", "key-file"),
+        ("cannot read the certificate: no such file", "connect"),
+        (
+            "/srv/vouch-policy.json: cannot read the policy file (not a regular file)",
+            "policy-unreadable",
+        ),
+        ("/srv/revoked.json: cannot read the revoked list (not a regular file)", "revoked-list"),
+        ("/srv/vouch-policy.json: not valid JSON at line 3", "policy-syntax"),
+        ("Error: credential is not valid JSON: Expecting value", "input-file"),
+        ("Error: file not found: cred.json", "input-file"),
+        ("Error: the file is empty: cred.json", "input-file"),
+        ("Error: VOUCH_DID did:key:z6Mk is the did:key of a different key", "identity-choice"),
+        (
+            "Error: --header sends one credential; a sub-grant's output is a grant chain",
+            "option-conflict",
+        ),
+    ]:
+        found = help_for_message(text)
+        if found != group_help[name]:
+            raise SystemExit(f"pinned message goes to the wrong group (want {name}): {text}")
+        addm(text, why=f"real message, group {name}")
     addm("policy.json: /rules/0/action: must be a string", why="policy line shape")
     addm("policy.json: : must be an object", why="policy line shape, empty pointer")
     addm("policy.json: rules: must be a list", why="not the policy line shape")

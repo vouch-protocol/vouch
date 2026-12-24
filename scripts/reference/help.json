@@ -1925,7 +1925,8 @@
         "--did is required"
       ],
       "contains": [
-        "choose one with --did"
+        "choose one with --did",
+        "is the did:key of a different key"
       ]
     },
     "identity-damaged": {
@@ -1947,7 +1948,10 @@
       "contains": [
         "holds a key whose",
         "holds no private Ed25519 Multikey",
-        "is not a key file"
+        "is not a key file",
+        "cannot read the key file",
+        "cannot read the keyring entry for ",
+        "cannot read the identity for "
       ]
     },
     "file-permissions": {
@@ -1959,6 +1963,26 @@
         "is not a regular file, so it is not used",
         "through another user's link",
         "belongs to root and its permissions are too open"
+      ]
+    },
+    "revoked-list": {
+      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
+      "contains": [
+        "the revoked list cannot be used",
+        "the revoked list is not there",
+        "the revoked list is not UTF-8 text",
+        "cannot read the revoked list"
+      ]
+    },
+    "input-file": {
+      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
+      "prefixes": [
+        "Error: cannot read ",
+        "Error: not valid JSON",
+        "Error: invalid JSON",
+        "Error: credential is not valid JSON",
+        "Error: file not found: ",
+        "Error: the file is empty: "
       ]
     },
     "policy-missing": {
@@ -1973,7 +1997,7 @@
     "policy-unreadable": {
       "help": "The policy file cannot be read, or it is too large to be a policy. Check that it is a readable file of normal size, then try again.",
       "contains": [
-        "cannot read the ",
+        "cannot read the policy file",
         "(not a regular file)",
         "is larger than 1 MiB"
       ]
@@ -2015,24 +2039,8 @@
         "network.replayStore names a Redis store"
       ]
     },
-    "revoked-list": {
-      "help": "The list of blocked agents is missing or damaged, so every call is refused. Put the file back or repair it, and vouch revoke shows the list once it can be read.",
-      "contains": [
-        "the revoked list cannot be used",
-        "the revoked list is not there",
-        "the revoked list is not UTF-8 text"
-      ]
-    },
     "status-list": {
       "help": "The status list this command uses cannot be used from here. Run it on the computer that keeps that list, or choose another address for a new list."
-    },
-    "input-file": {
-      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
-      "prefixes": [
-        "Error: cannot read ",
-        "Error: not valid JSON",
-        "Error: invalid JSON"
-      ]
     },
     "connect": {
       "help": "The connection to the MCP server could not be made, and the message says why. Check the server's address or command, then connect again.",
@@ -2093,6 +2101,12 @@
       "prefixes": [
         "vouch-sidecar: ",
         "vouch-sidecar-ts: "
+      ]
+    },
+    "option-conflict": {
+      "help": "Two options given to this command do not work together. Drop the one the message names, then run the command again.",
+      "prefixes": [
+        "Error: --header sends one credential"
       ]
     },
     "unexpected-error": {
