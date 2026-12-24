@@ -999,9 +999,12 @@ MAX_TOKEN_BYTES = 256 * 1024
 
 async def require_vouch(request: Request):
     """Verify the Vouch-Credential header, then check the policy allows its action."""
-    token = request.headers.get("Vouch-Credential")
-    if not token:
+    tokens = request.headers.getlist("Vouch-Credential")
+    if not any(tokens):
         raise HTTPException(401, "Missing Vouch-Credential")
+    if len(tokens) > 1:
+        raise HTTPException(401, "Send the Vouch-Credential header once")
+    token = tokens[0]
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = @@GATE_CALL@@
@@ -1045,6 +1048,9 @@ const ALLOWED = new Set<string>(
 );
 
 export async function vouchMiddleware(req: Request, res: Response, next: NextFunction) {
+  // rawHeaders holds every header line as it came: name, value, name, value.
+  const sent = req.rawHeaders.filter((name, at) => at % 2 === 0 && name.toLowerCase() === "vouch-credential");
+  if (sent.length > 1) return res.status(401).send("Send the Vouch-Credential header once");
   const token = req.header("Vouch-Credential");
   if (!token) return res.status(401).send("Missing Vouch-Credential");
 
@@ -1118,6 +1124,10 @@ func Middleware(next http.Handler) (http.Handler, error) {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Vouch-Credential")) > 1 {
+			http.Error(w, "send the Vouch-Credential header once", http.StatusUnauthorized)
+			return
+		}
 		token := r.Header.Get("Vouch-Credential")
 		if token == "" {
 			http.Error(w, "missing Vouch-Credential", http.StatusUnauthorized)

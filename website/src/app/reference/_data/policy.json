@@ -213,7 +213,7 @@
       "key": "trust.keys",
       "pointer": "/trust/keys",
       "section": "trust",
-      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its DID document is never fetched. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+      "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its Ed25519 signature is checked with this key. Its DID document is still read when lookups are on (network.didResolution), so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
       "type": "map of DID to key",
       "allowed": "",
       "example": {
@@ -1242,7 +1242,7 @@
       "key": "network.fetchBudget",
       "pointer": "/network/fetchBudget",
       "section": "network",
-      "description": "The most time one check may spend fetching DID documents and status lists, all fetches together.",
+      "description": "The most time one check may spend fetching DID documents and status lists, all fetches together. In Go, a fetch that has already started runs to its end, so give your fetch function its own time limit.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "20s",
