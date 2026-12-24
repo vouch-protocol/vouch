@@ -395,19 +395,20 @@ fn is_plain(resource: &str, pattern: bool) -> bool {
 /// The part of [`is_plain`] that is the same for a name and a web address.
 fn has_only_plain_text(text: &str) -> bool {
     let raw = text.as_bytes();
-    raw.iter().enumerate().all(|(at, &byte)| {
+    let is_odd = |(at, &byte): (usize, &u8)| {
         let before = at.checked_sub(1).map(|at| raw[at]);
         let after = raw.get(at + 1).copied();
         let starts = matches!(before, None | Some(b'/' | b':'));
         let ends = matches!(after, None | Some(b'/' | b':' | b'?' | b'#'));
-        (0x20..=0x7e).contains(&byte)
-            && !b"%\\;<>|^\"'`[]{}".contains(&byte)
-            && !(byte == b':' && after == Some(b'$'))
-            && !(byte == b'~' && after.is_some_and(|next| next.is_ascii_digit()))
-            && !(b"$+@!:".contains(&byte) && after == Some(b'('))
-            && !(starts && matches!(byte, b' ' | b':'))
-            && !(ends && matches!(byte, b'.' | b' '))
-    })
+        !(0x20..=0x7e).contains(&byte)
+            || b"%\\;<>|^\"'`[]{}".contains(&byte)
+            || byte == b':' && after == Some(b'$')
+            || byte == b'~' && after.is_some_and(|next| next.is_ascii_digit())
+            || b"$+@!:".contains(&byte) && after == Some(b'(')
+            || starts && matches!(byte, b' ' | b':')
+            || ends && matches!(byte, b'.' | b' ')
+    };
+    !raw.iter().enumerate().any(is_odd)
 }
 
 /// The part of [`is_plain`] for a name that is not a web address, where a `?`
