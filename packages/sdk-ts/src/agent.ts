@@ -18,6 +18,12 @@
  * available store (or the caller is warned that it is memory-only). The raw
  * private key is not handed back unless `allowKeyExport: true` is set; signing
  * always works through the Agent.
+ *
+ * Post-quantum proofs (`agent.signer.signHybrid`) are made with the ML-DSA-44
+ * key the identity holds, so verifiers that know the identity can check them. A
+ * saved or loaded identity without one says how to add it: `vouch init --did
+ * <did> --add-post-quantum-key`. A new identity that is only in memory gets its
+ * key when it first needs one, and keeps it.
  */
 
 import * as crypto from 'crypto';
@@ -28,13 +34,19 @@ import {
   IdentityExistsError,
   IdentityNotFoundError,
   KeyStore,
+  MemoryKeyStore,
+  MLDSA44,
+  MLDSA44_KEY_ID,
   openKeystore,
+  SLHDSA128,
   StoredIdentity,
 } from './keystore';
+import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
+import { encodeMLDSA44Public } from './multikey';
 import { grantFor, signChecked } from './operator-grant';
-import { Signer, generateIdentity } from './signer';
-import type { CredentialVerificationResult, SignOptions } from './types';
+import { Signer, generateIdentity, postQuantumKeysOf, signWithKeysOf } from './signer';
+import type { CredentialVerificationResult, SignerConfig, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
 
@@ -97,11 +109,40 @@ export class Agent {
   private constructor(
     identity: StoredIdentity,
     signer: Signer,
-    allowKeyExport: boolean
+    allowKeyExport: boolean,
+    /** This identity was made here, so it is in memory only until it is saved. */
+    private readonly madeHere = false
   ) {
     this.identity = identity;
     this.signerInstance = signer;
     this.allowKeyExport = allowKeyExport;
+    signWithKeysOf(signer, () => this.ownMldsa44Key());
+  }
+
+  /**
+   * The identity's ML-DSA-44 key, asked for by its signer. An identity made
+   * here that is saved nowhere yet gets one now, and keeps it.
+   */
+  private ownMldsa44Key(): NonNullable<SignerConfig['mldsa44Key']> {
+    const held = postQuantumKeysOf(this.identity.additionalKeys).mldsa44Key;
+    if (held) return held;
+    if (this.madeHere && (this.store === undefined || this.store instanceof MemoryKeyStore)) {
+      const made = generateMLDSA44KeyPair();
+      this.identity.additionalKeys = [
+        ...(this.identity.additionalKeys ?? []),
+        {
+          id: MLDSA44_KEY_ID,
+          alg: MLDSA44,
+          publicKey: encodeMLDSA44Public(made.publicKey),
+          privateKey: made.secretKey,
+        },
+      ];
+      return made;
+    }
+    throw new IdentityError(
+      `${this.did} holds no post-quantum key, so it cannot sign with one. Add it to the saved identity with ` +
+        `\`vouch init --did ${this.did} --add-post-quantum-key\`, then open the identity with Agent.fromStore`
+    );
   }
 
   /**
@@ -132,7 +173,7 @@ export class Agent {
       { privateKeyJwk: identity.privateKeyJwk, did },
       { defaultExpirySeconds: opts?.defaultExpirySeconds }
     );
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false, true);
 
     if (persist && resolved) {
       try {
@@ -161,10 +202,7 @@ export class Agent {
     store: KeyStore,
     opts?: AgentCreateOptions
   ): Promise<Agent> {
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: saved.privateKeyJwk, did: saved.did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
+    const signer = Signer.fromKeypair(saved, { defaultExpirySeconds: opts?.defaultExpirySeconds });
     const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
     agent.storedAt = await store.save(saved);
     agent.store = store;
@@ -233,17 +271,21 @@ export class Agent {
     return new Agent(identity, signer, opts?.allowKeyExport ?? true);
   }
 
-  /** Load a previously persisted identity from a store (key stays gated). */
+  /**
+   * Load a previously persisted identity from a store (key stays gated).
+   *
+   * @throws IdentityError the store gave back the identity of another DID.
+   */
   static async fromStore(
     did: string,
     store: KeyStore,
     opts?: { defaultExpirySeconds?: number; allowKeyExport?: boolean }
   ): Promise<Agent> {
     const identity = await store.load(did);
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: identity.privateKeyJwk, did: identity.did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
+    if (identity.did !== did) {
+      throw new IdentityError(`the store's entry for ${did} names a different identity`);
+    }
+    const signer = Signer.fromKeypair(identity, { defaultExpirySeconds: opts?.defaultExpirySeconds });
     const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
     agent.store = store;
     return agent;
@@ -349,6 +391,7 @@ export class Agent {
 
   /**
    * Verify a credential. Uses this agent's own key for its own credentials,
+   * and the post-quantum keys it holds for the post-quantum proofs they carry,
    * otherwise resolves by DID (did:key) or uses an explicit key.
    */
   async verify(
@@ -358,7 +401,14 @@ export class Agent {
     const { publicKey, clockSkewSeconds, ...rest } = opts ?? {};
     const skew = clockSkewSeconds ?? 30;
     if (publicKey === undefined && issuerOf(credential) === this.did) {
-      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, rest);
+      // A key that is handed over makes its proof required, so only for the
+      // proofs the credential carries.
+      const carried = suitesOf(credential);
+      const held = (alg: string) => this.identity.additionalKeys?.find((row) => row.alg === alg)?.publicKey;
+      const own: VerifyOptions = { ...rest };
+      if (carried.some(isMlDsaCryptosuite)) own.mldsa44PublicKey ??= held(MLDSA44);
+      if (carried.includes(SLHDSA128_CRYPTOSUITE_ID)) own.slhdsa128PublicKey ??= held(SLHDSA128);
+      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, own);
     }
     return verify(credential, publicKey, { ...rest, clockSkewSeconds: skew });
   }
@@ -418,6 +468,19 @@ function issuerOf(
     return (issuer as string) ?? null;
   } catch {
     return null;
+  }
+}
+
+/** The cryptosuites a credential's proofs name, as far as it can be read. The verifier judges the proofs. */
+function suitesOf(credential: VouchCredential | Record<string, unknown> | string): string[] {
+  try {
+    const cred = (typeof credential === 'string' ? JSON.parse(credential) : credential) as Record<string, unknown>;
+    const proofs = Array.isArray(cred.proof) ? cred.proof : [cred.proof];
+    return proofs
+      .map((proof) => (proof as { cryptosuite?: unknown } | null | undefined)?.cryptosuite)
+      .filter((suite): suite is string => typeof suite === 'string');
+  } catch {
+    return [];
   }
 }
 

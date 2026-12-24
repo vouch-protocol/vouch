@@ -2699,8 +2699,8 @@
    ]
   ],
   "expect": {
-   "error": "IdentityDamagedError",
-   "message": "identity file is damaged: its ML-DSA-44 key cannot be read"
+   "error": "IdentityError",
+   "message": "the keystore file for did:web:python.example names a different identity"
   }
  },
  {

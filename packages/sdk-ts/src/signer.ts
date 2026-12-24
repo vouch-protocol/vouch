@@ -30,6 +30,7 @@ import {
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
+import type { StoredKey } from './keystore';
 import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
@@ -95,6 +96,33 @@ function plainParent(parent: unknown): unknown {
   } catch {
     throw new Error(PARENT_NOT_PLAIN_JSON);
   }
+}
+
+/** An ML-DSA-44 key as raw bytes, as `mldsa44Key` takes it. */
+type MLDSA44Key = NonNullable<SignerConfig['mldsa44Key']>;
+
+/** Asked for the ML-DSA-44 key of a signer that was given none. */
+const keyOfIdentity = new WeakMap<Signer, () => MLDSA44Key>();
+
+/**
+ * Have `signer` ask `held` for its ML-DSA-44 key, and make none of its own. An
+ * Agent does this, so that its signer uses the keys of its identity. Not part
+ * of the public API.
+ */
+export function signWithKeysOf(signer: Signer, held: () => MLDSA44Key): void {
+  keyOfIdentity.set(signer, held);
+}
+
+/** The post-quantum keys among an identity's further keys, as a Signer takes them. */
+export function postQuantumKeysOf(
+  rows: readonly StoredKey[] | undefined,
+): Pick<SignerConfig, 'mldsa44Key' | 'slhdsa128SecretKey'> {
+  const held = (alg: string) => rows?.find((row) => row.alg === alg && row.privateKey instanceof Uint8Array);
+  const mlDsa = held('ML-DSA-44');
+  return {
+    mldsa44Key: mlDsa && { publicKey: decodeMultikey(mlDsa.publicKey).rawKey, secretKey: mlDsa.privateKey },
+    slhdsa128SecretKey: held('SLH-DSA-SHA2-128s')?.privateKey,
+  };
 }
 
 /**
@@ -205,10 +233,11 @@ export class Signer {
 
   /**
    * Build a Signer from a generated identity (the result of generateIdentity),
-   * so you do not have to unpack privateKeyJwk and did by hand.
+   * so you do not have to unpack privateKeyJwk and did by hand. An identity a
+   * key store loaded brings its saved post-quantum keys along.
    */
   static fromKeypair(
-    keypair: { privateKeyJwk: string; did: string | null },
+    keypair: { privateKeyJwk: string; did: string | null; additionalKeys?: StoredKey[] },
     opts?: { defaultExpirySeconds?: number }
   ): Signer {
     if (!keypair.did) {
@@ -221,6 +250,7 @@ export class Signer {
       privateKey: keypair.privateKeyJwk,
       did: keypair.did,
       defaultExpirySeconds: opts?.defaultExpirySeconds,
+      ...postQuantumKeysOf(keypair.additionalKeys),
     });
   }
 
@@ -500,6 +530,11 @@ export class Signer {
    * `slhdsa128-jcs-2024` proof as a third member; `opts.postQuantumSuites`
    * chooses the post-quantum proofs by name instead.
    *
+   * A signer built on its own with no ML-DSA-44 key makes one on the first
+   * call, which lasts as long as the signer: hand it to whoever verifies
+   * (`publicKeyMLDSA44`). The signer of an `Agent` signs with the key its
+   * identity holds.
+   *
    * Note: this profile produces credentials roughly 2.5 KB larger than
    * the eddsa-jcs-2022 default. Callers using this profile SHOULD
    * transmit credentials in the HTTP request body.
@@ -597,7 +632,7 @@ export class Signer {
 
   private ensureMldsa44KeyPair(): void {
     if (this.mldsa44SecretKey && this.mldsa44PublicKey) return;
-    const kp = generateMLDSA44KeyPair();
+    const kp = (keyOfIdentity.get(this) ?? generateMLDSA44KeyPair)();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
   }

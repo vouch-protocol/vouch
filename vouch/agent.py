@@ -25,15 +25,31 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple, Union
+import threading
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from vouch._operator_grant import signer_grant
-from vouch.keys import KeyPair, generate_identity, passphrase_from_env
-from vouch.keys.store import KeyStore, open_keystore
+from vouch.keys import (
+    IdentityError,
+    KeyPair,
+    generate_identity,
+    new_post_quantum_key,
+    passphrase_from_env,
+)
+from vouch.keys.store import KeyStore, MemoryKeyStore, open_keystore
 from vouch.signer import ParentCredential, Signer, _merge_intent
-from vouch.verifier import CredentialPassport, Verifier, verify
+from vouch.verifier import (
+    CredentialPassport,
+    MissingMLDSA44KeyError,
+    Verifier,
+    VerifyOutcome,
+    verify,
+)
 
 logger = logging.getLogger(__name__)
+
+#: Held while a new identity in memory gets its post-quantum key.
+_making_key = threading.Lock()
 
 
 class Agent:
@@ -56,6 +72,12 @@ class Agent:
     so an end user does not accidentally pass the raw key around. Signing always
     works regardless, through :meth:`sign`.
 
+    Post-quantum proofs (``agent.signer.sign_hybrid``) are made with the
+    ML-DSA-44 key the identity holds, so verifiers that know the identity can
+    check them. A saved or loaded identity without one says how to add it:
+    ``vouch init --did <did> --add-post-quantum-key``. A new identity that is
+    only in memory gets its key when it first needs one, and keeps it.
+
     Example:
       ```python
       from vouch import Agent
@@ -66,6 +88,9 @@ class Agent:
       print(ok, passport.iss == agent.did)  # True True
       ```
     """
+
+    #: This identity was made here, so it is in memory only until it is saved.
+    _made_here = False
 
     def __init__(
         self,
@@ -83,7 +108,8 @@ class Agent:
         self._keypair = keypair
         self._allow_key_export = allow_key_export
         self._store: Optional[KeyStore] = None
-        self._signer = Signer.from_keypair(keypair, default_expiry_seconds=default_expiry_seconds)
+        self._made_here = True
+        self._signer = self._signer_of(keypair, default_expiry_seconds)
 
         # Secure by default: persist the new identity somewhere durable, or say
         # plainly that it is memory-only so it is not silently lost.
@@ -196,8 +222,37 @@ class Agent:
         agent._keypair = keypair
         agent._allow_key_export = allow_key_export
         agent._store = None
-        agent._signer = Signer.from_keypair(keypair, default_expiry_seconds=default_expiry_seconds)
+        agent._signer = agent._signer_of(keypair, default_expiry_seconds)
         return agent
+
+    def _signer_of(self, keypair: KeyPair, default_expiry_seconds: int) -> Signer:
+        """The signer of this identity. It signs with the keys the identity
+        holds, and makes none of its own."""
+        signer = Signer.from_keypair(keypair, default_expiry_seconds=default_expiry_seconds)
+        signer._mldsa44_of_identity = self._own_mldsa44_keypair
+        return signer
+
+    def _own_mldsa44_keypair(self) -> Tuple[bytes, bytes]:
+        """The identity's ML-DSA-44 key, asked for by its signer. An identity
+        made here that is saved nowhere yet gets one now, and keeps it.
+
+        Raises:
+          ValueError: the identity holds none.
+        """
+        in_memory = self._store is None or isinstance(self._store, MemoryKeyStore)
+        with _making_key:
+            held = self._keypair.mldsa44_keypair()
+            if held is None and self._made_here and in_memory:
+                self._keypair.additional_keys.append(new_post_quantum_key())
+                held = self._keypair.mldsa44_keypair()
+        if held is None:
+            raise ValueError(
+                f"{self.did} holds no post-quantum key, so it cannot sign with one. Add it to the "
+                f"saved identity with `vouch init --did {self.did} --add-post-quantum-key`, then "
+                "open the identity with Agent.from_store. For a new identity, use "
+                "Agent.from_keypair(generate_identity(post_quantum=True))"
+            )
+        return held
 
     @classmethod
     def from_store(
@@ -212,8 +267,13 @@ class Agent:
 
         The raw key stays gated by default (``allow_key_export=False``): the
         Agent can sign, but does not hand the key back.
+
+        Raises:
+          IdentityError: the store gave back the identity of another DID.
         """
         keypair = store.load(did)
+        if keypair.did != did:
+            raise IdentityError(f"the store's entry for {did} names a different identity")
         agent = cls.from_keypair(
             keypair,
             default_expiry_seconds=default_expiry_seconds,
@@ -352,24 +412,46 @@ class Agent:
         say).
 
         If it was issued by this agent (issuer matches :attr:`did`), it is
-        verified offline against this agent's own public key. Otherwise the
-        issuer key is resolved by DID (``did:web`` / ``did:key`` / trusted
-        roots), exactly like :func:`vouch.verify`. An explicit ``public_key``
-        always overrides and forces offline verification.
+        verified offline against this agent's own public key, and a
+        post-quantum proof it carries against the post-quantum key this agent
+        holds. Otherwise the issuer key is resolved by DID (``did:web`` /
+        ``did:key`` / trusted roots), exactly like :func:`vouch.verify`. An
+        explicit ``public_key`` always overrides and forces offline
+        verification.
         """
         if public_key is None and _issuer_of(credential) == self.did:
-            return Verifier.verify(
-                credential,
-                public_key=self.public_key_jwk,
-                allow_did_resolution=allow_did_resolution,
-                trusted_roots=trusted_roots,
-            )
+            try:
+                return Verifier.verify(
+                    credential,
+                    public_key=self.public_key_jwk,
+                    allow_did_resolution=allow_did_resolution,
+                    trusted_roots=trusted_roots,
+                    **self._own_keys_for(credential),
+                )
+            except MissingMLDSA44KeyError:
+                return VerifyOutcome(
+                    False, None, "no ML-DSA-44 key to check the post-quantum proof with"
+                )
         return verify(
             credential,
             public_key=public_key,
             allow_did_resolution=allow_did_resolution,
             trusted_roots=trusted_roots,
         )
+
+    def _own_keys_for(self, credential: Any) -> Dict[str, bytes]:
+        """This agent's own post-quantum public keys, for the proofs
+        ``credential`` carries. A key that is handed over makes its proof
+        required, so a credential signed with the Ed25519 key alone gets none."""
+        from vouch.crypto import data_integrity_hybrid as hybrid
+
+        carried = _suites_of(credential)
+        held: Dict[str, Optional[Tuple[bytes, bytes]]] = {}
+        if carried & {hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY}:
+            held["mldsa44_public_key"] = self._keypair.mldsa44_keypair()
+        if hybrid.CRYPTOSUITE_SLHDSA128 in carried:
+            held["slhdsa128_public_key"] = self._keypair.slhdsa128_keypair()
+        return {name: pair[0] for name, pair in held.items() if pair is not None}
 
     # -- persistence ----------------------------------------------------------
 
@@ -436,6 +518,19 @@ def _issuer_of(credential: Any) -> Optional[str]:
         return issuer if isinstance(issuer, str) else None
     except (ValueError, TypeError, RecursionError):
         return None
+
+
+def _suites_of(credential: Any) -> Set[str]:
+    """The cryptosuites the proofs of a credential name, as far as it can be
+    read. The verifier judges the proofs themselves."""
+    try:
+        cred = json.loads(credential) if isinstance(credential, str) else credential
+        proof = cred.get("proof") if isinstance(cred, dict) else None
+    except (ValueError, TypeError, RecursionError):
+        return set()
+    proofs = proof if isinstance(proof, list) else [proof]
+    named = [p.get("cryptosuite") for p in proofs if isinstance(p, dict)]
+    return {suite for suite in named if isinstance(suite, str)}
 
 
 def _did_key_from_pub_jwk(jwk_json: str) -> str:

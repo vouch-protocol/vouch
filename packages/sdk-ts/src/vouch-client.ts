@@ -18,10 +18,9 @@
  * );
  * ```
  *
- * The client talks to the sidecar's own address and follows no redirect. Over
- * plain http it sends the token only to this machine (127.0.0.1, ::1 or
- * localhost). To send a token to a sidecar on another machine, give that
- * sidecar an https address.
+ * The client follows no redirect. Over plain http it sends the token only to
+ * this machine (127.0.0.1, ::1 or localhost). To send a token to a sidecar on
+ * another machine, give that sidecar an https address.
  */
 
 import { throughForeignLink } from './link-owner';

@@ -164,6 +164,9 @@ class Signer:
         self._public_multikey: Optional[str] = None
 
         self._mldsa44_provider = mldsa44_provider
+        # Asked for the key when none was given and there is no provider. An
+        # Agent sets it, so that its signer uses the keys of its identity.
+        self._mldsa44_of_identity: Optional[Callable[[], Tuple[bytes, bytes]]] = None
         self._mldsa44_saved = False
         if mldsa44_keypair is not None:
             self._set_mldsa44_keypair(mldsa44_keypair)
@@ -410,7 +413,10 @@ class Signer:
         grant chain, and `key_resolver` and `documents` check its signatures,
         exactly as for :meth:`sign`.
 
-        Lazily generates the agent's ML-DSA-44 keypair on first call.
+        A signer built on its own with no ML-DSA-44 key makes one on the first
+        call, which lasts for this process: hand it to whoever verifies
+        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.Agent`
+        signs with the key its identity holds.
         Requires the `pqcrypto` package to be installed.
         """
         check_valid_seconds(valid_seconds)
@@ -859,13 +865,18 @@ class Signer:
 
     def _ensure_mldsa44_keypair(self) -> None:
         """Make the ML-DSA-44 key ready: the saved one when the signer has it,
-        otherwise one generated on first use that lasts for this process."""
+        for an Agent's signer the one its identity holds, otherwise one
+        generated on first use that lasts for this process."""
         if getattr(self, "_mldsa44_secret", None) is not None:
             return
         provider = getattr(self, "_mldsa44_provider", None)
         if provider is not None:
             self._set_mldsa44_keypair(provider())
             self._mldsa44_saved = True
+            return
+        of_identity = getattr(self, "_mldsa44_of_identity", None)
+        if of_identity is not None:
+            self._set_mldsa44_keypair(of_identity())
             return
         pub, sec = data_integrity_hybrid.generate_mldsa44_keypair()
         self._mldsa44_public = pub
