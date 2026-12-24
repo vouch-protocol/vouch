@@ -27,6 +27,12 @@ use vouch_core::reasoning::sign_reasoned_action as _;
 use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::Guard as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::MemoryReplayStore as _;
 use vouch_core::session_voucher::authority_refusal as _;
 use vouch_core::session_voucher::session_refusal as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
@@ -37,7 +43,15 @@ use vouch_core::time::parse_protocol_time_ns as _;
 
 #[test]
 fn every_name_in_the_feature_list_exists() {
-    let _ = vouch_core::keys::Ed25519KeyPair::generate;
     let _ = vouch_core::revoked_list::RevokedList::refuses;
+    let _ = vouch_core::rules::RuleSet::check;
+#[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check;
+#[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check_tool_call;
+#[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Policy::load;
+#[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Rules::allow;
     let _ = vouch_core::slh::SlhDsa128KeyPair::sign;
 }

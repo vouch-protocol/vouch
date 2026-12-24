@@ -10,6 +10,13 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.self
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
         _ = AgentIdentity.verify(_:)
+        _ = Guard.check(_:_:)
+        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
+        _ = Guard.self
+        _ = GuardReason.self
+        _ = MemoryReplayStore.self
+        _ = Policy.load(_:)
+        _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
