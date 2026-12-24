@@ -7,7 +7,10 @@ use serde_json::{json, Map, Value};
 use std::fs;
 
 use vouch_core::authority_state::parse_json_no_duplicates;
+use vouch_core::delegation::KnownGrantKeys;
 use vouch_core::guard::{rules_json, MAX_ROUNDS};
+use vouch_core::issuance::{issue_credential, IssueRequest};
+use vouch_core::keys::Ed25519KeyPair;
 
 fn vector(name: &str) -> Value {
     let path = format!(
@@ -1025,5 +1028,98 @@ fn a_status_list_the_host_kept_is_asked_for_again_once() {
         );
         let fetched = json!({ "kept": false, "list": bad });
         assert_eq!(judge(fetched, fine.clone()), (unavailable.clone(), false));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A long chain
+// ---------------------------------------------------------------------------
+
+/// A chain of `count` signers, each with a did:web of its own. Signer 0 is the
+/// trusted root, and the last one makes the call. Grant `forged` is signed
+/// with a key that is not its issuer's.
+fn long_chain(count: usize, forged: Option<usize>) -> Value {
+    let did = |i: usize| format!("did:web:signer-{i}.example");
+    let pair = |i: usize| Ed25519KeyPair::from_seed(&[i as u8 + 1; 32]);
+    let now = "2026-12-01T10:01:00Z";
+    let mut known = KnownGrantKeys::default();
+    let mut grants: Vec<Value> = Vec::new();
+    let mut credential = Value::Null;
+    for i in 0..count {
+        let last = i + 1 == count;
+        let signer = pair(if forged == Some(i) { 200 } else { i });
+        known.ed25519.insert(did(i), signer.public_key().to_vec());
+        let mut intent = json!({ "action": "read", "target": "files", "resource": "reports" });
+        match last {
+            true => intent["resource"] = json!("reports/q3"),
+            false => intent["delegatee"] = json!(did(i + 1)),
+        }
+        credential = issue_credential(
+            &IssueRequest {
+                issuer_did: did(i),
+                intent,
+                now: now.into(),
+                valid_seconds: Some(300),
+                parent_credential: (i > 0).then(|| json!(grants)),
+                known_keys: known.clone(),
+                ..Default::default()
+            },
+            &signer.seed(),
+        )
+        .expect("a credential");
+        grants.push(credential.clone());
+    }
+    let documents: Map<String, Value> = (0..count)
+        .map(|i| {
+            let method = format!("{}#key-1", did(i));
+            let document = json!({
+                "id": did(i),
+                "verificationMethod": [{
+                    "id": method, "type": "Multikey", "controller": did(i),
+                    "publicKeyMultibase": pair(i).public_multikey(),
+                }],
+                "assertionMethod": [method],
+            });
+            (did(i), document)
+        })
+        .collect();
+    let policy = json!({
+        "version": 1, "target": "files", "trust": { "roots": [did(0)] },
+        "rules": [{ "did": "*", "allow": [{ "action": "read", "resource": "reports/**" }] }],
+    });
+    json!({
+        "name": "a long chain", "store": "first", "now": now, "revokedList": null,
+        "policy": policy.to_string(), "credential": credential.to_string(),
+        "call": { "action": "read", "resource": "reports/q3" },
+        "can": ["documents"], "answers": { "documents": documents },
+    })
+}
+
+#[test]
+fn a_long_chain_is_followed_one_grant_at_a_time() {
+    let count = 9;
+    let end = run(&long_chain(count, None));
+    assert_eq!(end.decision["allowed"], true, "{}", end.decision);
+    let names = |n: usize| (0..n).map(|i| format!("did:web:signer-{i}.example"));
+    let all: Vec<String> = names(count).collect();
+    assert_eq!(end.asked, json!({ "documents": all }));
+    assert_eq!(end.rounds, count + 1);
+}
+
+#[test]
+fn nobody_below_a_forged_grant_is_looked_up() {
+    // Whoever forges a grant chooses every name below it, so asking for one
+    // would let a stranger choose where this server goes.
+    for forged in [0, 3] {
+        let case = long_chain(6, Some(forged));
+        let end = run(&case);
+        assert_eq!(end.decision["reason"], "credential did not verify");
+        let asked: Vec<String> = (0..=forged)
+            .map(|i| format!("did:web:signer-{i}.example"))
+            .collect();
+        assert_eq!(end.asked, json!({ "documents": asked }));
+        // A host that brings them all at once does not help.
+        let reply = step(&request(&case, &case["answers"]));
+        assert_eq!(reply["decision"]["allowed"], false);
     }
 }

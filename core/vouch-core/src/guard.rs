@@ -674,7 +674,9 @@ pub(crate) fn verify_credential(
         if known || !wanted.contains(&json!(did)) || !host.may_read(kind, did) {
             continue;
         }
-        if i > 0 {
+        if i > 0 && host.answers.get(kind, did).is_none() {
+            // An answer that is here was asked for in an earlier round. The
+            // whole chain is checked again below, with every key.
             let above = with(&request, "throughLink", json!(i));
             ask(decision::delegation_chain_json_with_clock, &above)?;
         }
@@ -1313,11 +1315,11 @@ impl<'a> Check<'a> {
         let max_age = self.policy.freshness.tier(tier).status_max_age;
         let mut answer = verify_credential(request, self.revoked, Some(max_age), &mut self.host)?;
         let passport = answer["passport"].take();
-        let valid = answer.get("valid") == Some(&Value::Bool(true));
+        let replay = &answer["replay"];
+        let valid = answer["valid"] == Value::Bool(true) && replay["key"].is_string();
         if !valid || passport["iss"].as_str() != Some(claimed) {
             return Err(Refusal::failed(None).into());
         }
-        let replay = &answer["replay"];
         Ok(Verified {
             passport,
             issuer_key: answer["issuerKey"].clone(),
@@ -1338,7 +1340,6 @@ impl<'a> Check<'a> {
             "trustedRoots": p.trust.chain_roots(),
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
-            "documents": {},
             "resolvedKeys": {},
             "mldsa44Keys": {},
             "slhdsa128Keys": {},
@@ -1981,22 +1982,17 @@ mod tests {
         let source = include_str!("guard.rs");
         let code = source.split("#[cfg(test)]").next().unwrap();
         let count = |text: &str| code.matches(text).count();
-        assert_eq!(count("allowed: true"), 1);
-        assert_eq!(count("allowed: false"), 1);
-        // The field, the two above, and the answer's member that copies it.
-        assert_eq!(count("allowed: "), 3);
+        // A decision is made in two places. One of them allows.
+        assert_eq!(count("allowed: true,"), 1);
+        assert_eq!(count("allowed: false,"), 1);
+        // The struct, its methods, the two above, and what `refused` returns.
+        assert_eq!(count(" Decision {"), 5);
+        // The struct's field and the two above: none is filled in another way.
+        assert_eq!(count(" allowed: "), 3);
+        assert_eq!(count(".allowed ="), 0);
+        // The answer says what the decision says.
         assert_eq!(count("\"allowed\": self.allowed"), 1);
-        assert_eq!(count("\"allowed\": "), 1 + count("`\"allowed\": true`"));
-        for other in [
-            "allowed =",
-            ".allowed=",
-            "\"allowed\"]",
-            "Decision::default",
-        ] {
-            assert_eq!(count(other), 0, "{other}");
-        }
-        // Nothing else makes a decision.
-        assert_eq!(count("Decision {\n            allowed: "), 2);
+        assert_eq!(count("\"allowed\""), 1 + count("`\"allowed\": true`"));
     }
 
     #[test]
