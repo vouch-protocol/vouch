@@ -14,8 +14,7 @@
  * cannot answer are refused too, before anything is marked used.
  */
 
-import { createRequire } from 'node:module';
-
+import { nodeBuiltin } from '../node-builtin';
 import type { AuthoritySource } from './engine';
 
 /** Where a grant records its delegate's authority epoch: `intent.delegateeEpoch`. */
@@ -31,27 +30,22 @@ interface LeftOutStore {
 }
 
 function newStore(): LeftOutStore {
-  try {
-    const url = (import.meta as { url?: string }).url;
-    const builtin = (globalThis.process as unknown as { getBuiltinModule?: NodeRequire }).getBuiltinModule;
-    const load = builtin ?? (typeof url === 'string' && url ? createRequire(url) : require);
-    return new (load('async_hooks').AsyncLocalStorage)() as LeftOutStore;
-  } catch {
-    // A browser has no such module. This serves a source that answers at once.
-    let now: LeftOut | undefined;
-    return {
-      getStore: () => now,
-      run: (leftOut, ask) => {
-        const before = now;
-        now = leftOut;
-        try {
-          return ask();
-        } finally {
-          now = before;
-        }
-      },
-    };
-  }
+  const hooks = nodeBuiltin('async_hooks');
+  if (typeof hooks?.AsyncLocalStorage === 'function') return new hooks.AsyncLocalStorage() as LeftOutStore;
+  // A browser has no such module. This serves a source that answers at once.
+  let now: LeftOut | undefined;
+  return {
+    getStore: () => now,
+    run: (leftOut, ask) => {
+      const before = now;
+      now = leftOut;
+      try {
+        return ask();
+      } finally {
+        now = before;
+      }
+    },
+  };
 }
 
 const LEFT_OUT = Symbol.for('vouch-protocol.epochs-left-out');

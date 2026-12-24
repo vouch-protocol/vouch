@@ -21,7 +21,8 @@ extension in).
 The client talks to the sidecar's own address and follows no redirect. It
 uses a connection of its own, so a proxy named in the environment is not
 used. Over plain http it sends the token only to this machine (127.0.0.1, ::1
-or localhost). To send a token to a sidecar on another machine, give that sidecar
+or localhost). It reaches localhost at 127.0.0.1 or ::1, with no name lookup.
+To send a token to a sidecar on another machine, give that sidecar
 an https address. The saved token file is for the sidecar on this machine, so
 it is sent to this machine only.
 """
@@ -281,7 +282,12 @@ class SidecarClient:
             why = str(e) or type(e).__name__
             raise SidecarError(0, f"cannot reach the sidecar at {self.url}: {why}") from None
         if 200 <= status < 300:
-            return json.loads(answer.decode("utf-8"))
+            try:
+                return json.loads(answer.decode("utf-8"))
+            except (ValueError, RecursionError):  # also text that is not UTF-8
+                raise SidecarError(
+                    0, f"cannot reach the sidecar at {self.url}: the answer cannot be read as JSON"
+                ) from None
         if 300 <= status < 400:
             raise SidecarError(
                 0,
@@ -338,7 +344,7 @@ class SidecarClient:
                     break
                 answer += piece
             if expired.is_set():
-                raise self._too_slow()
+                raise self._too_slow(limit)
             if len(answer) > MAX_ANSWER_BYTES:
                 raise SidecarError(
                     0,
@@ -346,24 +352,27 @@ class SidecarClient:
                     "is not used",
                 )
             if response.length:  # fewer bytes came than the answer said
-                raise SidecarError(
-                    0, f"cannot reach the sidecar at {self.url}: the answer stopped before its end"
-                )
+                raise self._cut_short()
             return response.status, response.reason, bytes(answer)
-        except (http.client.HTTPException, OSError, ValueError):
+        except (http.client.HTTPException, OSError, ValueError) as e:
             if expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
-                raise self._too_slow() from None
+                raise self._too_slow(limit) from None
+            if isinstance(e, http.client.IncompleteRead):  # a chunked answer cut short
+                raise self._cut_short() from None
             raise
         finally:
             if timer is not None:
                 timer.cancel()
             connection.close()
 
-    def _too_slow(self) -> SidecarError:
+    def _too_slow(self, limit: Optional[float]) -> SidecarError:
         return SidecarError(
-            0,
-            f"cannot reach the sidecar at {self.url}: it did not answer within "
-            f"{self.timeout:g} seconds",
+            0, f"cannot reach the sidecar at {self.url}: it did not answer within {limit:g} seconds"
+        )
+
+    def _cut_short(self) -> SidecarError:
+        return SidecarError(
+            0, f"cannot reach the sidecar at {self.url}: the answer stopped before its end"
         )
 
 
@@ -371,8 +380,11 @@ def _seconds(timeout: Optional[float]) -> Optional[float]:
     """The time limit in seconds, or None for none (``None`` or ``math.inf``).
 
     Raises:
-      ValueError: ``timeout`` is below 0 or not a number.
+      ValueError: ``timeout`` is below 0, or is not an int or a float (text
+        and True are refused).
     """
+    if not (timeout is None or isinstance(timeout, (int, float))) or isinstance(timeout, bool):
+        raise ValueError(f"timeout is a number of seconds, or None for no limit, not {timeout!r}")
     if timeout is None or timeout == math.inf:
         return None
     limit = float(timeout)
@@ -381,34 +393,85 @@ def _seconds(timeout: Optional[float]) -> Optional[float]:
     return limit
 
 
+#: The addresses "localhost" stands for. They are used without a name lookup,
+#: as the core does, so a token sent to localhost stays on this machine.
+_LOCALHOST: List[Tuple[int, str]] = [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]
+
+#: The most name lookups that may wait at once. A lookup that runs out of time
+#: keeps its thread until the system gives up on it, so they are capped.
+MAX_WAITING_LOOKUPS = 16
+
+
+class _Lookup:
+    """One name lookup on a thread of its own, shared by every call that asks
+    for the same host and port while it runs."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self.host = host
+        self.port = port
+        self.done = threading.Event()
+        self.result: Any = None
+
+    def run(self) -> None:
+        try:
+            self.result = socket.getaddrinfo(self.host, self.port, 0, socket.SOCK_STREAM)
+        except Exception as e:  # raised again in each caller's thread
+            self.result = e
+        finally:
+            with _lookups_lock:
+                _lookups.pop((self.host, self.port), None)
+            self.done.set()
+
+
+_lookups: Dict[Tuple[str, int], _Lookup] = {}
+_lookups_lock = threading.Lock()
+
+
+def _addresses(host: str, port: int, deadline: Optional[float]) -> List[Any]:
+    """The addresses for ``host`` and ``port``, found by ``deadline``.
+
+    Raises:
+      OSError: the lookup failed, or did not end in time (``socket.timeout``),
+        or too many lookups are still waiting.
+    """
+    if host == "localhost":
+        return [
+            (family, socket.SOCK_STREAM, 0, "", (address, port))
+            for family, address in _LOCALHOST
+            if family == socket.AF_INET or socket.has_ipv6
+        ]
+    if deadline is None:  # no time limit, so no thread is needed
+        return socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    with _lookups_lock:
+        lookup = _lookups.get((host, port))
+        if lookup is None:
+            if len(_lookups) >= MAX_WAITING_LOOKUPS:
+                raise OSError(
+                    f"{MAX_WAITING_LOOKUPS} earlier name lookups have not ended yet, so no new "
+                    "one is started: check the system's name server"
+                )
+            lookup = _lookups[(host, port)] = _Lookup(host, port)
+            # The lookup has no time limit of its own, so it runs on a thread of its own.
+            threading.Thread(target=lookup.run, daemon=True).start()
+    if not lookup.done.wait(max(deadline - time.monotonic(), 0.0)):
+        raise socket.timeout("timed out")
+    if isinstance(lookup.result, Exception):
+        raise lookup.result
+    return lookup.result
+
+
 def _connect(address: Tuple[str, int], deadline: Optional[float]) -> socket.socket:
     """Connect to ``address`` by the time ``deadline`` (``time.monotonic()``),
     or with no limit when it is None. The name lookup and each address tried
-    get only the time that is left.
+    get only the time that is left. "localhost" is 127.0.0.1, then ::1.
 
     Raises:
       OSError: no address could be reached in time (``socket.timeout`` when
         the time ran out).
     """
     host, port = address
-    found: List[Any] = []
-
-    def look_up() -> None:
-        try:
-            found.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
-        except Exception as e:  # raised again below, in the caller's thread
-            found.append(e)
-
-    # The lookup has no time limit of its own, so it runs on a thread of its own.
-    lookup = threading.Thread(target=look_up, daemon=True)
-    lookup.start()
-    lookup.join(None if deadline is None else max(deadline - time.monotonic(), 0.0))
-    if not found:
-        raise socket.timeout("timed out")
-    if isinstance(found[0], Exception):
-        raise found[0]
     last: Optional[OSError] = None
-    for family, kind, proto, _, at in found[0]:
+    for family, kind, proto, _, at in _addresses(host, port, deadline):
         left = None if deadline is None else deadline - time.monotonic()
         if left is not None and left <= 0:
             raise socket.timeout("timed out")
