@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+- **C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass. In .NET and Java, text that holds half of a character pair is refused the same way.
+- **Java: text goes to the core as UTF-8 on every computer,** whatever the JVM's own encoding. So `café` reads the same on Windows as on Linux.
+- **Java: credentials and answers from the core are read as JSON only.** When the SDK reads a credential or an answer from the core, it refuses a key named twice in one object, a number JSON does not have (such as `+1` or `01`) and nesting deeper than 1,024 levels. Very deep text is refused the same way on a thread with a small stack. Valid JSON reads as before.
 
 ## [4.4.1] - 2026-12-24
 
