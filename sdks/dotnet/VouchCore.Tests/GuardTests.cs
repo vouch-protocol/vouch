@@ -212,6 +212,11 @@ public class GuardTests
             step["call"]!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         Assert.Equal(new[] { "answers", "call", "can", "credential", "fn", "now", "policy", "revokedList" }, step.Select(m => m.Key).Order());
         Assert.Null(step["revokedList"]);
+
+        // An empty target is a target, and not the same as none.
+        core = new FakeCore(FakeCore.Mark());
+        Gate(core).Check(credential, Read with { Target = "" });
+        Assert.Equal("""{"action":"read","resource":"r/1","target":"","consume":true}""", core.Asked[1]["call"]!.ToJsonString());
     }
 
     [Fact]
@@ -235,7 +240,7 @@ public class GuardTests
         Unfinished(gate.Check("c", Read with { SessionVoucher = "{}},\"revokedList\":null" }));
         Unfinished(gate.Check("c", Read with { SessionVoucher = "" }));
         Unfinished(gate.CheckToolCall("{},\"resource\":\"*\""));
-        Unfinished(gate.CheckToolCall("{}", schemaDefaults: "{}}"));
+        Unfinished(gate.CheckToolCall("{}", inputSchema: "{},\"resource\":null"));
         Assert.Single(core.Asked);
     }
 
@@ -507,10 +512,10 @@ public class GuardTests
     {
         const string call = """{"action":"read","resource":null,"resourceError":"TemplateError: x","amount":"not a number","later":[1.50]}""";
         var core = new FakeCore(FakeCore.Mark()) { ToolCall = $$"""{"credential":"é","call":{{call}},"arguments":{"id":7} }""" };
-        Decision d = Gate(core).CheckToolCall("""{"name":"read","arguments":{"id":7,"credential":"é"}}""", "r/{id}", "cost", """{"limit":5}""");
+        Decision d = Gate(core).CheckToolCall("""{"name":"read","arguments":{"id":7,"credential":"é"}}""", "r/{id}", "cost", """{"type":"object"}""");
         Assert.True(d.Allowed);
         Assert.Equal(7, d.Arguments.GetProperty("id").GetInt32());
-        Assert.Equal("""{"fn":"toolCall","params":{"name":"read","arguments":{"id":7,"credential":"\u00E9"}},"resource":"r/{id}","amount":"cost","schemaDefaults":{"limit":5}}""", core.Asked[1].ToJsonString());
+        Assert.Equal("""{"fn":"toolCall","params":{"name":"read","arguments":{"id":7,"credential":"\u00E9"}},"resource":"r/{id}","amount":"cost","inputSchema":{"type":"object"}}""", core.Asked[1].ToJsonString());
         Assert.Equal("é", core.Asked[2]["credential"]!.GetValue<string>());
         Assert.Equal(call, core.Asked[2]["call"]!.ToJsonString());
 

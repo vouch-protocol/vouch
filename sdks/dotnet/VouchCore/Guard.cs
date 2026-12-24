@@ -323,8 +323,8 @@ public sealed class Guard
     /// <param name="paramsJson">The <c>params</c> of the request, as JSON text.</param>
     /// <param name="resource">What the call acts on, as a template over its arguments, such as "customers/{id}". Leave it out and a credential is for exactly these arguments.</param>
     /// <param name="amount">The argument that holds what the call spends, such as "cost".</param>
-    /// <param name="schemaDefaults">The values the tool fills in for arguments the caller left out, as a JSON object.</param>
-    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? schemaDefaults = null)
+    /// <param name="inputSchema">The tool's input schema, as JSON text. Its defaults are filled in for arguments the caller left out, and <paramref name="resource"/> and <paramref name="amount"/> can then name only arguments the tool has.</param>
+    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)
         => Answer("tools/call", () =>
         {
             JsonElement read = GuardNative.Parse(_core(GuardNative.Request("toolCall", w =>
@@ -332,7 +332,7 @@ public sealed class Guard
                 w.WriteJson("params", paramsJson);
                 w.WriteText("resource", resource);
                 w.WriteText("amount", amount);
-                w.WriteJson("schemaDefaults", schemaDefaults ?? "{}");
+                if (inputSchema is not null) w.WriteJson("inputSchema", inputSchema);
             })));
             string? credential = read.GetProperty("credential").GetString();
             JsonElement arguments = read.GetProperty("arguments");

@@ -248,6 +248,64 @@ public class GuardVectorTests
         }
     }
 
+    /// <summary>A schema with the defaults of a case, that lists each argument the case names.</summary>
+    private static string? Schema(JsonObject one)
+    {
+        JsonObject defaults = one["schemaDefaults"]!.AsObject();
+        if (defaults.Count == 0) return null;
+        var listed = new JsonObject();
+        foreach ((string name, JsonNode? value) in defaults) listed[name] = new JsonObject { ["default"] = value?.DeepClone() };
+        IEnumerable<string> named = JsonNode.Parse(one["params"]!.GetValue<string>())!["arguments"]?.AsObject().Select(a => a.Key) ?? Enumerable.Empty<string>();
+        foreach (string name in named.Where(n => n != "credential")) listed.TryAdd(name, new JsonObject());
+        return new JsonObject { ["type"] = "object", ["properties"] = listed }.ToJsonString();
+    }
+
+    [Fact]
+    public void AToolCallBecomesTheCallThatIsChecked()
+    {
+        JsonObject first = Vector("guard-decision/vector.json")["cases"]!.AsArray()[0]!.AsObject();
+        int ran = 0;
+        foreach (JsonObject one in Vector("resource-template/tool-call.json")["cases"]!.AsArray().Select(c => c!.AsObject()))
+        {
+            string name = one["name"]!.GetValue<string>();
+            if (one["languages"] is JsonArray languages && !languages.Any(l => l!.GetValue<string>() == "dotnet"))
+            {
+                _output.WriteLine($"not for .NET: {name}: {one["why"]}");
+                continue;
+            }
+            // The real core, with its answer and what goes back to it kept.
+            JsonNode? read = null, step = null;
+            var gate = new Guard(Policy.Read("<vector>", null, w => w.WriteBase64String("textB64", GuardNative.Utf8.GetBytes(first["policy"]!.GetValue<string>())), environment: false),
+                new Host(first).Options(), request =>
+                {
+                    JsonNode asked = JsonNode.Parse(request.AsSpan(0, request.Length - 1))!;
+                    if (asked["fn"]!.GetValue<string>() == "step") step ??= asked;
+                    string answer = GuardNative.GuardRules(request);
+                    if (asked["fn"]!.GetValue<string>() == "toolCall") read = JsonNode.Parse(answer);
+                    return answer;
+                });
+            Decision got = gate.CheckToolCall(one["params"]!.GetValue<string>(), one["resource"]?.GetValue<string>(), one["amount"]?.GetValue<string>(), Schema(one));
+            ran++;
+            Assert.False(got.Allowed, name);
+            JsonObject expect = one["expect"]!.AsObject();
+            if (expect["refused"]?.GetValue<bool>() == true)
+            {
+                Assert.True(step is null, name);
+                continue;
+            }
+            Assert.True(read is not null && step is not null, $"{name}: {got.Reason} ({got.Detail})");
+            Assert.True(expect["arguments"]!.ToJsonString() == read["arguments"]!.ToJsonString() || Same(expect["arguments"], read["arguments"]), $"{name}: {read["arguments"]!.ToJsonString()}");
+            Assert.Equal(expect["credential"]?.GetValue<string>(), step["credential"]?.GetValue<string>());
+            // What the core read goes back to it as it came.
+            Assert.Equal(read["call"]!.ToJsonString(), step["call"]!.ToJsonString());
+            JsonObject call = step["call"]!.DeepClone().AsObject(), wanted = expect["call"]!.DeepClone().AsObject();
+            // Any text stands for an amount that is no number.
+            if (wanted["amount"]?.GetValueKind() == JsonValueKind.String && call["amount"]?.GetValueKind() == JsonValueKind.String) call["amount"] = wanted["amount"]!.DeepClone();
+            Assert.True(Same(wanted, call), $"{name}: {call.ToJsonString()}");
+        }
+        Assert.True(ran > 50, $"only {ran} cases ran");
+    }
+
     [Fact]
     public void EveryReasonHasItsName()
     {

@@ -62,6 +62,7 @@ public class GuardJourneyTests
         Refused(GuardReason.Mismatch, good, Seven with { Resource = "customers/8" });
         Refused(GuardReason.Mismatch, good, Seven with { Action = "add_note" });
         Refused(GuardReason.Mismatch, good, Seven with { Target = "billing" });
+        Refused(GuardReason.Mismatch, good, Seven with { Target = "" });
         Refused(GuardReason.Mismatch, good, Seven with { Amount = 5 });
         Refused(GuardReason.Mismatch, good, Seven with { Amount = double.NaN });
         Refused(GuardReason.NoMatchingRule, _agent.Sign("delete_customer", "crm", "customers/7"), new Call("delete_customer", "customers/7"));
@@ -109,7 +110,7 @@ public class GuardJourneyTests
     {
         Guard gate = Gate();
         string Signed(string resource, string action = "read_customer") => _agent.Sign(action, "crm", resource);
-        Decision d = gate.CheckToolCall(Params("read_customer", "{\"id\":7}", Signed("customers/7")), resource: "customers/{id}", schemaDefaults: "{\"limit\":5}");
+        Decision d = gate.CheckToolCall(Params("read_customer", "{\"id\":7}", Signed("customers/7")), resource: "customers/{id}", inputSchema: "{\"properties\":{\"id\":{},\"limit\":{\"default\":5}}}");
         Assert.True(d.Allowed, d.Reason + ": " + d.Detail);
         Assert.Equal((7, 5), (d.Arguments.GetProperty("id").GetInt32(), d.Arguments.GetProperty("limit").GetInt32()));
 
@@ -124,8 +125,66 @@ public class GuardJourneyTests
         // A name written twice is one thing to one reader and another to the next.
         Assert.False(gate.CheckToolCall(Params("read_customer", "{\"id\":8,\"id\":7}", Signed("customers/7")), resource: "customers/{id}").Allowed);
         Assert.False(gate.CheckToolCall(Params("read_customer", "{\"id\":7}", Signed("customers/7")).Replace("{\"name\"", "{\"name\":\"delete\",\"name\""), resource: "customers/{id}").Allowed);
+        // So is a name that is the same but for its letter case, when the check uses it.
+        Assert.False(gate.CheckToolCall(Params("read_customer", "{\"id\":7,\"ID\":8}", Signed("customers/7")), resource: "customers/{id}").Allowed);
+        Assert.False(gate.CheckToolCall(Params("read_customer", "{\"id\":7}", Signed("customers/7")).Replace("{\"name\"", "{\"Name\":\"delete\",\"name\""), resource: "customers/{id}").Allowed);
         foreach (string bad in new[] { "", "null", "[]", "{}", "{\"name\":7}", "{\"name\":\"read_customer\",\"arguments\":[]}" })
             Assert.False(gate.CheckToolCall(bad).Allowed, bad);
+    }
+
+    [Fact]
+    public void TheSchemaOfAToolSaysWhatItReads()
+    {
+        Guard gate = Gate();
+        const string schema = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"limit\":{\"type\":\"integer\",\"default\":5}}}";
+        string Signed(string resource) => _agent.Sign("read_customer", "crm", resource);
+        Decision d = gate.CheckToolCall(Params("read_customer", "{\"id\":7}", Signed("customers/7")), resource: "customers/{id}", inputSchema: schema);
+        Assert.True(d.Allowed, d.Reason + ": " + d.Detail);
+        Assert.Equal(5, d.Arguments.GetProperty("limit").GetInt32());
+
+        // An argument the tool does not have says nothing about what the call does.
+        Assert.Equal(GuardReason.Mismatch, gate.CheckToolCall(Params("read_customer", "{\"id\":7,\"to\":7}", Signed("customers/7")), resource: "customers/{to}", inputSchema: schema).Reason);
+        // A tool with an argument named credential of its own never gets the one of the call mixed up with it.
+        d = gate.CheckToolCall(Params("read_customer", "{\"id\":7,\"credential\":\"mine\"}", Signed("customers/7")), resource: "customers/{id}", inputSchema: schema.Replace("\"limit\"", "\"credential\""));
+        Assert.False(d.Allowed);
+        Assert.Equal(GuardReason.NotProtected, d.Reason);
+        Assert.StartsWith("the tool has a `credential` argument of its own", d.Detail);
+
+        // The later round of a call needs a credential of its own.
+        string later = Params("read_customer", "{\"id\":7}", Signed("customers/7")).Replace("{\"name\"", "{\"requestState\":\"s\",\"name\"");
+        d = gate.CheckToolCall(later, resource: "customers/{id}", inputSchema: schema);
+        Assert.True(d.Allowed, d.Reason + ": " + d.Detail);
+        d = gate.CheckToolCall(later, resource: "customers/{id}", inputSchema: schema);
+        Assert.Equal((GuardReason.AlreadyUsed, "each round of a call needs a new credential"), (d.Reason, d.Detail));
+        d = gate.CheckToolCall("{\"requestState\":\"s\",\"name\":\"read_customer\",\"arguments\":{\"id\":7}}", resource: "customers/{id}");
+        Assert.Equal((GuardReason.NoCredential, "each round of a call needs a new credential"), (d.Reason, d.Detail));
+    }
+
+    [Fact]
+    public void APolicyReachedThroughALinkFindsTheListBesideIt()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var folder = new Folder();
+        Directory.CreateDirectory(Path.Combine(folder.Root, "real/release"));
+        Directory.CreateSymbolicLink(Path.Combine(folder.Root, "current"), "real/release");
+        folder.Put("real/shared/vouch-policy.json", Rules.ToJson());
+        folder.Put("real/shared/vouch-revoked.json", "{\"version\":1,\"revoked\":[{\"did\":\"" + _agent.Did + "\"}]}");
+        var gate = new Guard(Policy.Load(folder.Root + "/current/../shared/vouch-policy.json"), new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { } });
+        Assert.Equal(GuardReason.Revoked, gate.Check(_agent.Sign("read_customer", "crm", "customers/7"), Seven).Reason);
+    }
+
+    [Fact]
+    public void AUsedCredentialThatEndsDuringTheCheckGetsNoSecondYes()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var store = new MemoryReplayStore();
+        TimeSpan late = TimeSpan.Zero;
+        var slow = new ForgetfulStore((key, ends) => { now += late; return store.CheckAndMark(key, ends, now); });
+        var gate = new Guard(Rules, new GuardOptions { ReplayStore = slow, Clock = () => now, Log = _ => { } });
+        string credential = _agent.Sign("read_customer", "crm", "customers/7", validSeconds: 60);
+        Assert.True(gate.Check(credential, Seven).Allowed);
+        late = TimeSpan.FromMinutes(10); // the store answers when the credential has long ended
+        Assert.False(gate.Check(credential, Seven).Allowed);
     }
 
     [Fact]
@@ -213,6 +272,17 @@ public class PolicyPlaceTests
             Assert.Equal("here", Policy.Load("vouch-policy.json").Target);
             Environment.SetEnvironmentVariable("VOUCH_POLICY", "gone.json");
             Assert.StartsWith("gone.json: there is no such file.", Assert.Throws<PolicyException>(() => Policy.Load()).Message);
+
+            // The same place from a path that starts at the working folder, and goes up after a link.
+            Directory.CreateDirectory(Path.Combine(folder.Root, "real/release"));
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(Path.Combine(folder.Root, "current"), "real/release");
+                folder.Put("real/shared/vouch-policy.json", Document("shared"));
+                string list = folder.Put("real/shared/vouch-revoked.json", "{\"version\":1,\"revoked\":[]}");
+                Environment.SetEnvironmentVariable("VOUCH_POLICY", "current/../shared/vouch-policy.json");
+                Assert.Equal(list, RevokedList.Of(Policy.Load(), _ => { })!.FilePath);
+            }
 
             Environment.SetEnvironmentVariable("VOUCH_REPLAY_STORE", "redis://:secret@host");
             Assert.True(Policy.Load("vouch-policy.json").SharesReplayStore);

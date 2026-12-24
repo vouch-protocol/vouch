@@ -80,7 +80,9 @@ public sealed class Policy
     public static Policy Load(string? path = null)
     {
         string file = PolicyFile.Find(path);
-        return Read(file, Path.GetFullPath(file), w => w.WriteBase64String("textB64", PolicyFile.Read(file)));
+        // Kept as it was given: a ".." after a link means the folder the link leads to.
+        string full = Path.Combine(Directory.GetCurrentDirectory(), file);
+        return Read(file, full, w => w.WriteBase64String("textB64", PolicyFile.Read(file)));
     }
 
     /// <summary>Read a policy from its JSON text.</summary>
