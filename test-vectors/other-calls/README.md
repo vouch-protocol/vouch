@@ -14,7 +14,8 @@ Python runs them with `pytest tests/test_guard_extra_vectors.py -k other`.
 
 `policy`, `credential`, `now`, `store`, `expect`, `replay`, `asked` and
 `freeNote` are what they are in `guard-decision`. `notYet` names the SDKs that do
-not give this answer yet: report the case as left out there.
+not give this answer yet: report the case as left out there. Such a case has only
+`allowed`, `reason` and `detail` in its `expect`.
 
 ## openai
 

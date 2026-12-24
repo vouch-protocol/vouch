@@ -26,7 +26,7 @@ SCID = "QmRGEVPXgKfhAbXwUVVi9HvUnzoWoZRa9yqhqjMcfuPc2N"
 
 sys.path.insert(0, str(HERE.parent / "guard-late"))
 
-from extras_kit import guard as kit, stricter, write  # noqa: E402
+from extras_kit import guard as kit, soon, write  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +182,7 @@ def lists() -> List[Dict[str, Any]]:
             case["list"] = given
         case.update(more)
         case["revoked"] = revoked(case)
-        out.append(case if by_hand is ... else stricter(case, revoked=by_hand))
+        out.append(case if by_hand is ... else soon(case, revoked=by_hand))
 
     good = listing(record())
     add("it is on the list", good)

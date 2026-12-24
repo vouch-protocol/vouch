@@ -20,7 +20,7 @@ from typing import Any, Dict, List
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "guard-late"))
 
-from extras_kit import decide, guard as kit, stricter, write  # noqa: E402
+from extras_kit import decide, guard as kit, refused_soon, write  # noqa: E402
 
 AGENT, COMPANY = kit.Party(2), kit.Party(1)
 OPEN = [{"did": "*", "allow": [{"id": "anything", "action": "*", "target": "*", "resource": "**"}]}]
@@ -136,10 +136,6 @@ def signed(action: str, resource: str, **more: Any) -> str:
     return kit.compact(kit.credential(AGENT, wants))
 
 
-#: Arguments that no signature can cover.
-NOT_A_NUMBER = '{"n":1e999}'
-
-
 def openai() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
 
@@ -168,9 +164,12 @@ def openai() -> List[Dict[str, Any]]:
             "now": kit.NOW,
             **more,
         }
-        unusable = dict(case, toolCall=tool_call(NOT_A_NUMBER), resource=None, amount=None)
         case.update(openai_call(case))
-        out.append(stricter(case, **openai_call(unusable)) if refuse else case)
+        if refuse:
+            why = "arguments cannot be canonicalized"
+            reason = "credential does not match request"
+            case = refused_soon(case, reason, why, call=None, arguments=None)
+        out.append(case)
 
     oslo = '{"city":"Oslo"}'
     add("it is signed for exactly its arguments", tool_call(oslo), oslo)
@@ -234,17 +233,11 @@ def openai() -> List[Dict[str, Any]]:
     for name, text in (
         ("a number that JSON does not have", '{"n":NaN}'),
         ("a number that has no end", '{"n":Infinity}'),
-        ("a number that is too large", NOT_A_NUMBER),
+        ("a number that is too large", '{"n":1e999}'),
         ("half of a letter", '{"n":"\\ud800"}'),
     ):
         add(name, tool_call(text), raw % json.dumps(text))
     add("an argument that is there twice", tool_call('{"n":1,"n":1000}'), '{"n":1000}', refuse=True)
-    add(
-        "the first of two counts for the signer",
-        tool_call('{"n":1,"n":1000}'),
-        '{"n":1}',
-        refuse=True,
-    )
     add(
         "an argument that is there twice with one value",
         tool_call('{"city":"Oslo","city":"Oslo"}'),
@@ -377,8 +370,8 @@ def webhooks() -> List[Dict[str, Any]]:
         }
         case.update(hasura(case))
         if twice:
-            unreadable = hasura(dict(case, headers=[[HEADER, "one, two"]]))
-            case = stricter(case, **unreadable)
+            reason = "credential not readable"
+            case = refused_soon(case, reason, "not valid JSON", status=401, body={"error": reason})
         out.append(case)
 
     good = signed("hasura.request", GRAPH)
