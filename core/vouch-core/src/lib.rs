@@ -54,6 +54,8 @@ pub mod data_integrity;
 pub mod decision;
 pub mod delegation;
 pub mod did_document;
+#[cfg(feature = "std")]
+pub mod did_registry;
 pub mod did_web;
 pub mod did_webvh;
 pub mod error;
@@ -106,6 +108,8 @@ pub mod rules;
 pub mod sdk;
 pub mod session_voucher;
 pub mod slh;
+#[cfg(feature = "std")]
+pub mod span;
 pub mod status_list;
 #[cfg(feature = "std")]
 pub mod threshold;
