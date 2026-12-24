@@ -10,9 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
-- **A robot moves only inside limits it can read in full.** The robot scope check now refuses a scope with a member it does not know, a scope that sets no limit, and anything that is not a plain scope, such as a whole signed credential. For example, `check_physical_action({"maxForceNN": 20}, action)` now gives `ok=False` with the reason `scope_malformed: unknown member "maxForceNN"`. This is the same in every language.
+- **A robot moves only inside limits it can read in full.** The robot scope check now refuses a scope with a member it does not know, a scope that sets no limit, and anything that is not a plain scope, such as a whole signed credential. For example, `check_physical_action({"maxForceNN": 20, "maxSpeedMps": 0.5}, action)` now gives `ok=False` with the reason `scope_malformed: unknown member "maxForceNN"`. This is the same in every language.
+- **A robot action must say every value its scope limits.** If the scope limits force, speed, zones or shift times, an action that leaves that value out is refused, for example with `field_missing: zone`. An action that does not say whether a person is near is checked as if one were.
+- **A hand-over counts as safe only against both a force limit and a speed limit.** A scope that limits only one of them, or only zones or times, never marks a hand-over as inside the safe envelope.
 - **Every other robot check reads its limits the same way.** Leases, geoscoped grants and their regions, shift and time windows, the handover envelope, the kinematic envelope, autonomy schedules, wear and the conformance profiles all refuse a limit they cannot read in full. An operating domain must limit at least one thing.
-- **Building a scope, a lease or a geoscoped grant with such a scope stops with the reason**, so you find out when you build it.
+- **Building a scope, a lease or a geoscoped grant with such a scope stops with the reason**, so you find out when you build it. In Python it raises `RoboticsError`. The ROS 2 `build_scope_credential` helper stops the same way.
+- **An operating domain needs to see where the robot is.** If the domain limits zones, an observation with an empty zone list counts as not observed.
+- **A re-issued credential keeps every field of the original**, so a limit cannot be dropped in a re-issue.
+- **An autonomy schedule step holds only its staleness limit and its scope.** A limit placed on the step itself, outside its scope, is refused when you build it.
+- **Heartbeat motion summaries say whether they were checked.** The summary now has `scopeChecked`, true when the samples were checked against a scope. Only a checked summary counts for the ISO/TS 15066 monitoring requirement.
+- **The MCP robot check names the scope problem** when a signed scope cannot be read, for example a scope that sets no limit.
+
+### Added
+
+- **A door or machine grant limited to one zone works in that zone.** The robot's access request can now name its zone (`zone=` in Python, `zone` in TypeScript, `Zone` in Go). A grant with a zone allows only a request from that same zone. A request from another zone, or one that names no zone, is refused.
+- **A sub-grant for a place keeps its parent's limits.** `verify_geoscoped_sub_grant` (`verifyGeoscopedSubGrant` in TypeScript, `VerifyGeoscopedSubGrant` in Go) checks a sub-grant against its parent grant: its region inside the parent's, and the parent's force, speed, zone and time limits kept or narrowed.
 
 ## [4.4.1] - 2026-12-24
 

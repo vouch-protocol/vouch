@@ -423,9 +423,26 @@ export async function buildGeoscopedGrant(
   });
 }
 
-/** Verify an ephemeris-scoped grant (a grant with no validUntil is refused; and, with `parentRegion`, that its region narrows it). The rules run in the core. */
+/**
+ * Verify an ephemeris-scoped grant (a grant with no validUntil is refused;
+ * and, with `parentRegion`, that its region narrows it). `parentRegion` checks
+ * the region only: to check a sub-grant against everything its parent limits,
+ * use verifyGeoscopedSubGrant. The rules run in the core.
+ */
 export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
   return dverify('geoscoped_grant', credential, keys, { parentRegion }, now);
+}
+
+/**
+ * Verify a geoscoped sub-grant against its parent grant's verified subject
+ * `parent`: everything verifyGeoscopedGrant checks, a region inside the
+ * parent's region, and, when the parent carries a physicalScope, a
+ * physicalScope of its own that is no broader. A sub-grant that drops or
+ * widens the parent's physical limits is refused. The rules run in the core.
+ */
+export function verifyGeoscopedSubGrant(credential: Obj, keys: Keys, parent: Obj, now?: Date | string): Obj | undefined {
+  if (!parent || typeof parent !== 'object' || Array.isArray(parent)) return undefined;
+  return dverify('geoscoped_grant', credential, keys, { parent }, now);
 }
 
 /** True when a verified grant's region contains `position`. Decided by the core. */
@@ -1037,10 +1054,10 @@ export function verifyKeyContinuity(opts: {
 /**
  * True when `reissued` grants nothing `original` did not: the issuer is the
  * original's (or `authorityDid`, the authority that pre-delegated the
- * re-issuance); the same subject party and the same types; every field of the
- * reissued subject exists in the original and is no broader (a physicalScope
- * must attenuate the original's, a list must be a subset, anything else must
- * be equal); credentialStatus is kept unchanged (so the credential stays
+ * re-issuance); the same subject party and the same types; the reissued
+ * subject has exactly the original's fields (a dropped field could be a
+ * dropped limit), each no broader (a physicalScope must attenuate the
+ * original's, a list must be a subset, anything else must be equal); credentialStatus is kept unchanged (so the credential stays
  * revocable); when the original has a validFrom the reissued one has one too,
  * no earlier; when the original has a validUntil the reissued one has one
  * too, no later; and no other top-level field is added or changed. Decided by

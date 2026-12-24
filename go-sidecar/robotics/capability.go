@@ -16,6 +16,7 @@ package robotics
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -145,7 +146,7 @@ func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID st
 	}
 	res, err := rcallObject("check_physical_action", with(req,
 		"scopeCredential", cred, "action", map[string]any{}, "now", nowArg(now)))
-	if err != nil || res["ok"] != true {
+	if err != nil || !scopeVerified(res) {
 		return false, nil
 	}
 	subject, _ := cred["credentialSubject"].(map[string]any)
@@ -153,13 +154,36 @@ func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID st
 	return scope != nil, scope
 }
 
+// scopeVerified reports whether a signed check of the empty action got past
+// verification: the empty action gives no value, so a credential that
+// verifies answers with only field_missing reasons.
+func scopeVerified(res map[string]any) bool {
+	if res["ok"] == true {
+		return true
+	}
+	reasons, ok := res["reasons"].([]any)
+	if !ok || len(reasons) == 0 {
+		return false
+	}
+	for _, r := range reasons {
+		s, ok := r.(string)
+		if !ok || !strings.HasPrefix(s, "field_missing:") {
+			return false
+		}
+	}
+	return true
+}
+
 // CheckPhysicalAction checks a proposed physical action against a physical
 // scope object, returning ok plus a reason for each violation. A scope the
 // check cannot read in full (a member it does not know, no limit at all, or a
 // dimension that is set but malformed) allows nothing, and so does an action
-// value that is not a finite non-negative number or not a strict HH:MM. An
-// empty zone or shift-window list allows nothing. Near humans, the speed cap
-// is the lower of maxSpeedMps and maxSpeedNearHumansMps.
+// value that is not a finite non-negative number or not a strict HH:MM. The
+// action must give every value the scope limits (ForceN for maxForceN,
+// SpeedMps for either speed cap, Zone for allowedZones, TimeHm for
+// shiftWindows); a value left out is refused as field_missing. An empty zone
+// or shift-window list allows nothing. Near humans, the speed cap is the
+// lower of maxSpeedMps and maxSpeedNearHumansMps.
 func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResult {
 	a, reasons := actionJSON(action)
 	if len(reasons) > 0 {

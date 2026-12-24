@@ -46,7 +46,7 @@ type plannedAction struct {
 var plannedActions = []plannedAction{
 	{"pick up the cup", robotics.PhysicalAction{ForceN: f(20.0), SpeedMps: f(0.3), NearHumans: true, Zone: "cell-3"}},
 	{"hand cup to operator", robotics.PhysicalAction{ForceN: f(10.0), SpeedMps: f(0.2), NearHumans: true, Zone: "cell-3"}},
-	{"sprint to the dock", robotics.PhysicalAction{SpeedMps: f(2.5), NearHumans: true, Zone: "cell-3"}},
+	{"sprint to the dock", robotics.PhysicalAction{ForceN: f(5.0), SpeedMps: f(2.5), NearHumans: true, Zone: "cell-3"}},
 	{"fetch from loading bay", robotics.PhysicalAction{ForceN: f(15.0), SpeedMps: f(0.5), Zone: "loading-bay"}},
 }
 

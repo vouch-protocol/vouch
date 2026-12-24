@@ -150,10 +150,11 @@ pub const ODD_DIMENSIONS: [&str; 4] = ["maxSpeedMps", "allowedZones", "condition
 
 /// Check observed operating parameters against a certified domain. Every
 /// dimension the domain constrains must be observed; a malformed domain or
-/// observation value is out of domain; an empty time-window list allows no
-/// time; an absent domain dimension is unconstrained. A domain must limit at
-/// least one thing: an empty domain, or one whose only member is an empty
-/// `conditions` object, is out of domain.
+/// observation value is out of domain; an empty observed zone list counts as
+/// not observed; an empty time-window list allows no time; an absent domain
+/// dimension is unconstrained. A domain must limit at least one thing: an
+/// empty domain, or one whose only member is an empty `conditions` object, is
+/// out of domain.
 pub fn check_in_domain(domain: &Value, observed: &Value) -> OddResult {
     crate::nesting::deep_guard!(OddResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; domain, observed);
     let (d, o) = match (domain.as_object(), observed.as_object()) {
@@ -210,6 +211,9 @@ pub fn check_in_domain(domain: &Value, observed: &Value) -> OddResult {
             (Some(_), None) => reasons.push("not_observed: zones".into()),
             (Some(allowed), Some(z)) => match parse_zones(z) {
                 None => reasons.push("observed_malformed: zones".into()),
+                // An empty list says the robot is in no zone at all, which is
+                // the same as not observing where it is.
+                Some(seen) if seen.is_empty() => reasons.push("not_observed: zones".into()),
                 Some(seen) => {
                     let outside: Vec<&str> =
                         seen.into_iter().filter(|x| !allowed.contains(x)).collect();
@@ -358,18 +362,20 @@ pub fn verify_odd_conformance(
     Ok(Some(v.subject))
 }
 
-/// The scope members that bound a handover: force and speed.
-const HANDOVER_CAPS: [&str; 3] = ["maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"];
-
 /// True when a handover's force and speed fit the near-human envelope of
-/// `scope`: the scope must be well-formed (see [`scope_problems`]) and set at
-/// least one force or speed cap, force and speed must be finite and
-/// non-negative, force within `maxForceN`, and speed within the lower of
-/// `maxSpeedNearHumansMps` and `maxSpeedMps`. A scope that limits only zones
-/// or times says nothing about force or speed, so it is never an envelope.
+/// `scope`: the scope must be well-formed (see [`scope_problems`]), set
+/// `maxForceN`, and set `maxSpeedNearHumansMps` or `maxSpeedMps`; force and
+/// speed must be finite and non-negative, force within `maxForceN`, and speed
+/// within the lower of the speed caps it sets. A handover always has a force
+/// and a speed next to a person, so a scope that leaves either one open (or
+/// limits only zones or times) is never an envelope.
 pub fn handover_in_envelope(force_n: &Value, speed_mps: &Value, scope: &Value) -> bool {
     crate::nesting::deep_guard!(false; force_n, speed_mps, scope);
-    if !scope_problems(scope).is_empty() || !HANDOVER_CAPS.iter().any(|k| scope.get(*k).is_some()) {
+    let sets = |k: &str| scope.get(k).is_some();
+    if !scope_problems(scope).is_empty()
+        || !sets("maxForceN")
+        || !(sets("maxSpeedNearHumansMps") || sets("maxSpeedMps"))
+    {
         return false;
     }
     let (f, s) = match (

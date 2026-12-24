@@ -6,9 +6,10 @@ dock at chargers, and operate machines. This gives it a bounded, revocable,
 auditable way to do so. The infrastructure operator issues an access grant naming a
 resource, the permitted operations, an optional zone, and a time window, signed by
 the operator. The robot presents a signed access request for a specific operation on
-a specific resource, and the resource authorizes it offline: the grant must be valid
-and operator-signed, the request valid and robot-signed, the operation permitted, and
-the moment inside the window. The grant plus the request is a tamper-evident,
+a specific resource (from a named zone, when the grant has one), and the resource
+authorizes it offline: the grant must be valid and operator-signed, the request
+valid and robot-signed, the operation permitted, the zone the same as the grant's,
+and the moment inside the window. The grant plus the request is a tamper-evident,
 attributable record of the access.
 
 This is the open layer: signed grants and requests, an offline authorize decision,
@@ -54,13 +55,16 @@ def build_access_grant(
     """
     Build a signed access grant: the infrastructure operator grants `robot_did`
     permission to perform `operations` on `resource` (optionally within `zone`) for
-    `valid_seconds`. Signed by the operator.
+    `valid_seconds`. Signed by the operator. A grant with a zone authorizes only
+    a request that names that same zone (see :func:`build_access_request`).
     """
     check_valid_seconds(valid_seconds)
     if not robot_did or not resource:
         raise RoboticsError("robot_did and resource are required")
     if not operations:
         raise RoboticsError("operations must be a non-empty list")
+    if zone is not None and (not isinstance(zone, str) or not zone):
+        raise RoboticsError("zone must be a non-empty string")
     issued = (granted_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params = {
         "operatorDid": operator_signer.get_did(),
@@ -137,14 +141,19 @@ def build_access_request(
     operation: str,
     requested_at: Optional[datetime] = None,
     nonce: Optional[str] = None,
+    zone: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Build a signed access request: the robot requests to perform `operation` on
     `resource`. Signed by the robot, timestamped, and carrying a one-time
     `nonce` (a fresh random value by default) so the resource can refuse a replay.
+    `zone` is the zone the robot is in: a grant limited to a zone authorizes
+    only a request that names that same zone.
     """
     if not robot_did or not resource or not operation:
         raise RoboticsError("robot_did, resource, and operation are required")
+    if zone is not None and (not isinstance(zone, str) or not zone):
+        raise RoboticsError("zone must be a non-empty string")
     issued = (requested_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params = {
         "robotDid": robot_did,
@@ -153,6 +162,8 @@ def build_access_request(
         "requestedAt": _iso(issued),
         "nonce": nonce or uuid.uuid4().hex,
     }
+    if zone is not None:
+        params["zone"] = zone
     return _core.call(
         "build_access_request", {"robotSeed": _core.seed_of(robot_signer), "params": params}
     )
@@ -191,8 +202,9 @@ def authorize_access(
     (both with `clock_skew_seconds`), and carry a nonce that is not in
     `seen_nonces` (the resource's replay cache; the nonce is added when the
     access is allowed). The grant and request must name the same robot and
-    resource, and the requested operation must be permitted by the grant.
-    With no operator key, the grant verifies only when its did:key operator
+    resource, and the requested operation must be permitted by the grant. A
+    grant limited to a zone needs a request that names that same zone; a
+    request that names no zone is refused. With no operator key, the grant verifies only when its did:key operator
     is in ``trusted_operators``. With no robot key, the request verifies only
     when its issuer is the robot the verified grant names.
 
@@ -257,6 +269,7 @@ def attenuates_grant(
     """
     Return True if `child` is a valid attenuation of `parent`: the same resource, a
     subset of the operations, and the same zone (or the parent had no zone). A
+    zone that is present but not a non-empty string is never an attenuation. A
     sub-grant may only narrow, never widen, the access it inherits.
     """
     if not isinstance(parent, dict) or not isinstance(child, dict):

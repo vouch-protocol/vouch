@@ -22,7 +22,8 @@ zone breaches) and asserts whether those stayed inside the declared envelope:
     "maxSpeedNearHumansMps": <number>, # peak speed observed while a human was near
     "zoneBreaches": <int>,             # samples observed outside an allowed zone
     "breachCount": <int>,              # total samples that violated the envelope
-    "withinEnvelope": <bool>           # breachCount == 0
+    "withinEnvelope": <bool>,          # breachCount == 0
+    "scopeChecked": <bool>             # the samples were checked against a scope
   }
 
 A RobotHeartbeatCredential is an eddsa-jcs-2022 VC carrying the robot DID, a
@@ -86,8 +87,10 @@ class MotionCollector:
       scope: Optional physicalScope object (the credentialSubject.physicalScope
         from a PhysicalCapabilityScope credential). When supplied, each recorded
         sample is checked against it and breaches are counted. When omitted, the
-        digest still reports observed maxima but cannot judge conformance, so it
-        reports withinEnvelope true with a zero breach count.
+        digest still reports observed maxima but cannot judge conformance: it
+        reports a zero breach count and scopeChecked false, and only a digest
+        with scopeChecked true counts as monitoring evidence in a conformance
+        check.
     """
 
     scope: Optional[Dict[str, Any]] = None
@@ -174,6 +177,7 @@ class MotionCollector:
                 "zoneBreaches": self._zone_breaches,
                 "breachCount": self._breaches,
                 "withinEnvelope": self._breaches == 0,
+                "scopeChecked": self.scope is not None,
             }
 
     def reset(self) -> None:

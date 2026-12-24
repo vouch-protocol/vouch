@@ -142,8 +142,8 @@ def check_in_domain(domain: Dict[str, Any], observed: Dict[str, Any]) -> ODDResu
     dimension with no observation is out of domain (``not_observed``), never
     skipped. A domain or observation value that is malformed (not a finite
     number, not a list of strings, not a strict HH:MM, a condition key that is
-    neither max* nor min*) is out of domain too. An empty time-window list
-    allows no time. An absent domain dimension is unconstrained, but a domain
+    neither max* nor min*) is out of domain too. An empty observed zone list
+    counts as not observed. An empty time-window list allows no time. An absent domain dimension is unconstrained, but a domain
     must limit at least one thing: an empty domain is out of domain.
 
     A domain dimension this checker does not know (for example a misspelt

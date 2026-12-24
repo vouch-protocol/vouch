@@ -345,6 +345,256 @@
    }
   },
   {
+   "name": "plain check: an action that gives no value is refused for each one the scope limits",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25,
+     "allowedZones": [
+      "cell-1"
+     ],
+     "shiftWindows": [
+      {
+       "start": "06:00",
+       "end": "18:00"
+      }
+     ]
+    },
+    "action": {},
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: force_n",
+     "field_missing: speed_mps",
+     "field_missing: zone",
+     "field_missing: time_hm"
+    ]
+   }
+  },
+  {
+   "name": "plain check: an action that gives every value is checked in full",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20.0,
+     "maxSpeedMps": 0.5,
+     "maxSpeedNearHumansMps": 0.25,
+     "allowedZones": [
+      "cell-1"
+     ],
+     "shiftWindows": [
+      {
+       "start": "06:00",
+       "end": "18:00"
+      }
+     ]
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true,
+     "zone": "cell-1",
+     "timeHm": "09:00"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "plain check: an empty zone list refuses an action that names no zone",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "allowedZones": []
+    },
+    "action": {
+     "forceN": 80.0,
+     "speedMps": 2.0,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: zone"
+    ]
+   }
+  },
+  {
+   "name": "plain check: an empty shift-window list refuses an action that gives no time",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "shiftWindows": []
+    },
+    "action": {
+     "forceN": 80.0,
+     "speedMps": 2.0,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: time_hm"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a zone scope refuses an action that names no zone",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "allowedZones": [
+      "dock"
+     ]
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: zone"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a time window from midnight to midnight refuses an action with no time",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "shiftWindows": [
+      {
+       "start": "00:00",
+       "end": "00:00"
+      }
+     ]
+    },
+    "action": {
+     "forceN": 10.0,
+     "speedMps": 0.2,
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: time_hm"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a force cap refuses an action with no force",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxForceN": 20
+    },
+    "action": {
+     "speedMps": 0.1,
+     "nearHumans": false
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: force_n"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a speed cap refuses an action with no speed",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxSpeedMps": 0.5
+    },
+    "action": {
+     "forceN": 1.0,
+     "nearHumans": false
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: speed_mps"
+    ]
+   }
+  },
+  {
+   "name": "plain check: a near-human cap refuses an action with no speed",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxSpeedNearHumansMps": 0.1
+    },
+    "action": {
+     "nearHumans": true
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "field_missing: speed_mps"
+    ]
+   }
+  },
+  {
+   "name": "plain check: an action that does not say whether a person is near gets the near-human cap",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxSpeedNearHumansMps": 0.1
+    },
+    "action": {
+     "speedMps": 3.0
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "near_humans speed_exceeded: 3 m/s > 0.1 m/s"
+    ]
+   }
+  },
+  {
+   "name": "plain check: an action that says no person is near gets the plain cap",
+   "fn": "check_physical_action_scope",
+   "request": {
+    "scope": {
+     "maxSpeedNearHumansMps": 0.1
+    },
+    "action": {
+     "speedMps": 3.0,
+     "nearHumans": false
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
    "name": "scope problems: a real scope",
    "fn": "scope_problems",
    "request": {
@@ -1209,6 +1459,83 @@
    "expect": false
   },
   {
+   "name": "handover: a scope with only a speed cap holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxSpeedMps": 0.2
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a scope with only a near-human speed cap holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxSpeedNearHumansMps": 0.2
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a scope with only a force cap holds nothing",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxForceN": 10.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "handover: a force cap with a near-human speed cap holds a gentle handover",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxForceN": 10.0,
+      "maxSpeedNearHumansMps": 0.2
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "handover: a force cap with a plain speed cap holds a gentle handover",
+   "fn": "handover_in_envelope",
+   "request": {
+    "params": {
+     "forceN": 5.0,
+     "speedMps": 0.1,
+     "scope": {
+      "maxForceN": 10.0,
+      "maxSpeedMps": 0.2
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
    "name": "region: a real sphere holds a near point",
    "fn": "region_contains",
    "request": {
@@ -1499,6 +1826,377 @@
     "now": "2026-01-01T00:02:00Z"
    },
    "expect": true
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant that keeps a lower force cap verifies",
+   "fn": "verify_geoscoped_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-narrow",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z51tsKHr2JLS1UkUhDFnFHQ9JVgKB3NLvxEvHc88qR5GpFHeSD4FoCNPUyFMS29v7AgtFbLMyUWhRzn8Kb3cU88bw"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "id": "did:web:scope-robot.example.com",
+      "grantId": "g-parent",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 10.0
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "id": "did:web:scope-robot.example.com",
+    "grantId": "g-narrow",
+    "region": {
+     "type": "sphere",
+     "centerM": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "radiusM": 10.0
+    },
+    "physicalScope": {
+     "maxForceN": 5.0
+    }
+   }
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant with a higher force cap is refused",
+   "fn": "verify_geoscoped_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-wide",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 1000.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2jJ25JuF649kXSLnrpppHLJ3HyGEPiJKQ8QGfihxZgmR5ymqtPtx3CVD9yjUjm9X9uJ4DQd75bDN3FEgSRtJyDmq"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "id": "did:web:scope-robot.example.com",
+      "grantId": "g-parent",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 10.0
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant that drops the parent's scope is refused",
+   "fn": "verify_geoscoped_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-dropped",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2LTmwz12jTkxyEv1haR6v2BrVRNWhUFnfWehPP1N7EjTAVeoXbXt74aS24Ta1tSupgokAMEK2rKoFZBts1DWiwjr"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "id": "did:web:scope-robot.example.com",
+      "grantId": "g-parent",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 10.0
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant with a wider region is refused",
+   "fn": "verify_geoscoped_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-far",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 500.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zGzXRZBLd4UUqbHGvNYEvG1Pd2dihDSYk1xEVk11ZwUtwPWyQuKdkYMeJdeuTjWADyY3oZUmH8kGBfxKDYttPnVS"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "id": "did:web:scope-robot.example.com",
+      "grantId": "g-parent",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 10.0
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "geoscope sub-grant: a parent and a parent region together are refused",
+   "fn": "verify_geoscoped_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-both",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zJ98qr2SEFZUziB6koVGUtSkLHMboMoYgXL2QtJQNUsY4L9NQWhhTzPbYims99EqoFfcQw7YZHwKppcezRDx8erx"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "id": "did:web:scope-robot.example.com",
+      "grantId": "g-parent",
+      "region": {
+       "type": "sphere",
+       "centerM": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "radiusM": 50.0
+      },
+      "physicalScope": {
+       "maxForceN": 10.0
+      }
+     },
+     "parentRegion": {
+      "type": "sphere",
+      "centerM": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radiusM": 50.0
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
   },
   {
    "name": "build: a geoscoped grant with a misspelt scope is refused",
@@ -1833,6 +2531,53 @@
    "expect": "each step needs a well-formed physicalScope object"
   },
   {
+   "name": "schedule: a limit on the step outside its scope is refused",
+   "fn": "schedule_problem",
+   "request": {
+    "params": {
+     "steps": [
+      {
+       "maxStalenessEpochs": 0,
+       "physicalScope": {
+        "allowedZones": [
+         "a"
+        ]
+       },
+       "maxForceN": 5
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": "a step may only have maxStalenessEpochs and physicalScope"
+  },
+  {
+   "name": "autonomy: a step that limits force refuses an action with no force",
+   "fn": "autonomy_permits",
+   "request": {
+    "params": {
+     "subject": {
+      "steps": [
+       {
+        "maxStalenessEpochs": 5,
+        "physicalScope": {
+         "maxForceN": 5.0
+        }
+       }
+      ]
+     },
+     "stalenessEpochs": 1,
+     "action": {
+      "speedMps": 0.1,
+      "nearHumans": false
+     },
+     "holdLast": false
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
    "name": "autonomy: a misspelt step permits nothing",
    "fn": "autonomy_permits",
    "request": {
@@ -2111,6 +2856,903 @@
       "satisfied": false,
       "citation": "descriptive",
       "citationNote": "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering was available; this names the topic only and cannot be looked up."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  },
+  {
+   "name": "domain: an empty observed zone list is not observed",
+   "fn": "check_in_domain",
+   "request": {
+    "params": {
+     "domain": {
+      "allowedZones": [
+       "a"
+      ]
+     },
+     "observed": {
+      "zones": []
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "not_observed: zones"
+    ]
+   }
+  },
+  {
+   "name": "domain: a zone inside the domain is in domain",
+   "fn": "check_in_domain",
+   "request": {
+    "params": {
+     "domain": {
+      "allowedZones": [
+       "a"
+      ]
+     },
+     "observed": {
+      "zones": [
+       "a"
+      ]
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": []
+   }
+  },
+  {
+   "name": "access zone: a request from the grant's zone is allowed",
+   "fn": "authorize_access",
+   "request": {
+    "operatorPublicKey": "/sFChnP2r+iSZLOAc0SuiyadElpQOFUgJofbWnEoV58=",
+    "robotPublicKey": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14=",
+    "params": {
+     "grant": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessGrant"
+      ],
+      "issuer": "did:web:scope-operator.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-operator.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2kKrCHsWs8BqqBLv2zZrrxiYoAW6PSRDJKpt3DHe2E9E5dwn9oGUZQ8bBnZepvsMtPgX1nAjXEsths3f5YXMipw"
+      }
+     },
+     "request": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessRequest"
+      ],
+      "issuer": "did:web:scope-robot.example.com",
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operation": "open",
+       "nonce": "door-lab-1",
+       "zone": "lab-1"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:01:30Z",
+       "verificationMethod": "did:web:scope-robot.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z63UyseKEqjaQ4akN7mcPMicovJbyZh5SKFEG4Cw7ZPFTwoQ9Zyhv1tVkvCY9coQrFsrTPWhbUAnqW46kbAwWStmt"
+      }
+     },
+     "operatorDid": "did:web:scope-operator.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "seenNonces": []
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true,
+    "reasons": [],
+    "nonce": "door-lab-1"
+   }
+  },
+  {
+   "name": "access zone: a request from another zone is refused",
+   "fn": "authorize_access",
+   "request": {
+    "operatorPublicKey": "/sFChnP2r+iSZLOAc0SuiyadElpQOFUgJofbWnEoV58=",
+    "robotPublicKey": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14=",
+    "params": {
+     "grant": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessGrant"
+      ],
+      "issuer": "did:web:scope-operator.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-operator.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2kKrCHsWs8BqqBLv2zZrrxiYoAW6PSRDJKpt3DHe2E9E5dwn9oGUZQ8bBnZepvsMtPgX1nAjXEsths3f5YXMipw"
+      }
+     },
+     "request": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessRequest"
+      ],
+      "issuer": "did:web:scope-robot.example.com",
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operation": "open",
+       "nonce": "door-lab-2",
+       "zone": "lab-2"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:01:30Z",
+       "verificationMethod": "did:web:scope-robot.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z5EGboip4p8EKivpxJYFssMG6RTRn5RzfqQt2Gh89bjL3XxZBJGgyuJcrEDVdm46ZkrS4XV6QC8wGTrWG6237LdWD"
+      }
+     },
+     "operatorDid": "did:web:scope-operator.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "seenNonces": []
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "request is from a zone the grant does not allow"
+    ],
+    "nonce": null
+   }
+  },
+  {
+   "name": "access zone: a request that names no zone is refused",
+   "fn": "authorize_access",
+   "request": {
+    "operatorPublicKey": "/sFChnP2r+iSZLOAc0SuiyadElpQOFUgJofbWnEoV58=",
+    "robotPublicKey": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14=",
+    "params": {
+     "grant": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessGrant"
+      ],
+      "issuer": "did:web:scope-operator.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-operator.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2kKrCHsWs8BqqBLv2zZrrxiYoAW6PSRDJKpt3DHe2E9E5dwn9oGUZQ8bBnZepvsMtPgX1nAjXEsths3f5YXMipw"
+      }
+     },
+     "request": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "InfrastructureAccessRequest"
+      ],
+      "issuer": "did:web:scope-robot.example.com",
+      "validFrom": "2026-01-01T00:01:30Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "resource": "door-7",
+       "operation": "open",
+       "nonce": "door-None"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:01:30Z",
+       "verificationMethod": "did:web:scope-robot.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z4QqJrKhXL8AUo6zhbHb1HkJjXHoDs5JtGTBrVYZo5Eah4UVLytkLrXgEJdt18H4t7AS1KTEGh5TLp1uKGTyQNEB"
+      }
+     },
+     "operatorDid": "did:web:scope-operator.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "seenNonces": []
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false,
+    "reasons": [
+     "request does not name the zone the grant is limited to"
+    ],
+    "nonce": null
+   }
+  },
+  {
+   "name": "access attenuates: a child keeping the zone attenuates",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "name": "access attenuates: a child dropping the zone does not",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "lab-1"
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ]
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "name": "access attenuates: a parent zone given as a list does not",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": [
+        "lab-1"
+       ]
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "x"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "name": "access attenuates: a parent zone given as a number does not",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": 7
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "x"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "name": "access attenuates: a child zone given as a list does not",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ]
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": [
+        "lab-1"
+       ]
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "name": "access attenuates: an empty parent zone does not",
+   "fn": "attenuates_grant",
+   "request": {
+    "params": {
+     "parent": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": ""
+      }
+     },
+     "child": {
+      "credentialSubject": {
+       "resource": "door-7",
+       "operations": [
+        "open"
+       ],
+       "zone": "x"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "ok": false
+   }
+  },
+  {
+   "name": "reissue: a narrower scope is a narrowing",
+   "fn": "preserves_or_narrows",
+   "request": {
+    "params": {
+     "original": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      }
+     },
+     "reissued": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       }
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "reissue: dropping the scope is not",
+   "fn": "preserves_or_narrows",
+   "request": {
+    "params": {
+     "original": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      }
+     },
+     "reissued": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       }
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "reissue: dropping the region is not",
+   "fn": "preserves_or_narrows",
+   "request": {
+    "params": {
+     "original": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      }
+     },
+     "reissued": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "physicalScope": {
+        "maxForceN": 5.0
+       }
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "motion: a digest with no scope says it was not checked",
+   "fn": "motion_digest",
+   "request": {
+    "params": {
+     "scope": null,
+     "samples": [
+      {
+       "forceN": 5000.0,
+       "speedMps": 50.0,
+       "nearHumans": true
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "samples": 1,
+    "maxForceN": 5000.0,
+    "maxSpeedMps": 50.0,
+    "maxSpeedNearHumansMps": 50.0,
+    "zoneBreaches": 0,
+    "breachCount": 0,
+    "withinEnvelope": true,
+    "scopeChecked": false
+   }
+  },
+  {
+   "name": "motion: a digest with a scope says it was checked",
+   "fn": "motion_digest",
+   "request": {
+    "params": {
+     "scope": {
+      "maxForceN": 20.0,
+      "maxSpeedMps": 0.5,
+      "maxSpeedNearHumansMps": 0.25
+     },
+     "samples": [
+      {
+       "forceN": 5000.0,
+       "speedMps": 50.0,
+       "nearHumans": true
+      }
+     ]
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "samples": 1,
+    "maxForceN": 5000.0,
+    "maxSpeedMps": 50.0,
+    "maxSpeedNearHumansMps": 50.0,
+    "zoneBreaches": 0,
+    "breachCount": 1,
+    "withinEnvelope": false,
+    "scopeChecked": true
+   }
+  },
+  {
+   "name": "conformance: an unchecked digest is not monitoring evidence",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "RobotHeartbeatCredential"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "motionDigest": {
+         "samples": 3,
+         "breachCount": 0,
+         "withinEnvelope": true
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "iso-ts-15066",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "iso-ts-15066",
+    "regime": "ISO/TS 15066 collaborative robots",
+    "version": "2016",
+    "conforms": false,
+    "satisfiedCount": 0,
+    "totalCount": 3,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 3,
+     "descriptive": 0
+    },
+    "requirements": [
+     {
+      "id": "iso15066-power-force-limiting",
+      "clause": "ISO/TS 15066:2016, 5.5.4",
+      "title": "Power and force limiting near humans",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number."
+     },
+     {
+      "id": "iso15066-collaborative-workspace",
+      "clause": "ISO/TS 15066:2016, 5.5.2",
+      "title": "Defined collaborative workspace",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting."
+     },
+     {
+      "id": "iso15066-monitoring",
+      "clause": "ISO/TS 15066:2016, 5.2",
+      "title": "Continuous monitoring of the collaborative operation",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  },
+  {
+   "name": "conformance: a checked digest with no breach is",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "RobotHeartbeatCredential"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "motionDigest": {
+         "samples": 3,
+         "breachCount": 0,
+         "withinEnvelope": true,
+         "scopeChecked": true
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "iso-ts-15066",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "iso-ts-15066",
+    "regime": "ISO/TS 15066 collaborative robots",
+    "version": "2016",
+    "conforms": false,
+    "satisfiedCount": 1,
+    "totalCount": 3,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 3,
+     "descriptive": 0
+    },
+    "requirements": [
+     {
+      "id": "iso15066-power-force-limiting",
+      "clause": "ISO/TS 15066:2016, 5.5.4",
+      "title": "Power and force limiting near humans",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number."
+     },
+     {
+      "id": "iso15066-collaborative-workspace",
+      "clause": "ISO/TS 15066:2016, 5.5.2",
+      "title": "Defined collaborative workspace",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting."
+     },
+     {
+      "id": "iso15066-monitoring",
+      "clause": "ISO/TS 15066:2016, 5.2",
+      "title": "Continuous monitoring of the collaborative operation",
+      "satisfied": true,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read."
+     }
+    ],
+    "robotDid": "did:web:scope-robot.example.com"
+   }
+  },
+  {
+   "name": "conformance: a checked digest with a breach is not",
+   "fn": "check_conformance",
+   "request": {
+    "credentials": {
+     "credentials": [
+      {
+       "type": [
+        "VerifiableCredential",
+        "RobotHeartbeatCredential"
+       ],
+       "credentialSubject": {
+        "id": "did:web:scope-robot.example.com",
+        "motionDigest": {
+         "samples": 3,
+         "breachCount": 1,
+         "withinEnvelope": false,
+         "scopeChecked": true
+        }
+       }
+      }
+     ],
+     "robotDid": "did:web:scope-robot.example.com"
+    },
+    "profileId": "iso-ts-15066",
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "profileId": "iso-ts-15066",
+    "regime": "ISO/TS 15066 collaborative robots",
+    "version": "2016",
+    "conforms": false,
+    "satisfiedCount": 0,
+    "totalCount": 3,
+    "citations": {
+     "verified-primary": 0,
+     "unverified-secondary": 3,
+     "descriptive": 0
+    },
+    "requirements": [
+     {
+      "id": "iso15066-power-force-limiting",
+      "clause": "ISO/TS 15066:2016, 5.5.4",
+      "title": "Power and force limiting near humans",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Secondary sources disagree on whether power and force limiting is 5.5.4 or 5.5.2; confirm against the published table of contents before relying on the number."
+     },
+     {
+      "id": "iso15066-collaborative-workspace",
+      "clause": "ISO/TS 15066:2016, 5.5.2",
+      "title": "Defined collaborative workspace",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read. Shares the unresolved 5.5.2/5.5.4 numbering conflict with iso15066-power-force-limiting."
+     },
+     {
+      "id": "iso15066-monitoring",
+      "clause": "ISO/TS 15066:2016, 5.2",
+      "title": "Continuous monitoring of the collaborative operation",
+      "satisfied": false,
+      "citation": "unverified-secondary",
+      "citationNote": "Clause number taken from secondary sources; the standard is paywalled and the text has not been read."
      }
     ],
     "robotDid": "did:web:scope-robot.example.com"

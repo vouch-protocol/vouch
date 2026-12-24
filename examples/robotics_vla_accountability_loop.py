@@ -48,7 +48,10 @@ PLANNED_ACTIONS = [
         "hand cup to operator",
         PhysicalAction(force_n=10.0, speed_mps=0.2, near_humans=True, zone="cell-3"),
     ),
-    ("sprint to the dock", PhysicalAction(speed_mps=2.5, near_humans=True, zone="cell-3")),
+    (
+        "sprint to the dock",
+        PhysicalAction(force_n=5.0, speed_mps=2.5, near_humans=True, zone="cell-3"),
+    ),
     ("fetch from loading bay", PhysicalAction(force_n=15.0, speed_mps=0.5, zone="loading-bay")),
 ]
 

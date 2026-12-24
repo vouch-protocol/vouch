@@ -866,7 +866,11 @@ old_grant = build_access_grant(
 def ask(label, robot, operation, grant, expect, request=None):
     """The robot signs a request for one operation. The door decides offline."""
     request = request or build_access_request(
-        Signer.from_keypair(robot), robot_did=robot.did, resource="door-3", operation=operation
+        Signer.from_keypair(robot),
+        robot_did=robot.did,
+        resource="door-3",
+        operation=operation,
+        zone="cell-3",
     )
     result = authorize_access(grant, request, keys, keys, seen_nonces=seen)
     assert result.ok == expect, result.reasons

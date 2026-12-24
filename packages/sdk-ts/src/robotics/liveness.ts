@@ -51,6 +51,8 @@ export interface MotionDigest {
   zoneBreaches: number;
   breachCount: number;
   withinEnvelope: boolean;
+  /** True when the samples were checked against a scope. */
+  scopeChecked: boolean;
 }
 
 export interface RecordMotionOptions {
@@ -67,8 +69,9 @@ export interface RecordMotionOptions {
  * The collector accumulates aggregates of what the robot physically did over a
  * heartbeat interval and, when given the robot's physical scope, counts how many
  * samples fell outside the declared envelope. When the scope is omitted, the
- * digest still reports observed maxima but cannot judge conformance, so it
- * reports withinEnvelope true with a zero breach count.
+ * digest still reports observed maxima but cannot judge conformance: it
+ * reports a zero breach count and scopeChecked false, and only a digest with
+ * scopeChecked true counts as monitoring evidence in a conformance check.
  */
 export class MotionCollector {
   private scope?: Record<string, unknown>;
@@ -142,6 +145,7 @@ export class MotionCollector {
       zoneBreaches: this._zoneBreaches,
       breachCount: this._breaches,
       withinEnvelope: this._breaches === 0,
+      scopeChecked: this.scope !== undefined,
     };
   }
 

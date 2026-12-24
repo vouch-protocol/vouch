@@ -154,7 +154,7 @@ def test_a_scope_that_limits_only_zones_or_times_still_checks():
 
 def test_a_scope_credential_with_no_limit_is_not_built():
     _, signer = _signer()
-    with pytest.raises(ValueError, match="sets no limit"):
+    with pytest.raises(RoboticsError, match="sets no limit"):
         build_physical_scope_credential(signer, subject_did="did:web:r", valid_seconds=60)
 
 
@@ -189,7 +189,7 @@ def test_attenuation_needs_two_readable_scopes():
 def test_a_lease_scope_must_be_readable():
     kp, signer = _signer()
     for bad in ({}, {"maxForceNN": 20}):
-        with pytest.raises(ValueError):
+        with pytest.raises(RoboticsError, match="scope_malformed"):
             build_delegation_lease(
                 signer, robot_did="did:web:r", lease_id="l1", scope=bad, valid_seconds=60
             )
@@ -254,7 +254,7 @@ def test_a_region_with_an_unknown_member_is_refused():
 def test_a_geoscoped_grant_scope_must_be_readable():
     kp, signer = _signer()
     sphere = {"type": "sphere", "centerM": [0, 0, 0], "radiusM": 50.0}
-    with pytest.raises(ValueError):
+    with pytest.raises(RoboticsError, match="scope_malformed"):
         geoscope.build_geoscoped_grant(
             signer,
             holder_did="did:web:r",

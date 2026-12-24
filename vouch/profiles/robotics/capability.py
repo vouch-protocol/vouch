@@ -25,6 +25,11 @@ strings. A shift window must have both "start" and "end" in strict 24-hour
 "HH:MM" form with start <= end. A dimension the scope sets but cannot be read is
 a violation, never "no limit". An empty zone or window list allows nothing.
 
+An action must give every value the scope limits: a force for a force cap, a
+speed for either speed cap, a zone for allowed zones and a time for shift
+windows. A value left out is refused as "field_missing", because an action
+with no speed is unchecked, never "slow enough".
+
 A scope must be a plain object with only the members above, and it must set
 at least one of them. A scope with a member the check does not know (a
 misspelt cap, or a whole signed credential handed in where the scope goes),
@@ -40,6 +45,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -80,7 +86,11 @@ def build_physical_scope_credential(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
 ) -> Dict[str, Any]:
-    """Build a signed PhysicalCapabilityScope credential."""
+    """Build a signed PhysicalCapabilityScope credential.
+
+    Raises RoboticsError, with the reasons, when the limits given do not make
+    a scope the check can read (for example, no limit at all).
+    """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params: Dict[str, Any] = {
@@ -95,6 +105,10 @@ def build_physical_scope_credential(
     }
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    scope = {key: params[key] for key in SCOPE_KEYS if params[key] is not None}
+    problems = scope_problems(scope)
+    if problems:
+        raise RoboticsError("; ".join(problems))
     return _core.call(
         "build_physical_scope_credential",
         {"signerSeed": _core.seed_of(signer), "params": params},
@@ -211,9 +225,25 @@ def verify_physical_scope_credential(
         },
         now,
     )
-    if not isinstance(res, dict) or res.get("ok") is not True:
+    # The empty action gives no value, so a credential that verifies answers
+    # with only field_missing reasons; any other answer means it did not.
+    if not _verified(res):
         return False, None
     return True, credential["credentialSubject"]["physicalScope"]
+
+
+def _verified(res: Any) -> bool:
+    """True when a signed check of the empty action got past verification."""
+    if not isinstance(res, dict):
+        return False
+    reasons = res.get("reasons")
+    if not isinstance(reasons, list):
+        return False
+    if res.get("ok") is True:
+        return True
+    return bool(reasons) and all(
+        isinstance(r, str) and r.startswith("field_missing:") for r in reasons
+    )
 
 
 def _action_problems(action: PhysicalAction) -> List[str]:
@@ -233,8 +263,11 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
     A scope that :func:`scope_problems` refuses (not a plain object, a member
     the check does not know, no limit at all, or a dimension that is set but
     malformed) allows nothing. So does an action value that is not a finite
-    number (NaN, infinity, a string) or not a strict "HH:MM". An empty zone
-    or shift-window list allows nothing.
+    number (NaN, infinity, a string) or not a strict "HH:MM". The action must
+    give every value the scope limits (``force_n`` for ``maxForceN``,
+    ``speed_mps`` for either speed cap, ``zone`` for ``allowedZones`` and
+    ``time_hm`` for ``shiftWindows``); a value left out is refused as
+    ``field_missing``. An empty zone or shift-window list allows nothing.
     """
     reasons: List[str] = scope_problems(scope)
     if reasons:

@@ -42,7 +42,8 @@ func (e *MotionError) Error() string { return e.Msg }
 // MotionCollector accumulates per-interval motion telemetry. When given the
 // robot's physical scope, each recorded sample is checked against it and
 // breaches are counted. When the scope is nil, the digest still reports observed
-// maxima but reports withinEnvelope true with a zero breach count.
+// maxima with a zero breach count and scopeChecked false; only a digest with
+// scopeChecked true counts as monitoring evidence in a conformance check.
 //
 // The zero value is not usable; build one with NewMotionCollector.
 type MotionCollector struct {
@@ -52,7 +53,7 @@ type MotionCollector struct {
 }
 
 // NewMotionCollector builds a MotionCollector. A nil scope disables conformance
-// counting; the digest then reports withinEnvelope true with no breaches.
+// counting; the digest then reports no breaches and scopeChecked false.
 func NewMotionCollector(scope map[string]any) *MotionCollector {
 	return &MotionCollector{scope: scope}
 }

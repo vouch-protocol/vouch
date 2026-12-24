@@ -915,7 +915,9 @@ def test_no_tool_takes_a_key_the_policy_does_not_pin(own):
         state = json.dumps(sign_authority_state(by, 7, subject_did=robot))
         return [
             notary.verify(json.dumps(by.sign(INTENT)), public_key=key),
-            notary.robot_check_action(scope, '{"forceN": 20}', key, issuer_did=did),
+            notary.robot_check_action(
+                scope, '{"forceN": 20, "speedMps": 0.5}', key, issuer_did=did
+            ),
             notary.robot_verify_credential(scope, key, issuer_did=did),
             notary.check_trust(json.dumps(voucher), validator_public_key=key),
             notary.verify_authority_state(state, key, issuer_did=did),
@@ -1061,7 +1063,9 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         text = json.dumps(scope)
         return [
             notary.robot_verify_credential(text, key, given, issuer_did=boss.did),
-            notary.robot_check_action(text, '{"forceN": 20}', key, issuer_did=boss.did),
+            notary.robot_check_action(
+                text, '{"forceN": 20, "speedMps": 0.5}', key, issuer_did=boss.did
+            ),
             notary.verify_authority_state(json.dumps(state), key, issuer_did=boss.did),
         ]
 
@@ -1108,6 +1112,54 @@ def test_a_scope_names_one_robot_by_its_did(own):
     assert ask(robot).startswith("ALLOW")
     for name in (robot + " ", [robot], {"id": robot}, None, 5, ""):
         assert ask(name).startswith("REJECTED"), name
+
+
+def test_a_scope_that_sets_no_limit_says_why(own):
+    """A signed scope that limits nothing is refused, and the answer says why."""
+    from vouch.crypto import data_integrity
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+
+    _, did, signer = own
+    robot = _did_key_identity()[1]
+    key = signer.get_public_key_multikey()
+
+    def signed(physical_scope):
+        scope = build_physical_scope_credential(
+            signer, subject_did=robot, max_force_n=50, max_speed_mps=1.0
+        )
+        del scope["proof"]
+        scope["credentialSubject"]["physicalScope"] = physical_scope
+        proof = data_integrity.build_proof(scope, signer._raw_priv, did + "#key-1")
+        return json.dumps({**scope, "proof": proof})
+
+    for physical_scope, reason in (
+        ({}, "the scope sets no limit"),
+        ({"maxForceNN": 20, "maxSpeedMps": 0.5}, 'unknown member "maxForceNN"'),
+    ):
+        said = notary.robot_check_action(signed(physical_scope), '{"forceN": 1}', key)
+        assert said.startswith("REJECTED"), said
+        assert reason in said, said
+
+
+def test_an_action_that_leaves_out_a_limited_value_is_denied(own):
+    """An action with no speed is unchecked against a speed cap, so it is denied."""
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+
+    _, did, signer = own
+    robot = _did_key_identity()[1]
+    key = signer.get_public_key_multikey()
+    scope = json.dumps(
+        build_physical_scope_credential(
+            signer, subject_did=robot, max_force_n=50, max_speed_mps=1.0
+        )
+    )
+    assert notary.robot_check_action(scope, '{"forceN": 20, "speedMps": 0.5}', key).startswith(
+        "ALLOW"
+    )
+    for action in ("{}", '{"forceN": 20}'):
+        said = notary.robot_check_action(scope, action, key)
+        assert not said.startswith("ALLOW"), said
+        assert "field_missing: speed_mps" in said, said
 
 
 def test_a_deactivated_issuer_is_a_plain_no(own, monkeypatch):

@@ -134,6 +134,15 @@ describe('robot liveness', () => {
     expect(digest.withinEnvelope).toBe(false);
     expect(digest.breachCount).toBe(1);
     expect(digest.zoneBreaches).toBe(1);
+    expect(digest.scopeChecked).toBe(true);
+  });
+
+  it('says when it had no scope to check against', () => {
+    const collector = new MotionCollector();
+    collector.record({ forceN: 5000, speedMps: 50, nearHumans: true });
+    const digest = collector.digest();
+    expect(digest.breachCount).toBe(0);
+    expect(digest.scopeChecked).toBe(false);
   });
 
   it('is live only when fresh AND in-envelope', async () => {

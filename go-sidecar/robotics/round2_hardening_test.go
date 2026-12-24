@@ -341,6 +341,43 @@ func TestR2CollectiveActionNamedCoordinator(t *testing.T) {
 	}
 }
 
+// A geoscoped sub-grant checked against its parent keeps the parent's
+// physical limits: a wider or dropped physicalScope, or a wider region, is
+// refused.
+func TestGeoscopedSubGrantKeepsTheParentLimits(t *testing.T) {
+	m := didKeySigner(t, 0x64)
+	keys := KeyFor(m.DID(), m.PublicKeyEd25519())
+	outer := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 50.0}
+	inner := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 10.0}
+	far := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 500.0}
+	grant := func(id string, region, scope map[string]any) map[string]any {
+		g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: id, Region: region, PhysicalScope: scope, ValidSeconds: 3600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	parent := VerifyGeoscopedGrant(grant("p", outer, map[string]any{"maxForceN": 10.0}), keys, nil, time.Time{})
+	if parent == nil {
+		t.Fatal("the parent grant did not verify")
+	}
+	if VerifyGeoscopedSubGrant(grant("a", inner, map[string]any{"maxForceN": 5.0}), keys, parent, time.Time{}) == nil {
+		t.Fatal("a narrower sub-grant was refused")
+	}
+	for name, child := range map[string]map[string]any{
+		"wider force":   grant("b", inner, map[string]any{"maxForceN": 1000.0}),
+		"dropped scope": grant("c", inner, nil),
+		"wider region":  grant("d", far, map[string]any{"maxForceN": 5.0}),
+	} {
+		if VerifyGeoscopedSubGrant(child, keys, parent, time.Time{}) != nil {
+			t.Fatalf("a sub-grant with a %s verified", name)
+		}
+	}
+	if VerifyGeoscopedSubGrant(grant("e", inner, map[string]any{"maxForceN": 5.0}), keys, nil, time.Time{}) != nil {
+		t.Fatal("a sub-grant verified with no parent")
+	}
+}
+
 // Geoscoped grants end in time: validSeconds is required, and a grant with no
 // validUntil is refused.
 func TestGeoscopedGrantNeedsExpiry(t *testing.T) {

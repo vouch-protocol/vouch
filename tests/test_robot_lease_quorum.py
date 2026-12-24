@@ -134,9 +134,16 @@ class TestDelegationLease:
         )
         subject = lease["credentialSubject"]
         k = {"public_key": {kp.did: kp.public_key_jwk}}
-        assert lease_permits(subject, PhysicalAction(force_n=10.0, zone="cell-3"), lease, **k)
-        assert not lease_permits(subject, PhysicalAction(force_n=200.0, zone="cell-3"), lease, **k)
-        assert not lease_permits(subject, PhysicalAction(zone="cell-9"), lease, **k)
+
+        def act(force_n=10.0, zone="cell-3"):
+            return PhysicalAction(force_n=force_n, speed_mps=0.1, zone=zone)
+
+        assert lease_permits(subject, act(), lease, **k)
+        assert not lease_permits(subject, act(force_n=200.0), lease, **k)
+        assert not lease_permits(subject, act(zone="cell-9"), lease, **k)
+        # A value the lease limits that the action leaves out is not allowed.
+        assert not lease_permits(subject, PhysicalAction(force_n=10.0, zone="cell-3"), lease, **k)
+        assert not lease_permits(subject, PhysicalAction(speed_mps=0.1, zone="cell-3"), lease, **k)
 
     def test_build_rejects_bad_inputs(self, authority):
         _, s = authority

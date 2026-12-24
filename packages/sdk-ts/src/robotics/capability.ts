@@ -162,7 +162,14 @@ export function verifyPhysicalScopeCredential(
   } catch {
     return { ok: false };
   }
-  if (!r.ok) return { ok: false };
+  // The empty action gives no value, so a credential that verifies answers
+  // with only field_missing reasons; any other answer means it did not.
+  const verified =
+    r.ok ||
+    (Array.isArray(r.reasons) &&
+      r.reasons.length > 0 &&
+      r.reasons.every((x) => typeof x === 'string' && x.startsWith('field_missing:')));
+  if (!verified) return { ok: false };
   const subject = credential.credentialSubject as Record<string, unknown>;
   return { ok: true, scope: subject.physicalScope as Record<string, unknown> };
 }
@@ -172,9 +179,13 @@ export function verifyPhysicalScopeCredential(
  * plus a reason for each violation. A scope the check cannot read in full (not
  * a plain object, a member it does not know, no limit at all, or a dimension
  * that is set but malformed) allows nothing, and so does an action value that
- * is not a finite non-negative number or not a strict HH:MM. An empty zone or
- * shift-window list allows nothing. Near humans, the speed cap is the lower of
- * maxSpeedMps and maxSpeedNearHumansMps. The rules run in the core.
+ * is not a finite non-negative number or not a strict HH:MM. The action must
+ * give every value the scope limits (forceN for maxForceN, speedMps for either
+ * speed cap, zone for allowedZones, timeHm for shiftWindows); a value left out
+ * is refused as field_missing. Leaving out nearHumans counts as a person near,
+ * so the lower near-human speed cap applies. An empty zone or shift-window
+ * list allows nothing. Near humans, the speed cap is the lower of maxSpeedMps
+ * and maxSpeedNearHumansMps. The rules run in the core.
  */
 export function checkPhysicalAction(
   scope: Record<string, unknown>,

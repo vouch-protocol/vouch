@@ -44,7 +44,7 @@ export const VLA_CONFIG = { planner: 'er-2', temperature: 0.0, max_plan_steps: 8
 export const PLANNED_ACTIONS: Array<[string, PhysicalAction]> = [
   ['pick up the cup', { forceN: 20.0, speedMps: 0.3, nearHumans: true, zone: 'cell-3' }],
   ['hand cup to operator', { forceN: 10.0, speedMps: 0.2, nearHumans: true, zone: 'cell-3' }],
-  ['sprint to the dock', { speedMps: 2.5, nearHumans: true, zone: 'cell-3' }],
+  ['sprint to the dock', { forceN: 5.0, speedMps: 2.5, nearHumans: true, zone: 'cell-3' }],
   ['fetch from loading bay', { forceN: 15.0, speedMps: 0.5, zone: 'loading-bay' }],
 ];
 

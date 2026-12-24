@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.capability import scope_problems
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -101,8 +102,12 @@ def build_geoscoped_grant(
         raise RoboticsError("valid_seconds must be a positive whole number of seconds")
     # Validate the region shape up front (raises on malformed input).
     region_contains(region, [0.0, 0.0, 0.0])
-    if physical_scope is not None and not isinstance(physical_scope, dict):
-        raise RoboticsError("physical_scope must be a physicalScope object")
+    if physical_scope is not None:
+        if not isinstance(physical_scope, dict):
+            raise RoboticsError("physical_scope must be a physicalScope object")
+        problems = scope_problems(physical_scope)
+        if problems:
+            raise RoboticsError("; ".join(problems))
     return _core.call(
         "build_geoscoped_grant",
         {
@@ -134,7 +139,9 @@ def verify_geoscoped_grant(
     key of a did:key issuer), its validity window at ``now`` (a grant with no
     ``validUntil`` is refused), and
     (when `parent_region` is supplied) that this grant's region attenuates the
-    parent. Does NOT evaluate holder position; call `geoscope_permits` at each
+    parent. `parent_region` checks the region only: to check a sub-grant
+    against everything its parent limits, use :func:`verify_geoscoped_sub_grant`.
+    Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
     """
     subject = _core.check(
@@ -144,6 +151,40 @@ def verify_geoscoped_grant(
                 "credential": credential,
                 "publicKeys": _core.key_map(public_key, _core.issuers_of([credential])),
                 "parentRegion": parent_region,
+            }
+        },
+        now,
+    )
+    if not isinstance(subject, dict):
+        return False, None
+    return True, subject
+
+
+def verify_geoscoped_sub_grant(
+    credential: Dict[str, Any],
+    public_key: Any,
+    parent: Dict[str, Any],
+    *,
+    now: Optional[datetime] = None,
+) -> "Tuple[bool, Optional[Dict[str, Any]]]":
+    """
+    Verify a geoscoped sub-grant against its parent grant's verified
+    credentialSubject (`parent`). Everything :func:`verify_geoscoped_grant`
+    checks, plus: the region must sit inside the parent's region, and when the
+    parent carries a physicalScope the sub-grant must carry one that is no
+    broader (see :func:`vouch.profiles.robotics.capability.attenuates`). A
+    sub-grant that drops or widens the parent's physical limits is refused.
+    Returns (ok, credentialSubject). No network call.
+    """
+    if not isinstance(parent, dict):
+        return False, None
+    subject = _core.check(
+        "verify_geoscoped_grant",
+        {
+            "params": {
+                "credential": credential,
+                "publicKeys": _core.key_map(public_key, _core.issuers_of([credential])),
+                "parent": parent,
             }
         },
         now,
@@ -180,5 +221,6 @@ __all__ = [
     "region_attenuates",
     "build_geoscoped_grant",
     "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
     "geoscope_permits",
 ]

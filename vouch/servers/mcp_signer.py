@@ -3153,7 +3153,11 @@ def robot_check_action(
     The action must be a JSON object with only the keys forceN, speedMps,
     nearHumans, zone and timeHm. Numbers must be finite (NaN and Infinity are
     refused), nearHumans must be true or false, and timeHm must be "HH:MM".
-    Anything else is refused rather than ignored.
+    Anything else is refused rather than ignored. The action must give every
+    value the scope limits (forceN for a force cap, speedMps for a speed cap,
+    zone for allowed zones, timeHm for shift windows); a value left out is
+    denied as field_missing. Leaving out nearHumans counts as a person near,
+    so the lower near-human speed cap applies.
 
     Args:
         scope_json: The signed PhysicalCapabilityScope credential as JSON.
@@ -3178,7 +3182,10 @@ def robot_check_action(
     """
     from vouch.profiles.robotics import PhysicalAction, check_physical_action
     from vouch.profiles.robotics._verify import issuer_id
-    from vouch.profiles.robotics.capability import verify_physical_scope_credential
+    from vouch.profiles.robotics.capability import (
+        scope_problems,
+        verify_physical_scope_credential,
+    )
 
     def _no_constants(name: str):
         raise ValueError(f"{name} is not allowed")
@@ -3195,10 +3202,14 @@ def robot_check_action(
     keys: Any = {issuer_did: issuer_public_key} if issuer_did else issuer_public_key
     ok, scope = verify_physical_scope_credential(signed, keys, subject_did=robot_did)
     if not ok or scope is None:
-        return (
+        text = (
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
-            "robot, or a malformed or unknown scope field)."
+            "robot, a malformed or unknown scope field, or a scope that sets no limit)."
         )
+        problems = scope_problems(_statement(credential).get("physicalScope"))
+        if problems:
+            text += " The scope: " + "; ".join(problems) + "."
+        return text
     robot = _statement(credential).get("id")
     if not _is_did(robot):
         return "REJECTED: the scope does not name one robot by its DID."
@@ -3215,7 +3226,8 @@ def robot_check_action(
     unknown = set(raw) - {"forceN", "speedMps", "nearHumans", "zone", "timeHm"}
     if unknown:
         return f"REJECTED: unknown action field(s): {', '.join(sorted(unknown))}"
-    near = raw.get("nearHumans", False)
+    # Not saying whether a person is near counts as one being near.
+    near = raw.get("nearHumans", True)
     if type(near) is not bool:
         return "REJECTED: nearHumans must be true or false"
 

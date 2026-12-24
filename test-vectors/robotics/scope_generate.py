@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from binding_generate import Party, resign  # noqa: E402
 
 from vouch import _corecall  # noqa: E402
-from vouch.profiles.robotics import capability, lease  # noqa: E402
+from vouch.profiles.robotics import access, capability, geoscope, lease  # noqa: E402
 from vouch.profiles.robotics.capability import PhysicalAction  # noqa: E402
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -73,6 +73,12 @@ def main():
 
     def allowed(answer):
         return answer.get("ok") is True and answer.get("reasons") == []
+
+    def refused_with(*reasons):
+        def want(answer):
+            return answer.get("ok") is False and answer.get("reasons") == list(reasons)
+
+        return want
 
     # A signed scope credential, to hand in where a plain scope goes.
     cred = resign(
@@ -128,6 +134,84 @@ def main():
             {"shiftWindows": [{"start": "06:00", "end": "18:00", "days": ["mon"]}]},
             {"timeHm": "09:00"},
             refused,
+        ),
+    ]
+    full = {
+        **SCOPE,
+        "allowedZones": ["cell-1"],
+        "shiftWindows": [{"start": "06:00", "end": "18:00"}],
+    }
+    plain += [
+        (
+            "an action that gives no value is refused for each one the scope limits",
+            full,
+            {},
+            refused_with(
+                "field_missing: force_n",
+                "field_missing: speed_mps",
+                "field_missing: zone",
+                "field_missing: time_hm",
+            ),
+        ),
+        (
+            "an action that gives every value is checked in full",
+            full,
+            {**GENTLE, "zone": "cell-1", "timeHm": "09:00"},
+            allowed,
+        ),
+        (
+            "an empty zone list refuses an action that names no zone",
+            {"allowedZones": []},
+            FAST,
+            refused_with("field_missing: zone"),
+        ),
+        (
+            "an empty shift-window list refuses an action that gives no time",
+            {"shiftWindows": []},
+            FAST,
+            refused_with("field_missing: time_hm"),
+        ),
+        (
+            "a zone scope refuses an action that names no zone",
+            {"allowedZones": ["dock"]},
+            GENTLE,
+            refused_with("field_missing: zone"),
+        ),
+        (
+            "a time window from midnight to midnight refuses an action with no time",
+            {"shiftWindows": [{"start": "00:00", "end": "00:00"}]},
+            GENTLE,
+            refused_with("field_missing: time_hm"),
+        ),
+        (
+            "a force cap refuses an action with no force",
+            {"maxForceN": 20},
+            {"speedMps": 0.1, "nearHumans": False},
+            refused_with("field_missing: force_n"),
+        ),
+        (
+            "a speed cap refuses an action with no speed",
+            {"maxSpeedMps": 0.5},
+            {"forceN": 1.0, "nearHumans": False},
+            refused_with("field_missing: speed_mps"),
+        ),
+        (
+            "a near-human cap refuses an action with no speed",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"nearHumans": True},
+            refused_with("field_missing: speed_mps"),
+        ),
+        (
+            "an action that does not say whether a person is near gets the near-human cap",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"speedMps": 3.0},
+            refused_with("near_humans speed_exceeded: 3 m/s > 0.1 m/s"),
+        ),
+        (
+            "an action that says no person is near gets the plain cap",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"speedMps": 3.0, "nearHumans": False},
+            allowed,
         ),
     ]
     for name, scope, action, want in plain:
@@ -278,6 +362,23 @@ def main():
         ("a misspelt scope holds nothing", {"maxForceNN": 20}, False),
         ("a scope that limits only zones holds nothing", {"allowedZones": ["cell-1"]}, False),
         ("a signed credential holds nothing", cred, False),
+        ("a scope with only a speed cap holds nothing", {"maxSpeedMps": 0.2}, False),
+        (
+            "a scope with only a near-human speed cap holds nothing",
+            {"maxSpeedNearHumansMps": 0.2},
+            False,
+        ),
+        ("a scope with only a force cap holds nothing", {"maxForceN": 10.0}, False),
+        (
+            "a force cap with a near-human speed cap holds a gentle handover",
+            {"maxForceN": 10.0, "maxSpeedNearHumansMps": 0.2},
+            True,
+        ),
+        (
+            "a force cap with a plain speed cap holds a gentle handover",
+            {"maxForceN": 10.0, "maxSpeedMps": 0.2},
+            True,
+        ),
     ):
         add(
             f"handover: {name}",
@@ -344,6 +445,69 @@ def main():
             {"params": {"subject": subject, "position": [1.0, 1.0, 0.0]}},
             lambda a, w=want: a is w,
         )
+
+    # A sub-grant checked against its parent grant keeps the parent's limits.
+    def geo_grant(grant_id, region, physical_scope):
+        return geoscope.build_geoscoped_grant(
+            authority.signer,
+            holder_did=robot.did,
+            grant_id=grant_id,
+            region=region,
+            physical_scope=physical_scope,
+            valid_seconds=3600,
+            valid_from=T0,
+        )
+
+    inner = {"type": "sphere", "centerM": [0.0, 0.0, 0.0], "radiusM": 10.0}
+    parent_grant = geo_grant("g-parent", sphere, {"maxForceN": 10.0})
+    parent_subject = parent_grant["credentialSubject"]
+    for name, child, want in (
+        (
+            "a sub-grant that keeps a lower force cap verifies",
+            geo_grant("g-narrow", inner, {"maxForceN": 5.0}),
+            lambda a: isinstance(a, dict),
+        ),
+        (
+            "a sub-grant with a higher force cap is refused",
+            geo_grant("g-wide", inner, {"maxForceN": 1000.0}),
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant that drops the parent's scope is refused",
+            geo_grant("g-dropped", inner, None),
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant with a wider region is refused",
+            geo_grant("g-far", {**sphere, "radiusM": 500.0}, {"maxForceN": 5.0}),
+            lambda a: a is None,
+        ),
+    ):
+        add(
+            f"geoscope sub-grant: {name}",
+            "verify_geoscoped_grant",
+            {
+                "params": {
+                    "credential": child,
+                    "publicKeys": {authority.did: authority.x},
+                    "parent": parent_subject,
+                }
+            },
+            want,
+        )
+    add(
+        "geoscope sub-grant: a parent and a parent region together are refused",
+        "verify_geoscoped_grant",
+        {
+            "params": {
+                "credential": geo_grant("g-both", inner, {"maxForceN": 5.0}),
+                "publicKeys": {authority.did: authority.x},
+                "parent": parent_subject,
+                "parentRegion": sphere,
+            }
+        },
+        "error",
+    )
     add(
         "build: a geoscoped grant with a misspelt scope is refused",
         "build_geoscoped_grant",
@@ -408,6 +572,37 @@ def main():
             want,
         )
     add(
+        "schedule: a limit on the step outside its scope is refused",
+        "schedule_problem",
+        {
+            "params": {
+                "steps": [
+                    {
+                        "maxStalenessEpochs": 0,
+                        "physicalScope": {"allowedZones": ["a"]},
+                        "maxForceN": 5,
+                    }
+                ]
+            }
+        },
+        lambda a: a is not None,
+    )
+    add(
+        "autonomy: a step that limits force refuses an action with no force",
+        "autonomy_permits",
+        {
+            "params": {
+                "subject": {
+                    "steps": [{"maxStalenessEpochs": 5, "physicalScope": {"maxForceN": 5.0}}]
+                },
+                "stalenessEpochs": 1,
+                "action": {"speedMps": 0.1, "nearHumans": False},
+                "holdLast": False,
+            }
+        },
+        lambda a: a is False,
+    )
+    add(
         "autonomy: a misspelt step permits nothing",
         "autonomy_permits",
         {
@@ -466,6 +661,160 @@ def main():
                 "profileId": "ul-3300",
             },
             lambda a, w=want: ul_limits_met(a) is w,
+        )
+
+    # --- operating domain ---------------------------------------------------
+    for name, observed, want in (
+        (
+            "an empty observed zone list is not observed",
+            {"zones": []},
+            lambda a: a == {"ok": False, "reasons": ["not_observed: zones"]},
+        ),
+        ("a zone inside the domain is in domain", {"zones": ["a"]}, allowed),
+    ):
+        add(
+            f"domain: {name}",
+            "check_in_domain",
+            {"params": {"domain": {"allowedZones": ["a"]}, "observed": observed}},
+            want,
+        )
+
+    # --- access grant zone --------------------------------------------------
+    operator = Party(0x73, "did:web:scope-operator.example.com")
+    door_grant = access.build_access_grant(
+        operator.signer,
+        robot_did=robot.did,
+        resource="door-7",
+        operations=["open"],
+        zone="lab-1",
+        valid_seconds=3600,
+        granted_at=T0,
+    )
+    asked = datetime(2026, 1, 1, 0, 1, 30, tzinfo=timezone.utc)
+    for name, zone, want in (
+        ("a request from the grant's zone is allowed", "lab-1", allowed),
+        (
+            "a request from another zone is refused",
+            "lab-2",
+            refused_with("request is from a zone the grant does not allow"),
+        ),
+        (
+            "a request that names no zone is refused",
+            None,
+            refused_with("request does not name the zone the grant is limited to"),
+        ),
+    ):
+        request = access.build_access_request(
+            robot.signer,
+            robot_did=robot.did,
+            resource="door-7",
+            operation="open",
+            requested_at=asked,
+            nonce=f"door-{zone}",
+            zone=zone,
+        )
+        add(
+            f"access zone: {name}",
+            "authorize_access",
+            {
+                "operatorPublicKey": std(operator.raw),
+                "robotPublicKey": std(robot.raw),
+                "params": {
+                    "grant": door_grant,
+                    "request": request,
+                    "operatorDid": operator.did,
+                    "robotDid": robot.did,
+                    "seenNonces": [],
+                },
+            },
+            lambda a, w=want: w({"ok": a["ok"], "reasons": a["reasons"]}),
+        )
+
+    def grant_subject(**members):
+        return {"credentialSubject": {"resource": "door-7", "operations": ["open"], **members}}
+
+    for name, parent, child, want in (
+        ("a child keeping the zone attenuates", {"zone": "lab-1"}, {"zone": "lab-1"}, True),
+        ("a child dropping the zone does not", {"zone": "lab-1"}, {}, False),
+        ("a parent zone given as a list does not", {"zone": ["lab-1"]}, {"zone": "x"}, False),
+        ("a parent zone given as a number does not", {"zone": 7}, {"zone": "x"}, False),
+        ("a child zone given as a list does not", {}, {"zone": ["lab-1"]}, False),
+        ("an empty parent zone does not", {"zone": ""}, {"zone": "x"}, False),
+    ):
+        add(
+            f"access attenuates: {name}",
+            "attenuates_grant",
+            {"params": {"parent": grant_subject(**parent), "child": grant_subject(**child)}},
+            lambda a, w=want: a == {"ok": w},
+        )
+
+    # --- re-issue keeps every field -----------------------------------------
+    def reissue(**subject):
+        return {
+            "type": ["VerifiableCredential", "EphemerisScopedGrantCredential"],
+            "issuer": authority.did,
+            "credentialSubject": {"id": robot.did, "grantId": "g-1", **subject},
+        }
+
+    original = reissue(region=sphere, physicalScope={"maxForceN": 10.0})
+    for name, reissued, want in (
+        (
+            "a narrower scope is a narrowing",
+            reissue(region=sphere, physicalScope={"maxForceN": 5.0}),
+            True,
+        ),
+        ("dropping the scope is not", reissue(region=sphere), False),
+        ("dropping the region is not", reissue(physicalScope={"maxForceN": 5.0}), False),
+    ):
+        add(
+            f"reissue: {name}",
+            "preserves_or_narrows",
+            {"params": {"original": original, "reissued": reissued}},
+            lambda a, w=want: a is w,
+        )
+
+    # --- motion digest and the monitoring requirement ----------------------
+    samples = [{"forceN": 5000.0, "speedMps": 50.0, "nearHumans": True}]
+    add(
+        "motion: a digest with no scope says it was not checked",
+        "motion_digest",
+        {"params": {"scope": None, "samples": samples}},
+        lambda a: a["scopeChecked"] is False and a["breachCount"] == 0,
+    )
+    add(
+        "motion: a digest with a scope says it was checked",
+        "motion_digest",
+        {"params": {"scope": SCOPE, "samples": samples}},
+        lambda a: a["scopeChecked"] is True and a["withinEnvelope"] is False,
+    )
+
+    def heartbeat(digest):
+        return {
+            "type": ["VerifiableCredential", "RobotHeartbeatCredential"],
+            "credentialSubject": {"id": robot.did, "motionDigest": digest},
+        }
+
+    def monitoring_met(report):
+        return {r["id"]: r["satisfied"] for r in report["requirements"]}["iso15066-monitoring"]
+
+    clean = {"samples": 3, "breachCount": 0, "withinEnvelope": True}
+    for name, digest, want in (
+        ("an unchecked digest is not monitoring evidence", clean, False),
+        ("a checked digest with no breach is", {**clean, "scopeChecked": True}, True),
+        (
+            "a checked digest with a breach is not",
+            {**clean, "breachCount": 1, "withinEnvelope": False, "scopeChecked": True},
+            False,
+        ),
+    ):
+        add(
+            f"conformance: {name}",
+            "check_conformance",
+            {
+                "credentials": {"credentials": [heartbeat(digest)], "robotDid": robot.did},
+                "profileId": "iso-ts-15066",
+            },
+            lambda a, w=want: monitoring_met(a) is w,
         )
 
     # The Python API agrees with the facade on the four cases that matter most.

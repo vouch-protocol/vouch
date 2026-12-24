@@ -898,8 +898,13 @@ pub fn verify_physical_scope_credential(
 /// refuses (not a plain object, a member it does not know, no limit at all,
 /// or a dimension that is set but malformed) allows nothing, and so does an
 /// action value that is not a finite non-negative number or not a strict
-/// `HH:MM`. An empty zone or shift-window list allows nothing. Near humans,
-/// the speed cap is the lower of `maxSpeedMps` and `maxSpeedNearHumansMps`.
+/// `HH:MM`. The action must give every value the scope limits: `force_n` for
+/// `maxForceN`, `speed_mps` for either speed cap, `zone` for `allowedZones`
+/// and `time_hm` for `shiftWindows`. A value left out is refused as
+/// `field_missing`, because an action with no speed is unchecked, never
+/// "slow enough". An empty zone or shift-window list allows nothing. Near
+/// humans, the speed cap is the lower of `maxSpeedMps` and
+/// `maxSpeedNearHumansMps`.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
     crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
@@ -920,6 +925,31 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
     }
     if !reasons.is_empty() {
         return CheckResult { ok: false, reasons };
+    }
+    // A value the scope limits but the action leaves out is unchecked, so it
+    // is refused (the same rule as the ROS 2 gate's missing fields).
+    let speed_capped = o.contains_key("maxSpeedMps") || o.contains_key("maxSpeedNearHumansMps");
+    for (set, given, name) in [
+        (
+            o.contains_key("maxForceN"),
+            action.force_n.is_some(),
+            "force_n",
+        ),
+        (speed_capped, action.speed_mps.is_some(), "speed_mps"),
+        (
+            o.contains_key("allowedZones"),
+            action.zone.is_some(),
+            "zone",
+        ),
+        (
+            o.contains_key("shiftWindows"),
+            action.time_hm.is_some(),
+            "time_hm",
+        ),
+    ] {
+        if set && !given {
+            reasons.push(format!("field_missing: {name}"));
+        }
     }
     let cap = |k: &str| o.get(k).and_then(|v| v.as_f64());
 
@@ -2501,8 +2531,9 @@ pub struct MotionSample {
 /// physical analogue of the agent behavioral digest.
 ///
 /// With `scope` set to `None` the digest still reports observed maxima but cannot
-/// judge conformance, so it reports `withinEnvelope` true with a zero breach
-/// count, mirroring the Python `MotionCollector`.
+/// judge conformance: it reports a zero breach count and `scopeChecked` false,
+/// mirroring the Python `MotionCollector`. Only a digest with `scopeChecked`
+/// true counts as monitoring evidence in a conformance check.
 #[derive(Debug, Clone, Default)]
 pub struct MotionCollector {
     scope: Option<Value>,
@@ -2588,6 +2619,7 @@ impl MotionCollector {
             "zoneBreaches": self.zone_breaches,
             "breachCount": self.breaches,
             "withinEnvelope": self.breaches == 0,
+            "scopeChecked": self.scope.is_some(),
         })
     }
 
@@ -2654,6 +2686,11 @@ pub fn validate_motion_digest(digest: &Value) -> Result<()> {
             ))
         }
     };
+    if obj.get("scopeChecked").is_some_and(|v| !v.is_boolean()) {
+        return Err(CoreError::Json(
+            "motionDigest.scopeChecked must be a boolean".into(),
+        ));
+    }
     let n = |k: &str| obj.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
     if within != (n("breachCount") == 0) {
         return Err(CoreError::Json(
@@ -3738,7 +3775,7 @@ pub fn verify_delegation_lease(
         return Ok(None);
     }
     let scope = match v.subject.get("physicalScope") {
-        Some(sc) if sc.is_object() && scope_problems(sc).is_empty() => sc,
+        Some(sc) if scope_problems(sc).is_empty() => sc,
         _ => return Ok(None),
     };
     if parent_scope.is_some_and(|p| !attenuates(p, scope)) {
@@ -4877,7 +4914,7 @@ const ISO_TS_15066_REQUIREMENTS: &[ProfileRequirement] = &[
         title: "Continuous monitoring of the collaborative operation",
         credential: "RobotHeartbeatCredential",
         fields: &["motionDigest"],
-        expect_true: &["motionDigest.withinEnvelope"],
+        expect_true: &["motionDigest.withinEnvelope", "motionDigest.scopeChecked"],
         citation: CITATION_UNVERIFIED_SECONDARY,
         citation_note: Some(iso_paywall_note!()),
     },
@@ -6686,6 +6723,9 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
             "operations must be a non-empty list".into(),
         ));
     }
+    if params.zone.as_deref() == Some("") {
+        return Err(CoreError::Json("zone must not be empty".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
@@ -6719,8 +6759,9 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
 /// (`operator_keys` is a `{did: key}` source, or the bare key of a did:key
 /// operator), validFrom and validUntil present strict protocol times with
 /// `now_iso` inside, a non-empty string `resource`, a non-empty list of string
-/// `operations`, and (when given) the operator in `trusted_operators`. Returns
-/// the credentialSubject on success, `None` if invalid.
+/// `operations`, a `zone` that (when present) is a non-empty string, and (when
+/// given) the operator in `trusted_operators`. Returns the credentialSubject on
+/// success, `None` if invalid.
 pub fn verify_access_grant(
     credential: &Value,
     operator_keys: Keys<'_>,
@@ -6750,6 +6791,9 @@ pub fn verify_access_grant(
         Some(Value::Array(ops)) if !ops.is_empty() && ops.iter().all(|o| o.is_string()) => {}
         _ => return Ok(None),
     }
+    if v.subject.get("zone").is_some() && non_empty_str(&v.subject, "zone").is_none() {
+        return Ok(None);
+    }
     Ok(Some(v.subject))
 }
 
@@ -6763,10 +6807,13 @@ pub struct BuildAccessRequest {
     pub requested_at: String,
     /// A one-time value the resource remembers to refuse a replay.
     pub nonce: String,
+    /// The zone the robot is in. A grant limited to a zone authorizes only a
+    /// request that names that same zone.
+    pub zone: Option<String>,
 }
 
 /// Build a signed access request: the robot requests to perform `operation` on
-/// `resource`. Signed by the robot.
+/// `resource` (from `zone`, when given). Signed by the robot.
 pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> Result<Value> {
     if params.robot_did.is_empty() || params.resource.is_empty() || params.operation.is_empty() {
         return Err(CoreError::Json(
@@ -6776,12 +6823,18 @@ pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> R
     if params.nonce.is_empty() {
         return Err(CoreError::Json("nonce is required".into()));
     }
+    if params.zone.as_deref() == Some("") {
+        return Err(CoreError::Json("zone must not be empty".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
     subject.insert("resource".into(), json!(params.resource));
     subject.insert("operation".into(), json!(params.operation));
     subject.insert("nonce".into(), json!(params.nonce));
+    if let Some(zone) = &params.zone {
+        subject.insert("zone".into(), json!(zone));
+    }
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -6812,8 +6865,10 @@ pub struct AuthorizeResult {
 /// under the operator's key and be in window, the request must verify bound to
 /// the robot as issuer (and name it as subject) with validFrom no later than
 /// `now_iso` (keys are `{did: key}` sources, or bare keys of did:key parties), the grant and request must
-/// name the same robot and resource, and the requested operation must be permitted
-/// by the grant. Returns an [`AuthorizeResult`] with the reasons for any refusal.
+/// name the same robot and resource, the requested operation must be permitted
+/// by the grant, and a grant limited to a zone needs a request from that same
+/// zone (a request that names no zone is refused). Returns an
+/// [`AuthorizeResult`] with the reasons for any refusal.
 /// How old an access request may be by default (seconds).
 pub const DEFAULT_MAX_REQUEST_AGE_SECONDS: i64 = 60;
 
@@ -6923,6 +6978,14 @@ pub fn authorize_access(
     if !permitted {
         reasons.push("operation not permitted by the grant".into());
     }
+    // verify_access_grant made sure a present zone is a non-empty string.
+    if let Some(zone) = grant_subject.get("zone").and_then(|v| v.as_str()) {
+        match req_subject.get("zone").and_then(|v| v.as_str()) {
+            Some(z) if z == zone => {}
+            Some(_) => reasons.push("request is from a zone the grant does not allow".into()),
+            None => reasons.push("request does not name the zone the grant is limited to".into()),
+        }
+    }
     if reasons.is_empty() {
         if let Some(n) = nonce {
             replay.seen_nonces.insert(n);
@@ -6937,6 +7000,7 @@ pub fn authorize_access(
 
 /// Return true if `child` is a valid attenuation of `parent`: the same resource, a
 /// subset of the operations, and the same zone (or the parent had no zone). A
+/// zone that is present but not a non-empty string is never an attenuation. A
 /// sub-grant may only narrow, never widen, the access it inherits.
 pub fn attenuates_grant(parent: &Value, child: &Value) -> bool {
     crate::nesting::deep_guard!(false; parent, child);
@@ -6960,12 +7024,20 @@ pub fn attenuates_grant(parent: &Value, child: &Value) -> bool {
     if !c_ops.is_subset(&p_ops) {
         return false;
     }
-    let p_zone = p.and_then(|s| s.get("zone")).and_then(|v| v.as_str());
-    let c_zone = c.and_then(|s| s.get("zone")).and_then(|v| v.as_str());
-    if p_zone.is_some() && c_zone != p_zone {
-        return false;
+    // A zone that is present must be a non-empty string; any other value
+    // would read as "no zone" and let the child widen to everywhere.
+    fn zone_of(s: Option<&Value>) -> core::result::Result<Option<&str>, ()> {
+        match s.and_then(|s| s.get("zone")) {
+            None => Ok(None),
+            Some(Value::String(z)) if !z.is_empty() => Ok(Some(z.as_str())),
+            Some(_) => Err(()),
+        }
     }
-    true
+    match (zone_of(p), zone_of(c)) {
+        (Ok(None), Ok(_)) => true,
+        (Ok(Some(pz)), Ok(Some(cz))) => pz == cz,
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -8190,6 +8262,9 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     force_n: Some(120.0),
+                    speed_mps: Some(1.5),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8202,6 +8277,9 @@ mod tests {
                 &PhysicalAction {
                     speed_mps: Some(1.5),
                     near_humans: true,
+                    force_n: Some(50.0),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8213,6 +8291,9 @@ mod tests {
                 &PhysicalAction {
                     speed_mps: Some(1.5),
                     near_humans: false,
+                    force_n: Some(50.0),
+                    zone: Some("warehouse-a".into()),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8223,6 +8304,9 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     zone: Some("loading-bay-9".into()),
+                    force_n: Some(50.0),
+                    speed_mps: Some(1.5),
+                    time_hm: Some("09:30".into()),
                     ..Default::default()
                 }
             )
@@ -8233,6 +8317,9 @@ mod tests {
                 &scope,
                 &PhysicalAction {
                     time_hm: Some("23:00".into()),
+                    force_n: Some(50.0),
+                    speed_mps: Some(1.5),
+                    zone: Some("warehouse-a".into()),
                     ..Default::default()
                 }
             )
@@ -9335,6 +9422,7 @@ mod tests {
             &PhysicalAction {
                 force_n: Some(50.0),
                 zone: Some("warehouse-a".into()),
+                speed_mps: Some(1.0),
                 ..Default::default()
             },
             Some(&lease),
@@ -9347,6 +9435,8 @@ mod tests {
             &subject,
             &PhysicalAction {
                 force_n: Some(120.0),
+                speed_mps: Some(1.0),
+                zone: Some("warehouse-a".into()),
                 ..Default::default()
             },
             Some(&lease),
@@ -9990,9 +10080,22 @@ mod tests {
             .expect("monitoring requirement present");
         assert_eq!(monitoring["satisfied"], json!(false));
 
-        // The same heartbeat reporting no breach does satisfy it.
-        let mut clean = breaching;
-        clean["credentialSubject"]["motionDigest"]["withinEnvelope"] = json!(true);
+        // No breach from a collector that had no scope to check against is
+        // not evidence either.
+        let mut unchecked = breaching;
+        unchecked["credentialSubject"]["motionDigest"]["withinEnvelope"] = json!(true);
+        let report = check_conformance(core::slice::from_ref(&unchecked), "iso-ts-15066").unwrap();
+        let monitoring = report["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("iso15066-monitoring"))
+            .unwrap();
+        assert_eq!(monitoring["satisfied"], json!(false));
+
+        // The same heartbeat checked against a scope with no breach does.
+        let mut clean = unchecked;
+        clean["credentialSubject"]["motionDigest"]["scopeChecked"] = json!(true);
         let report = check_conformance(&[clean], "iso-ts-15066").unwrap();
         let monitoring = report["requirements"]
             .as_array()

@@ -92,16 +92,43 @@ class TestPhysicalScope:
         assert r.ok is False
         assert any("force_exceeded" in x for x in r.reasons)
 
+    def _action(self, **change):
+        values = dict(force_n=50, speed_mps=1.5, zone="zone-A", time_hm="10:00")
+        values.update(change)
+        return PhysicalAction(**values)
+
     def test_near_humans_lower_speed_cap(self):
         # 1.5 m/s is fine normally but not near humans (cap 0.5).
-        assert check_physical_action(self.SCOPE, PhysicalAction(speed_mps=1.5)).ok is True
-        r = check_physical_action(self.SCOPE, PhysicalAction(speed_mps=1.5, near_humans=True))
+        assert check_physical_action(self.SCOPE, self._action()).ok is True
+        r = check_physical_action(self.SCOPE, self._action(near_humans=True))
         assert r.ok is False
         assert any("near_humans" in x for x in r.reasons)
 
     def test_zone_and_shift(self):
-        assert check_physical_action(self.SCOPE, PhysicalAction(zone="zone-C")).ok is False
-        assert check_physical_action(self.SCOPE, PhysicalAction(time_hm="22:00")).ok is False
+        r = check_physical_action(self.SCOPE, self._action(zone="zone-C"))
+        assert r.reasons == ["zone_not_allowed: zone-C"]
+        r = check_physical_action(self.SCOPE, self._action(time_hm="22:00"))
+        assert r.reasons == ["outside_shift_window: 22:00"]
+
+    def test_a_value_the_scope_limits_must_be_given(self):
+        # An action that leaves out a value the scope limits is unchecked,
+        # so it is refused, never read as inside the limit.
+        for name, reason in (
+            ("force_n", "field_missing: force_n"),
+            ("speed_mps", "field_missing: speed_mps"),
+            ("zone", "field_missing: zone"),
+            ("time_hm", "field_missing: time_hm"),
+        ):
+            r = check_physical_action(self.SCOPE, self._action(**{name: None}))
+            assert r.ok is False and r.reasons == [reason], name
+        r = check_physical_action(self.SCOPE, PhysicalAction())
+        assert r.ok is False and len(r.reasons) == 4
+
+    def test_an_empty_list_refuses_an_action_that_leaves_the_value_out(self):
+        loud = PhysicalAction(force_n=5000, speed_mps=50, near_humans=True)
+        assert check_physical_action({"allowedZones": []}, loud).ok is False
+        assert check_physical_action({"shiftWindows": []}, loud).ok is False
+        assert check_physical_action({"allowedZones": ["dock"]}, loud).ok is False
 
     def test_credential_round_trip(self, builder):
         kp, s = builder
@@ -115,7 +142,8 @@ class TestPhysicalScope:
         )
         assert "PhysicalCapabilityScope" in cred["type"]
         scope = cred["credentialSubject"]["physicalScope"]
-        assert check_physical_action(scope, PhysicalAction(force_n=50, zone="zone-A")).ok is True
+        action = PhysicalAction(force_n=50, speed_mps=0.4, near_humans=True, zone="zone-A")
+        assert check_physical_action(scope, action).ok is True
 
     def test_attenuation(self):
         parent = {"maxForceN": 100, "maxSpeedMps": 2.0, "allowedZones": ["A", "B"]}

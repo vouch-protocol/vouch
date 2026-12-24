@@ -478,10 +478,33 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 }
 
 // VerifyGeoscopedGrant verifies the proof, the validity window (a grant with no
-// validUntil is refused) and (when parentRegion != nil) attenuation.
+// validUntil is refused) and (when parentRegion != nil) that the region
+// narrows the parent's. parentRegion checks the region only: to check a
+// sub-grant against everything its parent limits, use VerifyGeoscopedSubGrant.
 func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
 	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parentRegion": jsonOrEmpty(parentRegion),
+	}})
+	if err != nil || out == nil {
+		return nil
+	}
+	if own, ok := cred["credentialSubject"].(map[string]any); ok {
+		return own
+	}
+	return out
+}
+
+// VerifyGeoscopedSubGrant verifies a geoscoped sub-grant against its parent
+// grant's verified subject: everything VerifyGeoscopedGrant checks, a region
+// inside the parent's region, and, when the parent carries a physicalScope, a
+// physicalScope of its own that is no broader. A sub-grant that drops or
+// widens the parent's physical limits is refused (nil).
+func VerifyGeoscopedSubGrant(cred map[string]any, keys Keys, parent map[string]any, now time.Time) map[string]any {
+	if parent == nil {
+		return nil
+	}
+	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parent": parent,
 	}})
 	if err != nil || out == nil {
 		return nil
@@ -1110,9 +1133,10 @@ func VerifyKeyContinuity(c KeyContinuityCheck) bool {
 //   - the issuer is the original's (absent in both counts as the same), or
 //     authorityDID when it is not "" (the authority that pre-delegated it);
 //   - the same subject party and the same types;
-//   - every field of the reissued subject exists in the original and is no
-//     broader (a physicalScope must attenuate the original's, a list must be
-//     a subset, anything else must be equal);
+//   - the reissued subject has exactly the original's fields (a dropped
+//     field could be a dropped limit), each no broader (a physicalScope must
+//     attenuate the original's, a list must be a subset, anything else must
+//     be equal);
 //   - credentialStatus is kept unchanged (same value, or absent in both), so
 //     the re-issued credential stays revocable;
 //   - when the original has a validFrom, the reissued one has one, no earlier;

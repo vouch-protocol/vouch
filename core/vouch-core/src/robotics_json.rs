@@ -221,6 +221,15 @@ fn gbool(v: &Value, k: &str) -> Result<bool> {
         Some(_) => Err(wrong_type(k, "true or false")),
     }
 }
+/// An action's `nearHumans`: a value that is left out counts as true, so the
+/// lower near-human speed cap applies. An action that does not say whether a
+/// person is near is checked as if one were.
+fn near_humans_of(v: &Value) -> Result<bool> {
+    match present(v, "nearHumans") {
+        None => Ok(true),
+        Some(_) => gbool(v, "nearHumans"),
+    }
+}
 fn goarr(v: &Value, k: &str) -> Result<Option<Vec<Value>>> {
     match present(v, k) {
         None => Ok(None),
@@ -268,7 +277,8 @@ fn gwindows(v: &Value, k: &str) -> Result<Option<Vec<r::ShiftWindow>>> {
     }
 }
 /// A physical action object: `{forceN?, speedMps?, nearHumans?, zone?,
-/// timeHm?}`. A present field of the wrong type is an error.
+/// timeHm?}`. A present field of the wrong type is an error. A left-out
+/// `nearHumans` counts as true (see [`near_humans_of`]).
 fn action_from(a: &Value) -> Result<r::PhysicalAction> {
     let o = a
         .as_object()
@@ -280,7 +290,7 @@ fn action_from(a: &Value) -> Result<r::PhysicalAction> {
     Ok(r::PhysicalAction {
         force_n: gof(a, "forceN")?,
         speed_mps: gof(a, "speedMps")?,
-        near_humans: gbool(a, "nearHumans")?,
+        near_humans: near_humans_of(a)?,
         zone: gos(a, "zone")?,
         time_hm: gos(a, "timeHm")?,
     })
@@ -896,7 +906,7 @@ pub fn motion_digest(params_json: &str) -> Result<String> {
         collector.record(&r::MotionSample {
             force_n: gof(&s, "forceN")?,
             speed_mps: gof(&s, "speedMps")?,
-            near_humans: gbool(&s, "nearHumans")?,
+            near_humans: near_humans_of(&s)?,
             zone: gos(&s, "zone")?,
             time_hm: gos(&s, "timeHm")?,
         })?;
@@ -1914,6 +1924,7 @@ pub fn build_access_request(robot_seed: &[u8], params_json: &str) -> Result<Stri
         operation: gs(&p, "operation")?,
         requested_at: gs(&p, "requestedAt")?,
         nonce: gs(&p, "nonce")?,
+        zone: gos(&p, "zone")?,
     };
     Ok(r::build_access_request(robot_seed, &params)?.to_string())
 }
@@ -3363,10 +3374,26 @@ pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> 
     .to_string())
 }
 
-/// `{credential, publicKeys?, parentRegion?, now?}` -> subject or null.
+/// `{credential, publicKeys?, parentRegion?, parent?, now?}` -> subject or
+/// null. With `parent` (the verified parent grant subject) the grant is checked
+/// as a sub-grant: region and physicalScope both no broader than the parent's.
+/// `parent` and `parentRegion` together are an error.
 pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     let k = KeyIn::from(&p, "publicKeys")?;
+    if let Some(parent) = present(&p, "parent") {
+        if present(&p, "parentRegion").is_some() {
+            return Err(CoreError::Json(
+                "give parent or parentRegion, not both".into(),
+            ));
+        }
+        return Ok(subj(dtn::verify_geoscoped_sub_grant(
+            &rval(&p, "credential")?,
+            k.keys(),
+            parent,
+            &now_or(&p, host_now)?,
+        )?));
+    }
     Ok(subj(dtn::verify_geoscoped_grant(
         &rval(&p, "credential")?,
         k.keys(),
@@ -4860,9 +4887,19 @@ mod tests {
             let p = format!(r#"{{"subject": {{"physicalScope": {scope}}}, "action": {action}}}"#);
             assert!(lease_permits(&p, NOW).is_err(), "{action}");
         }
-        // Null means "not given".
-        let ok = check_physical_action_scope(scope, r#"{"forceN": null, "zone": "A"}"#).unwrap();
-        assert!(ok.contains("\"ok\":true"));
+        // Null means "not given", and a value the scope limits that is not
+        // given is refused.
+        let out = check_physical_action_scope(
+            scope,
+            r#"{"forceN": null, "zone": "A", "timeHm": "09:00"}"#,
+        )
+        .unwrap();
+        assert!(out.contains("\"ok\":false"), "{out}");
+        assert!(out.contains("field_missing: force_n"), "{out}");
+        let ok =
+            check_physical_action_scope(scope, r#"{"forceN": 5, "zone": "A", "timeHm": "09:00"}"#)
+                .unwrap();
+        assert!(ok.contains("\"ok\":true"), "{ok}");
     }
 
     #[test]

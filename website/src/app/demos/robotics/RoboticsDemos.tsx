@@ -89,7 +89,7 @@ function Access() {
           <div className={styles.mono}>
             robot: {request.robot}
             <br />
-            resource: door-3 · operation: {request.op} · at: {request.when}
+            resource: door-3 · operation: {request.op} · zone: cell-3 · at: {request.when}
           </div>
         </div>
         <div className={styles.verdict}>

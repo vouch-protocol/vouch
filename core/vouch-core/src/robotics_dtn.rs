@@ -901,8 +901,9 @@ pub fn build_geoscoped_grant(
 
 /// Verify a geoscoped grant: proof, a region that can be read in full, any
 /// physicalScope readable in full, and (when `parent_region` is given) that
-/// this grant's region attenuates the parent. Does not evaluate holder
-/// position.
+/// this grant's region attenuates the parent. `parent_region` checks the
+/// region only; to check a sub-grant against everything its parent limits,
+/// use [`verify_geoscoped_sub_grant`]. Does not evaluate holder position.
 pub fn verify_geoscoped_grant(
     credential: &Value,
     public_key: Keys<'_>,
@@ -936,6 +937,40 @@ pub fn verify_geoscoped_grant(
     if let Some(parent) = parent_region {
         if !region_attenuates(parent, region).unwrap_or(false) {
             return Ok(None);
+        }
+    }
+    Ok(Some(subject))
+}
+
+/// Verify a geoscoped sub-grant against its verified parent grant subject
+/// `parent`: everything [`verify_geoscoped_grant`] checks, a region inside the
+/// parent's region, and, when the parent carries a physicalScope, a
+/// physicalScope of its own that is no broader (see
+/// [`crate::robotics::attenuates`]). A sub-grant that drops or widens the
+/// parent's physical limits is refused. Does not evaluate holder position.
+pub fn verify_geoscoped_sub_grant(
+    credential: &Value,
+    public_key: Keys<'_>,
+    parent: &Value,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent);
+    let parent_region = match parent.get("region") {
+        Some(r) if parent.is_object() && region_contains(r, [0.0, 0.0, 0.0]).is_ok() => r,
+        _ => return Ok(None),
+    };
+    if !geoscope_scope_ok(parent) {
+        return Ok(None);
+    }
+    let subject =
+        match verify_geoscoped_grant(credential, public_key, Some(parent_region), now_iso)? {
+            Some(s) => s,
+            None => return Ok(None),
+        };
+    if let Some(parent_scope) = parent.get("physicalScope") {
+        match subject.get("physicalScope") {
+            Some(child_scope) if crate::robotics::attenuates(parent_scope, child_scope) => {}
+            _ => return Ok(None),
         }
     }
     Ok(Some(subject))
@@ -2547,9 +2582,10 @@ pub fn verify_key_continuity(
 }
 
 /// True when `reissued` grants nothing `original` did not: the same subject
-/// party and the same types; every field of the reissued subject exists in the
-/// original and is no broader (a `physicalScope` must attenuate the
-/// original's, a list must be a subset, anything else must be equal); and when
+/// party and the same types; the reissued subject has exactly the original's
+/// fields (a dropped field could be a dropped limit), each no broader (a
+/// `physicalScope` must attenuate the original's, a list must be a subset,
+/// anything else must be equal); and when
 /// the original has a `validUntil`, the reissued one has one too, no later.
 pub fn preserves_or_narrows(
     original: &Value,
@@ -2605,6 +2641,11 @@ pub fn preserves_or_narrows(
             (Some(a), Some(b)) if a == b => {}
             _ => return false,
         }
+    }
+    // A field the original has and the reissue drops could be a limit (a
+    // physicalScope, a list of allowed things), so the reissue keeps them all.
+    if o_sub.keys().any(|k| !r_sub.contains_key(k)) {
+        return false;
     }
     for (key, value) in r_sub {
         let base = match o_sub.get(key) {
@@ -2784,8 +2825,16 @@ pub fn schedule_problem(steps: Option<&Value>) -> Option<&'static str> {
     let mut prev_thresh: i64 = -1;
     let mut prev_scope: Option<&Value> = None;
     for st in arr {
-        if !st.is_object() {
-            return Some("each step must be an object");
+        let o = match st.as_object() {
+            Some(o) => o,
+            None => return Some("each step must be an object"),
+        };
+        // A limit put on the step instead of inside its physicalScope would
+        // limit nothing, so a step with any other member is refused.
+        if o.keys()
+            .any(|k| k != "maxStalenessEpochs" && k != "physicalScope")
+        {
+            return Some("a step may only have maxStalenessEpochs and physicalScope");
         }
         match rv::strict_int(st.get("maxStalenessEpochs")) {
             Some(t) if t > prev_thresh => prev_thresh = t,
@@ -2794,7 +2843,7 @@ pub fn schedule_problem(steps: Option<&Value>) -> Option<&'static str> {
             }
         }
         let scope = match st.get("physicalScope") {
-            Some(sc) if sc.is_object() && crate::robotics::scope_problems(sc).is_empty() => sc,
+            Some(sc) if crate::robotics::scope_problems(sc).is_empty() => sc,
             _ => return Some("each step needs a well-formed physicalScope object"),
         };
         if prev_scope.is_some_and(|p| !attenuates(p, scope)) {

@@ -189,7 +189,7 @@ class TestLiveness:
     def test_self_declared_huge_cadence_is_capped(self):
         _, s = dk()
         c = MotionCollector(scope=SCOPE)
-        c.record(force_n=1.0, zone="a")
+        c.record(force_n=1.0, speed_mps=0.1, zone="a")
         hb = self._hb(s, c.digest(), interval_seconds=10**9)
         assert is_live(hb, now=NOW + timedelta(days=30)) is False
         assert is_live(hb, now=NOW + timedelta(seconds=10)) is True
@@ -387,7 +387,7 @@ class TestLeases:
         child = self._child()
         sub = child["credentialSubject"]
         keys = {self.integrator.did: self.ikp.public_key_jwk}
-        act = PhysicalAction(force_n=1.0, zone="a")
+        act = PhysicalAction(force_n=1.0, speed_mps=0.1, zone="a")
         assert lease_permits(sub, act, child, public_key=keys) is True
         assert lease_permits(sub, act, public_key=keys) is False
         # a copy with a re-dated window is no longer the signed lease (L1)

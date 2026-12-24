@@ -511,9 +511,10 @@ def preserves_or_narrows(
     - The issuer is the same as the original's, or `authority_did` (the
       authority that pre-delegated the re-issuance).
     - The subject is the same party and the types match.
-    - Every field of the reissued subject exists in the original and is no
-      broader: a physicalScope must attenuate the original's, a list must be
-      a subset, anything else must be equal.
+    - The reissued subject has exactly the original's fields (a dropped
+      field could be a dropped limit), each no broader: a physicalScope must
+      attenuate the original's, a list must be a subset, anything else must
+      be equal.
     - ``credentialStatus`` is kept unchanged (present with the same value,
       or absent in both), so the re-issued credential stays revocable.
     - When the original has a validFrom, the reissued one has one too, no
@@ -545,6 +546,9 @@ def preserves_or_narrows(
             continue
         if key not in original or key not in reissued or original[key] != reissued[key]:
             return False
+    # A field the reissue drops could be a limit, so it keeps them all.
+    if set(o_sub) != set(r_sub):
+        return False
     for key, value in r_sub.items():
         if key not in o_sub:
             return False

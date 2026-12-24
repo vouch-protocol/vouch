@@ -405,6 +405,21 @@ describe('geoscoped grants end in time', () => {
     expect(dtn.verifyGeoscopedGrant(g, keys, undefined, new Date('2026-01-01T02:00:00Z'))).toBeUndefined();
   });
 
+  it('checks a sub-grant against everything its parent limits', async () => {
+    const m = dk();
+    const keys = { [m.did]: m.pub };
+    const inner = { type: 'sphere', centerM: [0, 0, 0], radiusM: 10 };
+    const grant = (grantId: string, r: Obj, physicalScope?: Obj) =>
+      dtn.buildGeoscopedGrant(m.signer, { holderDid: ROBOT, grantId, region: r, physicalScope, validSeconds: 3600 });
+    const parent = dtn.verifyGeoscopedGrant(await grant('p', region, { maxForceN: 10 }), keys)!;
+    expect(parent).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('a', inner, { maxForceN: 5 }), keys, parent)).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('b', inner, { maxForceN: 1000 }), keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('c', inner), keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('d', { ...region, radiusM: 500 }, { maxForceN: 5 }), keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('e', inner, { maxForceN: 5 }), keys, null as any)).toBeUndefined();
+  });
+
   it('refuses a grant that carries no validUntil', async () => {
     const m = dk();
     const g = await dtn.buildGeoscopedGrant(m.signer, { holderDid: ROBOT, grantId: 'g', region, validSeconds: 3600 });

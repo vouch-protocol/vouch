@@ -70,6 +70,7 @@ from vouch.profiles.robotics import (
     verify_blackbox_chain,
     verify_provenance_attestation,
 )
+from vouch.profiles.robotics.capability import scope_problems
 from vouch.crypto.jcs import canonicalize as _canonicalize
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 
@@ -1258,11 +1259,22 @@ class ActionGateCore:
         physical = action.to_physical_action()
         grant_scopes = list(info.get("grantScopes") or [])
         reasons = missing_fields([self.scope] + grant_scopes, action)
-        reasons.extend(check_physical_action(self.scope, physical).reasons)
+        # The scope check names a missing field too; list each reason once.
+        reasons.extend(
+            reason
+            for reason in check_physical_action(self.scope, physical).reasons
+            if reason not in reasons
+        )
         # Under an operator grant, the action must also fit every grant's limits.
         grant_reasons: List[str] = []
+        # A field a grant limits but the action leaves out is already listed
+        # by missing_fields above.
         for scope in grant_scopes:
-            grant_reasons.extend(check_physical_action(scope, physical).reasons)
+            grant_reasons.extend(
+                reason
+                for reason in check_physical_action(scope, physical).reasons
+                if not reason.startswith(FIELD_MISSING)
+            )
         for tasks in info.get("grantTasks") or []:
             if action.task not in tasks:
                 grant_reasons.append(f"task_not_allowed: {action.task}")
@@ -1428,8 +1440,13 @@ def build_scope_credential(
 
     A fleet deployment loads a scope credential issued by the fleet authority
     instead; this exists so a bench or launch-file run still has a signed,
-    publishable scope rather than a bare dict.
+    publishable scope rather than a bare dict. A scope the check cannot read
+    in full (a misspelt limit, an unknown member, no limit at all) raises
+    ActionGateError with the reasons, so a limit is never dropped quietly.
     """
+    problems = scope_problems(scope)
+    if problems:
+        raise ActionGateError("; ".join(problems))
     return build_physical_scope_credential(
         signer,
         subject_did=subject_did,
