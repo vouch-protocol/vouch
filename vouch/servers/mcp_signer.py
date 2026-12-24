@@ -626,6 +626,22 @@ HELP_PREFIX = "What to do: "
 #: hint that already says what to do) gets no second help.
 _NOTE_LINE = "  note: "
 
+#: How a refusal in plain words starts. Only such an answer gets a
+#: "What to do" line; every other answer is a result and stays as it was.
+_REFUSAL_STARTS = (
+    "REJECTED",
+    "INVALID",
+    "DENY",
+    "UNAVAILABLE",
+    "STALE",
+    "REVOKED",
+    "SUSPENDED",
+    "UNTRUSTED",
+    "NOT REVOCABLE",
+    "Error",
+    "the policy (",
+)
+
 
 def with_help(answer: Any) -> Any:
     """A tool's answer, with what to do next added when it is a refusal.
@@ -651,6 +667,10 @@ def with_help(answer: Any) -> Any:
         if found is None or not answer.endswith("}"):
             return answer
         return f"{answer[:-1]},{json.dumps('help')}:{json.dumps(found)}}}"
+    if not answer.startswith(_REFUSAL_STARTS):
+        # A success answer, or a JSON list such as a grant chain, carries the
+        # caller's own fields; it is given back exactly as it was.
+        return answer
     found = help_for(answer)
     first, *rest = answer.split("\n")
     if found is None and rest and all(line.startswith(_NOTE_LINE) for line in rest):

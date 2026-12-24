@@ -257,6 +257,20 @@ def test_with_help_adds_a_last_line_to_a_plain_refusal():
     assert notary.with_help(noted) == f"{noted}\n{notary.HELP_PREFIX}{found}"
 
 
+def test_with_help_never_touches_a_result_that_echoes_refusal_words():
+    echoed = "reports/q3 was not run: credential revoked"
+    chain = json.dumps([{"credentialSubject": {"resource": echoed + " json error: x"}}])
+    for answer in (
+        f"VERIFIED\n  issuer: did:key:z\n  resource: {echoed}",
+        "ALLOW: read on backups was not run: json error: x (rule r1).",
+        f"FRESH (3s ago)\n  resource: {echoed}",
+        f"VALID: {echoed}",
+        chain,
+    ):
+        assert notary.with_help(answer) == answer
+    assert json.loads(notary.with_help(chain)) == json.loads(chain)
+
+
 def test_with_help_on_injected_text_is_fixed_text():
     answer = f"REJECTED: not valid JSON ({INJECTION})"
     helped = notary.with_help(answer)

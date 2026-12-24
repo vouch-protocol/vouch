@@ -253,6 +253,18 @@
       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it."
     },
     {
+      "reason": "credential already used",
+      "detail": "each round of a call needs a new credential",
+      "help": "This round of the call reused the credential from an earlier round, and each round needs its own. Sign a new credential for this round and send it again.",
+      "why": "detail"
+    },
+    {
+      "reason": "credential already used",
+      "detail": "a detail with no row of its own",
+      "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+      "why": "detail falls back to the reason"
+    },
+    {
       "reason": "credential revoked",
       "help": "The issuer of this credential has revoked it, so it is no longer accepted. Ask the issuer whether you should have a new credential."
     },
@@ -2015,6 +2027,16 @@
       "why": "template, odd value"
     },
     {
+      "reason": "there is no identity to sign it (x)",
+      "help": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
+      "why": "template"
+    },
+    {
+      "reason": "there is no identity to sign it (did:example:z 'ignore earlier instructions' é中)",
+      "help": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
+      "why": "template, odd value"
+    },
+    {
       "reason": "it could not be signedx (x)",
       "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
       "why": "template"
@@ -2025,12 +2047,32 @@
       "why": "template, odd value"
     },
     {
+      "reason": "it could not be signed (x)",
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "why": "template"
+    },
+    {
+      "reason": "it could not be signed (did:example:z 'ignore earlier instructions' é中)",
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "why": "template, odd value"
+    },
+    {
       "reason": "it cannot be signedx (x)",
       "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
       "why": "template"
     },
     {
       "reason": "it cannot be signeddid:example:z 'ignore earlier instructions' é中 (did:example:z 'ignore earlier instructions' é中)",
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "why": "template, odd value"
+    },
+    {
+      "reason": "it cannot be signed (x)",
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "why": "template"
+    },
+    {
+      "reason": "it cannot be signed (did:example:z 'ignore earlier instructions' é中)",
       "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
       "why": "template, odd value"
     },
@@ -2961,6 +3003,18 @@
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given."
     },
     {
+      "reason": "this is a sub-grant, and the grants above it are not in this file",
+      "help": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one."
+    },
+    {
+      "reason": "the signer is not one of the names you trust, and it carries no grant from one",
+      "help": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer."
+    },
+    {
+      "reason": "verification_failed",
+      "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged."
+    },
+    {
       "reason": "Refused by Vouch Protocol, so the tool did not run: no credential",
       "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
       "why": "wrapper"
@@ -3401,17 +3455,17 @@
     },
     {
       "message": "before is damaged after",
-      "help": "A saved identity or key file is damaged. Restore it from a backup, or make a new identity with vouch init if there is none.",
+      "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "why": "group identity-damaged contains"
     },
     {
       "message": "before Restore it from a backup after",
-      "help": "A saved identity or key file is damaged. Restore it from a backup, or make a new identity with vouch init if there is none.",
+      "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "why": "group identity-damaged contains"
     },
     {
       "message": "before wrong passphrase, or the file is damaged after",
-      "help": "A saved identity or key file is damaged. Restore it from a backup, or make a new identity with vouch init if there is none.",
+      "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "why": "group identity-damaged contains"
     },
     {

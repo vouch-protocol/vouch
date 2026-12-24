@@ -306,8 +306,11 @@ REASONS = {
     "it was made while this thread was looking for the identity; calls sign once the look ends": "This call started while its own thread was still looking for the identity to sign with. Make the call again once that look has finished.",
     "looking for the identity failed (<problem>)": "Finding the identity to sign with failed, so the call did not run. Fix the problem named in brackets, then try again.",
     "there is no identity to sign it<under> (<problem>)": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
+    "there is no identity to sign it (<problem>)": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
     "it could not be signed<under> (<problem>)": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+    "it could not be signed (<problem>)": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
     "it cannot be signed<under> (<problem>)": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+    "it cannot be signed (<problem>)": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
     "on_signed returned a coroutine; the audit did not run": "The on_signed function is async, so the audit step never ran and the call was stopped. Pass a plain function as on_signed.",
     "on_signed must be a plain function: an async one is never awaited, so it would never run. Pass a plain function": "The on_signed function given is async, so it would never run. Pass a plain function instead.",
     "on_signed failed after signing (<error>)": "The call was signed, then the on_signed function failed, so the call did not run. Fix the error in on_signed, then try again.",
@@ -448,6 +451,9 @@ REASONS = {
     "crypto error": "A signing or checking step failed, usually because a key or a signature is damaged. Check that the key and the signed data are exactly as they were made.",
     "json error": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
     "threshold signing error": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
+    "this is a sub-grant, and the grants above it are not in this file": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one.",
+    "the signer is not one of the names you trust, and it carries no grant from one": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer.",
+    "verification_failed": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
 }
 
 TEMPLATES = (
@@ -536,6 +542,7 @@ TEMPLATES = (
     (("the server did not list its tools: ", "", ), "the server did not list its tools: <message>"),
     (("credential ", " needs an ML-DSA-44 key", ), "credential <index> needs an ML-DSA-44 key"),
     (("looking for the identity failed (", ")", ), "looking for the identity failed (<problem>)"),
+    (("there is no identity to sign it (", ")", ), "there is no identity to sign it (<problem>)"),
     (("there is no identity to sign it", " (", ")", ), "there is no identity to sign it<under> (<problem>)"),
     (("on_signed failed after signing (", ")", ), "on_signed failed after signing (<error>)"),
     (("cosign_status_not_active:status=", "", ), "cosign_status_not_active:status=<value>"),
@@ -552,9 +559,11 @@ TEMPLATES = (
     (("live_cosign_required:tier=", "", ), "live_cosign_required:tier=<value>"),
     (("credential ", " (", ") is revoked", ), "credential <index> (<id>) is revoked"),
     (("credential ", " has no issuer", ), "credential <index> has no issuer"),
+    (("it could not be signed (", ")", ), "it could not be signed (<problem>)"),
     (("it could not be signed", " (", ")", ), "it could not be signed<under> (<problem>)"),
     (("the server answered HTTP ", "", ), "the server answered HTTP <code>"),
     (("voucher_quorum_not_met:", "", ), "voucher_quorum_not_met:<value>"),
+    (("it cannot be signed (", ")", ), "it cannot be signed (<problem>)"),
     (("it cannot be signed", " (", ")", ), "it cannot be signed<under> (<problem>)"),
     (("trust_below_threshold:", "", ), "trust_below_threshold:<value>"),
     (("scope_exceeds_parent:", "", ), "scope_exceeds_parent:<value>"),
@@ -627,6 +636,13 @@ DETAILS = {
             (("an argument does not fit the resource template: ", "", ), "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again."),
             (("intent.target is ", ", this server is ", "", ), "The credential was signed for a different server. Sign a new credential with this server's name as its target."),
             (("intent.action is ", ", called ", "", ), "The credential names a different action from the one called. Sign a new credential with this call's action."),
+        ),
+    ),
+    "credential already used": (
+        {
+            "each round of a call needs a new credential": "This round of the call reused the credential from an earlier round, and each round needs its own. Sign a new credential for this round and send it again.",
+        },
+        (
         ),
     ),
     "credential revoked": (
@@ -750,7 +766,7 @@ GROUPS = (
     ("no-identity", "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.", ("No identity found", "no identity is saved", "no signing key found", "no signing key for ", "Error: no Vouch identity configured", ), (), ()),
     ("identity-locked", "The saved identity is locked with a passphrase, and it was not unlocked. Set VOUCH_KEY_PASSPHRASE to the right passphrase, or run the command in a terminal to be asked for it.", ("the identity ", "wrong passphrase", "VOUCH_KEY_PASSPHRASE is not", "no passphrase was entered", "read the passphrase for ", ), ("is locked with a passphrase", ), ()),
     ("identity-choice", "It is not clear which saved identity to use. Set VOUCH_DID to one that vouch whoami lists, or pass --did.", ("several identities", "VOUCH_DID is ", "--did is required", ), ("choose one with --did", ), ()),
-    ("identity-damaged", "A saved identity or key file is damaged. Restore it from a backup, or make a new identity with vouch init if there is none.", (), ("is damaged", "Restore it from a backup", "wrong passphrase, or the file is damaged", ), ()),
+    ("identity-damaged", "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.", (), ("is damaged", "Restore it from a backup", "wrong passphrase, or the file is damaged", ), ()),
     ("key-file", "The key given cannot be used: it is missing, unreadable, or not a whole Ed25519 private key. Check where --key or VOUCH_KEY points, and that it holds the whole private key.", ("the private key is not a JWK", "the key must be an Ed25519 JWK", "the key has no private part", "the key file is for ", ), ("holds a key whose", "holds no private Ed25519 Multikey", "is not a key file", ), ()),
     ("file-permissions", "A file this command reads is not private to you, so it is not used. Make it yours and private with chmod 600, then try again.", (), ("can be read by other users", "can be changed by other users", "is owned by another user", "is not a regular file, so it is not used", "through another user's link", "belongs to root and its permissions are too open", ), ()),
     ("policy-missing", "No policy file was found, so nothing is allowed. Write one with vouch policy init, or name yours with --policy.", ("no policy file", ), (": there is no such file. To make it:", ), ()),

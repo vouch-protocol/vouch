@@ -69,7 +69,10 @@
     },
     "credential already used": {
       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
-      "area": "guard"
+      "area": "guard",
+      "details": {
+        "each round of a call needs a new credential": "This round of the call reused the credential from an earlier round, and each round needs its own. Sign a new credential for this round and send it again."
+      }
     },
     "credential revoked": {
       "help": "The issuer of this credential has revoked it, so it is no longer accepted. Ask the issuer whether you should have a new credential.",
@@ -1281,11 +1284,23 @@
       "help": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
       "area": "signing"
     },
+    "there is no identity to sign it (<problem>)": {
+      "help": "There is no usable identity to sign this call, so it did not run. Fix the problem named in brackets, or run vouch init if no identity is saved.",
+      "area": "signing"
+    },
     "it could not be signed<under> (<problem>)": {
       "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
       "area": "signing"
     },
+    "it could not be signed (<problem>)": {
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "area": "signing"
+    },
     "it cannot be signed<under> (<problem>)": {
+      "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
+      "area": "signing"
+    },
+    "it cannot be signed (<problem>)": {
       "help": "The call could not be signed, so it did not run. Fix the problem named in brackets, then try again.",
       "area": "signing"
     },
@@ -1851,6 +1866,18 @@
     "threshold signing error": {
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "area": "core-error"
+    },
+    "this is a sub-grant, and the grants above it are not in this file": {
+      "help": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one.",
+      "area": "cli"
+    },
+    "the signer is not one of the names you trust, and it carries no grant from one": {
+      "help": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer.",
+      "area": "cli"
+    },
+    "verification_failed": {
+      "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
+      "area": "cli"
     }
   },
   "groups": {
@@ -1902,7 +1929,7 @@
       ]
     },
     "identity-damaged": {
-      "help": "A saved identity or key file is damaged. Restore it from a backup, or make a new identity with vouch init if there is none.",
+      "help": "A saved identity or key file is damaged, so it cannot be used. Restore it from a backup.",
       "contains": [
         "is damaged",
         "Restore it from a backup",
