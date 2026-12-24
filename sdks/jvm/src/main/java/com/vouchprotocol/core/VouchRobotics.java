@@ -225,6 +225,7 @@ public final class VouchRobotics {
         Pointer vouch_robotics_verify_robot_identity_chain(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_chain_against_head(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_validate_safety_summary(String paramsJson, PointerByReference err);
+        Pointer vouch_check_json_no_duplicates(String text, PointerByReference err);
         void vouch_string_free(Pointer s);
     }
 
@@ -272,6 +273,7 @@ public final class VouchRobotics {
      * Check a physical action against a SIGNED physical capability scope credential,
      * verified first (bound to its issuer: {@code publicB64} trusted for {@code
      * issuerDid}; for {@code robotDid} when not {@code null}). Returns JSON {ok, reasons}.
+     * Its shared name is {@link #checkSignedPhysicalAction}.
      */
     public static String checkAction(String scopeCredentialJson, String actionJson, String publicB64,
             String issuerDid, String robotDid) {
@@ -538,7 +540,11 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_evaluate_snapshot_freshness(paramsJson, err), err);
     }
 
-    /** Check a robot credential's status bit in a signed list. params: &#123;credential, statusList, statusPurpose?, publicKeys?, now?&#125;. Returns &#123;result&#125;; a wrong list, issuer or signature is an error. */
+    /**
+     * Check a robot credential's status bit in a list. params: &#123;credential, statusList, statusPurpose?, publicKeys?, now?&#125;.
+     * Returns &#123;result&#125;; a wrong list, issuer or signature is an error. The list's signature is checked only when
+     * publicKeys is given; {@link #checkRobotCredentialStatus(String, String, String)} always checks it.
+     */
     public static String checkCredentialStatusSigned(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_credential_status_signed(paramsJson, err), err);
@@ -774,7 +780,10 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, err), err);
     }
 
-    /** Core {@code robotics_check_status} over the C ABI. */
+    /**
+     * Core {@code robotics_check_status} over the C ABI. It reads the status bit alone and checks NO signature on the
+     * list. {@link #checkRobotCredentialStatus(String, String, String)} checks the list's signature too.
+     */
     public static String checkStatus(String credentialJson, String statusListCredentialJson, String statusPurpose) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_status(credentialJson, statusListCredentialJson, statusPurpose, err), err);
@@ -1559,5 +1568,259 @@ public final class VouchRobotics {
     public static String validateSafetySummary(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_validate_safety_summary(paramsJson, err), err);
+    }
+
+    // Shared names. Python, TypeScript and Go use these longer names. Each one
+    // calls the method named in its comment, so both names give the same answer.
+
+    // A JSON object from the caller, read by the core's own JSON reader before it
+    // goes into a request: exactly one object, no key named twice, no zero byte.
+    // So one part can never close the request early and add members of its own.
+    private static String objectPart(String text, String name) {
+        if (text == null) throw new Vouch.VouchException(name + " is required");
+        if (text.indexOf('\0') >= 0) throw new Vouch.VouchException(name + " must not hold a zero byte");
+        try {
+            PointerByReference err = new PointerByReference();
+            take(LIB.vouch_check_json_no_duplicates(text, err), err);
+        } catch (Vouch.VouchException e) {
+            throw new Vouch.VouchException(name + " is not valid JSON: " + e.getMessage());
+        }
+        int i = 0;
+        while (i < text.length() && " \t\r\n".indexOf(text.charAt(i)) >= 0) i++;
+        if (i == text.length() || text.charAt(i) != '{') throw new Vouch.VouchException(name + " must be a JSON object");
+        return text;
+    }
+
+    // A JSON string holding v.
+    private static String stringPart(String v) {
+        StringBuilder b = new StringBuilder(v.length() + 2).append('"');
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '"') b.append("\\\"");
+            else if (c == '\\') b.append("\\\\");
+            else if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+            else b.append(c);
+        }
+        return b.append('"').toString();
+    }
+
+    /** {@link #mintIdentity}: the robot signs its own identity credential. */
+    public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
+        return mintIdentity(robotSeedB64, paramsJson);
+    }
+
+    /** {@link #verifyIdentity}. */
+    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid) {
+        return verifyIdentity(credentialJson, publicB64, issuerDid);
+    }
+
+    /** {@link #buildRobotIdentity}: a maker signs a credential about a robot. */
+    public static String buildRobotIdentityCredential(String seedB64, String paramsJson) {
+        return buildRobotIdentity(seedB64, paramsJson);
+    }
+
+    /** {@link #buildHeartbeat}. */
+    public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson) {
+        return buildHeartbeat(robotSeedB64, paramsJson);
+    }
+
+    /** {@link #verifyHeartbeat}. */
+    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
+        return verifyHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso);
+    }
+
+    /** {@link #buildKillswitch}. */
+    public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson) {
+        return buildKillswitch(authoritySeedB64, paramsJson);
+    }
+
+    /** {@link #verifyKillswitch}. */
+    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
+        return verifyKillswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso);
+    }
+
+    /** {@link #buildLease}. */
+    public static String buildDelegationLease(String signerSeedB64, String paramsJson) {
+        return buildLease(signerSeedB64, paramsJson);
+    }
+
+    /** {@link #verifyLease}. */
+    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
+        return verifyLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot);
+    }
+
+    /** {@link #buildPerception}. */
+    public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson) {
+        return buildPerception(robotSeedB64, paramsJson);
+    }
+
+    /** {@link #verifyPerception}. */
+    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
+        return verifyPerception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso);
+    }
+
+    /** {@link #buildProvenance}. */
+    public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson) {
+        return buildProvenance(signerSeedB64, paramsJson);
+    }
+
+    /** {@link #verifyProvenance}. */
+    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
+        return verifyProvenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso);
+    }
+
+    /** {@link #buildScope}. */
+    public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson) {
+        return buildScope(signerSeedB64, paramsJson);
+    }
+
+    /** {@link #checkAction}: the scope credential's signature is checked first. */
+    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
+            String issuerDid, String robotDid) {
+        return checkAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
+    }
+
+    /**
+     * Check a physical action against a physical scope object you verified yourself. This checks NO
+     * signature: at a trust boundary use {@link #checkSignedPhysicalAction}, which verifies the scope
+     * credential first. {@code scopeJson} is the physicalScope object (maxForceN, maxSpeedMps,
+     * maxSpeedNearHumansMps, allowedZones, shiftWindows). {@code actionJson} may hold forceN, speedMps,
+     * nearHumans, zone and timeHm. Returns JSON {ok, reasons}.
+     */
+    public static String checkPhysicalAction(String scopeJson, String actionJson) {
+        return call("check_physical_action_scope",
+            "{\"scope\":" + objectPart(scopeJson, "scopeJson") + ",\"action\":" + objectPart(actionJson, "actionJson") + "}");
+    }
+
+    /** {@link #attachStatus}. The credential comes first, then the seed. */
+    public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson) {
+        return attachStatus(credentialJson, signerSeedB64, paramsJson);
+    }
+
+    /** {@link #buildStatusEntry}. */
+    public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
+        return buildStatusEntry(statusListCredential, statusListIndex, statusPurpose, entryId);
+    }
+
+    /** As {@link #checkRobotCredentialStatus(String, String, String, String, String)} for revocation, at the host clock. */
+    public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson) {
+        return checkRobotCredentialStatus(credentialJson, statusListCredentialJson, publicKeysJson, "revocation", null);
+    }
+
+    /**
+     * Is the robot credential's status bit set in this status list (for example, revoked)? The list's
+     * own signature is always checked: {@code publicKeysJson} maps the list issuer's DID to its Ed25519
+     * key in base64url, as {"did:web:fleet.example.com": "..."}. The list must be one the credential
+     * names and come from the credential's issuer. Any of these that fails, and a signature that does
+     * not verify, throws {@link Vouch.VouchException}. False means the bit is clear, or the credential
+     * has no entry for that purpose. {@code nowIso} is the moment to check the list's proof at (RFC 3339
+     * UTC), or null for the host clock. {@link #checkStatus} reads the bit alone and checks no signature.
+     */
+    public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson,
+            String statusPurpose, String nowIso) {
+        if (statusPurpose == null || statusPurpose.isEmpty()) throw new Vouch.VouchException("statusPurpose must not be empty");
+        String params = "{\"credential\":" + objectPart(credentialJson, "credentialJson")
+            + ",\"statusList\":" + objectPart(statusListCredentialJson, "statusListCredentialJson")
+            + ",\"publicKeys\":" + objectPart(publicKeysJson, "publicKeysJson")
+            + ",\"statusPurpose\":" + stringPart(statusPurpose)
+            + (nowIso == null || nowIso.isEmpty() ? "" : ",\"now\":" + stringPart(nowIso))
+            + "}";
+        String answer = checkCredentialStatusSigned(params);
+        if ("{\"result\":true}".equals(answer)) return true;
+        if ("{\"result\":false}".equals(answer)) return false;
+        throw new Vouch.VouchException("the core gave an answer that is not a status result");
+    }
+
+    /** {@link #verifyChain}: the black-box log's hash chain. */
+    public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash) {
+        return verifyChain(entriesJson, genesisPrevHash);
+    }
+
+    /** {@link #summarizeSafety}. */
+    public static String summarizeEntries(String entriesJson, String head) {
+        return summarizeSafety(entriesJson, head);
+    }
+
+    /** {@link #blackboxAppend}. */
+    public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
+        return blackboxAppend(keyB64, seq, event, payloadJson, timestamp, prevHash);
+    }
+
+    /** {@link #blackboxOpen}. */
+    public static String blackboxOpenEntry(String entryJson, String keyB64) {
+        return blackboxOpen(entryJson, keyB64);
+    }
+
+    /** {@link #safetyAppend}. */
+    public static String safetyAppendEntry(String paramsJson) {
+        return safetyAppend(paramsJson);
+    }
+
+    /** {@link #perceptionRecord}. */
+    public static String perceptionRecordEntry(String paramsJson) {
+        return perceptionRecord(paramsJson);
+    }
+
+    /** {@link #verifyCustodyChain}: who owns the robot, sale by sale. */
+    public static String verifyOwnershipChain(String paramsJson) {
+        return verifyCustodyChain(paramsJson);
+    }
+
+    /**
+     * The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs
+     * one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the
+     * answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?};
+     * attestedAt is the host clock when left out. Returns the signed credential JSON.
+     */
+    public static String buildCustodyHead(String robotSeedB64, String paramsJson) {
+        String params = objectPart(paramsJson, "paramsJson");
+        // A base64 seed needs no escaping; anything else is refused before it is
+        // copied into the request.
+        if (robotSeedB64 == null || !robotSeedB64.matches("[A-Za-z0-9+/=]*")) {
+            throw new Vouch.VouchException("robotSeedB64 must be standard base64");
+        }
+        return call("build_custody_head", "{\"robotSeed\":\"" + robotSeedB64 + "\",\"params\":" + params + "}");
+    }
+
+    /** {@link #buildCustodyHead}. */
+    public static String buildOwnershipHead(String robotSeedB64, String paramsJson) {
+        return buildCustodyHead(robotSeedB64, paramsJson);
+    }
+
+    /** {@link #buildCustodyTransfer}: a relay takes a data bundle in its care. */
+    public static String buildBundleCustodyTransfer(String seedB64, String paramsJson) {
+        return buildCustodyTransfer(seedB64, paramsJson);
+    }
+
+    /** {@link #verifyCustodyTransfer}. */
+    public static String verifyBundleCustodyTransfer(String paramsJson) {
+        return verifyCustodyTransfer(paramsJson);
+    }
+
+    /** {@link #custodyChainOk}. */
+    public static String bundleCustodyChainOk(String paramsJson) {
+        return custodyChainOk(paramsJson);
+    }
+
+    /** {@link #signPq}: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential. */
+    public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
+            String mldsaPublicB64, String createdIso) {
+        return signPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso);
+    }
+
+    /** {@link #verifyPq}. */
+    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
+        return verifyPq(credentialJson, ed25519PublicB64, mldsa44PublicB64);
+    }
+
+    /** {@link #isPq}. */
+    public static String isPostQuantum(String credentialJson) {
+        return isPq(credentialJson);
+    }
+
+    /** {@link #migrateToPq}. */
+    public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
+            String mldsaPublicB64, String created) {
+        return migrateToPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created);
     }
 }
