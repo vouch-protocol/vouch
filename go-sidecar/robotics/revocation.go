@@ -72,11 +72,12 @@ func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachSt
 // supplied status list. An empty statusPurpose defaults to revocation.
 //
 // The caller MUST verify the Data Integrity proof on statusListCredential before
-// calling this, or call CheckRobotCredentialStatus, which checks it. Returns false only when the credential carries no entry for the
-// purpose. When it carries one but none references this list, or the list is
-// not from the credential's issuer, it returns an error: the caller asked the
-// wrong list, which is never the same as "not revoked". Every matching entry
-// is checked; any set bit returns true.
+// calling this, or call CheckRobotCredentialStatus, which checks it. Returns
+// false only when the credential carries no entry for the purpose. When it
+// carries one but none references this list, or the list is not from the
+// credential's issuer, it returns an error: the caller asked the wrong list,
+// which is never the same as "not revoked". Every matching entry is checked;
+// any set bit returns true.
 func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurpose string) (bool, error) {
 	if statusPurpose == "" {
 		statusPurpose = signer.StatusPurposeRevocation
