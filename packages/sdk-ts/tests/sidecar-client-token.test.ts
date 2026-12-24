@@ -4,6 +4,7 @@
  * Every server here is local.
  */
 
+import { execFile } from 'child_process';
 import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -276,6 +277,100 @@ describe('the size of the answer', () => {
     });
     expect((await refusal(new SidecarClient({ url: sidecar.url }).health())).message).toMatch(/cannot reach the sidecar/);
   });
+
+  it.each([200, 403])('a whole JSON object cut before its stated length is refused (%i)', async (status) => {
+    const sidecar = await serve((r) => {
+      r.writeHead(status, { 'Content-Length': '100' });
+      r.write('{"did":"did:web:a.example","ok":true}', () => r.destroy());
+    });
+    const error = await refusal(new SidecarClient({ url: sidecar.url }).health());
+    expect([error.status, error.message]).toEqual([
+      0,
+      `cannot reach the sidecar at ${sidecar.url}: the answer stopped before its end`,
+    ]);
+  });
+});
+
+describe('the time limit', () => {
+  it('Infinity means no time limit', async () => {
+    const sidecar = await serve((r) => void setTimeout(() => r.end('{"ready": true}'), 100));
+    expect(await new SidecarClient({ url: sidecar.url, timeout: Infinity }).health()).toEqual({ ready: true });
+  });
+});
+
+describe('a Node.js without process.getBuiltinModule (18, and 20 before 20.16)', () => {
+  const proc = process as unknown as { getBuiltinModule?: unknown };
+
+  it('still sends with node:http, and never with fetch', async () => {
+    const kept = Object.getOwnPropertyDescriptor(proc, 'getBuiltinModule');
+    delete proc.getBuiltinModule;
+    const fetched = vi.fn().mockRejectedValue(new Error('fetch was used'));
+    globalThis.fetch = fetched as unknown as typeof fetch;
+    try {
+      const sidecar = await serve();
+      expect(await new SidecarClient({ url: sidecar.url, token: TOKEN }).health()).toEqual({ ready: true });
+      expect(sidecar.seen.map((one) => one.token)).toEqual([`Bearer ${TOKEN}`]);
+      expect(fetched).not.toHaveBeenCalled();
+    } finally {
+      if (kept) Object.defineProperty(proc, 'getBuiltinModule', kept);
+    }
+  });
+
+  it('refuses, and does not fall back to fetch, when node:http cannot be loaded', async () => {
+    const kept = Object.getOwnPropertyDescriptor(proc, 'getBuiltinModule');
+    proc.getBuiltinModule = () => undefined;
+    const fetched = vi.fn().mockResolvedValue(new Response('{"ready": true}'));
+    globalThis.fetch = fetched as unknown as typeof fetch;
+    try {
+      const error = await refusal(new SidecarClient({ url: 'http://127.0.0.1:8877', token: TOKEN }).health());
+      expect(error.message).toMatch(/node:http cannot be loaded here, so nothing is sent/);
+      expect(fetched).not.toHaveBeenCalled();
+    } finally {
+      if (kept) Object.defineProperty(proc, 'getBuiltinModule', kept);
+      else delete proc.getBuiltinModule;
+    }
+  });
+
+  it.each(['esm', 'cjs'] as const)('the %s bundle works there', async (format) => {
+    const esbuild = await import('esbuild');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-client-bundle-'));
+    try {
+      const bundle = path.join(dir, format === 'esm' ? 'client.mjs' : 'client.cjs');
+      await esbuild.build({
+        entryPoints: [path.join(__dirname, '..', 'src', 'vouch-client.ts')],
+        outfile: bundle,
+        bundle: true,
+        format,
+        platform: 'node',
+        logLevel: 'silent',
+      });
+      const script = path.join(dir, 'run.mjs');
+      fs.writeFileSync(
+        script,
+        [
+          'delete process.getBuiltinModule;',
+          "import http from 'node:http';",
+          'const mod = await import(process.argv[2]);',
+          'const { SidecarClient } = mod.SidecarClient ? mod : mod.default;',
+          "const server = http.createServer((q, s) => s.end('{\"ok\":true}'));",
+          "await new Promise((r) => server.listen(0, '127.0.0.1', r));",
+          'try {',
+          "  const client = new SidecarClient({ url: `http://127.0.0.1:${server.address().port}`, token: 't' });",
+          '  console.log(JSON.stringify(await client.health()));',
+          '} catch (e) { console.log(e.message); }',
+          'server.close();',
+        ].join('\n'),
+      );
+      const out = await new Promise<string>((resolve, reject) =>
+        execFile(process.execPath, [script, bundle], { timeout: 20000 }, (error, stdout) =>
+          error ? reject(error) : resolve(stdout.trim()),
+        ),
+      );
+      expect(out).toBe('{"ok":true}');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
 });
 
 describe('the token over plain http', () => {

@@ -18,13 +18,16 @@
  * );
  * ```
  *
- * The client talks to the sidecar's own address and to nothing else: in
- * Node.js it uses no proxy, also when the environment or the app names one,
- * and it follows no redirect. Over plain http it sends the token only to
+ * The client talks to the sidecar's own address and follows no redirect. In
+ * Node.js it uses a connection of its own, so a proxy named in the
+ * environment, Node's global agents and the app's fetch dispatcher are not
+ * used. Over plain http it sends the token only to
  * this machine (127.0.0.1, ::1 or localhost). To send a token to a sidecar on
  * another machine, give that sidecar an https address. The saved token file is
  * for the sidecar on this machine, so it is sent to this machine only.
  */
+
+import { createRequire } from 'node:module';
 
 import { throughForeignLink } from './link-owner';
 
@@ -53,7 +56,7 @@ export interface SidecarClientConfig {
   /**
    * Milliseconds the whole call may take, the answer included (default
    * 10000). A sidecar started with --consent waits for a person, so give it
-   * longer.
+   * longer. Infinity means no time limit.
    */
   timeout?: number;
 }
@@ -95,11 +98,24 @@ function isNode(): boolean {
   return typeof globalThis.process !== 'undefined' && globalThis.process.versions?.node !== undefined;
 }
 
+/**
+ * A module built into Node.js, or undefined when it cannot be loaded. Newer
+ * Node has process.getBuiltinModule. Older Node loads it with a require made
+ * from this file's own address (ES module builds) or with `require`
+ * (CommonJS builds), on every Node version the package supports.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nodeModule(name: string): any {
-  const proc = globalThis.process as unknown as { getBuiltinModule?: (m: string) => unknown };
-  if (proc.getBuiltinModule) return proc.getBuiltinModule(name);
-  return typeof require === 'function' ? require(name) : undefined;
+  if (!isNode()) return undefined;
+  try {
+    const proc = globalThis.process as unknown as { getBuiltinModule?: (m: string) => unknown };
+    if (typeof proc.getBuiltinModule === 'function') return proc.getBuiltinModule(name);
+    const url = (import.meta as { url?: string }).url;
+    const load: NodeRequire = typeof url === 'string' && url ? createRequire(url) : require;
+    return load(name);
+  } catch {
+    return undefined; // the caller says what it cannot do without it
+  }
 }
 
 /**
@@ -467,6 +483,11 @@ interface Answer {
   hiddenRedirect: boolean;
 }
 
+/** The error when the answer stopped before its end. */
+function cutShort(): Error {
+  return new Error('the answer stopped before its end');
+}
+
 /** The error when the whole call took longer than `timeout` milliseconds. */
 function tooSlow(timeout: number): Error {
   return new Error(`it did not answer within ${timeout / 1000} seconds`);
@@ -477,7 +498,8 @@ function tooSlow(timeout: number): Error {
  * `timeout` milliseconds for the whole call. Node.js sends it with node:http
  * and an agent of its own: the global fetch and the global agents can send
  * through a proxy (NODE_USE_ENV_PROXY, or a dispatcher the app set), and a
- * fresh agent never does. A browser uses fetch.
+ * fresh agent never does. So Node.js never falls back to fetch: when node:http
+ * cannot be loaded, nothing is sent. A browser uses fetch.
  */
 function exchange(
   at: URL,
@@ -486,11 +508,21 @@ function exchange(
   body: string | undefined,
   timeout: number
 ): Promise<Answer> {
-  const transport = isNode() ? nodeModule(at.protocol === 'https:' ? 'https' : 'http') : undefined;
-  if (typeof transport?.request === 'function' && typeof transport.Agent === 'function') {
-    return nodeExchange(transport, at, method, headers, body, timeout);
+  if (!isNode()) return fetchExchange(at, method, headers, body, timeout);
+  const name = at.protocol === 'https:' ? 'https' : 'http';
+  const transport = nodeModule(name);
+  if (typeof transport?.request !== 'function' || typeof transport.Agent !== 'function') {
+    return Promise.reject(new Error(`node:${name} cannot be loaded here, so nothing is sent`));
   }
-  return fetchExchange(at, method, headers, body, timeout);
+  return nodeExchange(transport, at, method, headers, body, timeout);
+}
+
+/**
+ * Run `onTimeout` after `timeout` milliseconds. Infinity, or a wait longer
+ * than a timer can hold (about 24.8 days), sets no timer: no time limit.
+ */
+function startTimer(onTimeout: () => void, timeout: number): ReturnType<typeof setTimeout> | undefined {
+  return timeout > 0x7fffffff ? undefined : setTimeout(onTimeout, timeout);
 }
 
 function nodeExchange(
@@ -517,7 +549,7 @@ function nodeExchange(
       if (error) reject(error);
       else resolve(answer as Answer);
     };
-    const timer = setTimeout(() => finish(tooSlow(timeout)), timeout);
+    const timer = startTimer(() => finish(tooSlow(timeout)), timeout);
     request.on('error', (error: Error) => finish(error));
     request.on('response', (response: NodeJS.ReadableStream & { statusCode?: number; statusMessage?: string }) => {
       const status = response.statusCode ?? 0;
@@ -533,8 +565,9 @@ function nodeExchange(
         const text = Buffer.concat(pieces).toString('utf8');
         finish(undefined, { status, statusText, text, hiddenRedirect: false });
       });
-      response.on('error', (error: Error) => finish(error));
-      response.on('close', () => finish(new Error('the answer stopped before its end')));
+      // An answer cut before its end (Node says 'aborted') is never used.
+      response.on('error', () => finish(cutShort()));
+      response.on('close', () => finish(cutShort()));
     });
     request.end(body);
   });
@@ -548,7 +581,7 @@ async function fetchExchange(
   timeout: number
 ): Promise<Answer> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
+  const timer = startTimer(() => controller.abort(), timeout);
   try {
     const response = await fetch(at.href, { method, headers, body, redirect: 'manual', signal: controller.signal });
     const text = await readUpTo(response, MAX_ANSWER_BYTES);

@@ -114,7 +114,7 @@ export function makesNoKeyOfItsOwn(signer: Signer, refuse: () => never): void {
 }
 
 /** The post-quantum keys among an identity's further keys, as a Signer takes them. */
-export function postQuantumKeysOf(
+function postQuantumKeysOf(
   rows: readonly StoredKey[] | undefined,
 ): Pick<SignerConfig, 'mldsa44Key' | 'slhdsa128SecretKey'> {
   const held = (alg: string) => rows?.find((row) => row.alg === alg && row.privateKey instanceof Uint8Array);

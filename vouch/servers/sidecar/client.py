@@ -18,10 +18,10 @@ The token comes from ``VOUCH_SIDECAR_TOKEN``, else from ``~/.vouch/sidecar-token
 when that file exists (the sidecar saves it there when it lets the browser
 extension in).
 
-The client talks to the sidecar's own address and to nothing else: it uses no
-proxy, also when the environment names one, and it follows no redirect. Over
-plain http it sends the token only to this machine (127.0.0.1, ::1 or
-localhost). To send a token to a sidecar on another machine, give that sidecar
+The client talks to the sidecar's own address and follows no redirect. It
+uses a connection of its own, so a proxy named in the environment is not
+used. Over plain http it sends the token only to this machine (127.0.0.1, ::1
+or localhost). To send a token to a sidecar on another machine, give that sidecar
 an https address. The saved token file is for the sidecar on this machine, so
 it is sent to this machine only.
 """
@@ -32,6 +32,7 @@ import http.client
 import ipaddress
 import json
 import logging
+import math
 import os
 import socket
 import threading
@@ -135,16 +136,17 @@ class SidecarClient:
         would send it over plain http to another host is refused. The saved
         token file is for the sidecar on this machine: it is sent to this
         machine only, and calls to another host are made without it.
-      timeout: seconds the whole call may take, the answer included. A
-        sidecar started with ``--consent`` waits for a person, so give it
-        longer.
+      timeout: seconds the whole call may take, from finding the sidecar's
+        address to the end of the answer. A sidecar started with
+        ``--consent`` waits for a person, so give it longer. None (or
+        ``math.inf``) means no time limit.
     """
 
     def __init__(
         self,
         url: Optional[str] = None,
         token: Optional[str] = None,
-        timeout: float = 10.0,
+        timeout: Optional[float] = 10.0,
     ) -> None:
         self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
         #: The token came from the saved file, so it is for this machine only.
@@ -156,6 +158,7 @@ class SidecarClient:
             self._from_file = token is not None
         self.token = token.strip() if token is not None else None
         self.timeout = timeout
+        _seconds(timeout)  # a timeout that is no number of seconds is refused here
 
     def sign(
         self,
@@ -298,7 +301,8 @@ class SidecarClient:
     ) -> Tuple[int, str, bytes]:
         """One request and its answer, straight to the host ``at`` names.
         ``http.client`` knows no proxy and follows no redirect. ``timeout``
-        covers the whole call, the answer included.
+        covers the whole call: the name lookup, each connection tried, the
+        request and the whole answer.
 
         Raises:
           SidecarError: the answer is larger than ``MAX_ANSWER_BYTES``, or did
@@ -308,18 +312,22 @@ class SidecarClient:
         secure = at.scheme == "https"
         make = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         port = at.port if at.port is not None else (443 if secure else 80)
-        deadline = time.monotonic() + self.timeout
-        connection = make(at.hostname or "", port, timeout=self.timeout)
+        limit = _seconds(self.timeout)
+        deadline = None if limit is None else time.monotonic() + limit
+        connection = make(at.hostname or "", port, timeout=limit)
+        # The lookup and each connection tried get only the time that is left.
+        connection._create_connection = lambda address, *_: _connect(address, deadline)  # type: ignore[attr-defined]
         expired = threading.Event()
         timer: Optional[threading.Timer] = None
         try:
             connection.connect()
-            # When the time is up, the connection is shut, wherever the call is.
-            timer = threading.Timer(
-                max(deadline - time.monotonic(), 0.0), _shut, (connection.sock, expired)
-            )
-            timer.daemon = True
-            timer.start()
+            if deadline is not None:
+                # When the time is up, the connection is shut, wherever the call is.
+                timer = threading.Timer(
+                    max(deadline - time.monotonic(), 0.0), _shut, (connection.sock, expired)
+                )
+                timer.daemon = True
+                timer.start()
             target = (at.path or "/") + (f"?{at.query}" if at.query else "")
             connection.request(method, target, body=data, headers=headers)
             response = connection.getresponse()
@@ -331,15 +339,19 @@ class SidecarClient:
                 answer += piece
             if expired.is_set():
                 raise self._too_slow()
-            if len(answer) <= MAX_ANSWER_BYTES:
-                return response.status, response.reason, bytes(answer)
-            raise SidecarError(
-                0,
-                f"the answer from {self.url} is larger than {MAX_ANSWER_BYTES} bytes, so it is "
-                "not used",
-            )
+            if len(answer) > MAX_ANSWER_BYTES:
+                raise SidecarError(
+                    0,
+                    f"the answer from {self.url} is larger than {MAX_ANSWER_BYTES} bytes, so it "
+                    "is not used",
+                )
+            if response.length:  # fewer bytes came than the answer said
+                raise SidecarError(
+                    0, f"cannot reach the sidecar at {self.url}: the answer stopped before its end"
+                )
+            return response.status, response.reason, bytes(answer)
         except (http.client.HTTPException, OSError, ValueError):
-            if expired.is_set():
+            if expired.is_set() or (deadline is not None and time.monotonic() >= deadline):
                 raise self._too_slow() from None
             raise
         finally:
@@ -353,6 +365,68 @@ class SidecarClient:
             f"cannot reach the sidecar at {self.url}: it did not answer within "
             f"{self.timeout:g} seconds",
         )
+
+
+def _seconds(timeout: Optional[float]) -> Optional[float]:
+    """The time limit in seconds, or None for none (``None`` or ``math.inf``).
+
+    Raises:
+      ValueError: ``timeout`` is below 0 or not a number.
+    """
+    if timeout is None or timeout == math.inf:
+        return None
+    limit = float(timeout)
+    if not 0 <= limit < math.inf:
+        raise ValueError(f"timeout is a number of seconds, or None for no limit, not {timeout!r}")
+    return limit
+
+
+def _connect(address: Tuple[str, int], deadline: Optional[float]) -> socket.socket:
+    """Connect to ``address`` by the time ``deadline`` (``time.monotonic()``),
+    or with no limit when it is None. The name lookup and each address tried
+    get only the time that is left.
+
+    Raises:
+      OSError: no address could be reached in time (``socket.timeout`` when
+        the time ran out).
+    """
+    host, port = address
+    found: List[Any] = []
+
+    def look_up() -> None:
+        try:
+            found.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
+        except Exception as e:  # raised again below, in the caller's thread
+            found.append(e)
+
+    # The lookup has no time limit of its own, so it runs on a thread of its own.
+    lookup = threading.Thread(target=look_up, daemon=True)
+    lookup.start()
+    lookup.join(None if deadline is None else max(deadline - time.monotonic(), 0.0))
+    if not found:
+        raise socket.timeout("timed out")
+    if isinstance(found[0], Exception):
+        raise found[0]
+    last: Optional[OSError] = None
+    for family, kind, proto, _, at in found[0]:
+        left = None if deadline is None else deadline - time.monotonic()
+        if left is not None and left <= 0:
+            raise socket.timeout("timed out")
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(left)
+            sock.connect(at)
+            if deadline is not None:
+                # What comes next (the TLS handshake) gets the time that is left.
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise socket.timeout("timed out")
+                sock.settimeout(left)
+            return sock
+        except OSError as e:
+            sock.close()
+            last = e
+    raise last or OSError(f"no address found for {host}")
 
 
 def _shut(sock: Any, expired: threading.Event) -> None:

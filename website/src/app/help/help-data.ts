@@ -3538,6 +3538,27 @@ If the identity is locked with a passphrase, pass it in with \`-e VOUCH_KEY_PASS
 
 Inside a container, the sidecar listens on all addresses so the port mapping can reach it. That's why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out. The SDK clients send a token over plain http only to this machine. For a sidecar on another machine, use an https address.
 
+With Docker Compose, let your app share the sidecar's network. Then your app reaches the sidecar at \`http://127.0.0.1:8877\`, and \`--host\` and the token stay out:
+
+\`\`\`yaml
+services:
+  llm-app:
+    image: your-llm-app
+    network_mode: "service:vouch-sidecar" # shares localhost with the sidecar
+    depends_on:
+      - vouch-sidecar
+
+  vouch-sidecar:
+    image: ghcr.io/vouch-protocol/sidecar:0.8.0
+    user: "1000:1000" # your own user and group ids, from \`id -u\` and \`id -g\`
+    environment:
+      HOME: /home/vouch
+      VOUCH_POLICY: /policy/vouch-policy.json
+    volumes:
+      - ~/.vouch/keys:/home/vouch/.vouch/keys:ro
+      - ./:/policy:ro # the folder with vouch-policy.json
+\`\`\`
+
 Every published image is signed with cosign and carries a record of how it was built. To check an image came from this repository's release workflow:
 
 \`\`\`bash
