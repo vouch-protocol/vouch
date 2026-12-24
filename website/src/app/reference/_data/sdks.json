@@ -10,6 +10,22 @@
       "source": "sdks/dotnet/VouchCore",
       "types": [
         {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
+          "members": [
+            {
+              "signature": "public static new AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
+              "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
+            },
+            {
+              "signature": "public static new AgentIdentity Load(string did, string seedB64, string publicB64)",
+              "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
+        },
+        {
           "name": "VouchException",
           "kind": "class",
           "summary": "Thrown when the Vouch Protocol core reports an error.",
@@ -272,7 +288,7 @@
         {
           "name": "VouchAgent",
           "kind": "class",
-          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and the crypto goes through the core. The wire format is unchanged.",
+          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and the crypto goes through the core. The wire format is unchanged.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
           "members": [
             {
               "signature": "public static VouchAgent Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
@@ -1194,7 +1210,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 284,
+      "memberCount": 286,
       "undocumented": 15
     },
     {
@@ -1206,6 +1222,26 @@
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
       "types": [
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
+          "members": [
+            {
+              "signature": "public static AgentIdentity create(String domain)",
+              "summary": "Mint a fresh identity. With a domain it is did:web, without one (null) did:key."
+            },
+            {
+              "signature": "public static AgentIdentity create(String domain, int defaultExpirySeconds)",
+              "summary": "Mint a fresh identity whose credentials last the given number of seconds by default."
+            },
+            {
+              "signature": "public static AgentIdentity load(String did, String seedB64, String publicB64)",
+              "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java"
+        },
         {
           "name": "Vouch",
           "kind": "class",
@@ -1461,7 +1497,7 @@
         {
           "name": "VouchAgent",
           "kind": "class",
-          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential it produces is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics over the existing core calls in `Vouch`.\n\nWith a domain the identity is `did:web:<domain>`; without one it is a self-certifying `did:key`. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and signed through the core.",
+          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential it produces is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics over the existing core calls in `Vouch`.\n\nWith a domain the identity is `did:web:<domain>`; without one it is a self-certifying `did:key`. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and signed through the core.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
           "members": [
             {
               "signature": "public static VouchAgent create(String domain)",
@@ -1476,27 +1512,27 @@
               "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
             },
             {
-              "signature": "public String did()",
+              "signature": "public final String did()",
               "summary": ""
             },
             {
-              "signature": "public String publicKeyB64()",
+              "signature": "public final String publicKeyB64()",
               "summary": ""
             },
             {
-              "signature": "public String sign(String action, String target, String resource)",
+              "signature": "public final String sign(String action, String target, String resource)",
               "summary": "Sign an intent as a Vouch Protocol credential, returning the signed credential JSON."
             },
             {
-              "signature": "public String sign(String action, String target, String resource, int validSeconds)",
+              "signature": "public final String sign(String action, String target, String resource, int validSeconds)",
               "summary": ""
             },
             {
-              "signature": "public synchronized void trust(String issuerDid, String issuerPublicB64)",
+              "signature": "public final synchronized void trust(String issuerDid, String issuerPublicB64)",
               "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
             },
             {
-              "signature": "public synchronized boolean verify(String credentialJson)",
+              "signature": "public final synchronized boolean verify(String credentialJson)",
               "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`#trust`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
             },
             {
@@ -2435,7 +2471,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 297,
+      "memberCount": 300,
       "undocumented": 16
     },
     {
@@ -2708,9 +2744,9 @@
           "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
         },
         {
-          "name": "VouchAgentIdentity",
+          "name": "AgentIdentity",
           "kind": "typealias",
-          "summary": "Another name for `VouchAgent`, and the clearer one: it holds an identity and signs with it. It is the same type (a type alias), so code that uses `VouchAgent` keeps working unchanged. The Python and TypeScript SDKs call it `AgentIdentity`.",
+          "summary": "Another name for `VouchAgent`, and the clearer one: it holds an identity and signs with it. It is the same type (a type alias), so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`, and code that uses `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
           "members": [],
           "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
         },
