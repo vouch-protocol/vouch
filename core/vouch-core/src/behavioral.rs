@@ -98,6 +98,16 @@ pub fn score(samples: &[f64], scorer: Scorer) -> Result<f64> {
             crate::grant_chain::py_repr_float(*bad)
         )));
     }
+    // The reference refuses a bad alpha when the scorer is made, before any
+    // sample is seen.
+    if let Scorer::Ewma(alpha) = scorer {
+        if !(alpha > 0.0 && alpha <= 1.0) {
+            return Err(refuse(format!(
+                "alpha must be in (0, 1], got {}",
+                crate::grant_chain::py_repr_float(alpha)
+            )));
+        }
+    }
     let Some((&first, rest)) = samples.split_first() else {
         return Ok(0.0);
     };
@@ -106,16 +116,9 @@ pub fn score(samples: &[f64], scorer: Scorer) -> Result<f64> {
         Scorer::Max => rest
             .iter()
             .fold(first, |best, &s| if s > best { s } else { best }),
-        Scorer::Ewma(alpha) => {
-            if !(alpha > 0.0 && alpha <= 1.0) {
-                return Err(refuse(format!(
-                    "alpha must be in (0, 1], got {}",
-                    crate::grant_chain::py_repr_float(alpha)
-                )));
-            }
-            rest.iter()
-                .fold(first, |ema, &s| alpha * s + (1.0 - alpha) * ema)
-        }
+        Scorer::Ewma(alpha) => rest
+            .iter()
+            .fold(first, |ema, &s| alpha * s + (1.0 - alpha) * ema),
     })
 }
 

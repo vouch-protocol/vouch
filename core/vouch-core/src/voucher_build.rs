@@ -207,7 +207,14 @@ pub fn half_life_seconds(decay_lambda: f64) -> Result<f64> {
             crate::grant_chain::py_repr_float(decay_lambda)
         )));
     }
-    Ok(core::f64::consts::LN_2 / decay_lambda)
+    let half_life = core::f64::consts::LN_2 / decay_lambda;
+    if !half_life.is_finite() {
+        return Err(refuse(format!(
+            "decayLambda is too small for a half-life a number can hold, got {}",
+            crate::grant_chain::py_repr_float(decay_lambda)
+        )));
+    }
+    Ok(half_life)
 }
 
 /// The longest time Python's `timedelta` holds, in microseconds.
@@ -402,6 +409,9 @@ mod tests {
         assert_eq!(half_life_seconds(0.1).unwrap(), 6.931471805599452);
         assert!(half_life_seconds(0.0).is_err());
         assert!(half_life_seconds(-1.0).is_err());
+        assert!(half_life_seconds(f64::NAN).is_err());
+        assert!(half_life_seconds(5e-324).is_err());
+        assert_eq!(half_life_seconds(f64::INFINITY).unwrap(), 0.0);
         let voucher = |lambda: f64| {
             json!({"type": ["VerifiableCredential", "SessionVoucher"],
                 "validFrom": "2026-01-01T00:00:00Z",
@@ -426,6 +436,10 @@ mod tests {
             Some(69.314718)
         );
         assert!(time_until_threshold(&json!({}), 0.5, T0).is_err());
+        // Longer than Python's timedelta holds: an error there too.
+        assert!(time_until_threshold(&voucher(1e-300), 0.5, T0).is_err());
+        assert!(time_until_threshold(&voucher(1e-9), 0.5, T0).unwrap().is_some());
+        assert!(time_until_threshold(&voucher(0.01), f64::NAN, T0).is_err());
     }
 
     #[test]

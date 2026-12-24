@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::lineage::{self, strip_sidecars};
-use crate::proof_json;
+use crate::{merkle, proof_json};
 
 /// The largest heartbeat a validator reads, in bytes.
 pub const MAX_HEARTBEAT_BYTES: usize = 1024 * 1024;
@@ -258,6 +258,38 @@ pub fn first_heartbeat_problem(d: &Map<String, Value>) -> Option<&'static str> {
         return Some("only a session's first heartbeat names a predecessor");
     }
     None
+}
+
+/// The refusals of an action root.
+pub const ACTION_LEAF_HASHES_MISSING: &str = "action_leaf_hashes_missing";
+pub const ACTION_LEAF_HASHES_INVALID: &str = "action_leaf_hashes_invalid";
+pub const ACTION_MERKLE_ROOT_MISMATCH: &str = "action_merkle_root_mismatch";
+
+/// The root of an action tree over its leaf hashes, as `actionMerkleRoot`
+/// carries it. Each leaf hash must be "u" and 43 base64url letters in its one
+/// spelling; else None. No leaves give the hash of an empty leaf.
+pub fn action_root(leaf_hashes: &[&str]) -> Option<String> {
+    let hashes: Option<Vec<_>> = leaf_hashes.iter().map(|h| merkle::decode_hash(h)).collect();
+    Some(merkle::encode_multibase(&merkle::action_root_from_leaf_hashes(&hashes?)))
+}
+
+/// Why a well formed heartbeat's `actionMerkleRoot` is not the root over its
+/// `actionLeafHashes`, or None. A heartbeat without leaf hashes is refused
+/// when `require_leaf_hashes` is set. Without the setting it passes, because
+/// its root cannot be checked. Ask [`shape_problem`] first.
+pub fn action_root_problem(d: &Map<String, Value>, require_leaf_hashes: bool) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(ACTION_LEAF_HASHES_INVALID); d);
+    let Some(hashes) = d.get("actionLeafHashes") else {
+        return require_leaf_hashes.then_some(ACTION_LEAF_HASHES_MISSING);
+    };
+    let texts: Option<Vec<&str>> = hashes
+        .as_array()
+        .and_then(|list| list.iter().map(Value::as_str).collect());
+    let Some(expected) = texts.as_deref().and_then(action_root) else {
+        return Some(ACTION_LEAF_HASHES_INVALID);
+    };
+    (d.get("actionMerkleRoot").and_then(Value::as_str) != Some(expected.as_str()))
+        .then_some(ACTION_MERKLE_ROOT_MISMATCH)
 }
 
 /// The members of a well formed heartbeat that its content digest covers, as
@@ -696,6 +728,50 @@ mod tests {
     }
 
     #[test]
+    fn the_action_root_is_the_root_over_the_leaf_hashes() {
+        // test-vectors/merkle: no actions, and action-0 to action-2.
+        assert_eq!(
+            action_root(&[]).unwrap(),
+            "ubjQLnP-zepicpUTmu3gKLHiQHT-zNzh2hRGjBhevoB0"
+        );
+        let leaves: Vec<String> = ["action-0", "action-1", "action-2"]
+            .iter()
+            .map(|a| merkle::encode_multibase(&merkle::hash_leaf(a.as_bytes())))
+            .collect();
+        let texts: Vec<&str> = leaves.iter().map(String::as_str).collect();
+        let root = "uWRr_HGF9AXlDEptvMt2fGq4bjvQzl00rZf2ELCWl7ok";
+        assert_eq!(action_root(&texts).unwrap(), root);
+
+        let mut d = body();
+        d.insert("actionLeafHashes".into(), json!(texts));
+        d.insert("actionMerkleRoot".into(), json!(root));
+        assert_eq!(action_root_problem(&d, true), None);
+        // Another order, one leaf fewer, or one leaf twice: another root.
+        for other in [
+            json!([texts[1], texts[0], texts[2]]),
+            json!([texts[0], texts[1]]),
+            json!([texts[0], texts[1], texts[2], texts[2]]),
+            json!([]),
+        ] {
+            d.insert("actionLeafHashes".into(), other);
+            assert_eq!(action_root_problem(&d, true), Some(ACTION_MERKLE_ROOT_MISMATCH));
+        }
+        // A leaf hash in another spelling, or of another length.
+        let padded = format!("{}=", texts[0]);
+        let bits = format!("{}B", &texts[0][..43]);
+        let short = &texts[0][..40];
+        for bad in [padded.as_str(), bits.as_str(), short, "", "zAAAA", root.trim_start_matches('u')] {
+            d.insert("actionLeafHashes".into(), json!([texts[0], bad]));
+            assert_eq!(action_root_problem(&d, true), Some(ACTION_LEAF_HASHES_INVALID), "{bad}");
+        }
+        d.insert("actionLeafHashes".into(), json!("x"));
+        assert_eq!(action_root_problem(&d, true), Some(ACTION_LEAF_HASHES_INVALID));
+        d.remove("actionLeafHashes");
+        assert_eq!(action_root_problem(&d, true), Some(ACTION_LEAF_HASHES_MISSING));
+        assert_eq!(action_root_problem(&d, false), None);
+    }
+
+    #[test]
     fn fits_counts_as_the_reference_does() {
         assert!(fits(&json!("abc"), 5, 8));
         assert!(!fits(&json!("abc"), 4, 8));
@@ -768,7 +844,7 @@ mod python_check {
     use std::process::{Command, Stdio};
 
     const PYTHON: &str = r#"
-import json, os, sys
+import json, math, os, sys
 from datetime import datetime, timedelta, timezone
 
 root = os.path.realpath(os.environ["HEARTBEAT_REPO"])
@@ -827,6 +903,8 @@ def request(case):
         out["first"] = hs.first_heartbeat_problem(req)
         held["key"] = case.get("resolverKey")
         out["signature"] = validator._check_signature(d, req.subject_did)
+        validator.require_action_leaf_hashes = case["requireLeaves"]
+        out["root"] = validator._check_action_root(req)
     return out
 
 def sign(case):
@@ -887,9 +965,12 @@ def time_until(case):
 
 def answer(fn, case):
     try:
-        return {"value": fn(case)}
+        value = fn(case)
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"error": f"not a finite number: {value}"}
+    return {"value": value}
 
 ops = {
     "request": request,
@@ -1049,8 +1130,17 @@ for line in sys.stdin:
             m.insert("authorityEpoch".into(), json!(d.below(9)));
         }
         if d.chance(2) {
-            let n = d.below(4);
-            let leaves: Vec<String> = (0..n).map(|_| format!("u{}", b64(&d.bytes::<32>()))).collect();
+            let n = d.below(5);
+            let mut leaves: Vec<String> = (0..n).map(|_| format!("u{}", b64(&d.bytes::<32>()))).collect();
+            if !d.chance(3) {
+                let texts: Vec<&str> = leaves.iter().map(String::as_str).collect();
+                m.insert("actionMerkleRoot".into(), json!(action_root(&texts).unwrap()));
+            }
+            if n > 0 && d.chance(5) {
+                let last = leaves.pop().unwrap();
+                let wrong = d.pick(&[format!("{last}="), format!("{}B", &last[..43]), last[..40].to_string(), last[1..].to_string()]);
+                leaves.push(wrong);
+            }
             m.insert("actionLeafHashes".into(), json!(leaves));
         }
         match d.below(3) {
@@ -1273,7 +1363,7 @@ for line in sys.stdin:
     }
 
     /// The core's answers for one heartbeat, in the form the script writes.
-    fn ours_request(text: &str, resolver: Option<usize>) -> Value {
+    fn ours_request(text: &str, resolver: Option<usize>, require_leaves: bool) -> Value {
         let d = match read_request(text) {
             Err(reason) => return json!({ "read": reason }),
             Ok(d) => d,
@@ -1293,6 +1383,7 @@ for line in sys.stdin:
                 .map(|s| pair(s).public_key().to_vec())
                 .or_else(|| did_key_public_key(subject));
             out["signature"] = json!(signature_problem(&d, subject, key.as_deref()));
+            out["root"] = json!(action_root_problem(&d, require_leaves));
         }
         out
     }
@@ -1347,12 +1438,18 @@ for line in sys.stdin:
             let stricter = !refused(want) && refused(got);
             return note(tally, "request", case, want, got, stricter, false);
         }
-        let same = ["content", "chain", "first", "signature"]
+        let same = ["content", "chain", "first", "signature", "root"]
             .iter()
             .all(|k| want.get(*k) == got.get(*k));
-        let stricter = want["signature"].is_null() && !got["signature"].is_null() && {
-            ["content", "chain", "first"].iter().all(|k| want.get(*k) == got.get(*k))
-        };
+        // The core may refuse a signature or a root that the reference takes,
+        // and nothing else may differ.
+        let refuses_more = |k: &str| want[k] == got[k] || (want[k].is_null() && !got[k].is_null());
+        let stricter = ["content", "chain", "first"].iter().all(|k| want.get(*k) == got.get(*k))
+            && refuses_more("signature")
+            // The core reads leaf hashes in one spelling only, so where the
+            // reference reads a loose one and finds another root, the core
+            // finds the leaf hash unreadable.
+            && (want["root"] == got["root"] || !got["root"].is_null());
         note(tally, "request", case, want, got, stricter, same)
     }
 
@@ -1620,7 +1717,7 @@ for line in sys.stdin:
                     steps.push(json!(intact));
                     state = next;
                 }
-                Err(e) => steps.push(json!(e.to_string())),
+                Err(e) => steps.push(json!(bare(e))),
             }
         }
         json!({
@@ -1683,8 +1780,10 @@ for line in sys.stdin:
                 if let Some(s) = resolver {
                     case["resolverKey"] = json!(crate::multikey::encode_ed25519_public(&pair(s).public_key()).unwrap());
                 }
+                let require_leaves = !d.chance(3);
+                case["requireLeaves"] = json!(require_leaves);
                 let want = ask(&case);
-                let got = ours_request(&text, resolver);
+                let got = ours_request(&text, resolver, require_leaves);
                 compare_request(tallies.entry("request").or_default(), &case, &want, &got);
             }
 

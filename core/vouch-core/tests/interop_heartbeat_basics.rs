@@ -403,6 +403,8 @@ fn drift_scores_stay_in_range() {
     }
     for alpha in [0.0, -0.1, 1.5, f64::NAN] {
         assert!(behavioral::score(&[0.5], Scorer::Ewma(alpha)).is_err(), "{alpha}");
+        // Refused before any sample is seen, as the reference does.
+        assert!(behavioral::score(&[], Scorer::Ewma(alpha)).is_err(), "{alpha}");
     }
     for bad in [
         json!({"op": "score", "samples": [true]}),
