@@ -48,6 +48,26 @@ var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid,
 Binary values are base64 strings; credentials and proofs are JSON strings.
 Methods throw `VouchException` on error.
 
+## Guard a call
+
+A `Guard` decides whether a call may run. The credential must verify, come from someone your policy trusts, name exactly this call, be allowed by a rule, and not have been used before. Anything that goes wrong is a no.
+
+```csharp
+var agent = AgentIdentity.Create();   // the caller
+var gate = new Guard(new Rules(target: "crm", issuers: agent.Did)
+    .Allow("read_customer", resource: "customers/**"));
+
+string credential = agent.Sign("read_customer", "crm", "customers/7");   // the caller signs this one call
+Decision d = gate.Check(credential, new Call("read_customer", "customers/7"));
+Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do next
+```
+
+- To keep the rules in a file, use `new Guard(Policy.Load())`. It reads `vouch-policy.json`.
+- `gate.Run(credential, call, () => ReadCustomer(7))` runs your function only on a yes, and throws `RefusedException` otherwise. `RunAsync` does the same for an async function.
+- `gate.CheckToolCall(paramsJson, resource: "customers/{id}")` checks an MCP `tools/call`. Run the tool with the `Arguments` it gives back: those are what was checked. Hand over the tool's schema as `inputSchema` when it has defaults.
+- To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
+- Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
+
 ## Help for errors
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.
