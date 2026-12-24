@@ -1,0 +1,174 @@
+{
+  "description": "Flight recorder lines. cases: one event as JSON text in, the exact line the recorder writes for it out, without the newline that follows it in the file. calls: a call on a recorder at a moment (Unix seconds and microseconds, UTC) and the line it wrote; the timestamp is ISO 8601 with six digits of microseconds, left out when they are 0, and Z. allowed(did, tool, args) is ALLOWED; blocked(did, tool, reason, args) is BLOCKED; error(message, metadata) is ERROR with the message as reason; session_start(metadata) and session_end(metadata) are SESSION_START and SESSION_END. A line is written the way the audit trail writes its lines: the rules are in test-vectors/audit-trail/lines.json.",
+  "cases": [
+    {
+      "name": "allowed",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"read_file\", \"args\": {\"path\": \"/data\"}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"read_file\", \"args\": {\"path\": \"/data\"}}"
+    },
+    {
+      "name": "blocked",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"run_command\", \"args\": {\"cmd\": \"rm -rf /\"}, \"reason\": \"DID not trusted\"}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"run_command\", \"args\": {\"cmd\": \"rm -rf /\"}, \"reason\": \"DID not trusted\"}"
+    },
+    {
+      "name": "error",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ERROR\", \"reason\": \"disk full\", \"metadata\": {\"code\": 28}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ERROR\", \"reason\": \"disk full\", \"metadata\": {\"code\": 28}}"
+    },
+    {
+      "name": "session_start",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"SESSION_START\", \"metadata\": {\"session\": \"s1\"}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"SESSION_START\", \"metadata\": {\"session\": \"s1\"}}"
+    },
+    {
+      "name": "session_end",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"SESSION_END\"}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"SESSION_END\"}"
+    },
+    {
+      "name": "fixed_member_order",
+      "note": "The line's order is timestamp, event, did, tool, args, reason, metadata, whatever order they come in.",
+      "event": "{\"metadata\": {\"m\": 1}, \"reason\": \"r\", \"args\": {\"a\": 1}, \"tool\": \"t\", \"did\": \"did:web:agent.example.com\", \"event\": \"BLOCKED\", \"timestamp\": \"2026-12-24T09:30:00.123456Z\"}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"t\", \"args\": {\"a\": 1}, \"reason\": \"r\", \"metadata\": {\"m\": 1}}"
+    },
+    {
+      "name": "null_left_out",
+      "note": "A member that is null is left out.",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": null, \"tool\": \"t\", \"args\": null, \"reason\": null, \"metadata\": null}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\"}"
+    },
+    {
+      "name": "empty_args_kept",
+      "note": "An empty object stays.",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"t\", \"args\": {}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"t\", \"args\": {}}"
+    },
+    {
+      "name": "args_order_kept",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"z\": 1, \"a\": {\"y\": 2, \"b\": 3}}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"z\": 1, \"a\": {\"y\": 2, \"b\": 3}}}"
+    },
+    {
+      "name": "unicode_escaped",
+      "note": "Every character outside ASCII is escaped, as in the audit trail's line.",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:ag\u00e9nt.example\", \"tool\": \"lire_fichier\", \"reason\": \"refus\u00e9 \ud83d\ude00 \u2028\"}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:ag\\u00e9nt.example\", \"tool\": \"lire_fichier\", \"reason\": \"refus\\u00e9 \\ud83d\\ude00 \\u2028\"}"
+    },
+    {
+      "name": "control_characters",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ERROR\", \"reason\": \"a\\tb\\nc\\u0000d\\u001fe\u007f\\\"\\\\/\"}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ERROR\", \"reason\": \"a\\tb\\nc\\u0000d\\u001fe\\u007f\\\"\\\\/\"}"
+    },
+    {
+      "name": "numbers",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"f\": 1.0, \"g\": 1E16, \"h\": 1e-7, \"i\": 9223372036854775807, \"j\": -0.0, \"k\": 0.1, \"l\": -0}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"f\": 1.0, \"g\": 1e+16, \"h\": 1e-07, \"i\": 9223372036854775807, \"j\": -0.0, \"k\": 0.1, \"l\": 0}}"
+    },
+    {
+      "name": "nested_args",
+      "note": "",
+      "event": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"l\": [1, null, true, {\"x\": [], \"y\": {}}], \"n\": null}}",
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"tool\": \"t\", \"args\": {\"l\": [1, null, true, {\"x\": [], \"y\": {}}], \"n\": null}}"
+    },
+    {
+      "name": "empty_texts_kept",
+      "note": "",
+      "event": "{\"timestamp\": \"\", \"event\": \"\", \"did\": \"\", \"tool\": \"\", \"reason\": \"\"}",
+      "expected": "{\"timestamp\": \"\", \"event\": \"\", \"did\": \"\", \"tool\": \"\", \"reason\": \"\"}"
+    }
+  ],
+  "calls": [
+    {
+      "name": "allowed",
+      "call": "allowed",
+      "arguments": {
+        "did": "did:web:agent.example.com",
+        "tool": "read_file",
+        "args": {
+          "path": "/data"
+        }
+      },
+      "unixSeconds": 1798104600,
+      "microseconds": 123456,
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00.123456Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"read_file\", \"args\": {\"path\": \"/data\"}}"
+    },
+    {
+      "name": "allowed_no_args",
+      "call": "allowed",
+      "arguments": {
+        "did": "did:web:agent.example.com",
+        "tool": "read_file"
+      },
+      "unixSeconds": 1798104600,
+      "microseconds": 0,
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:00Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"read_file\"}"
+    },
+    {
+      "name": "blocked",
+      "call": "blocked",
+      "arguments": {
+        "did": "did:web:agent.example.com",
+        "tool": "run_command",
+        "reason": "DID not trusted",
+        "args": {
+          "cmd": "ls"
+        }
+      },
+      "unixSeconds": 1798104601,
+      "microseconds": 1,
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:01.000001Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"run_command\", \"args\": {\"cmd\": \"ls\"}, \"reason\": \"DID not trusted\"}"
+    },
+    {
+      "name": "error",
+      "call": "error",
+      "arguments": {
+        "message": "disk full",
+        "metadata": {
+          "code": 28
+        }
+      },
+      "unixSeconds": 1798104602,
+      "microseconds": 500000,
+      "expected": "{\"timestamp\": \"2026-12-24T09:30:02.500000Z\", \"event\": \"ERROR\", \"reason\": \"disk full\", \"metadata\": {\"code\": 28}}"
+    },
+    {
+      "name": "error_no_metadata",
+      "call": "error",
+      "arguments": {
+        "message": "timeout"
+      },
+      "unixSeconds": 0,
+      "microseconds": 0,
+      "expected": "{\"timestamp\": \"1970-01-01T00:00:00Z\", \"event\": \"ERROR\", \"reason\": \"timeout\"}"
+    },
+    {
+      "name": "session_start",
+      "call": "session_start",
+      "arguments": {
+        "metadata": {
+          "session": "s1"
+        }
+      },
+      "unixSeconds": 1709164800,
+      "microseconds": 999999,
+      "expected": "{\"timestamp\": \"2024-02-29T00:00:00.999999Z\", \"event\": \"SESSION_START\", \"metadata\": {\"session\": \"s1\"}}"
+    },
+    {
+      "name": "session_end",
+      "call": "session_end",
+      "arguments": {},
+      "unixSeconds": 1709164801,
+      "microseconds": 10,
+      "expected": "{\"timestamp\": \"2024-02-29T00:00:01.000010Z\", \"event\": \"SESSION_END\"}"
+    }
+  ]
+}
