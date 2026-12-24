@@ -386,3 +386,34 @@ def test_the_help_guide_example_runs_as_written():
     assert check(boss, "read_customer", "crm", "customers/7/notes").allow
     assert not check(boss, "update_customer", "crm", "customers/7/notes").allow
     assert not check(boss, "delete_customer", "crm", "customers/7").allow
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        {"freshness": {"tiers": {"routine": {"trustThreshold": float("nan")}}}},
+        {"freshness": {"tiers": {"routine": {"trustThreshold": float("inf")}}}},
+        {"checks": {"revocation": {True}}},
+        {"credential": {1: "10m"}},
+        {"credential": {"maxLifetime": object()}},
+    ],
+    ids=["nan", "infinity", "a set", "a key that is not text", "an object"],
+)
+def test_a_value_the_file_cannot_hold_is_refused(top):
+    """A file is JSON text: it cannot hold NaN, a set or a key that is not text.
+    So Rules refuses them too, even where the loader would read the value."""
+    with pytest.raises(PolicyError, match="^<rules>: "):
+        Rules(target="crm", **top)
+    with pytest.raises(PolicyError, match="^<rules>: "):
+        Rules(target="crm").allow("read", resource="**", **{"x": top})
+
+
+def test_a_policy_given_as_a_dict_refuses_nan_as_the_file_does():
+    document = {
+        "version": 1,
+        "target": "crm",
+        "freshness": {"tiers": {"routine": {"trustThreshold": float("nan")}}},
+        "rules": [],
+    }
+    with pytest.raises(PolicyError, match="trustThreshold: must be a number"):
+        Policy.from_dict(document, env={})

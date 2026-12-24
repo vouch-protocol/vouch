@@ -16,8 +16,10 @@ and a mistake fails with the same message. Nothing is allowed by default.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from vouch.exceptions import PolicyError
 from vouch.policy import ANY, Policy
 
 __all__ = ["Rules"]
@@ -165,7 +167,7 @@ class Rules:
         """
         if env is not None and not env:
             return self._policy
-        return Policy.from_dict(self.to_dict(), source=SOURCE, env=env)
+        return Policy.from_dict(_as_file(self.to_dict()), source=SOURCE, env=env)
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -177,7 +179,24 @@ class Rules:
 
     def _read(self) -> Policy:
         """The document, through the file's loader. Raises its PolicyError."""
-        return Policy.from_dict(self.to_dict(), source=SOURCE, env={})
+        return Policy.from_dict(_as_file(self.to_dict()), source=SOURCE, env={})
+
+
+def _as_file(document: Dict[str, Any]) -> Dict[str, Any]:
+    """``document`` as a policy file holding it reads back: through JSON text.
+    A value JSON cannot hold (``NaN``, infinity, a set, an object) or a key
+    that is not text is refused, as it could not be written in the file."""
+    try:
+        text = json.dumps(document, allow_nan=False, ensure_ascii=False)
+    except (TypeError, ValueError) as e:
+        raise PolicyError(f"{SOURCE}: holds a value a policy file cannot hold ({e})") from e
+    read: Dict[str, Any] = json.loads(text)
+    if read != document:
+        raise PolicyError(
+            f"{SOURCE}: holds a key that is not text, which a policy file cannot hold. "
+            "Write each key as text"
+        )
+    return read
 
 
 def _as_list(value: Any) -> Any:

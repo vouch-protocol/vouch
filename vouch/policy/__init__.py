@@ -710,8 +710,8 @@ class _Reader:
         if key not in section:
             return default
         value = section[key]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            self.err(f"{pointer}/{key}", "must be a number")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            self.err(f"{pointer}/{key}", "must be a number")  # value != value: NaN
             return default
         if (value <= lo if above_lo else value < lo) or value > hi:
             low = f"more than {_num(lo)}" if above_lo else _num(lo)
