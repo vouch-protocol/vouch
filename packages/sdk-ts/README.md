@@ -110,11 +110,13 @@ A did:key issuer is accepted only once you name it (as above, or by passing its 
 `signAiSdkTools` signs each tool you hand to `generateText` or `streamText` (AI SDK 5 and later, an optional peer dependency):
 
 ```typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. Import `AgentIdentity` from `@vouch-protocol-official/sdk`.
 
 The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
 
@@ -125,9 +127,9 @@ A call that cannot be signed answers the model with the reason, or throws with `
 `signMastraTools` signs the record of tools (made with `createTool`) you give a Mastra Agent. It takes the same options as `signAiSdkTools`, and `@mastra/core` is an optional peer dependency:
 
 ```typescript
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
+const me = await AgentIdentity.create();
 const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
 ```
 

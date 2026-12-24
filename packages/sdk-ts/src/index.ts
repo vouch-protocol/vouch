@@ -154,7 +154,7 @@ export type {
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
-export { Agent } from './agent';
+export { Agent, AgentIdentity } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
 // The receiving side: one guard engine reading one policy.

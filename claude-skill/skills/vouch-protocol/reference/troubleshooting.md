@@ -576,14 +576,16 @@ proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.crypto.data_integrity import hash_data
 
-signed = Agent(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
+signed = AgentIdentity(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ### Diff two implementations' output
 

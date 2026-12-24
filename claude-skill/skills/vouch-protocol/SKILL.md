@@ -97,7 +97,7 @@ deterministic path, then show lower-level APIs only if they ask:
   (too large). Over HTTP the credential travels in the `Vouch-Credential`
   header.
 - Delegate with `vouch.delegate(..., to=agent_did)` plus `vouch.sign_tools([...], parent=grant)`. To pass a grant on, give it as `parent=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
-- `import vouch` gives a small set of names (`Agent`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
+- `import vouch` gives a small set of names (`AgentIdentity`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
 - Install only what you use: `pip install vouch-protocol` for the core, and an extra per integration, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]`, `[media-server]`, `[transport]`, `[robotics]` or `[all]`.
 
 If an agent used an older name, the one-line fixes are: `protect` is now `vouch.sign_tools`, `AsyncVerifier` is `Verifier.averify`, and the old guard entry points are `vouch.guard.Guard`, `vouch.guard.require` and `vouch.guard.mcp`. Details are in `reference/integrations.md` and `reference/python-sdk.md`.
@@ -287,11 +287,11 @@ device's action back to the trusted root. Lose a device and you revoke
 it; lose the root and you rebuild it from Shamir recovery shares.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device, verify_delegated_chain
 
-root = Agent("alice.example", persist=False)
-phone = Agent(persist=False)  # a did:key minted on the phone
+root = AgentIdentity("alice.example", persist=False)
+phone = AgentIdentity(persist=False)  # a did:key minted on the phone
 grant = enroll_device(root, device_did=phone.did, action="charge",
                       target="api.bank", resource="https://api.bank/invoices")
 action = phone.sign(action="charge", target="api.bank",
@@ -299,6 +299,8 @@ action = phone.sign(action="charge", target="api.bank",
 result = verify_delegated_chain([grant, action],
                                 trusted_roots={root.did: root.public_key_jwk})
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 See `reference/cross-device-identity.md` for enrollment, revocation, and
 recovery.
@@ -394,12 +396,12 @@ about the authority from an `authority_source` function that returns
 `AuthorityFacts`. A voucher minted under an older epoch is refused:
 
 ```python
-from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
 from vouch.guard import AuthorityFacts
 from vouch.credential import sign_session_voucher
 from vouch.status.authority import sign_authority_state, verify_authority_state
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 validator_key = Signer.from_keypair(generate_identity())
 authority = Signer.from_keypair(generate_identity())
 
@@ -568,6 +570,8 @@ result = verify_identity_chain(identity, recognized, trusted_root=root.did,
                                root_credential=root_cred)
 assert result.ok  # result.agent_did, result.issuer_did, result.root_did, result.attributes
 ```
+
+An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity` makes one; it does not make an `AgentIdentity` object.
 
 With `did:key` identities the whole chain verifies offline. Both the
 recognition and the identity accept a `credentialStatus` for revocation. The

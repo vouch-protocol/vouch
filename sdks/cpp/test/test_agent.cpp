@@ -7,6 +7,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 #include "vouch.hpp"
 
@@ -405,6 +406,30 @@ int main() {
     const std::string bare =
         vouch::check_parent_grants("{\"parentCredential\":{\"issuer\":\"did:web:a.example\"},\"now\":\"2026-01-01T00:00:00Z\"}");
     check(bare.find("Delegation refused: the parent grant") != std::string::npos, "a grant with no proof is refused");
+  }
+
+  // AgentIdentity is the clearer name for Agent: the same class (a type
+  // alias), so code written with Agent keeps working unchanged.
+  {
+    static_assert(std::is_same<vouch::AgentIdentity, vouch::Agent>::value,
+                  "AgentIdentity is Agent");
+    char* err = nullptr;
+    std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
+    std::string did = vouch::detail::json_string(kp, "did_key");
+    std::string seed = vouch::detail::json_string(kp, "seed_b64");
+    std::string pub = vouch::detail::json_string(kp, "public_b64");
+    vouch::AgentIdentity made = vouch::AgentIdentity::load(did, seed, pub);
+    vouch::Agent old = vouch::Agent::load(did, seed, pub);
+    check(made.did() == old.did(), "AgentIdentity and Agent load the same identity");
+    check(made.public_key_b64() == old.public_key_b64(), "the same public key under both names");
+    check(made.verify(old.sign("read", "reports-api", "reports/q3")),
+          "AgentIdentity verifies what Agent signed");
+    check(old.verify(made.sign("read", "reports-api", "reports/q3")),
+          "Agent verifies what AgentIdentity signed");
+    vouch::Agent fresh = vouch::AgentIdentity::create();
+    check(fresh.did().rfind("did:key:", 0) == 0, "AgentIdentity::create gives an Agent");
+    check(vouch::Agent::verify_with(made.sign("write", "t", "r"), old.public_key_b64()),
+          "a credential from AgentIdentity checks with Agent's key");
   }
 
   if (failures == 0) {

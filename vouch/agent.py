@@ -1,5 +1,8 @@
 """
-The ``Agent`` wrapper: one object that holds an identity and signs/verifies.
+The ``AgentIdentity`` wrapper: one object that holds an identity and signs/verifies.
+
+``AgentIdentity`` and ``Agent`` are two names for the same class. ``Agent`` is
+the older name and keeps working everywhere, with no warning.
 
 The minimal flow mints keys, builds a Signer from two unpacked fields, then
 carries the public key around separately to verify. ``Agent`` collapses that
@@ -56,11 +59,14 @@ class Agent:
     so an end user does not accidentally pass the raw key around. Signing always
     works regardless, through :meth:`sign`.
 
+    ``AgentIdentity`` is another name for this class: ``AgentIdentity is Agent``.
+    Use either one.
+
     Example:
       ```python
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)  # a did:key identity, kept in memory only
+      agent = AgentIdentity(persist=False)  # a did:key identity, kept in memory only
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
       print(ok, passport.iss == agent.did)  # True True
@@ -464,4 +470,9 @@ def _public_jwk_from_private(private_key_jwk: str) -> str:
     return key.export_public()
 
 
-__all__ = ["Agent"]
+#: Another name for :class:`Agent`, and the clearer one: it holds an identity
+#: and signs with it. It is the same class, not a copy, so ``isinstance``,
+#: saved keys and every method and argument are the same under both names.
+AgentIdentity = Agent
+
+__all__ = ["Agent", "AgentIdentity"]

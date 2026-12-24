@@ -68,4 +68,21 @@ final class VouchAgentTests: XCTestCase {
                 validFrom: "2026-01-01T00:00:00Z", validUntil: "2026-01-01T00:05:00Z",
                 credentialId: "urn:uuid:1"))
     }
+
+    // VouchAgentIdentity is the clearer name for VouchAgent: the same type (a
+    // type alias), so code written with VouchAgent keeps working unchanged.
+    func testVouchAgentIdentityIsTheSameType() throws {
+        XCTAssertTrue(VouchAgentIdentity.self == VouchAgent.self)
+        let kp = try Vouch.generateEd25519()
+        let made = VouchAgentIdentity.load(did: kp.didKey, seed: kp.seed, publicKey: kp.publicKey)
+        let old = VouchAgent.load(did: kp.didKey, seed: kp.seed, publicKey: kp.publicKey)
+        XCTAssertEqual(made.did, old.did)
+        XCTAssertEqual(made.publicKey, old.publicKey)
+        let signedOld = try old.sign(action: "read", target: "reports-api", resource: "reports/q3")
+        XCTAssertTrue(try VouchAgentIdentity.verifyWith(signedOld, publicKey: made.publicKey))
+        let signedNew = try made.sign(action: "read", target: "reports-api", resource: "reports/q3")
+        XCTAssertTrue(try VouchAgent.verifyWith(signedNew, publicKey: old.publicKey))
+        let fresh: VouchAgent = try VouchAgentIdentity.create()
+        XCTAssertTrue(fresh.did.hasPrefix("did:key:"))
+    }
 }

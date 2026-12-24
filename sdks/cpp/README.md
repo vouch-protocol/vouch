@@ -22,9 +22,10 @@ sdks/cpp/
 JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
-BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++:
-`Agent::verify` decides on the Rust core and accepts the agent's own
-credentials and those of issuers named with `Agent::trust(did, public_key)` (a
+BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
+`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working.
+`AgentIdentity::verify` decides on the Rust core and accepts the agent's own
+credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
 `vouch_robotics_call` / `vouch_robotics_call_limited` reach every robotics check
 and builder, with the host's limits for long logs. A curated robotics surface in the

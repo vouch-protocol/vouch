@@ -26,7 +26,7 @@ async def main():
 
     # Create an agent
     # A did:key identity in memory (nothing is hosted).
-    agent = vouch.Agent(persist=False)
+    agent = vouch.AgentIdentity(persist=False)
 
     print(f"Agent DID: {agent.did}")
 

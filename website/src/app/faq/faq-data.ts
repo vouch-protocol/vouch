@@ -133,6 +133,24 @@ Vouch Protocol works with three kinds:
         ],
       },
       {
+        q: 'What is AgentIdentity? Is it different from Agent?',
+        a: `\`AgentIdentity\` holds an identity and signs with it. It is the same class as \`Agent\`, with two names. Many AI tools use "Agent" for the AI that thinks and acts, so \`AgentIdentity\` says more clearly what ours does.
+
+\`Agent\` keeps working. Code that uses it needs no change.
+
+\`\`\`python
+from vouch import AgentIdentity
+agent = AgentIdentity(persist=False)
+\`\`\`
+
+In TypeScript, use \`import { AgentIdentity } from '@vouch-protocol-official/sdk'\`.
+
+An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity\` makes one; it does not make an \`AgentIdentity\` object.`,
+        helpLinks: [
+          { label: 'Python quickstart', href: '/help/#quickstart-python' },
+        ],
+      },
+      {
         q: 'What is a Verifiable Credential, and what is the proof on it?',
         a: `A Verifiable Credential is a small piece of signed JSON. It says "the holder of this DID claims X".
 

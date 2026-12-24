@@ -204,9 +204,9 @@ The hook signs the input as Claude sent it. If another `PreToolUse` hook rewrite
 
 ```ts
 import { Agent } from '@mastra/core/agent';
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
+const me = await AgentIdentity.create();
 const agent = new Agent({
   name: 'calendar',
   instructions: 'Help with my calendar.',
@@ -214,6 +214,8 @@ const agent = new Agent({
   tools: signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' }),
 });
 ```
+
+`AgentIdentity` is the Vouch Protocol class that holds an identity and signs with it. It is not the Mastra `Agent`. Its older name, `Agent`, still works in Vouch Protocol code.
 
 `signMastraTools` takes the record of tools you give the Agent, made with `createTool`, and returns a new record. Each tool keeps its class, so Mastra still treats it as a Mastra tool. The tool's context carries its credential as `vouchCredential`. The options are those of `signAiSdkTools`, and the default target is `mastra:tool`. `@mastra/core` is an optional peer dependency.
 

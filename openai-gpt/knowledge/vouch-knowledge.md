@@ -96,7 +96,7 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
 - **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the validator, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
 - **One key variable.** `VOUCH_KEY` names the signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
-- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 42 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
+- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 43 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
 
 ### SDKs
 
@@ -818,9 +818,9 @@ The same flow in one Python file, with three in-memory identities:
 
 ```python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -838,6 +838,8 @@ action = worker.sign(
 ok, passport = vouch.verify(action, trusted_roots=[company.did])
 print(ok, passport.iss == worker.did)   # True True
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
 
@@ -971,7 +973,7 @@ sub_tools = vouch.sign_tools(
 
 In other places:
 
-- `Agent.delegate(..., parent_credential=...)` does the same on an `Agent`.
+- `AgentIdentity.delegate(..., parent_credential=...)` does the same on an `AgentIdentity`.
 - In TypeScript, use `grantChain(parent, grant)` and the `parentCredential` option (a grant or an array).
 - In Go, a single root grant goes in `SignOptions.ParentCredential`, and a grant chain (from `GrantChain`) goes in `SignOptions.ParentChain`. Set one of them, never both.
 
@@ -1110,12 +1112,12 @@ To check a did:web chain with nothing hosted, give the verifier the key of every
 
 ```python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
 # Three did:web identities, checked here with nothing hosted.
-company = Agent("company.example", persist=False)
-agent = Agent("agent.example", persist=False)
-worker = Agent("worker.example", persist=False)
+company = AgentIdentity("company.example", persist=False)
+agent = AgentIdentity("agent.example", persist=False)
+worker = AgentIdentity("worker.example", persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
@@ -1336,6 +1338,8 @@ Required shape:
 A recognized issuer issues this. Here the issuer is different from the subject. The issuer ties the agent's DID to attributes it stands behind.
 
 This is the piece that turns an agent DID that only speaks for itself into an identity a third party vouches for.
+
+An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity` makes one; it does not make an `AgentIdentity` object.
 
 Required shape:
 
@@ -1619,11 +1623,11 @@ did:key identities, with nothing hosted.
    to, a revoked device.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 
-root = Agent(persist=False)     # your root identity (a did:key)
-phone = Agent(persist=False)    # a device, with its own key
+root = AgentIdentity(persist=False)     # your root identity (a did:key)
+phone = AgentIdentity(persist=False)    # a device, with its own key
 registry = DeviceRegistry()
 
 grant = enroll_device(
@@ -1648,6 +1652,8 @@ registry.revoke(phone.did)    # the phone is lost
 result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 **One credential.** It works like this:
 
@@ -3709,7 +3715,7 @@ test vectors.
   the signer, the verifier (sync and `averify`), guards, KMS, reputation,
   revocation and the CLI.
   - It's one package with extras (`pip install "vouch-protocol[langchain]"`).
-  - `import vouch` gives you 42 names. Everything else you import from its module,
+  - `import vouch` gives you 43 names. Everything else you import from its module,
     such as `vouch.crypto`, `vouch.profiles` and `vouch.servers`.
   - These parts run on the Rust core, through an extension built into the
     package: the verifier, signer, delegation and grant-chain checks, attenuation,
@@ -3808,12 +3814,14 @@ per-capability API and worked examples.
 
 ### Verifying in the native wrappers
 
-`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `Agent::verify` in
+`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in
 C++) checks a credential. The decision is made on the Rust core.
+
+`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). C++ has `vouch::AgentIdentity` and Swift has `VouchAgentIdentity`, both the same class as `vouch::Agent` and `VouchAgent`.
 
 It accepts the agent's own credentials and those of issuers it trusts. You name
 those issuers with `Trust(did, publicKey)` (`trust` on the JVM,
-`trust(did:publicKey:)` in Swift, `Agent::trust` in C++).
+`trust(did:publicKey:)` in Swift, `AgentIdentity::trust` in C++).
 
 - A did:key is accepted only once named there.
 - A short-lived credential is accepted once.
@@ -4271,11 +4279,11 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 ```python
 import json
-from vouch import Agent, Guard, load_policy
+from vouch import AgentIdentity, Guard, load_policy
 from vouch.exceptions import Refused
 from vouch.guard import call_resource, current_passport, require
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
@@ -4299,6 +4307,8 @@ try:
 except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
 - The credential comes in the `credential` keyword.
@@ -4332,10 +4342,10 @@ The caller signs a credential for the exact request and sends it in a header. Th
 
 ```python
 import json
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.guard import http_resource
 
-caller = Agent(persist=False)      # in your deployment, the issuer is a separate service or agent
+caller = AgentIdentity(persist=False)      # in your deployment, the issuer is a separate service or agent
 body = b'{"amount": 10}'
 credential = caller.sign(
     action="charge",
@@ -4878,13 +4888,13 @@ Think of a company credit card. The company never hands out its master account. 
 ### Enroll a device
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device
 
-root = Agent("alice.example")
+root = AgentIdentity("alice.example")
 trusted_roots = {root.did: root.public_key_jwk}
 
-phone = Agent()  # a did:key minted on the phone
+phone = AgentIdentity()  # a did:key minted on the phone
 grant = enroll_device(
     root,
     device_did=phone.did,
@@ -4893,6 +4903,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 ### Sign and verify
 
@@ -5308,12 +5320,12 @@ comes from an authority source you give the guard. That's a function that return
 with `trusted_authorities`).
 
 ```python
-from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
 from vouch.guard import AuthorityFacts
 from vouch.credential import sign_session_voucher
 from vouch.status.authority import sign_authority_state, verify_authority_state
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 validator_key = Signer.from_keypair(generate_identity())
 authority = Signer.from_keypair(generate_identity())
 
@@ -5370,6 +5382,8 @@ c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher))
 print(d3.allowed, d3.reason)
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 The same credential passes a guard once. A second check of it is refused with
 `credential already used`. Sign a fresh credential for each call.
@@ -8444,14 +8458,16 @@ proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.crypto.data_integrity import hash_data
 
-signed = Agent(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
+signed = AgentIdentity(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 
 #### Diff two implementations' output
 
@@ -11967,7 +11983,7 @@ With `--otel-endpoint`, the sidecar's span for each signing request carries `vou
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 42 names most programs need (`Agent`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 43 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -12030,10 +12046,10 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `Agent` keeps the identity for you:
+For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
-- `Agent()` makes an identity and saves it to the most secure store available. `Agent(persist=False)` keeps it in memory.
-- `Agent.load(private_key_jwk, did)` loads one back.
+- `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
+- `AgentIdentity.load(private_key_jwk, did)` loads one back.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
@@ -12769,9 +12785,9 @@ A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
 
 ```ts
-import { Agent, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create(undefined, { persist: false });
+const agent = await AgentIdentity.create(undefined, { persist: false });
 const guard = new Guard(policyFromObject({
   version: 1,
   target: 'ledger',
@@ -12791,6 +12807,8 @@ const credential = await agent.sign({
 });
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
+
 
 `new Guard()` with nothing in it finds the policy by itself: the file
 `VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
@@ -12942,9 +12960,9 @@ Code that decides issuer trust itself passes `requirePinnedDidKey: false`.
 dependency):
 
 ```typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
@@ -12975,9 +12993,9 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 - `@mastra/core` is an optional peer dependency.
 
 ```typescript
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
+const me = await AgentIdentity.create();
 const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
 ```
 

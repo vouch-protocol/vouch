@@ -406,15 +406,15 @@ agent = create_agent(model, tools=tools)`,
     short: 'Grants',
     title: 'Hand out a delegation grant',
     blurb:
-      'A grant gives another agent part of what you may do: an action, a resource and, optionally, a target, for a set time. The agent can pass a narrower part on to a worker, and a grant broader than its parent is refused. The verifier names where a chain may start (the trusted roots) and checks every link.\n\nTRY IT LOCALLY FIRST: with did:key identities nothing needs to be hosted. The same flow runs in one Python file with three in-memory identities, as shown below.',
+      'A grant gives another agent part of what you may do: an action, a resource and, optionally, a target, for a set time. The agent can pass a narrower part on to a worker, and a grant broader than its parent is refused. The verifier names where a chain may start (the trusted roots) and checks every link.\n\nTRY IT LOCALLY FIRST: with did:key identities nothing needs to be hosted. The same flow runs in one Python file with three in-memory identities, as shown below. `AgentIdentity` holds an identity and signs with it; `Agent` is the same class under its older name.',
     command:
       'vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json',
     artifact: 'delegate.py',
     previewLanguage: 'python',
     preview: `import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,

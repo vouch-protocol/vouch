@@ -41,7 +41,7 @@ KNOWLEDGE = {
 }
 
 KEY_RESOLVER = "# Three did:web identities, checked here with nothing hosted."
-DEVICES = "root = Agent(persist=False)     # your root identity (a did:key)"
+DEVICES = "root = AgentIdentity(persist=False)     # your root identity (a did:key)"
 STATUS_LIST = "issuer = Signer.from_keypair(generate_identity())   # a did:key issuer"
 
 

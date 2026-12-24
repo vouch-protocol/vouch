@@ -115,7 +115,7 @@ pre-commit install
 
 **3a. Where things live**
 
-`import vouch` loads three modules and gives 42 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
+`import vouch` loads three modules and gives 43 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
 
 | Folder | What it holds |
 |---|---|

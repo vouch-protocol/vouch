@@ -18,7 +18,7 @@ def main() -> None:
     # Setup: an issuer, and the verifier-side copy of its public key. For a
     # did:key issuer the key is inside the DID, so a verifier needs no copy.
     # We pass the key anyway to show offline verification with a key you hold.
-    issuer = vouch.Agent(persist=False)
+    issuer = vouch.AgentIdentity(persist=False)
     public_key = issuer.public_key_jwk
 
     def issue() -> dict:
