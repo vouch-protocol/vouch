@@ -455,9 +455,8 @@ def without_error_name(decision: Dict[str, Any]) -> Dict[str, Any]:
     knows."""
     if decision["note"] is None:
         return decision
-    return dict(
-        decision, note=None, log=decision["log"].removesuffix(f"[{decision['note']}]").rstrip()
-    )
+    log = decision["log"].replace(f" [{decision['note']}]", "", 1)
+    return dict(decision, note=None, log=log)
 
 
 def start(policy: str, can: Iterable[str]) -> Optional[str]:
