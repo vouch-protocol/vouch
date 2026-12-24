@@ -197,7 +197,7 @@ Worked examples:
 | `reports/**` | `reports`, `reports/q3.txt`, `reports/2026/q3.txt` | `secrets/keys.txt`, `reportsX/a` |
 | `reports/*` | `reports/q3.txt` | `reports/2026/q3.txt`, `reports` |
 | `**` | everything that normalises | nothing |
-| `public.*` | `public.customers` | `public.a.b` (`.` is literal; `*` spans one *segment*, and there are no `/` here, so `*` covers the rest) |
+| `public.*` | `public.customers`, `public.a.b` (`.` is literal; `*` spans one *segment*, and there are no `/` here, so `*` covers the rest) | `internal.salaries`, `public.customers/name/Ada` |
 
 That last row needs care. For non-path resources such as SQL table names there
 are no `/` separators, so the whole string is one segment and `*` matches any
@@ -318,10 +318,10 @@ from vouch.guard.mcp import FastMCP    # replaces: from mcp.server.fastmcp impor
 mcp = FastMCP("crm-tools")             # reads vouch-policy.json (or VOUCH_POLICY), or takes policy= or guard=
 
 @mcp.tool()
-def run_query(table: str, where: str) -> list[dict]: ...   # protected
+def find_rows(table: str, column: str, value: str) -> list[dict]: ...   # protected
 
 @mcp.tool(unprotected=True)
-def health() -> str: ...                                    # opt-out, warns
+def health() -> str: ...                                                 # opt-out, warns
 ```
 
 A thin subclass. `__init__` passes everything through. `tool()` keeps the SDK's
@@ -329,8 +329,9 @@ full signature and adds two kwargs:
 
 - `unprotected: bool = False` - skip protection. Logs a WARNING at registration
   and at every call.
-- `resource: Callable[[dict], str] | None = None` - override the resource
-  binding (Section 7.2).
+- `resource: str | Callable[[dict], str] | None = None` - a template such as
+  `"{table}/{column}/{value}"`, or a function of the arguments, that overrides
+  the resource binding (Section 7.2).
 
 Everything else is delegated to `super().tool(...)`. The subclass does not
 reimplement registration, schema generation, or dispatch. If the SDK's
@@ -355,19 +356,23 @@ Any failure returns a structured refusal. No exception reaches the tool body.
 
 Default `intent.resource` for a protected tool is the **JCS canonicalisation of
 the full argument dict** with `credential` removed. So a credential authorises
-exactly one call with exactly those arguments. `run_query(table="a", where="x")`
-does not authorise `run_query(table="a", where="y")`.
+exactly one call with exactly those arguments.
+`find_rows(table="a", column="name", value="x")` does not authorise
+`find_rows(table="a", column="name", value="y")`.
 
 Opt-in loosening per tool:
 
 ```python
-@mcp.tool(resource=lambda args: args["table"])
-def run_query(table: str, where: str): ...
+@mcp.tool(resource="{table}/{column}/{value}")
+def find_rows(table: str, column: str, value: str): ...
 ```
 
-Then `intent.resource` is that value and rules can glob it (`public.*`). This
-is a policy decision the tool author is making, documented with the same
-seriousness as `unprotected=True`.
+Then `intent.resource` is the filled template, such as
+`public.customers/name/Ada`, and rules can glob it (`public.*/**`). Put every
+argument that changes what the call reads or writes into the template, so the
+credential still covers each one. The server warns at start about any argument
+a template leaves out. This is a policy decision the tool author is making,
+documented with the same seriousness as `unprotected=True`.
 
 JCS (RFC 8785) is already in the repo (`vouch/crypto/jcs.py::canonicalize_str`) and is
 what the credential's own proof uses, so the same bytes mean the same thing on

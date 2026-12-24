@@ -3183,7 +3183,7 @@ MCP resources and prompts are served as the SDK serves them, and they aren't che
 
 A model can be talked out of checking a policy. A tool server can't. It asks for a credential, checks the signature itself, applies its own rules, and runs nothing if any of that fails.
 
-Working examples live in \`examples/mcp_server/\` and \`examples/mcp_server_sqlite/\` in the repository.
+Working examples live in the repository. \`examples/mcp_server/\` guards a folder of files. \`examples/mcp_server_sqlite/\` guards a database: each call is signed for every argument it takes, and the policy lets the agent read the \`public.*\` tables and change nothing.
 `,
       },
       {
