@@ -159,8 +159,10 @@ describe('an Agent signs post-quantum only with a key its identity holds', () =>
     expect(said).toMatch(NONE);
     expect(said).toMatch(NEW);
     expect(said).toContain(agent.did);
-    // The command is named only where it works: the key files.
-    expect(HOW.test(said)).toBe(way === 'fromStore');
+    // Each way it names keeps the DID. The command works on key files, so an
+    // identity kept anywhere else is saved to one first.
+    expect(said).toMatch(HOW);
+    expect(said.includes('To keep this DID, save it to a key file with agent.save()')).toBe(way !== 'fromStore');
     const plain = await agent.sign({ intent: INTENT });
     await expect(signer.attachProofHybrid(plain as unknown as Obj)).rejects.toThrow(NONE);
     expect(() => signer.publicKeyMLDSA44()).toThrow(NONE);

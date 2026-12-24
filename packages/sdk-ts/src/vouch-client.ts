@@ -101,6 +101,11 @@ function nodeModule(name: string): any {
  * Find the sidecar token: the explicit value, VOUCH_SIDECAR_TOKEN, then
  * (Node.js only) ~/.vouch/sidecar-token. undefined when there is none.
  *
+ * This is the token found, not the token sent. A SidecarClient decides for
+ * each address whether to send it: the token from the saved file goes only to
+ * a sidecar on this machine, and `token: ''` in the client means no token. To
+ * talk to a sidecar, use SidecarClient rather than building headers from this.
+ *
  * @throws SidecarError the saved token file is not a private file of the
  *   user's own (POSIX), so it is not used.
  */
@@ -188,26 +193,50 @@ const TOKEN_FILE = '~/.vouch/sidecar-token';
  * Whether the host of `at` is this machine: localhost, 127.x.x.x written as
  * four plain numbers, or ::1. Any other spelling of these addresses counts as
  * another host, also when the URL parser turns it into one of them (127.1,
- * 0x7f000001, 0177.0.0.1, ::ffff:127.0.0.1). The Python client keeps the same
- * rule.
+ * 0x7f000001, 0177.0.0.1, ::ffff:127.0.0.1, a full-width or percent-encoded
+ * localhost). The Python client keeps the same rule.
  */
 function isThisMachine(at: URL, written: string): boolean {
-  if (at.hostname === 'localhost' || at.hostname === '[::1]') return true;
+  const host = writtenHost(written);
+  if (host === undefined) return false;
+  if (at.hostname === 'localhost') return host === 'localhost';
+  if (at.hostname === '[::1]') return host.startsWith('[');
   const parts = at.hostname.split('.');
   return (
     parts.length === 4 &&
     parts[0] === '127' &&
     parts.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255) &&
-    writtenHost(written) === at.hostname
+    host === at.hostname
   );
 }
 
-/** The host as `url` spells it, in lower case, or undefined when it has no `scheme://host`. */
+/** What fetch resolves an address without a host against, in a page. */
+function pageBase(): string | undefined {
+  const page = globalThis as { document?: { baseURI?: string }; location?: { href?: string } };
+  return page.document?.baseURI ?? page.location?.href;
+}
+
+/**
+ * The address as written, with its host: an address relative to the page
+ * takes the host of the page's base.
+ */
+function writtenAddress(url: string): string {
+  const plain = url.replace(/^[\x00-\x20]+/, '');
+  if (/^[a-z][a-z0-9+.-]*:/i.test(plain)) return url;
+  if (/^[/\\]{2}/.test(plain)) return `http:${plain}`;
+  return pageBase() ?? url;
+}
+
+/**
+ * The host as `url` spells it, in lower case, or undefined when it has no
+ * `scheme://host`. A backslash or an @ in the part before the path gives
+ * undefined too: the URL parser and Python read such an address differently.
+ */
 function writtenHost(url: string): string | undefined {
   // As the URL parser reads it: no space or control character at either end, no tab or line break.
   const plain = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
-  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\]*)/i.exec(plain)?.[1];
-  if (authority === undefined) return undefined;
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(plain)?.[1];
+  if (authority === undefined || /[\\@]/.test(authority)) return undefined;
   const host = authority.startsWith('[') ? authority.slice(0, authority.indexOf(']') + 1) : authority.split(':')[0];
   return host.toLowerCase();
 }
@@ -323,11 +352,9 @@ export class SidecarClient {
 
   /** The address of one call: http or https. Throws SidecarError when it is not one. */
   private address(path: string): URL {
-    // What fetch resolves an address without a host against, in a page.
-    const page = globalThis as { document?: { baseURI?: string }; location?: { href?: string } };
     let at: URL | undefined;
     try {
-      at = new URL(this.url + path, page.document?.baseURI ?? page.location?.href);
+      at = new URL(this.url + path, pageBase());
     } catch {
       at = undefined;
     }
@@ -353,12 +380,13 @@ export class SidecarClient {
   /** The token to send to `at`, or undefined when there is none for it. */
   private tokenFor(at: URL): string | undefined {
     if (!this.token) return undefined;
-    const here = isThisMachine(at, this.url);
+    const written = writtenAddress(this.url);
+    const here = isThisMachine(at, written);
     if (this.tokenIsSaved && !here) return undefined;
     if (at.protocol !== 'https:' && !here) {
       throw new SidecarError(
         0,
-        `the token is not sent to ${at.hostname} over plain http: that is for a sidecar on this ` +
+        `the token is not sent to ${writtenHost(written) ?? at.hostname} over plain http: that is for a sidecar on this ` +
           'machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave ' +
           'the token out when it needs none'
       );

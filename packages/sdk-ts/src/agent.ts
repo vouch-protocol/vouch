@@ -43,7 +43,7 @@ import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } 
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { encodeMLDSA44Public } from './multikey';
 import { grantFor, signChecked } from './operator-grant';
-import { Signer, generateIdentity, postQuantumKeysOf, signWithKeysOf } from './signer';
+import { Signer, generateIdentity, postQuantumKeysOf } from './signer';
 import type { CredentialVerificationResult, SignerConfig, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
@@ -106,13 +106,16 @@ export class Agent {
 
   private constructor(
     identity: StoredIdentity,
-    signer: Signer,
+    defaultExpirySeconds: number | undefined,
     allowKeyExport: boolean
   ) {
     this.identity = identity;
-    this.signerInstance = signer;
+    // It signs with the keys the identity holds, and makes none of its own.
+    this.signerInstance = Signer.fromKeypair(identity, {
+      defaultExpirySeconds,
+      keyOfIdentity: () => this.ownMldsa44Key(),
+    });
     this.allowKeyExport = allowKeyExport;
-    signWithKeysOf(signer, () => this.ownMldsa44Key());
   }
 
   /**
@@ -155,11 +158,7 @@ export class Agent {
         { id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey },
       ],
     };
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: identity.privateKeyJwk, did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {
       try {
@@ -188,8 +187,7 @@ export class Agent {
     store: KeyStore,
     opts?: AgentCreateOptions
   ): Promise<Agent> {
-    const signer = Signer.fromKeypair(saved, { defaultExpirySeconds: opts?.defaultExpirySeconds });
-    const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(saved, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.storedAt = await store.save(saved);
     agent.store = store;
     return agent;
@@ -250,11 +248,7 @@ export class Agent {
     }
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk, did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    return new Agent(identity, signer, opts?.allowKeyExport ?? true);
+    return new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
   }
 
   /**
@@ -271,8 +265,7 @@ export class Agent {
     if (identity.did !== did) {
       throw new IdentityError(`the store's entry for ${did} names a different identity`);
     }
-    const signer = Signer.fromKeypair(identity, { defaultExpirySeconds: opts?.defaultExpirySeconds });
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.store = store;
     return agent;
   }
@@ -471,16 +464,19 @@ function suitesOf(credential: VouchCredential | Record<string, unknown> | string
 }
 
 /**
- * Why an identity cannot sign post-quantum, and what to do. The command is
- * named only for the key files, where it works.
+ * Why an identity cannot sign post-quantum, and what to do. The command works
+ * on key files, so an identity kept anywhere else is saved to one first. Each
+ * way keeps the DID.
  */
 function noPostQuantumKey(did: string, store: KeyStore | undefined): string {
+  const command = `\`vouch init --did ${did} --add-post-quantum-key\``;
   const add =
     store instanceof EncryptedFileKeyStore
-      ? `Add one to the saved identity with \`vouch init --did ${did} --add-post-quantum-key\` ` +
-        '(set VOUCH_DIR when the keys are in another folder), then open it again with Agent.fromStore. '
-      : '';
-  return `${did} holds no post-quantum key, so it cannot sign with one. ${add}` +
+      ? `Add one to the saved identity with ${command} (set VOUCH_DIR when the keys are in another ` +
+        'folder), then open it again with Agent.fromStore.'
+      : `To keep this DID, save it to a key file with agent.save(), add one with ${command}, then ` +
+        'open it again with Agent.fromStore.';
+  return `${did} holds no post-quantum key, so it cannot sign with one. ${add} ` +
     'A new identity made with Agent.create() holds one from the start.';
 }
 

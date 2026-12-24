@@ -202,6 +202,31 @@ describe('the token over plain http', () => {
     },
   );
 
+  it.each([
+    ['http://127.1:8877', '127.1'],
+    ['http://0x7f000001:8877', '0x7f000001'],
+    ['http://127.0.0.1.:8877', '127.0.0.1.'],
+    ['http://[::ffff:127.0.0.1]:8877', '[::ffff:127.0.0.1]'],
+  ])('the refusal for %s names the address as written', async (url, written) => {
+    noNetwork();
+    const error = await refusal(new SidecarClient({ url, token: TOKEN }).health());
+    expect(error.message.startsWith(`the token is not sent to ${written} over plain http`)).toBe(true);
+  });
+
+  it('an address relative to a page on this machine is this machine', async () => {
+    const mock = noNetwork();
+    const page = globalThis as unknown as { location?: { href: string } };
+    try {
+      page.location = { href: 'http://localhost:3000/chat' };
+      await new SidecarClient({ url: '/sidecar', token: TOKEN }).health();
+      expect(mock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
+      page.location = { href: 'http://local%68ost:3000/chat' };
+      expect((await refusal(new SidecarClient({ url: '/sidecar', token: TOKEN }).health())).message).toMatch(/plain http/);
+    } finally {
+      delete page.location;
+    }
+  });
+
   it('a redirect a browser hides is still refused', async () => {
     const mock = vi.fn().mockImplementation(async () => {
       const hidden = new Response(null, { status: 200 });

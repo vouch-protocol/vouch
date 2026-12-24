@@ -207,9 +207,12 @@ def test_without_a_key_it_says_how_to_get_one(tmp_path, which):
         with pytest.raises(vouch.keys.IdentityError, match=NONE) as refused:
             ask()
         said = str(refused.value)
-        assert agent.did in said and re.search(NEW, said)
-        # The command is named only where it works: the key files.
-        assert bool(re.search(HOW, said)) == (which == "from_store")
+        assert agent.did in said and re.search(NEW, said) and re.search(HOW, said)
+        # Each way it names keeps the DID. The command works on key files, so
+        # an identity kept anywhere else is saved to one first.
+        assert ("To keep this DID, save it to a key file with agent.save()" in said) == (
+            which != "from_store"
+        )
     assert not signer.has_saved_mldsa44_key()
     # Plain signing goes on as before.
     assert agent.verify(agent.sign(INTENT))[0]
@@ -230,6 +233,26 @@ def test_the_command_it_names_adds_the_key(tmp_path, monkeypatch, capsys):
     assert command[0] == "vouch"
     assert cli.main(command[1:]) == 0, capsys.readouterr()
     again = Agent.from_store(agent.did, EncryptedFileKeyStore(folder))
+    assert again.verify(again.signer.sign_hybrid(INTENT))[0]
+
+
+def test_a_loaded_identity_keeps_its_did_the_way_the_message_says(tmp_path, monkeypatch, capsys):
+    """Agent.load holds no post-quantum key. Saving it, running the command and
+    opening it again gives the same DID a key it signs with."""
+    from vouch import cli
+    from vouch.keys import KeyManager
+
+    folder = str(tmp_path / "keys")
+    real = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    agent = _loaded()
+    with pytest.raises(ValueError, match="agent.save()") as refused:
+        agent.signer.sign_hybrid(INTENT)
+    agent.save()
+    command = str(refused.value).split("`")[1].split()
+    assert cli.main(command[1:]) == 0, capsys.readouterr()
+    again = Agent.from_store(agent.did, EncryptedFileKeyStore(folder))
+    assert again.did == agent.did
     assert again.verify(again.signer.sign_hybrid(INTENT))[0]
 
 
@@ -304,6 +327,95 @@ def test_a_new_identity_in_the_os_keyring_signs_post_quantum(monkeypatch):
         assert again.verify(again.signer.sign_hybrid(INTENT))[0]
     finally:
         keyring.set_keyring(before)
+
+
+class _Windows:
+    """A keyring that, like the Windows Credential Manager, holds at most 2560
+    bytes in one entry, written as UTF-16."""
+
+    def __init__(self):
+        from keyring.backend import KeyringBackend
+
+        class WinVaultKeyring(KeyringBackend):
+            priority = 1
+
+            def __init__(self):
+                super().__init__()
+                self.held = {}
+
+            def get_password(self, service, name):
+                return self.held.get((service, name))
+
+            def set_password(self, service, name, value):
+                if len(value.encode("utf-16-le")) > 2560:
+                    raise OSError(1783, "CredWrite", "The stub received bad data.")
+                self.held[(service, name)] = value
+
+            def delete_password(self, service, name):
+                self.held.pop((service, name), None)
+
+        self.backend = WinVaultKeyring()
+
+
+@pytest.fixture
+def windows_keyring(monkeypatch):
+    keyring = pytest.importorskip("keyring")
+    import vouch.keys.store as store_module
+
+    for name in ("VOUCH_KEY", "VOUCH_KEY_PASSPHRASE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(store_module, "_ON_WINDOWS", True)
+    fake = _Windows().backend
+    before = keyring.get_keyring()
+    keyring.set_keyring(fake)
+    try:
+        yield fake
+    finally:
+        keyring.set_keyring(before)
+
+
+def test_the_keyring_says_plainly_when_an_entry_is_too_large(windows_keyring):
+    from vouch.keys.store import KeyringEntryTooLargeError, KeyringKeyStore
+
+    made = generate_identity(post_quantum=True)
+    with pytest.raises(KeyringEntryTooLargeError, match="at most 2560 bytes"):
+        KeyringKeyStore().save(made)
+    assert windows_keyring.held == {}
+    # Ed25519 alone fits.
+    plain = generate_identity()
+    KeyringKeyStore().save(plain)
+    assert KeyringKeyStore().load(plain.did).did == plain.did
+
+
+def test_a_new_identity_is_kept_when_the_keyring_has_no_room_for_its_key(windows_keyring, caplog):
+    """It is saved with its Ed25519 key alone, so the next run finds it. It
+    then says plainly that it cannot sign post-quantum."""
+    from vouch.keys.store import KeyringKeyStore
+
+    with caplog.at_level("WARNING"):
+        agent = Agent()
+    assert isinstance(agent._store, KeyringKeyStore)
+    assert "Ed25519 key alone" in caplog.text and "in memory only" not in caplog.text
+    again = Agent.from_store(agent.did, KeyringKeyStore())
+    assert again.verify(agent.sign(INTENT))[0]
+    assert not agent.signer.has_saved_mldsa44_key()
+    with pytest.raises(vouch.keys.IdentityError, match="VOUCH_KEY_PASSPHRASE is set"):
+        agent.signer.sign_hybrid(INTENT)
+
+
+def test_with_a_passphrase_the_key_file_keeps_the_post_quantum_key(
+    windows_keyring, tmp_path, monkeypatch
+):
+    from vouch.keys import KeyManager
+    from vouch.keys.store import EncryptedFileKeyStore as Files
+
+    folder = str(tmp_path / "keys")
+    real = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    agent = Agent(password="correct horse")
+    assert isinstance(agent._store, Files)
+    signed = agent.signer.sign_hybrid(INTENT)
+    assert Agent.from_store(agent.did, Files(folder, "correct horse")).verify(signed)[0]
 
 
 @pytest.mark.parametrize("password", [None, "correct horse"])

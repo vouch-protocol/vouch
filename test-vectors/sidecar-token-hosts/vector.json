@@ -28,6 +28,12 @@
     { "url": "http://128.0.0.1:8877", "thisMachine": false },
     { "url": "http://sidecar.example:8877", "thisMachine": false },
     { "url": "http://127.0.0.1.example:8877", "thisMachine": false },
-    { "url": "http://localhost.example:8877", "thisMachine": false }
+    { "url": "http://localhost.example:8877", "thisMachine": false },
+    { "url": "http://\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54:8877", "thisMachine": false },
+    { "url": "http://%6cocalhost:8877", "thisMachine": false },
+    { "url": "http://local%68ost:8877", "thisMachine": false },
+    { "url": "http://local\u00adhost:8877", "thisMachine": false },
+    { "url": "http://\uff11\uff12\uff17.0.0.1:8877", "thisMachine": false },
+    { "url": "http://127.0.0.1:8877\\@evil.example", "thisMachine": false }
   ]
 }

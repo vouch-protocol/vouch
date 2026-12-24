@@ -22,6 +22,7 @@ format changes.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -34,7 +35,7 @@ from vouch.keys import (
     generate_identity,
     passphrase_from_env,
 )
-from vouch.keys.store import KeyStore, open_keystore
+from vouch.keys.store import KeyringEntryTooLargeError, KeyStore, open_keystore
 from vouch.signer import ParentCredential, Signer, _merge_intent
 from vouch.verifier import (
     CredentialPassport,
@@ -139,6 +140,8 @@ class Agent:
                         )
                     except Exception as file_error:
                         problem = file_error
+                if self._store is None and isinstance(e, KeyringEntryTooLargeError):
+                    problem = self._save_without_post_quantum_keys(resolved, default_expiry_seconds)
                 if self._store is None:
                     logger.warning(
                         "vouch.Agent could not persist identity %s (%s); it is held "
@@ -223,15 +226,14 @@ class Agent:
         """The signer of this identity. It signs with the keys the identity
         holds, and makes none of its own. It asks for the ML-DSA-44 key only
         when it signs post-quantum."""
-        signer = Signer(
+        return Signer(
             private_key=keypair.private_key_jwk,
             did=keypair.did,
             default_expiry_seconds=default_expiry_seconds,
             slhdsa128_keypair=keypair.slhdsa128_keypair(),
+            _identity_mldsa44=self._own_mldsa44_keypair,
+            _identity_holds_mldsa44=keypair.mldsa44_keypair() is not None,
         )
-        signer._mldsa44_of_identity = self._own_mldsa44_keypair
-        signer._identity_holds_mldsa44 = lambda: self._keypair.mldsa44_keypair() is not None
-        return signer
 
     def _own_mldsa44_keypair(self) -> Tuple[bytes, bytes]:
         """The identity's ML-DSA-44 key, asked for by its signer.
@@ -241,8 +243,34 @@ class Agent:
         """
         held = self._keypair.mldsa44_keypair()
         if held is None:
-            raise IdentityError(_no_post_quantum_key(self.did, self._store))
+            no_room = getattr(self, "_keyring_has_no_room", False)
+            raise IdentityError(_no_post_quantum_key(self.did, self._store, no_room))
         return held
+
+    def _save_without_post_quantum_keys(
+        self, store: KeyStore, default_expiry_seconds: int
+    ) -> Optional[Exception]:
+        """Save the new identity with its Ed25519 key alone, when the keyring
+        has no room for its post-quantum keys. It is then kept, and it signs
+        with Ed25519 alone. Returns the error when even that cannot be saved."""
+        plain = dataclasses.replace(self._keypair, additional_keys=[])
+        try:
+            location = store.save(plain)
+        except Exception as e:
+            return e
+        self._keypair = plain
+        self._signer = self._signer_of(plain, default_expiry_seconds)
+        self._store = store
+        self._keyring_has_no_room = True
+        logger.warning(
+            "vouch.Agent saved identity %s to %s with its Ed25519 key alone, as the "
+            "Windows Credential Manager has no room for its post-quantum key. To keep "
+            "that key too, set VOUCH_KEY_PASSPHRASE so a new identity is saved in an "
+            "encrypted key file.",
+            plain.did,
+            location,
+        )
+        return None
 
     @classmethod
     def from_store(
@@ -496,22 +524,30 @@ def _file_store_after_keyring_failure(
     return EncryptedFileKeyStore(password=password)
 
 
-def _no_post_quantum_key(did: str, store: Optional[KeyStore]) -> str:
-    """Why an identity cannot sign post-quantum, and what to do. The command is
-    named only for the key files, where it works."""
+def _no_post_quantum_key(did: str, store: Optional[KeyStore], no_room: bool = False) -> str:
+    """Why an identity cannot sign post-quantum, and what to do. The command
+    works on key files, so an identity kept anywhere else is saved to one
+    first. Each way keeps the DID."""
     from vouch.keys.store import EncryptedFileKeyStore
 
-    add = ""
+    command = f"`vouch init --did {did} --add-post-quantum-key`"
     if isinstance(store, EncryptedFileKeyStore):
         add = (
-            f"Add one to the saved identity with `vouch init --did {did} "
-            "--add-post-quantum-key` (set VOUCH_DIR when the keys are in another folder), "
-            "then open it again with Agent.from_store. "
+            f"Add one to the saved identity with {command} (set VOUCH_DIR when the keys "
+            "are in another folder), then open it again with Agent.from_store."
         )
-    return (
-        f"{did} holds no post-quantum key, so it cannot sign with one. {add}"
-        "A new identity made with Agent() holds one from the start."
-    )
+    else:
+        add = (
+            "To keep this DID, save it to a key file with agent.save(), add one with "
+            f"{command}, then open it again with Agent.from_store."
+        )
+    new = "A new identity made with Agent() holds one from the start"
+    if no_room:
+        new += (
+            " when VOUCH_KEY_PASSPHRASE is set, as the Windows Credential Manager has no "
+            "room for it"
+        )
+    return f"{did} holds no post-quantum key, so it cannot sign with one. {add} {new}."
 
 
 def _parsed(credential: Any) -> Any:

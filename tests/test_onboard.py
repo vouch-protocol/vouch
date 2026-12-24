@@ -280,6 +280,83 @@ def test_the_typescript_and_go_wrappers_follow_no_redirect(workspace):
     assert "return http.ErrUseLastResponse" in go and "Transport: &http.Transport{}" in go
 
 
+_GO_WIRE_TEST = """package vouchwire
+
+import (
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+)
+
+func post(t *testing.T, url string) (*http.Response, error) {
+	t.Helper()
+	resp, err := client.Post(url, "application/json", strings.NewReader("{}"))
+	if err == nil {
+		resp.Body.Close()
+	}
+	return resp, err
+}
+
+func TestTheClientAsksTheSidecarItself(t *testing.T) {
+	if resp, err := post(t, os.Getenv("SIDECAR")+"/sign"); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("sidecar: %v %v", resp, err)
+	}
+	resp, err := post(t, os.Getenv("MOVED")+"/sign")
+	if err != nil || resp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("a redirect was followed: %v %v", resp, err)
+	}
+	if client.Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("the client takes a proxy")
+	}
+	// A name with no address: only a proxy could answer it.
+	if _, err := post(t, "http://sidecar.invalid/sign"); err == nil {
+		t.Fatal("sidecar.invalid answered")
+	}
+}
+"""
+
+
+def test_the_go_wrapper_asks_the_sidecar_itself(workspace, tmp_path):
+    """Built and run: no proxy from the environment, and no redirect."""
+    import os
+    import shutil
+    import subprocess
+
+    go = shutil.which("go")
+    if go is None:
+        pytest.skip("go is not on PATH")
+    assert run(workspace, lang="go") == 0
+    module = tmp_path / "vouchwire"
+    module.mkdir()
+    shutil.copy(workspace.out / "vouch-toolwire.go", module / "vouchwire.go")
+    (module / "go.mod").write_text("module vouchwire\n\ngo 1.21\n")
+    (module / "wire_test.go").write_text(_GO_WIRE_TEST)
+    other = _Local()
+    sidecar = _Local()
+    moved = _Local(status=307, headers=[("Location", other.url)])
+    try:
+        env = dict(os.environ, SIDECAR=sidecar.url, MOVED=moved.url, GOFLAGS="-mod=mod")
+        env.setdefault("GOPROXY", "off")
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+            env[name] = other.url
+        for name in ("no_proxy", "NO_PROXY"):
+            env.pop(name, None)
+        done = subprocess.run(
+            [go, "test", "-count=1", "./"],
+            cwd=module,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert (len(sidecar.seen), len(moved.seen), other.seen) == (1, 1, [])
+    finally:
+        for server in (other, sidecar, moved):
+            server.close()
+
+
 def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert run(workspace, lang="typescript") == 0
     ts = (workspace.out / "vouch-verifier.ts").read_text()
