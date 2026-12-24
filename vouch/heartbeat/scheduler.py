@@ -29,7 +29,6 @@ from vouch.heartbeat.behavioral import (
 )
 from vouch.crypto import data_integrity, jcs, multikey
 from vouch import timefmt
-from vouch.net.hosts import is_loopback_host
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES
 from vouch.heartbeat.canary import CanaryChain, CanaryChainError, CanaryVerifier, check_canary_value
 from vouch.crypto.merkle import (
@@ -192,16 +191,21 @@ _HELP_LIMIT = 200 + MAX_AUDIENCE * (MAX_DID_LENGTH + 2)
 
 _AUDIENCE_HELP = (
     "This validator takes only heartbeats that name it. Set audience on the HeartbeatSession "
-    "to the validator's DID (GET /healthz on the validator shows it), or give the "
-    "HeartbeatScheduler validator_url=<the validator's address> and it asks for the name itself"
+    "to the validator's DID (GET /healthz on the validator shows it)"
 )
+
+
+def _only(reasons: List[str], allowed: Tuple[str, ...]) -> bool:
+    """True when a refusal gives reasons, and every one is in `allowed`
+    (what a quorum says beside its validators' own reasons left out)."""
+    said = [reason for reason in reasons if reason != _QUORUM_NOT_MET]
+    return bool(said) and all(reason in allowed for reason in said)
 
 
 def _only_the_date(reasons: List[str]) -> bool:
     """True when a refusal is about the date of the heartbeat and nothing
     else."""
-    said = [reason for reason in reasons if reason != _QUORUM_NOT_MET]
-    return bool(said) and all(reason in _DATE_REASONS for reason in said)
+    return _only(reasons, _DATE_REASONS)
 
 
 # Refusals a validator gives any heartbeat while it cannot judge one: a new
@@ -212,10 +216,7 @@ _NOT_NOW_REASONS = ("revocation_unavailable", "revoked_list_unavailable", "rate_
 def _a_new_session_cannot_help(reasons: List[str]) -> bool:
     """True when a refusal is about the date of the heartbeat, or says the
     validator cannot judge any heartbeat now, and nothing else."""
-    said = [reason for reason in reasons if reason != _QUORUM_NOT_MET]
-    return bool(said) and all(
-        reason in _DATE_REASONS or reason in _NOT_NOW_REASONS for reason in said
-    )
+    return _only(reasons, _DATE_REASONS + _NOT_NOW_REASONS)
 
 
 def _keeps_the_session(reasons: List[str]) -> bool:
@@ -229,101 +230,24 @@ def _keeps_the_session(reasons: List[str]) -> bool:
     )
 
 
-# How long the scheduler waits for GET /healthz, and the most it reads.
-_HEALTHZ_SECONDS = 5.0
-_HEALTHZ_MAX_BYTES = 64 * 1024
-# After this many names from /healthz that the validator then refused, the
-# scheduler stops asking.
+# After this many names that the validator then refused, the scheduler takes
+# no more names from refusals.
 _MAX_REFUSED_NAMES = 3
 
 
-def _healthz_url(url: Any) -> str:
-    """The /healthz address of the validator at `url`.
-
-    Raises:
-      HeartbeatError: `url` is not an https:// address, or an http:// one on
-        this machine (nobody can change that answer on the way).
-    """
-    from urllib.parse import urlsplit
-
-    try:
-        parts = urlsplit(url) if isinstance(url, str) and url.isprintable() else None
-        host = parts.hostname if parts is not None else None
-        usable = (
-            parts is not None
-            and bool(host)
-            and parts.port != 0
-            and " " not in url
-            and not set("?#@") & set(url)
-            and (
-                parts.scheme == "https" or (parts.scheme == "http" and is_loopback_host(host or ""))
-            )
-        )
-    except ValueError:
-        usable = False
-    if not usable or parts is None:
-        raise HeartbeatError(
-            "validator_url must be the validator's https:// address, such as "
-            "https://validator.example.com (or an http:// address on this machine). For any "
-            "other address, set audience on the HeartbeatSession yourself"
-        )
-    path = parts.path.rstrip("/")
-    for route in ("/heartbeat", "/healthz"):
-        if path.endswith(route):
-            path = path[: -len(route)]
-            break
-    return f"{parts.scheme}://{parts.netloc}{path}/healthz"
-
-
 def _names_in(body: Any) -> Optional[Audience]:
-    """Who a /healthz answer says to name: the validator, or every member of
-    its quorum. None when the answer is not a validator's."""
-    if not isinstance(body, dict) or body.get("ok") is not True:
+    """Who an audience_missing refusal says to name (`"audience"`: the
+    validator, or every member of its quorum, as a list of DIDs). None when
+    it does not say, or says it in another shape."""
+    if not isinstance(body, dict) or body.get("ok") is not False:
         return None
-    named = _audience_list(body.get("validator"))
-    if named is None or not isinstance(body.get("validator"), str):
+    given = body.get("audience")
+    named = _audience_list(given) if isinstance(given, list) else None
+    if named is None or len(set(named)) != len(named):
         return None
-    if "quorum" in body:
-        members = body["quorum"]
-        named = _audience_list(members) if isinstance(members, list) else None
-        if named is None or body["validator"] not in named:
-            return None
     if not all(_DID_SYNTAX.fullmatch(did) for did in named):
         return None
-    return named if "quorum" in body else named[0]
-
-
-async def _validator_names(url: str, seconds: float) -> Optional[Audience]:
-    """Ask GET /healthz at `url` who to name, or None when it does not say.
-    A redirect is not followed, and only a small answer is read."""
-    import httpx
-
-    async def ask() -> Optional[Audience]:
-        # An http:// address is on this machine: never through a proxy.
-        direct = url.startswith("http://")
-        async with httpx.AsyncClient(
-            timeout=seconds, follow_redirects=False, trust_env=not direct
-        ) as client:
-            headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
-            async with client.stream("GET", url, headers=headers) as answer:
-                if answer.status_code != 200:
-                    raise ValueError(f"it answered {answer.status_code}")
-                raw = b""
-                async for part in answer.aiter_raw():
-                    raw += part
-                    if len(raw) > _HEALTHZ_MAX_BYTES:
-                        raise ValueError("its answer is too long")
-        return _names_in(json.loads(raw))
-
-    try:
-        named = await asyncio.wait_for(ask(), seconds)
-    except Exception as exc:  # noqa: BLE001 - the heartbeat goes out all the same
-        why = str(exc) if type(exc) is ValueError else type(exc).__name__
-        _log().warning("asking the validator for its name failed: %s", why)
-        return None
-    if named is None:
-        _log().warning("asking the validator for its name failed: its answer names no validator")
-    return named
+    return named[0] if len(named) == 1 else named
 
 
 def _evidence_of(body: Any) -> List[Any]:
@@ -375,6 +299,8 @@ class _Answer:
     lineage_head: Optional[Any] = None
     # What the validator says to do about the refusal.
     help: Optional[Any] = None
+    # Who an audience_missing refusal says to name.
+    audience: Optional[Audience] = None
 
 
 def _error_body(exc: BaseException) -> Optional[Dict[str, Any]]:
@@ -426,6 +352,7 @@ def _answer_from(result: Any) -> _Answer:
             equivocation=body.get("equivocation"),
             lineage_head=body.get("lineage_head"),
             help=body.get("help"),
+            audience=_names_in(body),
         )
     if isinstance(result, dict):
         if "ok" not in result and _is_session_voucher(result):
@@ -443,6 +370,7 @@ def _answer_from(result: Any) -> _Answer:
                 equivocation=result.get("equivocation"),
                 lineage_head=result.get("lineage_head"),
                 help=result.get("help"),
+                audience=_names_in(result),
             )
     return _Answer(
         False,
@@ -586,26 +514,26 @@ class HeartbeatScheduler:
         with `audience_mismatch`, the learned audience is dropped, and the
         same heartbeat (same interval, same canary values) is signed again
         without an audience and resent at the next tick. On by default. A
-        quorum sets `HeartbeatSession.audience` itself, or `validator_url`.
-        An audience set on the session later goes into the waiting heartbeat
-        too, at its next resend.
+        quorum sets `HeartbeatSession.audience` itself. An audience set on
+        the session later goes into the waiting heartbeat too, at its next
+        resend.
+
+        A validator that takes only heartbeats that name it
+        (`heartbeat.validator.requireAudience`, on by default for `vouch
+        validator`) refuses a heartbeat with no audience as
+        `audience_missing`, and `vouch validator` puts the DIDs to name in
+        that answer (`"audience"`: the validator, or every member of its
+        quorum). With `learn_audience`, the same heartbeat is signed again
+        with those names and resent at the next tick. The names are kept
+        when the first voucher that comes back is from those validators:
+        its issuer is among them, and its proof verifies under their keys
+        when they are known here (a did:key, or `voucher_key_resolver`).
+        Otherwise they are dropped, and no names are taken from a refusal
+        again; nor after three names the validator then refused.
       voucher_key_resolver: `validator DID -> key` for a validator that is
         not a did:key (a did:key validator's key is read from its DID), so
         `learn_audience` can check its voucher. Without it, only a did:key
         validator is learned.
-      validator_url: The validator's address, https:// (or http:// on this
-        machine). While the session names no audience, the scheduler asks
-        `GET /healthz` there which DID to name (for a quorum, every member),
-        before it sends the first heartbeat. A validator that takes only
-        heartbeats that name it (`heartbeat.validator.requireAudience`, on by
-        default for `vouch validator`) then takes the first one. The name is
-        kept when the first voucher that comes back is from that validator:
-        its issuer is the name, and its proof verifies under the name's key
-        when that key is known here (a did:key, or `voucher_key_resolver`).
-        Otherwise the name is dropped and not asked for again. After
-        three names that the validator then refused, the scheduler stops
-        asking. Needs `learn_audience` (it is refused with
-        `learn_audience=False`). Without it, set `HeartbeatSession.audience`.
       quorum_threshold: Quorum: how many validators must accept each
         heartbeat (set it to the threshold your verifiers ask for). Default:
         a majority of the answers (2 of 3).
@@ -649,19 +577,19 @@ class HeartbeatScheduler:
     quorum_threshold: Optional[int] = None
     max_missed_intervals: int = 2
     restart_on_broken_chain: bool = False
-    validator_url: Optional[str] = None
     _task: Optional[asyncio.Task] = field(default=None, init=False, repr=False)
     _stop_event: Optional[asyncio.Event] = field(default=None, init=False, repr=False)
     _latest_vouchers: List[Dict[str, Any]] = field(default_factory=list, init=False, repr=False)
     _retry_next: bool = field(default=False, init=False, repr=False)
     _learned_audience: Optional[Audience] = field(default=None, init=False, repr=False)
-    _healthz: Optional[str] = field(default=None, init=False, repr=False)
-    # /healthz is asked while this is set.
+    # Names an audience_missing refusal gives are taken while this is set.
     _ask: bool = field(default=True, init=False, repr=False)
-    # Learned names the validator refused: /healthz is not believed on them again.
+    # Learned names the validator refused: a refusal is not believed on them again.
     _refused_names: List[Audience] = field(default_factory=list, init=False, repr=False)
-    # The name /healthz gave, until a voucher shows it is that validator's.
+    # The name a refusal gave, until a voucher shows it is that validator's.
     _unchecked_name: Optional[Audience] = field(default=None, init=False, repr=False)
+    # Some name was taken from a refusal.
+    _named_by_refusal: bool = field(default=False, init=False, repr=False)
     _help_given: bool = field(default=False, init=False, repr=False)
     # The last answers refused only the date of the waiting heartbeat.
     _date_refused: bool = field(default=False, init=False, repr=False)
@@ -693,14 +621,6 @@ class HeartbeatScheduler:
         missed = self.max_missed_intervals
         if not isinstance(missed, int) or isinstance(missed, bool) or missed < 0:
             raise HeartbeatError("max_missed_intervals must be a whole number, 0 or more")
-        if self.validator_url is not None:
-            self._healthz = _healthz_url(self.validator_url)
-            if not self.learn_audience:
-                raise HeartbeatError(
-                    "validator_url asks the validator for its name, and learn_audience=False "
-                    "says not to learn one. Leave learn_audience out, or leave validator_url "
-                    "out and set audience on the HeartbeatSession"
-                )
 
     @property
     def latest_voucher(self) -> Optional[Dict[str, Any]]:
@@ -754,7 +674,6 @@ class HeartbeatScheduler:
         """
         self.session._check_process()  # noqa: SLF001
         now = self.clock() if self.clock is not None else None
-        await self._ask_for_name()
         await self._resend_unconfirmed_opening(now)
         if (
             self._retry_next
@@ -813,18 +732,25 @@ class HeartbeatScheduler:
                     self._learned_audience = learned
         return voucher
 
-    async def _ask_for_name(self) -> None:
-        """With `validator_url`, while the session names no audience: ask the
-        validator who to name. A resend names it too."""
-        if self._healthz is None or not self._ask or self.session.audience is not None:
-            return
-        seconds = min(_HEALTHZ_SECONDS, max(1.0, float(self.interval_seconds)))
-        named = await _validator_names(self._healthz, seconds)
-        if named is None or named in self._refused_names:
-            return
-        if self.session.adopt_audience(named):
-            self._learned_audience = named
-            self._unchecked_name = named
+    def _take_name(self, reasons: List[str], named: Optional[Audience]) -> bool:
+        """An audience_missing refusal gave the names to use: name them from
+        the resend on, while the session names no audience. True when they
+        were taken."""
+        if (
+            named is None
+            or not self.learn_audience
+            or not self._ask
+            or "audience_missing" not in reasons
+            or self.session.audience is not None
+            or named in self._refused_names
+        ):
+            return False
+        if not self.session.adopt_audience(named):
+            return False
+        self._learned_audience = named
+        self._unchecked_name = named
+        self._named_by_refusal = True
+        return True
 
     def _key_of(self, did: str) -> Any:
         """The key a validator's vouchers are checked under, when it is known
@@ -857,9 +783,9 @@ class HeartbeatScheduler:
         return ok or reason in _VOUCHER_DATE_REASONS
 
     def _check_name(self, vouchers: List[Any], now: Optional[datetime]) -> None:
-        """The name /healthz gave stays only when the first vouchers that
+        """The name a refusal gave stays only when the first vouchers that
         come back under it are from that validator. Otherwise it is dropped,
-        and the address is not asked again."""
+        and no name is taken from a refusal again."""
         named = self._unchecked_name
         if named is None or not vouchers:
             return
@@ -871,10 +797,9 @@ class HeartbeatScheduler:
         self._refused_names.append(named)
         self._ask = False
         _log().warning(
-            "the validator at %s gave a name, and the voucher that came back is not that "
-            "validator's: the name is dropped and the address is not asked again. Set "
-            "audience on the HeartbeatSession to the validator's DID",
-            self._healthz,
+            "the validator gave a name to use, and the voucher that came back is not that "
+            "validator's: the name is dropped and no name is taken from a refusal again. "
+            "Set audience on the HeartbeatSession to the validator's DID"
         )
 
     def _advice(self, reasons: List[str], said: Any = None) -> str:
@@ -882,14 +807,10 @@ class HeartbeatScheduler:
         validator's own words come first: they name the DID to use."""
         if "audience_missing" not in reasons:
             return ""
+        if self._unchecked_name is not None and self.session.audience == self._unchecked_name:
+            return ". The next heartbeat names the validator as its answer said"
         if isinstance(said, str) and said.strip():
             return f". The validator says: {_reason_text(said.strip(), _HELP_LIMIT)}"
-        if self._healthz is not None:
-            return (
-                f". This validator takes only heartbeats that name it, and {self._healthz} "
-                "gave no name to use. Set audience on the HeartbeatSession to the "
-                "validator's DID"
-            )
         return f". {_AUDIENCE_HELP}"
 
     def _read_refusal(
@@ -901,6 +822,7 @@ class HeartbeatScheduler:
         reasons = _refusal_reasons(body)
         self._date_refused = _only_the_date(reasons)
         self._after_refusal(reasons)
+        self._take_name(reasons, _names_in(body))
         error = self._lineage_error(
             req, reasons, body.get("equivocation"), [], body.get("lineage_head")
         )
@@ -1150,7 +1072,7 @@ class HeartbeatScheduler:
     def _after_refusal(self, reasons: List[str]) -> None:
         """No validator accepted the heartbeat just sent."""
         if "audience_mismatch" in reasons and self._learned_audience is not None:
-            # The audience was learned (from an earlier answer, or /healthz)
+            # The audience was learned (from an earlier answer or refusal)
             # and this validator is not it: forget it, and sign the same heartbeat
             # again without it (same interval, same canary values), so the
             # resend at the next tick keeps the chain whole.
@@ -1159,13 +1081,12 @@ class HeartbeatScheduler:
                 self._refused_names.append(self._learned_audience)
             if self._ask and len(self._refused_names) >= _MAX_REFUSED_NAMES:
                 self._ask = False
-                if self._healthz is not None:
+                if self._named_by_refusal:
                     _log().warning(
-                        "the validator refused %d names that %s gave: the address is not "
-                        "asked again. Set audience on the HeartbeatSession to the "
+                        "the validator refused %d names it was named by: no name is taken "
+                        "from a refusal again. Set audience on the HeartbeatSession to the "
                         "validator's DID",
                         len(self._refused_names),
-                        self._healthz,
                     )
             self._learned_audience = None
             self._unchecked_name = None
@@ -1318,7 +1239,12 @@ class HeartbeatScheduler:
                 self.session.attach_lineage = False
             self._check_name(vouchers, now)
         else:
-            self._after_refusal([r for a in answers for r in a.reasons])
+            said = [r for a in answers for r in a.reasons]
+            self._after_refusal(said)
+            names = [a.audience for a in answers if a.refused and a.audience is not None]
+            if names and all(named == names[0] for named in names):
+                # Every validator that gave names gave the same ones.
+                self._take_name(said, names[0])
         threshold = self.quorum_threshold if self.quorum_threshold is not None else count // 2 + 1
 
         from vouch.heartbeat.lineage import LINEAGE_REASONS

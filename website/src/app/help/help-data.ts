@@ -4842,11 +4842,11 @@ The validator checks:
 
 **When a session stops.** A session that misses more than \`max_missed_intervals\` lapses. A broken canary chain locks the session (it "latches"). Either way the session stays refused until an operator resets it, however long the agent keeps resending. Reset it with \`validator.reset_session(did, session_id)\`, or \`POST /reset\` on \`vouch validator\`.
 
-The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room.
+The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room. With \`--session-lineage enforce\` and \`--lapse-requires-reset\`, no lapse or broken chain is let go that way. It stays until \`POST /reset\`, and new sessions of unlisted agents are refused while such latches fill their share.
 
 A lapse doesn't stop the agent. \`HeartbeatScheduler\` goes on in a new session that names the lapsed one. A broken chain is reported to you instead, because it means a second copy of the key is running.
 
-A lapse is caught only while the validator still keeps the session. A session that stays quiet past the idle time (10 intervals, 10 minutes with the defaults) ends instead. The validator drops it, and the agent's next heartbeat starts a new session with a fresh chain.
+A lapse is caught only while the validator still keeps the session. A session that stays quiet past the idle time (10 intervals, 10 minutes with the defaults) ends instead. The validator drops it, and the agent's next heartbeat starts a new session with a fresh chain. With \`--session-lineage enforce\` and \`--lapse-requires-reset\`, a quiet session is kept as lapsed instead, until \`POST /reset\`.
 
 **An agent can't vouch for itself.** A verifier refuses a voucher whose issuer is its own subject. It also refuses one whose proof verifies under the agent's own key, whatever DID the proof names. A guard compares the key the caller's credential verifies under. \`verify_session_voucher\` takes that key as \`subject_public_key\` (for a did:key subject, the key is read from its DID).
 
@@ -4958,7 +4958,7 @@ The scheduler keeps the voucher from the latest accepted heartbeat in \`schedule
 - A did:key validator is named after its first answer, because its key comes from its DID.
 - A \`did:web\` validator is named only when you pass \`voucher_key_resolver=\`, a function from the validator's DID to its key. Without it, set \`audience\` yourself.
 - For a quorum, set \`audience\` to the list of validators yourself.
-- Or pass \`validator_url="https://validator.example.com"\`. The scheduler then asks the validator's \`GET /healthz\` for its name before the first heartbeat, and for a quorum it names every member. The address must be \`https://\`, or \`http://\` on this machine. It keeps the name when the first voucher that comes back is that validator's. For a validator that is not a did:key, also pass \`voucher_key_resolver\`, so the voucher's signature is checked under its key.
+- A validator that takes only heartbeats that name it says which names to use when it refuses one that names none (\`audience_missing\`). For a quorum, that is every member. The scheduler sends the same heartbeat again with those names, and keeps them when the first voucher that comes back is that validator's. For a validator that is not a did:key, also pass \`voucher_key_resolver\`, so the voucher's signature is checked under its key.
 - An audience you set on a session that is already running goes into the heartbeat that is waiting, at its next send.
 
 If that validator later refuses a heartbeat with \`audience_mismatch\`, the scheduler drops the name. It sends the same heartbeat again at the next tick, signed with no audience, so the canary chain stays whole.
@@ -5051,7 +5051,7 @@ These are the command-line flags:
 | \`--trusted-authority <DID=KEY>\` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | \`--max-authority-state-seconds\` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | \`--session-lineage\` | report | \`off\`, \`report\` or \`enforce\` (see Session lineage below). \`report\` records and reports, refusing nothing |
-| \`--lapse-requires-reset\` | off | Refuse a new session that follows a lapsed one until \`POST /reset\` clears the lapsed session. A session quiet for more than \`maxMissed\` intervals counts as lapsed. Works only with \`--session-lineage enforce\`. With another mode the validator starts and prints a warning. A lapsed session is then kept until \`POST /reset\`. When there is no room left, new sessions are refused (too_many_sessions) |
+| \`--lapse-requires-reset\` | off | Refuse a new session that follows a lapsed one until \`POST /reset\` clears the lapsed session. A session quiet for more than \`maxMissed\` intervals counts as lapsed. Works only with \`--session-lineage enforce\`. With another mode the validator starts and prints a warning. A lapsed session is then kept until \`POST /reset\`, however many other agents come. When there is no room left, new sessions are refused (too_many_sessions). A session an agent replaced in an ordinary restart does not use up that room |
 
 The policy file's \`heartbeat.validator\` section holds the rest:
 

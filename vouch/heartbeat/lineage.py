@@ -381,7 +381,10 @@ class LineageRegistry:
     go; heads of other agents are kept in a least-recently-used set of at
     most `max_heads`, whose opening text takes at most `max_unlisted_bytes`
     in all, and letting one go is a lineage reset for that agent (its next
-    session is a first use). For an agent that is not listed, only the
+    session is a first use). A HeartbeatValidator with `lapse_requires_reset`
+    in enforce mode has the head of every agent its session store holds a
+    session of kept as well, so a kept lapse is never cleared this way; the
+    caps then give way to it. For an agent that is not listed, only the
     opening of its last succession keeps its text. Freezes never run out: a
     freeze holds for each key proven to be held twice; those of agents not in
     `exempt` share at most `max_unlisted_freezes` places (the oldest goes
@@ -416,6 +419,9 @@ class LineageRegistry:
         # which go into the new file too.
         self._compacting: Optional[List[str]] = None
         self._compactor: Optional[threading.Thread] = None
+        # Set by a HeartbeatValidator that keeps lapses until a reset: the
+        # heads of agents it holds a session of are never let go.
+        self._keep_head: Optional[Callable[[str], bool]] = None
         if path is not None:
             self._load()
 
@@ -798,19 +804,25 @@ class LineageRegistry:
             self._write(entries)
 
     def _evict_heads(self, adding: str, adding_bytes: int = 0) -> List[Dict[str, Any]]:
-        unlisted = [d for d in self._heads if d not in self._exempt and d != adding]
+        """Let go of the least recently used unlisted heads while over a cap.
+        A head `_keep_head` keeps is skipped: then the caps may be passed,
+        by at most what the validator's session store holds."""
         over = len([d for d in self._heads if d not in self._exempt]) + (
             0 if adding in self._heads or adding in self._exempt else 1
         )
         held = sum(self._bytes.values())
         if adding not in self._exempt:
             held += adding_bytes
-        out = []
-        while (over > self._max_heads or held > self._max_unlisted_bytes) and unlisted:
-            gone = unlisted.pop(0)
-            out.append({"op": "drop_head", "did": gone})
+        out: List[Dict[str, Any]] = []
+        keep = self._keep_head
+        for did in list(self._heads):
+            if not (over > self._max_heads or held > self._max_unlisted_bytes):
+                break
+            if did in self._exempt or did == adding or (keep is not None and keep(did)):
+                continue
+            out.append({"op": "drop_head", "did": did})
             over -= 1
-            held -= self._bytes.get(gone, 0)
+            held -= self._bytes.get(did, 0)
         return out
 
     def freeze(self, did: str, key: Optional[str], proof: Dict[str, Any]) -> None:

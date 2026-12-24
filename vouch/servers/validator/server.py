@@ -105,7 +105,6 @@ from starlette.concurrency import run_in_threadpool  # noqa: E402
 
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES, parse_authority_state_text
 from vouch.heartbeat.session import (
-    MAX_ACTIONS_PER_HEARTBEAT,
     MAX_EVIDENCE_ITEMS,
     HeartbeatError,
     SessionLimitError,
@@ -135,7 +134,7 @@ Coordinator = Union[HeartbeatValidator, HeartbeatQuorum]
 # a body of 1 MiB holds the largest number of leaf hashes accepted with room
 # to spare. Anything larger is refused before it is read in full.
 MAX_HEARTBEAT_BYTES = 1024 * 1024
-MAX_ACTION_LEAF_HASHES = MAX_ACTIONS_PER_HEARTBEAT
+MAX_ACTION_LEAF_HASHES = 10_000
 MAX_REVOKE_BYTES = 16 * 1024
 # Values kept for every session are bounded, so the session cap bounds memory.
 MAX_DID_LENGTH = 1024
@@ -723,10 +722,14 @@ def create_validator_app(
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
             if _names_no_validator(result):
+                names = _names_to_use(coordinator, signer)
                 result["help"] = (
                     "This validator takes only heartbeats that name it. Put this in the "
-                    f"heartbeat's audience: {', '.join(_names_to_use(coordinator, signer))}"
+                    f"heartbeat's audience: {', '.join(names)}"
                 )
+                # The same names for a program to read: HeartbeatScheduler
+                # names them in its next heartbeat.
+                result["audience"] = names
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
                 # longer current, so it is never served again.
@@ -1668,17 +1671,19 @@ class _SessionStore(MemoryHeartbeatStore):
     session is dropped once `idle_seconds` pass since its last accepted
     heartbeat; a lapsed or broken one of a listed agent is kept until POST
     /reset, and one of an unlisted agent for at most a day, in a quarter of
-    the total room (the oldest goes first when it is full). Each agent may
+    the total room (the oldest goes first when it is full), except with
+    `--lapse-requires-reset` (below). Each agent may
     hold `max_per_agent` sessions (`max_per_other_agent` for an agent not in
     `exempt`, on an open validator), and all agents together `max_total`; a
     heartbeat that would open one more first takes the place of the oldest
     session of an unlisted agent quiet for `evict_idle_seconds`, else it is
     refused. Agents named in `exempt` (the accepted list) count toward the
     total but are never refused by it, so a crowd of other agents cannot lock
-    them out. With `--lapse-requires-reset` the validator has it keep a session
-    that went quiet for `idle_seconds` as a lapsed one, and no lapsed or
-    broken session is then let go but by POST /reset: when there is no room,
-    a new session is refused.
+    them out. With `--session-lineage enforce --lapse-requires-reset` the
+    validator has it keep a session that went quiet for `idle_seconds` as a
+    lapsed one, and no lapsed or broken session is then let go but by POST
+    /reset: when they fill the room, a new session is refused. A session an
+    agent replaced (superseded) still runs out after a day.
 
     Session keys are JSON arrays [subject_did, session_id] (see
     `vouch.heartbeat.validator.session_key`), so the agent is read back from the key.
@@ -1725,6 +1730,15 @@ class _AcceptedAgents(HeartbeatValidator):
 
     accepted: Tuple[str, ...] = ()
     accept_any_did_key: bool = False
+
+    def _warn_lapse_needs_enforce(self) -> None:
+        # The one warning for this setting, with the command to use.
+        logger.warning(
+            "vouch validator: --lapse-requires-reset works only with --session-lineage "
+            "enforce, and in %s mode a new session that follows a lapsed one is taken. To use "
+            "it, start with: vouch validator --session-lineage enforce --lapse-requires-reset",
+            self.session_lineage,
+        )
 
     def validate(self, request: Dict[str, Any]) -> Any:
         subject = request.get("subject_did") if isinstance(request, dict) else None
@@ -2019,13 +2033,6 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
             f"cannot read the lineage file in {data_dir}: {_short(e)}"
         ) from None
     mode = getattr(args, "session_lineage", None) or "report"
-    if getattr(args, "lapse_requires_reset", False) and mode != "enforce":
-        logger.warning(
-            "vouch validator: --lapse-requires-reset works only with --session-lineage "
-            "enforce, and in %s mode a new session that follows a lapsed one is taken. To use "
-            "it, start with: vouch validator --session-lineage enforce --lapse-requires-reset",
-            mode,
-        )
     try:
         validator = _AcceptedAgents(
             validator_did=did,

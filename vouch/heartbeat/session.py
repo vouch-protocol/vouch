@@ -95,20 +95,23 @@ A lapse is caught only while the validator still keeps the session. A session
 that stays quiet past the idle time (`session_idle_seconds`, 10 intervals with
 the defaults) is dropped instead: it ends, and the agent's next heartbeat
 starts a new session with a fresh chain. (A validator with
-`lapse_requires_reset` keeps it as a lapsed one.) A session that lapsed or broke while
-kept stays refused until an operator calls `reset_session` (`POST /reset` on
-`vouch validator`). The reference store keeps the latch of an agent on the
-operator's list (`exempt`) for as long as it takes. The latches of other
-agents share a quarter of the store's room, oldest let go first, and each
-is let go a day after it latched. Each agent keeps at most its per-agent
-session cap of latches; past that, latching one more session lets go of that
-same agent's oldest one.
+`lapse_requires_reset` in enforce mode keeps it as a lapsed one.) A session
+that lapsed or broke while kept stays refused until an operator calls
+`reset_session` (`POST /reset` on `vouch validator`). The reference store
+keeps the latch of an agent on the operator's list (`exempt`) for as long as
+it takes. The latches of other agents share a quarter of the store's room,
+oldest let go first, and each is let go a day after it latched. With
+`lapse_requires_reset` in enforce mode, a lapse or a broken chain is never
+let go that way: it stays until the reset, and new sessions of unlisted
+agents are refused while such latches fill their share. Each agent keeps at
+most its per-agent session cap of latches; past that, latching one more
+session lets go of that same agent's oldest one (one it replaced, first).
 
 Agent side: when a send fails or its answer is lost, resend the same
 heartbeat with `HeartbeatSession.retry_request()` at the next tick instead of
 building a new one (not in a tight loop: each resend is dated a second later).
 `HeartbeatScheduler` does this on its own. A heartbeat carries at most
-MAX_ACTIONS_PER_HEARTBEAT actions, and the rest go into the next one. A
+10,000 actions, and the rest go into the next one. A
 session's first heartbeat is kept to 4096 bytes: it takes the first actions
 that fit, so a validator can keep it and the next session can carry it as a
 link. What a heartbeat reported is kept until a validator takes it, and
@@ -253,13 +256,13 @@ MAX_EVIDENCE_ITEMS = 2
 MAX_EVIDENCE_BYTES = 4096
 # The most actions one heartbeat reports (its `actionLeafHashes`). A validator
 # service takes no more. What is over goes into the next heartbeat.
-MAX_ACTIONS_PER_HEARTBEAT = 10_000
+_MAX_ACTIONS_PER_HEARTBEAT = 10_000
 # When more actions than this wait to be reported, the session logs a
 # warning (once each time the number goes past it): the agent records more
 # than its heartbeats carry, or no validator has taken a heartbeat for a
 # while. Nothing is refused or dropped: each waiting action is kept as its
 # 32-byte leaf hash only.
-_WAITING_ACTIONS_WARNING = 4 * MAX_ACTIONS_PER_HEARTBEAT
+_WAITING_ACTIONS_WARNING = 4 * _MAX_ACTIONS_PER_HEARTBEAT
 # What one more action adds to a heartbeat's JSON text: its leaf hash (a
 # multibase SHA-256 digest), two quotes and a comma.
 _LEAF_BYTES = len(_encode_multibase(hash_leaf(b""))) + 3
@@ -1217,7 +1220,7 @@ class HeartbeatSession:
         is built. Callers serialize each action to a deterministic byte
         string (typically JCS canonical bytes of the action payload).
         Only its leaf hash is kept (32 bytes).
-        Actions past MAX_ACTIONS_PER_HEARTBEAT wait for the next heartbeat.
+        Actions past the first 10,000 wait for the next heartbeat.
         Every action is kept until a heartbeat reports it. When more than
         40,000 wait (four heartbeats' worth), a warning is logged once: record
         fewer actions, or send heartbeats more often (a shorter
@@ -1244,7 +1247,7 @@ class HeartbeatSession:
                 "fewer actions, or send heartbeats more often (a shorter interval_seconds). "
                 "They are all kept until a heartbeat reports them",
                 _WAITING_ACTIONS_WARNING,
-                MAX_ACTIONS_PER_HEARTBEAT,
+                _MAX_ACTIONS_PER_HEARTBEAT,
             )
 
     def build_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
@@ -1256,7 +1259,7 @@ class HeartbeatSession:
          previous one is revealed).
         - The behavioral collector and action list are reset, ready for
          the next interval. A heartbeat takes the oldest
-         MAX_ACTIONS_PER_HEARTBEAT actions; the rest stay for the next one.
+         10,000 actions; the rest stay for the next one.
         - `interval_index` is incremented.
 
         A session's first heartbeat is kept to 4096 bytes, so a validator
@@ -1301,7 +1304,7 @@ class HeartbeatSession:
                 digest = self.collector.digest()
                 snapshot = getattr(self.collector, "_snapshot", None)
                 signals = snapshot() if callable(snapshot) else None
-                count = min(len(self._actions), MAX_ACTIONS_PER_HEARTBEAT)
+                count = min(len(self._actions), _MAX_ACTIONS_PER_HEARTBEAT)
                 if opening:
                     digest, count = self._fit_opening(cm, issued_at, digest, count)
                 while True:
@@ -1598,7 +1601,6 @@ __all__ = [
     "HeartbeatSession",
     "DEFAULT_EARLIER_REVEALS",
     "MAX_EARLIER_REVEALS",
-    "MAX_ACTIONS_PER_HEARTBEAT",
     "QUORUM_MAX_CLOCK_SKEW_SECONDS",
     "QUORUM_MAX_REQUEST_AGE_SECONDS",
     "MAX_EVIDENCE_ITEMS",

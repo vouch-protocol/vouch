@@ -15,13 +15,28 @@
       ]
     },
     {
+      "id": "cl-18b-a-refusal-names-the-validator-and-the-scheduler-uses-it",
+      "source": "CHANGELOG.md",
+      "line": 19,
+      "text": "When one refuses a heartbeat that names no validator, `vouch validator` now puts the names to use in its answer, and `HeartbeatScheduler` sends the same heartbeat again with them.",
+      "tests": [
+        "tests/test_heartbeat_recovery.py::test_the_service_says_which_name_to_use",
+        "tests/test_heartbeat_recovery.py::test_the_scheduler_names_the_validator_of_the_service",
+        "tests/test_heartbeat_recovery.py::test_the_scheduler_names_the_validator_its_refusal_gives"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-22-lapse-requires-reset-refuses-new-sessions-when-full",
       "source": "CHANGELOG.md",
       "line": 22,
       "text": "When there is no room left, new sessions are refused (too_many_sessions).",
       "tests": [
         "tests/test_heartbeat_recovery.py::test_a_full_store_never_lets_go_of_a_lapsed_session",
-        "tests/test_heartbeat_recovery.py::test_agents_that_are_not_listed_share_the_room_for_lapsed_sessions"
+        "tests/test_heartbeat_recovery.py::test_agents_that_are_not_listed_share_the_room_for_lapsed_sessions",
+        "tests/test_heartbeat_recovery.py::test_superseded_sessions_never_fill_the_room_for_lapses"
       ],
       "languages": [
         "python"

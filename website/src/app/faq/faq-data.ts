@@ -1140,14 +1140,12 @@ Nothing the agent recorded is left out. What a heartbeat reported is kept until 
         q: 'My heartbeat is refused with audience_missing. What do I do?',
         a: `Name the validator in the heartbeat. Most validators take only heartbeats that name them, so a copy meant for one validator gets nothing from another.
 
-There are two ways:
+With \`HeartbeatScheduler\` there is usually nothing to do. \`vouch validator\` puts the names to use in this refusal, and the scheduler sends the same heartbeat again with them. It keeps them once the first voucher that comes back is that validator's.
+
+You can also name it yourself. GET /healthz on the validator shows its DID:
 
 \`\`\`python
-# 1. Name it yourself. GET /healthz on the validator shows its DID.
 session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:validator.example.com")
-
-# 2. Or let the scheduler ask the validator for its name.
-scheduler = HeartbeatScheduler(session, interval_seconds=60, submit_callback=submit, validator_url="https://validator.example.com")
 \`\`\`
 
 The refusal itself says which name to use. An audience you set on a session that is already running goes into the heartbeat that is waiting.`,
