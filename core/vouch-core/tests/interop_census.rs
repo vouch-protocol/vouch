@@ -1,11 +1,13 @@
-//! Sealed amounts that add up (`pacing.commit`), checked against the Python
-//! reference in `vouch/profiles/pacing/_pedersen.py`.
+//! Sealed amounts that add up (`pacing.commit`) and the device list
+//! (`pacing.census`), checked against the Python reference in
+//! `vouch/profiles/pacing/_pedersen.py` and `census.py`.
 //!
 //! The cases below were made by that Python code. To check many more, make a
 //! file of random cases with the same shape from Python and run:
 //!
 //! ```text
-//! VOUCH_COMMIT_CASES=/path/cases.json cargo test --release --test interop_census -- --ignored
+//! VOUCH_COMMIT_CASES=/path/commit.json VOUCH_CENSUS_CASES=/path/census.json \
+//!     cargo test --release --test interop_census -- --ignored
 //! ```
 
 use serde_json::{json, Value};
@@ -375,4 +377,588 @@ fn the_wiping_entry_gives_the_same_answers() {
     // A name twice is refused there.
     let twice = r#"{"fn":"pacing.commit.commit","magnitude":5,"blinding":"uBw","blinding":"uCA"}"#;
     assert!(rules_json_text(twice.to_string()).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// The device list
+// ---------------------------------------------------------------------------
+
+use vouch_core::data_integrity::{sign, BuildProofOptions};
+use vouch_core::keys::Ed25519KeyPair;
+
+/// Cases from Python's `census.py`: signed enrollments and decommissions, and
+/// the census or reasons Python gives.
+const PYTHON_CENSUS_CASES: &str = r#"[
+{"request":{"fn":"pacing.census.censusDeviceDids","enrollments":[]},"answer":{"deviceDids":[]}},
+{"request":{"fn":"pacing.census.buildCensus","operator":"did:web:op0.example.com","enrollments":[],"publicKeys":{"did:web:op0.example.com":{"crv":"Ed25519","kty":"OKP","x":"XcSwcJpZDpzjb3B6AjRxBNGjTdhNoHzR_KkU992cdN0"}}},"answer":{"census":{"operator":"did:web:op0.example.com","root":"u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU","cardinality":0,"deviceDids":[],"commitment":{"operator":"did:web:op0.example.com","root":"u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU","cardinality":0},"commitmentDigest":"uTSiRG-IGz8fRr6bm6YFM1OHbaiNCSU0WrDGEN6hpp1M"},"reasons":[]}},
+{"request":{"fn":"pacing.census.decommissionDevice","operator":"did:web:op2.example.com","deviceDid":"did:key:z6Mkdev796","period":"2026-Q2","reason":"maintenance","validFrom":"2026-12-24T15:40:50Z","id":"urn:uuid:f1c55c2b-3353-4a2e-9bd6-7584b24779eb"},"answer":{"credential":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceDecommissionCredential"],"id":"urn:uuid:f1c55c2b-3353-4a2e-9bd6-7584b24779eb","issuer":"did:web:op2.example.com","validFrom":"2026-12-24T15:40:50Z","credentialSubject":{"id":"did:key:z6Mkdev796","operator":"did:web:op2.example.com","period":"2026-Q2","reason":"maintenance"}}}},
+{"request":{"fn":"pacing.census.enrollDevice","operator":"did:web:op2.example.com","deviceDid":"did:key:z6Mkdev328","deviceId":"sn-54","hardwareAttestation":{"q":8},"validFrom":"2026-12-24T15:40:51Z","id":"urn:uuid:6c8ba93a-e59e-41f8-9f6f-05a29356166f","deviceClass":"gpu"},"answer":{"credential":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:6c8ba93a-e59e-41f8-9f6f-05a29356166f","issuer":"did:web:op2.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:key:z6Mkdev328","deviceId":"sn-54","deviceClass":"gpu","operator":"did:web:op2.example.com","hardwareAttestation":{"q":8}}}}},
+{"request":{"fn":"pacing.census.buildCensus","operator":"did:web:op2.example.com","enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:b28d8d0c-1303-4170-bcb4-4b89f9a77453","issuer":"did:web:someone.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:example:\u00e9439","deviceId":"serial-e:\u00e9439","deviceClass":"accelerator","operator":"did:web:op2.example.com","hardwareAttestation":{"vendor":"acme","quote":17951782362739931901}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op2.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z2ZcMysQHnRtV1E384YFkLspFZLtnnEqx7f96MCSaRSSixULELS7WY2KA2t4CwmQXFpJFZj9Hxjj5r1ZHFj1Wz9fD"}}],"publicKeys":{"did:web:op2.example.com":null}},"answer":{"census":null,"reasons":["invalid_proof"]}},
+{"request":{"fn":"pacing.census.chainCensus","prior":{"operator":"did:web:op2.example.com","root":"uAAAA","cardinality":0,"deviceDids":[],"commitment":{"operator":"did:web:op2.example.com","root":"uAAAA","cardinality":0},"commitmentDigest":"uUr5NzsoA6YB66tOcGloDRiu7Q439Knr2b-tK1Zfev7k"},"period":"2026-Q2","enrollments":[],"decommissions":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceDecommissionCredential"],"id":"urn:uuid:6aa9c2d4-6419-44fd-a5b1-c46696c87676","issuer":"did:web:op2.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:web:nobody.example.com","operator":"did:web:op2.example.com","period":"2026-Q2","reason":"gone"},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op2.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z22ZhUTqtCiKLXY9DfTRf4WZwcjBjqWHBdQ87EyMTUx3mxAtAAxeg8SshW83wdQicukm2wqYrCShj8yz8erUueVwu"}}],"priorEnrollments":[],"publicKeys":{"did:web:op2.example.com":{"crv":"Ed25519","kty":"OKP","x":"8E0lOfPv0exCvSr9FnHR0XGtzKLUgWFojAgCxIO5vsU"}}},"answer":{"census":null,"reasons":["census_mismatch","unknown_device"]}},
+{"request":{"fn":"pacing.census.chainCensus","prior":{"operator":"did:web:op2.example.com","root":"uTrKLl5gPlojNx1LTtRpvsxSZqYS3LZwklMr4_lfHBGM","cardinality":1,"deviceDids":["did:web:dev900.example.com"],"commitment":{"operator":"did:web:op2.example.com","root":"uTrKLl5gPlojNx1LTtRpvsxSZqYS3LZwklMr4_lfHBGM","cardinality":1},"commitmentDigest":"u8LBwv-sEJy48HVZwn8QThi5RDqYhD-eQzgPbuODiw5U"},"period":"2026-Q2","enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:2160af9c-578e-4ce1-881c-1a4d58e3da77","issuer":"did:web:op2.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:example:\u00e9227","deviceId":"changed","deviceClass":"accelerator","operator":"did:web:op2.example.com","hardwareAttestation":{"vendor":"acme","quote":2263023660880758322}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op2.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z3MxQJCEnEdayxZuft7CkUvTW8CfTopzebhJFvRsGV63MbKcXJ4hzd5XHAsfFx9otrHs84fqm9zpQGpc7NdpfdFrR"}}],"decommissions":[],"priorEnrollments":[],"publicKeys":{"did:web:op2.example.com":{"crv":"Ed25519","kty":"OKP","x":"8E0lOfPv0exCvSr9FnHR0XGtzKLUgWFojAgCxIO5vsU"}}},"answer":{"census":null,"reasons":["census_mismatch","invalid_proof"]}},
+{"request":{"fn":"pacing.census.censusDeviceDids","enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:54bb67ab-c9ac-4ccd-a638-a6a702300960","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:key:z6Mkdev688","deviceId":"serial-dev688","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":9002770247930913113}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z421USvnrd5RWS8v6mLoAfVWTijD8WkbXFpyXBq3V8BU4pEST6VRpn2tYSt4z1d1ThAcav7KWUPpcPgvaCRk1Uo5G"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:020d2051-a1fc-4231-8171-c4b2826ce5ec","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:web:dev550.example.com","deviceId":"serial-le.com","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":11403009071499490413}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z3HZb93gPrfpyBUTDmGERhmnvgbzD1kbnxWcwtGLs75oexhtAG4rtu2wwLWFD4Em8QUtjDpa9LJBB13ms44d7wPBb"}},[1],{"credentialSubject":3}]},"error":true},
+{"request":{"fn":"pacing.census.buildCensus","operator":"did:web:op0.example.com","enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:932c02ad-1de4-46a2-ab38-97e7ee235599","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:example:\u00e9308","deviceId":"serial-e:\u00e9308","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":195435872988048279}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z4hN2vbVzpcpWjhL1vT95KESmrGqicD4ynEeXCrJQ3kXuuwiw1xeyXvu7Twx9zBbNa8JsqXmW3EUs928TKxM7EHr4"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:5e02ee7f-e297-447a-9d5f-9af52868bc5c","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:web:Dev909.example.com","deviceId":"serial-le.com","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":11782158138379507524}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"zQqvpfxrQnYL2CxZJ2DT76GmQSLvqsNSyU3WeAzE5uexg8Xpgk5DRMJLYGr6zVa3EbayXwH7g2zzyFNJvegRmCgc"}}],"publicKeys":{"did:web:op0.example.com":"z6MkkmHuz15htb2LoaMAG1k4sgMnAdjEcHwHhhvSzhTx7eRS"}},"answer":{"census":{"operator":"did:web:op0.example.com","root":"urLq5dVdfWjFDpIclR3TWIEm5R2Z1-N8iyqTxpo2-LoQ","cardinality":2,"deviceDids":["did:example:\u00e9308","did:web:Dev909.example.com"],"commitment":{"operator":"did:web:op0.example.com","root":"urLq5dVdfWjFDpIclR3TWIEm5R2Z1-N8iyqTxpo2-LoQ","cardinality":2},"commitmentDigest":"uwC2b6lty-7Xoa46plqYqzbfJKZd013ARfUIX7Rf75Yw"},"reasons":[]}},
+{"request":{"fn":"pacing.census.chainCensus","prior":{"operator":"did:web:op0.example.com","root":"uwDxUeyiajto7O7CfSN03uuJLhT458e4Ntq_LPI7ZrVA","cardinality":1,"deviceDids":["did:web:Dev127.example.com"],"commitment":{"operator":"did:web:op0.example.com","root":"uwDxUeyiajto7O7CfSN03uuJLhT458e4Ntq_LPI7ZrVA","cardinality":1},"commitmentDigest":"uo2aPZWwEKVtTKpcmIQUmzqzO-O4HHCLjH-b_jzzoXTM"},"period":"2026-Q2","enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:e2aeb427-cd0f-4709-be3c-cf33b4c2c09a","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:key:z6Mkdev372","deviceId":"serial-dev372","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":5351936782879417107}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z5y1M3LevoJ7RTjVhRkyDWXnEjLTa6xzDgenkahFfzCh6TaKHdLRimN9pq75KDZJJz6LteQcFguwj8qvfjx1SQ4xw"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:266e5d16-7321-423f-987e-74f3bc5aca36","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:key:z6Mkdev751","deviceId":"serial-dev751","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":8874799681910636877}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z2S6at96bRvZ8XM7nRRARQPDXJssVTPLFnC27zWPXYhbKTZqZRhjtrV6A7RDi7qWKjVa3ctzS5jjwtT4RpATrdGAx"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:ab0034b5-83d2-4d9a-b530-6465e43f3935","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:web:Dev116.example.com","deviceId":"serial-le.com","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":9358992483067393638}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z2StJ8vNFzFn8f7vmmnhWWWXWbNrWzqWnz3rDoiMJNR7Dev6in5JPjnTbdThkku7w8cpVwBDL3ntrp59vUXvtzCdN"}}],"decommissions":[],"priorEnrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:1e932cdb-822d-44f0-8551-246f8b939ec0","issuer":"did:web:op0.example.com","validFrom":"2026-12-24T15:40:51Z","credentialSubject":{"id":"did:web:Dev127.example.com","deviceId":"serial-le.com","deviceClass":"accelerator","operator":"did:web:op0.example.com","hardwareAttestation":{"vendor":"acme","quote":2578453626299058913}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:51Z","verificationMethod":"did:web:op0.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z27phmacwsMTER2zpS1mLNpqK6o8PV641GmAcxSPMueKSfHPVRQvmxCvcfymZ8tgtVWeoGU1CxFcwwR8rMsxKCNBM"}}],"publicKeys":{"did:web:op0.example.com":"{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"XcSwcJpZDpzjb3B6AjRxBNGjTdhNoHzR_KkU992cdN0\"}"}},"answer":{"census":{"operator":"did:web:op0.example.com","root":"uHG-h4yTHhvoLr7PugpCdnIeqCHqTGOp2AOE-ZmJm7VM","cardinality":4,"deviceDids":["did:key:z6Mkdev372","did:key:z6Mkdev751","did:web:Dev116.example.com","did:web:Dev127.example.com"],"commitment":{"operator":"did:web:op0.example.com","root":"uHG-h4yTHhvoLr7PugpCdnIeqCHqTGOp2AOE-ZmJm7VM","cardinality":4},"commitmentDigest":"ui2WhQdXloW5FJ7RCShBERh3q_av2wrOSZmQtjcoqRb4"},"reasons":[]}},
+{"request":{"fn":"pacing.census.chainCensus","prior":{"operator":"did:web:op1.example.com","root":"uefaBMpzJamLWIeOk9DZxu22WA68cX1qzncbZPrwqaPA","cardinality":4,"deviceDids":["did:key:z6Mkdev875","did:key:z6Mkdev812","did:key:z6Mkdev310","did:example:\u00e9524"],"commitment":{"operator":"did:web:op1.example.com","root":"uefaBMpzJamLWIeOk9DZxu22WA68cX1qzncbZPrwqaPA","cardinality":4},"commitmentDigest":"upLzQxuAgOFEimyzJzXKn-kZN_HerOdhnf-MxZPCunTU"},"period":null,"enrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:127fdfad-08cf-4afe-8b94-7eb1222dff54","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:50Z","credentialSubject":{"id":"did:key:z6Mkdev875","deviceId":"serial-dev875","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":657677712248192467}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:50Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z25WzehEGUged7QcvY3HdaS2k9D9D9UdtSW1qjqtmkJsRSBhkGg6mLW5y4G32J3DiJknJd51tsHDtTFyDC4C3gzRv"}}],"decommissions":[],"priorEnrollments":[{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:404449a9-7b33-43a8-8062-369b2d78627d","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:48Z","credentialSubject":{"id":"did:key:z6Mkdev875","deviceId":"serial-dev875","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":14829343298631886456}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:48Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z34VgPENatUKNxEHKHSQyKQcHL9ms44uK91UWSxCoRHeRBFvNHHYXmrDahPNGyWrh9KTuSrafbtGvU22QamY33C64"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:4d4aba40-a5e2-4829-9a08-49d377535081","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:48Z","credentialSubject":{"id":"did:example:\u00e9524","deviceId":"serial-e:\u00e9524","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":11325541433240190585}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:48Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z5CP7yZxNp4jn5t8zFYDgPUBPyQMwLteGZZUR353yCcPpZ1PV2ein8tLb97qLvQCKowse9YwgFF1e6A4frskHb1Sn"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:f35923ce-9061-4c22-b9d3-c4f70ba3c917","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:48Z","credentialSubject":{"id":"did:key:z6Mkdev812","deviceId":"serial-dev812","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":8238189578454333843}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:48Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z57yjWjStQGTs76ZTRcCbYR8oBaFLGfe5yuQt65ajYukGTygN4c8VJdGyHB88BNeYcBPhu3gNgWx6S59gks2PfcYe"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:d1ad09e9-5d3b-471a-9f75-e52d9b709954","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:48Z","credentialSubject":{"id":"did:key:z6Mkdev310","deviceId":"serial-dev310","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":9937141309157814053}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:48Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z4Y2uXGXLpFznHystdyrAMBKvD1hVa9urQHzpe5BBEDopBTDUA7To1QkdzhzfwyipFbE7dZFP3MQzG44oL5u2veBr"}},{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":["VerifiableCredential","VouchDeviceEnrollmentCredential"],"id":"urn:uuid:404449a9-7b33-43a8-8062-369b2d78627d","issuer":"did:web:op1.example.com","validFrom":"2026-12-24T15:40:48Z","credentialSubject":{"id":"did:key:z6Mkdev875","deviceId":"serial-dev875","deviceClass":"accelerator","operator":"did:web:op1.example.com","hardwareAttestation":{"vendor":"acme","quote":14829343298631886456}},"proof":{"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1","https://vouch-protocol.com/pacing/v1"],"type":"DataIntegrityProof","cryptosuite":"eddsa-jcs-2022","created":"2026-12-24T15:40:48Z","verificationMethod":"did:web:op1.example.com#key-1","proofPurpose":"assertionMethod","proofValue":"z34VgPENatUKNxEHKHSQyKQcHL9ms44uK91UWSxCoRHeRBFvNHHYXmrDahPNGyWrh9KTuSrafbtGvU22QamY33C64"}}],"publicKeys":{"did:web:op1.example.com":"z6MknhvWccTPkwKHuWEbpSfvmaGzZCZTJ8jXAizbm9NeFjhn"}},"error":true}
+]"#;
+
+/// The root of a census with no devices: SHA-256 of nothing.
+const EMPTY_ROOT: &str = "u47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU";
+
+const PERIOD: &str = "2026-Q4";
+
+struct Operator {
+    seed: [u8; 32],
+    did: String,
+    key: String,
+}
+
+fn operator(n: u8) -> Operator {
+    let seed = [n; 32];
+    Operator {
+        seed,
+        did: format!("did:web:op{n}.example.com"),
+        key: Ed25519KeyPair::from_seed(&seed).public_multikey(),
+    }
+}
+
+fn signed(by: &Operator, unsigned: &Value) -> Value {
+    let options = BuildProofOptions::new(format!("{}#key-1", by.did), "2026-12-01T00:00:00Z");
+    sign(unsigned, &by.seed, &options).unwrap()
+}
+
+fn unsigned_enrollment(op: &str, device: &str) -> Value {
+    call(json!({
+        "fn": "pacing.census.enrollDevice", "operator": op, "deviceDid": device,
+        "deviceId": format!("sn-{device}"), "hardwareAttestation": {"vendor": "acme"},
+        "validFrom": "2026-12-01T00:00:00Z",
+    }))
+    .unwrap()["credential"]
+        .clone()
+}
+
+fn enroll(by: &Operator, device: &str) -> Value {
+    signed(by, &unsigned_enrollment(&by.did, device))
+}
+
+fn decommission(by: &Operator, device: &str, period: &str, bound: Option<&str>) -> Value {
+    let unsigned = call(json!({
+        "fn": "pacing.census.decommissionDevice", "operator": by.did, "deviceDid": device,
+        "period": period, "reason": "retired", "censusCommitment": bound,
+        "validFrom": "2026-12-02T00:00:00Z",
+    }))
+    .unwrap()["credential"]
+        .clone();
+    signed(by, &unsigned)
+}
+
+fn keys(by: &Operator) -> Value {
+    json!({ by.did.as_str(): by.key })
+}
+
+fn build(by: &Operator, enrollments: &[Value]) -> Value {
+    call(json!({
+        "fn": "pacing.census.buildCensus", "operator": by.did,
+        "enrollments": enrollments, "publicKeys": keys(by),
+    }))
+    .unwrap()
+}
+
+fn reasons(answer: &Value) -> Vec<String> {
+    let mut out: Vec<String> = answer["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_str().unwrap().to_string())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn chain(
+    prior: &Value,
+    prior_enrollments: &[Value],
+    decommissions: &[Value],
+    enrollments: &[Value],
+    by: &Operator,
+) -> Value {
+    call(json!({
+        "fn": "pacing.census.chainCensus", "prior": prior, "period": PERIOD,
+        "enrollments": enrollments, "decommissions": decommissions,
+        "priorEnrollments": prior_enrollments, "publicKeys": keys(by),
+    }))
+    .unwrap()
+}
+
+#[test]
+fn every_python_census_case_gives_the_same_answer() {
+    assert_eq!(run_cases(PYTHON_CENSUS_CASES), 11);
+}
+
+#[test]
+#[ignore = "needs a file of cases from Python; see the top of this file"]
+fn many_random_python_census_cases() {
+    let path = std::env::var("VOUCH_CENSUS_CASES").expect("VOUCH_CENSUS_CASES");
+    let text = std::fs::read_to_string(path).unwrap();
+    let checked = run_cases(&text);
+    eprintln!("checked {checked} census cases from Python");
+    assert!(checked > 0);
+}
+
+#[test]
+fn a_census_is_sorted_and_the_same_in_any_order() {
+    let op = operator(1);
+    let devices = [
+        "did:web:c.example.com",
+        "did:web:a.example.com",
+        "did:web:b.example.com",
+    ];
+    let enrollments: Vec<Value> = devices.iter().map(|d| enroll(&op, d)).collect();
+    let first = build(&op, &enrollments);
+    assert_eq!(reasons(&first), Vec::<String>::new());
+    let census = &first["census"];
+    assert_eq!(census["cardinality"], json!(3));
+    assert_eq!(
+        census["deviceDids"],
+        json!([
+            "did:web:a.example.com",
+            "did:web:b.example.com",
+            "did:web:c.example.com"
+        ])
+    );
+    let mut reversed = enrollments.clone();
+    reversed.reverse();
+    assert_eq!(build(&op, &reversed), first);
+    // The commitment and its digest are what the census says.
+    assert_eq!(
+        census["commitment"],
+        json!({"operator": op.did, "root": census["root"], "cardinality": 3})
+    );
+    // A proof that carries the document's own @context leaves the root as it is.
+    let mut with_context = enrollments[0].clone();
+    with_context["proof"]["@context"] = with_context["@context"].clone();
+    let other = build(
+        &op,
+        &[with_context, enrollments[1].clone(), enrollments[2].clone()],
+    );
+    assert_eq!(other["census"]["root"], census["root"]);
+    // No devices: the root of nothing.
+    let empty = build(&op, &[]);
+    assert_eq!(empty["census"]["root"], json!(EMPTY_ROOT));
+    assert_eq!(empty["census"]["cardinality"], json!(0));
+}
+
+#[test]
+fn a_bad_enrollment_gives_its_reason_and_no_census() {
+    let op = operator(2);
+    let stranger = operator(3);
+    let good = enroll(&op, "did:web:a.example.com");
+
+    let mut changed = good.clone();
+    changed["credentialSubject"]["deviceId"] = json!("another");
+    let mut new_context = good.clone();
+    new_context["proof"]["@context"] = json!(["https://example.com/other"]);
+    let mut wrong_type = good.clone();
+    wrong_type["type"] = json!(["VerifiableCredential", "VouchDeviceDecommissionCredential"]);
+    let mut no_proof = good.clone();
+    no_proof.as_object_mut().unwrap().remove("proof");
+    let mut deep = json!(1);
+    for _ in 0..130 {
+        deep = json!([deep]);
+    }
+    let mut too_deep = unsigned_enrollment(&op.did, "did:web:deep.example.com");
+    too_deep["credentialSubject"]["hardwareAttestation"]["deep"] = deep;
+    let too_deep = signed(&op, &too_deep);
+
+    let cases: Vec<(Value, &str)> = vec![
+        (changed, "invalid_proof"),
+        (new_context, "invalid_proof"),
+        (wrong_type, "invalid_proof"),
+        (no_proof, "invalid_proof"),
+        (too_deep, "invalid_proof"),
+        (json!("text"), "invalid_proof"),
+        (json!(null), "invalid_proof"),
+        (enroll(&stranger, "did:web:b.example.com"), "invalid_proof"),
+        (
+            decommission(&op, "did:web:a.example.com", PERIOD, None),
+            "invalid_proof",
+        ),
+        (good.clone(), "duplicate_device"),
+        (
+            signed(&op, &{
+                let mut u = unsigned_enrollment(&op.did, "did:web:c.example.com");
+                u["credentialSubject"]["operator"] = json!(stranger.did);
+                u
+            }),
+            "operator_mismatch",
+        ),
+        (
+            signed(&op, &{
+                let mut u = unsigned_enrollment(&op.did, "did:web:c.example.com");
+                u["issuer"] = json!({"id": op.did});
+                u
+            }),
+            "operator_mismatch",
+        ),
+        (
+            signed(&op, &{
+                let mut u = unsigned_enrollment(&op.did, "x");
+                u["credentialSubject"]["id"] = json!("");
+                u
+            }),
+            "unknown_device",
+        ),
+        (
+            signed(&op, &{
+                let mut u = unsigned_enrollment(&op.did, "x");
+                u["credentialSubject"].as_object_mut().unwrap().remove("id");
+                u
+            }),
+            "unknown_device",
+        ),
+    ];
+    for (bad, reason) in cases {
+        let answer = build(&op, &[good.clone(), bad.clone()]);
+        assert_eq!(answer["census"], Value::Null, "{reason}: {bad}");
+        assert_eq!(reasons(&answer), vec![reason.to_string()], "{bad}");
+    }
+    // The wrong key, or no key, refuses every enrollment.
+    for public_keys in [
+        json!({}),
+        json!({ op.did.as_str(): stranger.key }),
+        json!({ op.did.as_str(): null }),
+        json!({ op.did.as_str(): "not a key" }),
+    ] {
+        let answer = call(
+            json!({"fn": "pacing.census.buildCensus", "operator": op.did,
+                                 "enrollments": [good.clone()], "publicKeys": public_keys}),
+        )
+        .unwrap();
+        assert_eq!(reasons(&answer), vec!["invalid_proof".to_string()]);
+        assert_eq!(answer["census"], Value::Null);
+    }
+    // A type that is a number is an error, as in Python.
+    let mut numbered = good.clone();
+    numbered["type"] = json!(5);
+    assert!(call(
+        json!({"fn": "pacing.census.buildCensus", "operator": op.did,
+                        "enrollments": [numbered], "publicKeys": keys(&op)})
+    )
+    .is_err());
+}
+
+#[test]
+fn the_next_census_follows_the_signed_changes() {
+    let op = operator(4);
+    let a = enroll(&op, "did:web:a.example.com");
+    let b = enroll(&op, "did:web:b.example.com");
+    let c = enroll(&op, "did:web:c.example.com");
+    let prior_enrollments = vec![a.clone(), b.clone(), c.clone()];
+    let prior = build(&op, &prior_enrollments)["census"].clone();
+    let digest = prior["commitmentDigest"].as_str().unwrap().to_string();
+    let d = enroll(&op, "did:web:d.example.com");
+    let gone = decommission(&op, "did:web:b.example.com", PERIOD, Some(&digest));
+    let next = chain(
+        &prior,
+        &prior_enrollments,
+        &[gone.clone()],
+        &[d.clone()],
+        &op,
+    );
+    assert_eq!(reasons(&next), Vec::<String>::new());
+    // The same as a census built from what is left.
+    assert_eq!(next, build(&op, &[a.clone(), c.clone(), d.clone()]));
+    // A decommission that names no census counts too.
+    let unbound = decommission(&op, "did:web:b.example.com", PERIOD, None);
+    assert_eq!(
+        chain(&prior, &prior_enrollments, &[unbound], &[d.clone()], &op),
+        next
+    );
+    // Nothing changed: the same census again.
+    let same = chain(&prior, &prior_enrollments, &[], &[], &op);
+    assert_eq!(same["census"], prior);
+}
+
+#[test]
+fn a_bad_change_gives_its_reason_and_no_census() {
+    let op = operator(5);
+    let stranger = operator(6);
+    let a = enroll(&op, "did:web:a.example.com");
+    let b = enroll(&op, "did:web:b.example.com");
+    let prior_enrollments = vec![a.clone(), b.clone()];
+    let prior = build(&op, &prior_enrollments)["census"].clone();
+    let digest = prior["commitmentDigest"].as_str().unwrap().to_string();
+
+    let check = |answer: Value, want: &[&str]| {
+        assert_eq!(answer["census"], Value::Null, "{answer}");
+        let want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+        assert_eq!(reasons(&answer), want);
+    };
+    // An old decommission, for another period.
+    let old = decommission(&op, "did:web:a.example.com", "2026-Q3", None);
+    check(
+        chain(&prior, &prior_enrollments, &[old], &[], &op),
+        &["wrong_period"],
+    );
+    // A decommission bound to another census.
+    let other = decommission(&op, "did:web:a.example.com", PERIOD, Some("uAnotherCensus"));
+    check(
+        chain(&prior, &prior_enrollments, &[other], &[], &op),
+        &["census_mismatch"],
+    );
+    // A device that is not there.
+    let nobody = decommission(&op, "did:web:z.example.com", PERIOD, Some(&digest));
+    check(
+        chain(&prior, &prior_enrollments, &[nobody], &[], &op),
+        &["unknown_device"],
+    );
+    // The same device removed twice.
+    let gone = decommission(&op, "did:web:a.example.com", PERIOD, None);
+    check(
+        chain(&prior, &prior_enrollments, &[gone.clone(), gone], &[], &op),
+        &["unknown_device"],
+    );
+    // A device enrolled again while it is there.
+    check(
+        chain(
+            &prior,
+            &prior_enrollments,
+            &[],
+            &[enroll(&op, "did:web:a.example.com")],
+            &op,
+        ),
+        &["duplicate_device"],
+    );
+    // Signed by someone else.
+    let forged = decommission(&stranger, "did:web:a.example.com", PERIOD, None);
+    check(
+        chain(&prior, &prior_enrollments, &[forged], &[], &op),
+        &["invalid_proof"],
+    );
+    check(
+        chain(
+            &prior,
+            &prior_enrollments,
+            &[],
+            &[enroll(&stranger, "did:web:s.example.com")],
+            &op,
+        ),
+        &["invalid_proof"],
+    );
+    // The last census's enrollments do not add up to it.
+    check(
+        chain(&prior, &[a.clone()], &[], &[], &op),
+        &["census_mismatch"],
+    );
+    check(
+        chain(&prior, &[a.clone(), b.clone(), b.clone()], &[], &[], &op),
+        &["duplicate_device"],
+    );
+    let mut changed = b.clone();
+    changed["credentialSubject"]["deviceId"] = json!("swapped");
+    check(
+        chain(&prior, &[a.clone(), changed], &[], &[], &op),
+        &["census_mismatch", "invalid_proof"],
+    );
+    // An enrollment that is not in the last census is passed over there.
+    let extra = enroll(&op, "did:web:x.example.com");
+    let ok = chain(&prior, &[a.clone(), b.clone(), extra], &[], &[], &op);
+    assert_eq!(ok["census"], prior);
+    // A census with a changed root, size or list.
+    let mut wrong = prior.clone();
+    wrong["root"] = json!(EMPTY_ROOT);
+    wrong.as_object_mut().unwrap().remove("commitment");
+    wrong.as_object_mut().unwrap().remove("commitmentDigest");
+    check(
+        chain(&wrong, &prior_enrollments, &[], &[], &op),
+        &["census_mismatch"],
+    );
+    let mut wrong = prior.clone();
+    wrong["deviceDids"] = json!(["did:web:a.example.com"]);
+    check(
+        chain(&wrong, &prior_enrollments, &[], &[], &op),
+        &["census_mismatch"],
+    );
+    let mut wrong = prior.clone();
+    wrong["deviceDids"] = json!(["did:web:a.example.com", "did:web:a.example.com"]);
+    check(
+        chain(&wrong, &prior_enrollments, &[], &[], &op),
+        &["census_mismatch"],
+    );
+    // The list is sorted before it is compared, as in Python.
+    let mut turned = prior.clone();
+    turned["deviceDids"] = json!(["did:web:b.example.com", "did:web:a.example.com"]);
+    let ok = chain(&turned, &prior_enrollments, &[], &[], &op);
+    assert_eq!(ok["census"], prior);
+    // The wrong key refuses everything.
+    let answer = call(json!({
+        "fn": "pacing.census.chainCensus", "prior": prior, "period": PERIOD,
+        "enrollments": [], "decommissions": [], "priorEnrollments": prior_enrollments,
+        "publicKeys": keys(&stranger),
+    }))
+    .unwrap();
+    assert_eq!(
+        reasons(&answer),
+        vec!["census_mismatch".to_string(), "invalid_proof".to_string()]
+    );
+}
+
+#[test]
+fn a_census_request_must_be_whole() {
+    let op = operator(7);
+    let a = enroll(&op, "did:web:a.example.com");
+    let prior = build(&op, &[a.clone()])["census"].clone();
+    let base = json!({
+        "fn": "pacing.census.chainCensus", "prior": prior, "period": PERIOD,
+        "enrollments": [], "decommissions": [], "priorEnrollments": [a],
+        "publicKeys": keys(&op),
+    });
+    assert!(call(base.clone()).is_ok());
+    for (name, value) in [
+        ("period", json!("")),
+        ("period", json!(null)),
+        ("period", json!(5)),
+        ("enrollments", json!({})),
+        ("decommissions", json!(null)),
+        ("publicKeys", json!([])),
+        ("prior", json!(null)),
+        ("prior", json!({"operator": op.did})),
+    ] {
+        let mut request = base.clone();
+        request[name] = value.clone();
+        assert!(call(request).is_err(), "{name} = {value}");
+    }
+    for name in [
+        "period",
+        "prior",
+        "enrollments",
+        "decommissions",
+        "priorEnrollments",
+        "publicKeys",
+    ] {
+        let mut request = base.clone();
+        request.as_object_mut().unwrap().remove(name);
+        assert!(call(request).is_err(), "{name} left out");
+    }
+    let mut request = base.clone();
+    request["extra"] = json!(1);
+    assert!(call(request).is_err());
+    // A census whose commitment or digest does not match it.
+    let mut request = base.clone();
+    request["prior"]["commitmentDigest"] = json!("uAAAA");
+    assert!(call(request).is_err());
+    let mut request = base.clone();
+    request["prior"]["commitment"]["cardinality"] = json!(2);
+    assert!(call(request).is_err());
+    let mut request = base.clone();
+    request["prior"]["cardinality"] = json!(-1);
+    assert!(call(request).is_err());
+    assert!(call(json!({"fn": "pacing.census.unknown"})).is_err());
+    assert!(call(json!({"fn": "pacing.census.buildCensus", "operator": 5, "enrollments": [], "publicKeys": {}})).is_err());
+}
+
+#[test]
+fn unsigned_records_hold_what_was_asked() {
+    let enrollment = unsigned_enrollment("did:web:op.example.com", "did:web:a.example.com");
+    assert_eq!(
+        enrollment["type"],
+        json!(["VerifiableCredential", "VouchDeviceEnrollmentCredential"])
+    );
+    assert_eq!(enrollment["issuer"], json!("did:web:op.example.com"));
+    assert_eq!(enrollment["validFrom"], json!("2026-12-01T00:00:00Z"));
+    assert_eq!(
+        enrollment["credentialSubject"]["deviceClass"],
+        json!("accelerator")
+    );
+    assert_eq!(
+        enrollment["credentialSubject"]["operator"],
+        json!("did:web:op.example.com")
+    );
+    assert!(enrollment.get("proof").is_none());
+    let id = enrollment["id"].as_str().unwrap();
+    assert!(id.starts_with("urn:uuid:") && id.len() == 45, "{id}");
+    let again = unsigned_enrollment("did:web:op.example.com", "did:web:a.example.com");
+    assert_ne!(again["id"], enrollment["id"], "a fresh id each time");
+    // Fractions of a second are dropped, as Python writes times.
+    let answer = call(json!({
+        "fn": "pacing.census.decommissionDevice", "operator": "did:web:op.example.com",
+        "deviceDid": "did:web:a.example.com", "period": PERIOD, "reason": "retired",
+        "validFrom": "2026-12-02T10:20:30.999Z", "id": "urn:example:1", "censusCommitment": "",
+    }))
+    .unwrap();
+    let credential = &answer["credential"];
+    assert_eq!(credential["validFrom"], json!("2026-12-02T10:20:30Z"));
+    assert_eq!(credential["id"], json!("urn:example:1"));
+    assert!(credential["credentialSubject"]
+        .get("censusCommitment")
+        .is_none());
+    let base = json!({
+        "fn": "pacing.census.enrollDevice", "operator": "did:web:op.example.com",
+        "deviceDid": "did:web:a.example.com", "deviceId": "sn", "hardwareAttestation": {},
+        "validFrom": "2026-12-01T00:00:00Z",
+    });
+    assert!(call(base.clone()).is_ok());
+    for (name, value) in [
+        ("deviceDid", json!("")),
+        ("deviceId", json!(null)),
+        ("hardwareAttestation", json!("x")),
+        ("hardwareAttestation", json!(null)),
+        ("deviceClass", json!(7)),
+        ("validFrom", json!("yesterday")),
+        ("validFrom", json!(null)),
+        ("operator", json!("")),
+        ("id", json!(5)),
+        ("extra", json!(1)),
+    ] {
+        let mut request = base.clone();
+        request[name] = value.clone();
+        assert!(call(request).is_err(), "{name} = {value}");
+    }
+}
+
+#[test]
+fn device_dids_are_read_as_python_reads_them() {
+    let op = operator(8);
+    let a = enroll(&op, "did:web:a.example.com");
+    let answer = call(json!({"fn": "pacing.census.censusDeviceDids",
+                             "enrollments": [a, {"credentialSubject": {"id": ""}}, {"credentialSubject": null},
+                                             {}, {"credentialSubject": {"id": 5}}, {"credentialSubject": {"id": "did:x"}}]}))
+    .unwrap();
+    assert_eq!(
+        answer,
+        json!({"deviceDids": ["did:web:a.example.com", "did:x"]})
+    );
+    for bad in [
+        json!([5]),
+        json!([null]),
+        json!([{"credentialSubject": "s"}]),
+        json!([{"credentialSubject": [1]}]),
+    ] {
+        assert!(
+            call(json!({"fn": "pacing.census.censusDeviceDids", "enrollments": bad})).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn the_reasons_list_names_every_census_reason() {
+    let answer = call(json!({"fn": "limits.reasons"})).unwrap();
+    let listed: Vec<&str> = answer["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_str().unwrap())
+        .collect();
+    for reason in [
+        "census_mismatch",
+        "duplicate_device",
+        "invalid_proof",
+        "operator_mismatch",
+        "unknown_device",
+        "wrong_period",
+    ] {
+        assert!(listed.contains(&reason), "{reason}");
+    }
 }
