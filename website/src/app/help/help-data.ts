@@ -209,7 +209,7 @@ Where each one lives in code:
 
 \`import vouch\` loads none of them, so it stays small and fast. You can import the names most programs need straight from \`vouch\`: \`AgentIdentity\`, \`Signer\`, \`Verifier\`, \`sign\`, \`verify\`, \`sign_tools\`, \`delegate\`, \`grant_chain\`, \`Guard\`, \`Call\`, \`Decision\`, \`Policy\`, \`load_policy\`, \`StatusList\`, \`RevocationRegistry\`, \`HeartbeatSession\`, \`AuditTrail\` and a few more. Import anything else from its module, for example \`from vouch.crypto import jcs\`.
 
-\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`.
+\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. The new name needs Vouch Protocol 4.5.0 or newer in Python, and 5.5.0 or newer of the TypeScript SDK.
 
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
@@ -751,7 +751,7 @@ Each proof also carries a copy of the credential's \`@context\`, as the eddsa-jc
 
 \`vouch init\` saves the identity as a file in \`~/.vouch/keys\`. If you give a passphrase, the file is locked with it. The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder.
 
-In Python, \`AgentIdentity()\` keeps a new identity in memory unless you set a store. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
+In Python, \`AgentIdentity()\` makes an identity and saves it to the most secure store available: the OS keyring when the \`keyring\` package is installed, or a locked file when \`VOUCH_KEY_PASSPHRASE\` is set. With neither, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it.
 
 For servers, use the cloud key helpers in \`vouch/keys/kms.py\`:
 

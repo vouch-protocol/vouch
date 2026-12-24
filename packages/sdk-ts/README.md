@@ -116,7 +116,7 @@ const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. Import `AgentIdentity` from `@vouch-protocol-official/sdk`.
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. Import `AgentIdentity` from `@vouch-protocol-official/sdk` 5.5.0 or newer.
 
 The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
 

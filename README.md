@@ -337,7 +337,7 @@ credential = signer.sign(
 print(json.dumps(credential)[:80])
 ```
 
-Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. `AgentIdentity` needs version 4.5.0 or newer (`pip install "vouch-protocol>=4.5.0"`).
 ```python
 from vouch import AgentIdentity
 

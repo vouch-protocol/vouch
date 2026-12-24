@@ -482,6 +482,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ### Next steps
 
+- New to this? Run the first lesson, a notebook: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.
@@ -838,7 +839,7 @@ action = worker.sign(
 ok, passport = vouch.verify(action, trusted_roots=[company.did])
 print(ok, passport.iss == worker.did)   # True True
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, in Python and in TypeScript, so code that uses `Agent` keeps working.
 
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
@@ -1652,7 +1653,6 @@ registry.revoke(phone.did)    # the phone is lost
 result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 
 **One credential.** It works like this:
@@ -3817,7 +3817,7 @@ per-capability API and worked examples.
 `VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in
 C++) checks a credential. The decision is made on the Rust core.
 
-`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). C++ has `vouch::AgentIdentity` and Swift has `VouchAgentIdentity`, both the same class as `vouch::Agent` and `VouchAgent`.
+`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). C++ has `vouch::AgentIdentity`, the same type as `vouch::Agent`, and Swift has `VouchAgentIdentity`, the same type as `VouchAgent`.
 
 It accepts the agent's own credentials and those of issuers it trusts. You name
 those issuers with `Trust(did, publicKey)` (`trust` on the JVM,
@@ -4307,7 +4307,6 @@ try:
 except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
@@ -4903,7 +4902,6 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 
 ### Sign and verify
@@ -5382,7 +5380,6 @@ c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher))
 print(d3.allowed, d3.reason)
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 
 The same credential passes a guard once. A second check of it is refused with
@@ -8466,7 +8463,6 @@ signed = AgentIdentity(persist=False).sign(action="read", target="docs", resourc
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 
 #### Diff two implementations' output
@@ -12046,7 +12042,7 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
+For everyday use, `AgentIdentity` keeps the identity for you:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
 - `AgentIdentity.load(private_key_jwk, did)` loads one back.
@@ -12807,7 +12803,6 @@ const credential = await agent.sign({
 });
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
 
 
 `new Guard()` with nothing in it finds the policy by itself: the file

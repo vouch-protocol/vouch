@@ -248,7 +248,9 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run \`vouch\` with no arguments and pick from a short menu: sign your git commits, or give an agent its own identity.
 
-Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.`,
+Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
+
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) is a notebook you can run: start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },

@@ -291,6 +291,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ## Next steps
 
+- New to this? Run the first lesson, a notebook: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.
