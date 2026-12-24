@@ -650,10 +650,10 @@ fn accept_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at:
 }
 
 /// The first request to a keeper that never had a pace: its caller says it
-/// starts at epoch 0.
+/// is new.
 fn first_request(holders: &[&Holder], candidates: Vec<(Value, Vec<Value>)>, at: &str) -> Value {
     let mut request = accept_request(holders, candidates, at);
-    request["floorEpoch"] = json!(0);
+    request["newKeeper"] = json!(true);
     request
 }
 
@@ -988,6 +988,8 @@ fn one_candidate_that_cannot_be_read_never_stops_another() {
         ("at", json!("soon")),
         ("scope", json!("frontier")),
         ("floorEpoch", json!("1")),
+        ("floorEpoch", json!(0)),
+        ("newKeeper", json!("true")),
     ] {
         let mut request = accept_request(&holders, vec![], NOW);
         request[name] = value;
@@ -1208,11 +1210,76 @@ fn a_keeper_that_finds_nothing_stored_needs_a_floor() {
     let mut same = without_floor(&[&h2, &h0, &h1], 2, json!(["frontier", "frontier"]));
     same["policy"] = policy(&[&h2, &h1, &h0], 2);
     assert_eq!(accept(&mut store, &same)["pace"], five);
-    // A keeper that never had a pace starts at 0.
+    // A keeper that never had a pace says it is new.
     let mut fresh = Store::default();
     let mut first = without_floor(&all, 2, json!(["frontier"]));
-    first["floorEpoch"] = json!(0);
+    first["newKeeper"] = json!(true);
     assert_eq!(accept(&mut fresh, &first)["pace"], three);
+}
+
+#[test]
+fn a_floor_nobody_chose_is_refused() {
+    let (h0, h1, h2, h3) = (holder(1), holder(2), holder(3), holder(4));
+    let three = epoch(3, 0.01, "2026-12-01T00:00:00Z");
+    let five = epoch(5, 0.5, "2026-12-10T00:00:00Z");
+    let old = [&h0, &h1, &h2];
+    let new = [&h0, &h1, &h3];
+    let signed_three = vec![endorse(&h0, &three), endorse(&h1, &three)];
+    let signed_five = vec![endorse(&h0, &five), endorse(&h1, &five)];
+    let mut store = Store::default();
+    let answer = accept(
+        &mut store,
+        &first_request(&old, vec![(five.clone(), signed_five)], NOW),
+    );
+    assert_eq!(answer["pace"], five);
+
+    // h3 takes the place of h2, so nothing is stored under the new key. A
+    // wrapper that fills in 0 (the value every language gives a number
+    // nobody set) would let the old, slower epoch 3 back in. 0 and below
+    // are never a floor, so that call is refused, and so is every call
+    // with such a floor, stored pace or not.
+    for floor in [json!(0), json!(-1), json!(-9)] {
+        let before = store.records.clone();
+        let mut request = accept_request(&new, vec![(three.clone(), signed_three.clone())], NOW);
+        request["floorEpoch"] = floor.clone();
+        refused(request);
+        let mut request = accept_request(&old, vec![], NOW);
+        request["floorEpoch"] = floor.clone();
+        refused(request);
+        assert_eq!(store.records, before, "{floor}");
+    }
+
+    // A keeper that never had a pace says so in its own words.
+    let mut fresh = Store::default();
+    let mut request = accept_request(&new, vec![(three.clone(), signed_three.clone())], NOW);
+    request["newKeeper"] = json!(true);
+    assert_eq!(accept(&mut fresh, &request)["pace"], three);
+    // false or null is not saying so.
+    for no in [json!(false), Value::Null] {
+        let mut request = accept_request(&new, vec![(three.clone(), signed_three.clone())], NOW);
+        request["newKeeper"] = no.clone();
+        assert_eq!(
+            accept(&mut Store::default(), &request)["reasons"],
+            json!(["floor_needed"]),
+            "{no}"
+        );
+    }
+    // Both at once, or anything but true or false, is refused.
+    for (floor, new_keeper) in [
+        (json!(5), json!(true)),
+        (Value::Null, json!("yes")),
+        (Value::Null, json!(1)),
+    ] {
+        let mut request = accept_request(&new, vec![], NOW);
+        request["floorEpoch"] = floor;
+        request["newKeeper"] = new_keeper;
+        refused(request);
+    }
+    // Where a pace is stored, it stays the floor: a keeper that calls itself
+    // new still never goes back to epoch 3.
+    let mut request = accept_request(&old, vec![(three, signed_three)], NOW);
+    request["newKeeper"] = json!(true);
+    assert_eq!(accept(&mut store, &request)["pace"], five);
 }
 
 #[test]

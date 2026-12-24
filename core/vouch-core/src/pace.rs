@@ -76,7 +76,8 @@ const SCOPE_MISMATCH: &str = "scope_mismatch";
 /// An `accept` candidate is not a record with endorsements that can be read.
 const MALFORMED_CANDIDATE: &str = "malformed_candidate";
 /// `accept` found nothing stored for this keeper, and the request gave no
-/// `floorEpoch`. A keeper's first use says where it starts.
+/// `floorEpoch` and no `"newKeeper": true`. A keeper's first use says where
+/// it starts.
 const FLOOR_NEEDED: &str = "floor_needed";
 
 /// The longest text one `accept` candidate may be.
@@ -1005,6 +1006,41 @@ fn floor_member(req: &Map<String, Value>) -> Result<i128> {
     }
 }
 
+/// Where an `accept` keeper starts when nothing is stored: `Some(floor)`
+/// when the caller said, `None` when it did not. `floorEpoch` is a whole
+/// number of 1 or more, the epoch the old keeper last accepted, and
+/// `"newKeeper": true` says the keeper never had a pace, so it starts at 0,
+/// the lowest epoch a pace record has. A floor of 0 or below is refused:
+/// 0 is what every language gives a number nobody set, and it would let
+/// every epoch in, so a wrapper that fills one in fails at once. Both at
+/// once is refused, as is a `newKeeper` that is not true or false.
+fn accept_floor(req: &Map<String, Value>) -> Result<Option<i128>> {
+    let new_keeper = match given(req, "newKeeper") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return fail("\"newKeeper\" must be true or false"),
+    };
+    let floor = match given(req, "floorEpoch") {
+        None => None,
+        Some(v) => match whole(v, "floorEpoch")? {
+            Some(f) if f >= 1 => Some(f),
+            Some(_) => {
+                return fail(
+                    "\"floorEpoch\" must be 1 or more: the epoch the old keeper last \
+                     accepted. For a keeper that never had a pace, send \"newKeeper\": true",
+                )
+            }
+            None => return fail("\"floorEpoch\" must be a whole number"),
+        },
+    };
+    match (floor, new_keeper) {
+        (Some(_), true) => fail("send \"floorEpoch\" or \"newKeeper\", not both"),
+        (Some(f), false) => Ok(Some(f)),
+        (None, true) => Ok(Some(0)),
+        (None, false) => Ok(None),
+    }
+}
+
 /// A rate given by the caller: finite and zero or more, or not given.
 fn optional_rate(req: &Map<String, Value>, name: &str) -> Result<Option<f64>> {
     match given(req, name) {
@@ -1348,8 +1384,9 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 }
 
 /// `{"policy", "holderPublicKeys", "candidates", "at", "scope"?,
-/// "floorEpoch"?, "stored"?}`: check each candidate epoch, choose the one in
-/// force against the stored one, and store it when it changed.
+/// "floorEpoch"?, "newKeeper"?, "stored"?}`: check each candidate epoch,
+/// choose the one in force against the stored one, and store it when it
+/// changed.
 ///
 /// Each candidate is the JSON text of `{"record", "endorsements"}`, as the
 /// host received it. The core reads each text on its own, so one that
@@ -1366,11 +1403,15 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 /// The pace is kept under the quorum's holders, its minimum and the
 /// keeper's scope. A change to any of them (a holder replaced, a higher
 /// minimum, a scope with a class more or less) finds nothing stored. So
-/// when nothing is stored, `floorEpoch` is required, and the answer
-/// refuses with `floor_needed` without it. Pass the epoch the old keeper
-/// last accepted, or 0 for a keeper that never had a pace. No epoch below
-/// the floor is taken. A wrapper never fills in `floorEpoch` on its own:
-/// it sends one only when its caller gave one.
+/// when nothing is stored, the caller must say where the keeper starts, and
+/// the answer refuses with `floor_needed` when it does not. Send
+/// `floorEpoch`, the epoch the old keeper last accepted (1 or more), or
+/// `"newKeeper": true` for a keeper that never had a pace. No epoch below
+/// the floor is taken. A `floorEpoch` of 0 or below is refused as an error
+/// on every call, so a wrapper that fills in a number nobody chose fails
+/// at once. A wrapper never fills in either member on its own: it sends one
+/// only when its caller gave it. Where a pace is stored, its epoch is the
+/// floor, and `newKeeper` changes nothing.
 ///
 /// `storedPace` is the pace the store holds as far as this answer knows:
 /// the one read, or the new one once the swap is done. It is null when
@@ -1392,13 +1433,14 @@ fn accept_json(request: &Value) -> Result<Value> {
             "at",
             "scope",
             "floorEpoch",
+            "newKeeper",
             "stored",
         ],
     )?;
     let policy = quorum(req.get("policy").unwrap_or(&Value::Null))?;
     let keys = object_member(req, "holderPublicKeys")?;
     let moment = time_member(req, "at")?;
-    let floor = floor_member(req)?;
+    let start = accept_floor(req)?;
     let scope: BTreeSet<String> = strings_member(req, "scope")?.into_iter().collect();
     let mut holders = policy.holders.clone();
     holders.sort();
@@ -1434,9 +1476,11 @@ fn accept_json(request: &Value) -> Result<Value> {
     };
     // Nothing stored under this key: the caller must say where the keeper
     // starts, so a changed quorum or scope never takes an older epoch.
-    if last.is_none() && given(req, "floorEpoch").is_none() {
+    if last.is_none() && start.is_none() {
         return Ok(limit_record::done(not_read(FLOOR_NEEDED)));
     }
+    // With a pace stored, its epoch is the floor (see `select_epoch`).
+    let floor = start.unwrap_or(-1);
     let refused = |reason: &str| accept_answer(&[reason], None, last.as_ref(), false, &candidates);
     let last_value = last.clone().map(Value::Object);
     let Some(chosen) = select_epoch(&verified, moment, floor, last_value.as_ref())? else {
