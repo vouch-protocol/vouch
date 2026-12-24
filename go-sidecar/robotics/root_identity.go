@@ -118,6 +118,18 @@ func BuildRobotIdentity(issuerSigner *signer.Signer, opts BuildRobotIdentityOpti
 		365*24*3600, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
+// BuildRobotIdentityCredentialOptions configures BuildRobotIdentityCredential.
+// It is BuildRobotIdentityOptions under its shared name: one type, two names.
+type BuildRobotIdentityCredentialOptions = BuildRobotIdentityOptions
+
+// BuildRobotIdentityCredential is BuildRobotIdentity by its shared name, like
+// signer.BuildAgentIdentityCredential. A maker signs it about a robot. It is a
+// different call from MintRobotIdentity, where the robot signs for itself. It
+// calls BuildRobotIdentity, so both give the same credential.
+func BuildRobotIdentityCredential(issuerSigner *signer.Signer, opts BuildRobotIdentityCredentialOptions) (map[string]any, error) {
+	return BuildRobotIdentity(issuerSigner, opts)
+}
+
 // VerifyRobotIdentityChainOptions configures VerifyRobotIdentityChain.
 type VerifyRobotIdentityChainOptions struct {
 	// TrustedRoot is the Vouch Protocol root DID the verifier pins. Required.
@@ -128,8 +140,10 @@ type VerifyRobotIdentityChainOptions struct {
 	// RootCredential is an optional Root of Trust credential to check for
 	// self-consistency against TrustedRoot.
 	RootCredential map[string]any
-	// TrustedRoots is an optional map of DID -> Ed25519 public key for offline
-	// pinning of non-did:key issuers.
+	// TrustedRoots is PinnedKeys (the last field) under its first name. It
+	// does the same thing and keeps working: an optional map of DID ->
+	// Ed25519 public key for offline pinning of non-did:key issuers. Set
+	// TrustedRoots or PinnedKeys, never both.
 	TrustedRoots map[string]ed25519.PublicKey
 	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
 	// 120. nil means the default of 30 seconds; signer.ClockSkew(0) means
@@ -138,7 +152,21 @@ type VerifyRobotIdentityChainOptions struct {
 	// Now is the instant the robot's own credential is checked at (zero =
 	// host clock).
 	Now time.Time
+	// PinnedKeys gives keys you already hold: a map from a DID to its
+	// Ed25519 public key, so nothing has to be fetched for that DID. It is
+	// optional. Use it for an issuer whose DID is not a did:key. This is the
+	// name every Vouch Protocol SDK uses (pinnedKeys, pinned_keys).
+	//
+	// TrustedRoots is the same field under its first name. Set one of the
+	// two. When both are set (not nil), the check is refused before anything
+	// is read: Ok is false and Reason says to give the keys once.
+	// TrustedRoot (one DID) goes together with either.
+	PinnedKeys map[string]ed25519.PublicKey
 }
+
+// ReasonPinnedKeysTwice refuses a robot identity chain check that gives the
+// keys it holds under both spellings.
+const ReasonPinnedKeysTwice = "give this once, as PinnedKeys or TrustedRoots, not both"
 
 // VerifyRobotIdentityChain verifies a robot's identity against a single pinned
 // Vouch root, confirming both provenance and hardware-rooting.
@@ -166,6 +194,14 @@ func VerifyRobotIdentityChain(
 ) RobotIdentityChainResult {
 	fail := func(reason string) RobotIdentityChainResult {
 		return RobotIdentityChainResult{Ok: false, Reason: reason, RootDID: opts.TrustedRoot}
+	}
+	// Checked first, before any credential is read.
+	if opts.PinnedKeys != nil && opts.TrustedRoots != nil {
+		return fail(ReasonPinnedKeysTwice)
+	}
+	pinnedKeys := opts.TrustedRoots
+	if opts.PinnedKeys != nil {
+		pinnedKeys = opts.PinnedKeys
 	}
 	if opts.TrustedRoot == "" {
 		return RobotIdentityChainResult{Ok: false, Reason: "no_trusted_root"}
@@ -197,7 +233,7 @@ func VerifyRobotIdentityChain(
 	if !opts.Now.IsZero() {
 		request["now"] = opts.Now.UTC().Format("2006-01-02T15:04:05.999999999Z")
 	}
-	result, err := signer.WalkRootOfTrust(request, opts.TrustedRoots, nil)
+	result, err := signer.WalkRootOfTrust(request, pinnedKeys, nil)
 	if err != nil {
 		return fail("malformed_request")
 	}

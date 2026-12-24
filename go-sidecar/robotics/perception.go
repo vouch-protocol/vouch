@@ -107,6 +107,13 @@ func (l *PerceptionLog) Record(opts RecordOptions) (map[string]any, error) {
 	return entry, nil
 }
 
+// Append appends one frame-provenance record and returns it. It is Record by
+// the name the black-box and safety logs use. It calls Record, so both give
+// the same entry.
+func (l *PerceptionLog) Append(opts RecordOptions) (map[string]any, error) {
+	return l.Record(opts)
+}
+
 // Count returns the number of recorded frames.
 func (l *PerceptionLog) Count() int { return len(l.entries) }
 
