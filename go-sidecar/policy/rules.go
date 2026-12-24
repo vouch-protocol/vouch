@@ -3,6 +3,7 @@ package policy
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"regexp"
 	"sort"
@@ -40,14 +41,21 @@ func tooLong(value string) bool {
 var errTooManySegments = errors.New("resource pattern has too many segments")
 
 // Rule is one allow entry: action and target match exactly (or "*"),
-// resource globs by segment.
+// resource globs by segment. Except holds the entry's except patterns,
+// normalised: what they cover is refused whatever any rule allows (see
+// RuleSet.Check).
 type Rule struct {
 	Action, Target, Resource, ID, Tier string
+	Except                             []string
 }
 
 // RuleSet is the policy's rules by DID.
 type RuleSet struct {
 	byDID map[string][]Rule
+	// fences are every block's entries that have an except list, by DID. A
+	// RuleSet made from part of another (Policy.SignerRules) keeps them all,
+	// so a fence holds wherever a check names its block.
+	fences map[string][]Rule
 }
 
 // Decision is the rules' answer for one call.
@@ -56,7 +64,17 @@ type Decision struct {
 	Reason string
 	RuleID string
 	Tier   string
+	// Fence is the id of the entry whose except refused the call, for the
+	// server's own log only. A refusal never shows it to the caller.
+	Fence string
 }
+
+// An allow entry's except list: at most maxExcepts patterns, each at most
+// maxExceptLength characters (code points, as Python counts them).
+const (
+	maxExcepts      = 64
+	maxExceptLength = 4096
+)
 
 func hasControlChars(s string) bool {
 	for _, c := range s {
@@ -1421,15 +1439,217 @@ func endsInAny(segments []string) bool {
 	return len(segments) > 0 && (segments[len(segments)-1] == "*" || segments[len(segments)-1] == "**")
 }
 
+// IsPlain reports whether a resource is written plain, as an except needs a
+// call to be: printable ASCII with no "%", backslash or ";", no "::" or ":$",
+// no "~" right before a digit, and no part (between "/", "?" and "#") that
+// ends in a dot or a space. A server may read one name in several ways (an
+// escape, a stream name, a short name, a trailing dot); a plain name it reads
+// in one.
+func IsPlain(resource string) bool {
+	for i := 0; i < len(resource); i++ {
+		c := resource[i]
+		if c < 0x20 || c > 0x7e || c == '%' || c == '\\' || c == ';' {
+			return false
+		}
+		next := byte(0)
+		if i+1 < len(resource) {
+			next = resource[i+1]
+		}
+		switch {
+		case c == ':' && (next == ':' || next == '$'):
+			return false
+		case c == '~' && next >= '0' && next <= '9':
+			return false
+		case (c == '.' || c == ' ') && (next == 0 || next == '/' || next == '?' || next == '#'):
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower is text with its ASCII letters in lower case and nothing else
+// changed.
+func asciiLower(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, text)
+}
+
+// fenceForm is a normalised resource or except as a fence compares them:
+// ASCII letters in lower case, and a web address without its query or
+// fragment and without a "/" at the end of its path.
+func fenceForm(normalised string) string {
+	folded := asciiLower(normalised)
+	if !IsURL(folded) {
+		return folded
+	}
+	start, host, path, parts, _ := URLParts(folded)
+	if len(parts) > 0 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1]
+	}
+	return joinURL(start, host, path, parts, "")
+}
+
+// reachesUnder reports whether a fence (in fenceForm) covers resource or
+// anything under it, at any depth: some first parts of the fence match the
+// resource whole, and what is left can match what lies below.
+func reachesUnder(fence, resource string) bool {
+	url := IsURL(resource)
+	if !url && IsURL(fence) {
+		return false
+	}
+	mine, _ := view(fence, url)
+	theirs, _ := view(resource, url)
+	for end := 1; end <= len(mine); end++ {
+		if matchSegments(mine[:end], theirs, url) {
+			return true
+		}
+	}
+	return false
+}
+
+// patternProblem is the words for a resource pattern that does not load, as
+// the policy loader names them.
+func patternProblem(err error) string {
+	var why patternError
+	if errors.Is(err, errTooManySegments) {
+		return "pattern has more than 64 segments"
+	}
+	if errors.As(err, &why) {
+		return "pattern is not a valid resource pattern, because " + string(why)
+	}
+	return "pattern is not a valid resource pattern"
+}
+
+// exceptListProblem is what is wrong with an entry's except value as a
+// whole, or "".
+func exceptListProblem(value any) string {
+	list, isList := value.([]interface{})
+	if !isList || len(list) < 1 || len(list) > maxExcepts {
+		return fmt.Sprintf("must be a list of 1 to %d resource patterns", maxExcepts)
+	}
+	return ""
+}
+
+// normalizeExcept is one except pattern, normalised, or what is wrong with it
+// in a few plain words. resource is the entry's own pattern, normalised, or
+// "" when it does not load (the except is then checked on its own).
+func normalizeExcept(value any, resource string) (string, string) {
+	text, isText := value.(string)
+	if !isText || text == "" {
+		return "", "must be a non-empty string"
+	}
+	if utf8.RuneCountInString(text) > maxExceptLength {
+		return "", fmt.Sprintf("must be at most %d characters", maxExceptLength)
+	}
+	normalised, err := NormalizePattern(text)
+	if err != nil {
+		return "", patternProblem(err)
+	}
+	if IsURL(normalised) {
+		if _, _, _, _, tail := URLParts(normalised); tail != "" {
+			return "", "must have no query or fragment, as an except covers a path whatever query a call adds"
+		}
+	}
+	// Also in its one form, which a policy written back out holds.
+	if !IsPlain(text) || !IsPlain(normalised) {
+		return "", "must be written plain, as a call it covers must be: printable ASCII with no %, backslash or ;, " +
+			"no :: or :$, no ~ before a digit, and no part that ends in a dot or a space"
+	}
+	if resource != "" {
+		if normalised == resource {
+			return "", "is the whole of the entry's resource, so the entry would allow nothing"
+		}
+		if !ResourceMatches(resource, normalised) {
+			return "", "must lie inside the entry's resource"
+		}
+	}
+	return normalised, ""
+}
+
+// fence is the id of the entry whose except covers the call (or, with under,
+// anything under its resource), or "". It holds in the caller's block, the
+// "*" block and the block of every DID in chain, for a call the entry's own
+// action and target cover. Where an except holds, a resource that is not
+// plain, or not usable, counts as fenced.
+func (rs *RuleSet) fence(did, action, target, resource, normalised string, usable bool, chain []string, under bool) string {
+	if len(rs.fences) == 0 {
+		return ""
+	}
+	var entries []Rule
+	seen := map[string]bool{}
+	for _, name := range append([]string{did, Any}, chain...) {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, rule := range rs.fences[name] {
+			if (rule.Action == Any || rule.Action == action) && (rule.Target == Any || rule.Target == target) {
+				entries = append(entries, rule)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	if !usable || !IsPlain(resource) {
+		return entries[0].ID
+	}
+	form := fenceForm(normalised)
+	for _, rule := range entries {
+		for _, pattern := range rule.Except {
+			fence := fenceForm(pattern)
+			if (under && reachesUnder(fence, form)) || (!under && ResourceMatches(fence, form)) {
+				return rule.ID
+			}
+		}
+	}
+	return ""
+}
+
+// FenceUnder is the id of an entry whose except covers the resource or
+// anything under it, for a grant that would cover all of it, or "". The same
+// blocks hold as in Check.
+func (rs *RuleSet) FenceUnder(did, action, target, resource string, chain ...string) string {
+	normalised, ok := NormalizeResource(resource)
+	return rs.fence(did, action, target, resource, normalised, ok, chain, true)
+}
+
+// HasExcepts reports whether any entry has an except list.
+func (rs *RuleSet) HasExcepts() bool {
+	return rs != nil && len(rs.fences) > 0
+}
+
+// withFences sets the fences from the entries with an except list.
+func (rs *RuleSet) withFences() *RuleSet {
+	rs.fences = map[string][]Rule{}
+	for did, rules := range rs.byDID {
+		for _, rule := range rules {
+			if len(rule.Except) > 0 {
+				rs.fences[did] = append(rs.fences[did], rule)
+			}
+		}
+	}
+	return rs
+}
+
 // CoversEverythingUnder reports whether one rule for the DID (or for "*")
 // allows the resource and everything under it, at any depth. A grant for "r"
 // covers "r/a/b" too, so the pattern must end in "**" after a part that
 // matches r or a parent of it, and the same rule must match "r/**". "r/*" is
 // one level only, and a "*" at the end of a web address rule covers any query.
-func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) bool {
+// No except may reach into it: those of the DID's block, the "*" block and
+// the block of every DID in chain (the DIDs of the grant it signs under).
+func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string, chain ...string) bool {
 	normalised, ok := NormalizeResource(resource)
 	under, okUnder := NormalizeResource(strings.TrimRight(resource, "/") + "/**")
 	if !ok || !okUnder {
+		return false
+	}
+	if rs.FenceUnder(did, action, target, resource, chain...) != "" {
 		return false
 	}
 	url := IsURL(normalised)
@@ -1452,8 +1672,18 @@ func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) b
 }
 
 // Check decides one call: the caller's block and the "*" block are both
-// consulted, and any allow wins.
-func (rs *RuleSet) Check(did, action, target, resource string) Decision {
+// consulted, and any allow wins, unless an except covers the call.
+//
+// An entry's except patterns refuse what they cover, whatever any entry
+// allows. They hold in the caller's block, the "*" block and the block of
+// every DID in chain (the DIDs of the caller's delegation chain, root first),
+// for a call the entry's own action and target cover. Only the caller's own
+// block and the "*" block allow: a DID in the chain adds fences and nothing
+// else. Where an except holds, the resource as sent must be plain (see
+// IsPlain). A fenced call gets "resource outside scope", as any call outside
+// what is allowed does; only Fence on the decision names the entry. Same as
+// Python's RuleSet.check.
+func (rs *RuleSet) Check(did, action, target, resource string, chain ...string) Decision {
 	normalised, ok := NormalizeResource(resource)
 	if !ok {
 		return Decision{Reason: ReasonInvalidResource}
@@ -1473,6 +1703,9 @@ func (rs *RuleSet) Check(did, action, target, resource string) Decision {
 		}
 		actMatched = true
 		if ResourceMatches(rule.Resource, normalised) {
+			if fence := rs.fence(did, action, target, resource, normalised, true, chain, false); fence != "" {
+				return Decision{Reason: ReasonResourceOutsideScope, Fence: fence}
+			}
 			return Decision{Allow: true, Reason: Allowed, RuleID: rule.ID, Tier: rule.Tier}
 		}
 	}

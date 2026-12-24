@@ -214,7 +214,8 @@ func (p *Policy) SignerRules(did string, underGrant bool) *RuleSet {
 	if own := p.Rules.byDID[did]; did != Any && len(own) > 0 {
 		named[did] = own
 	}
-	return &RuleSet{byDID: named}
+	// Every block's except lists still hold.
+	return &RuleSet{byDID: named, fences: p.Rules.fences}
 }
 
 // CheckSigner is the start-up check of a signer.
@@ -1201,7 +1202,7 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep, "must be an object")
 				continue
 			}
-			r.obj(entry, ep, "id", "action", "target", "resource", "tier")
+			r.obj(entry, ep, "id", "action", "target", "resource", "tier", "except")
 			action, _ := r.name(entry["action"], ep+"/action")
 			entryTarget := target
 			if v, hasTarget := entry["target"]; hasTarget {
@@ -1218,15 +1219,13 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep+"/resource", "must be at most 4096 characters")
 			default:
 				var err error
-				pattern, err = NormalizePattern(resource)
-				var why patternError
-				if errors.Is(err, errTooManySegments) {
-					r.err(ep+"/resource", "pattern has more than 64 segments")
-				} else if errors.As(err, &why) {
-					r.err(ep+"/resource", "pattern is not a valid resource pattern, because "+string(why))
-				} else if err != nil {
-					r.err(ep+"/resource", "pattern is not a valid resource pattern")
+				if pattern, err = NormalizePattern(resource); err != nil {
+					r.err(ep+"/resource", patternProblem(err))
 				}
+			}
+			var excepts []string
+			if value, hasExcept := entry["except"]; hasExcept {
+				excepts = r.excepts(value, ep+"/except", pattern)
 			}
 			id := ""
 			if v, hasID := entry["id"]; hasID {
@@ -1247,13 +1246,33 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 			if id == "" {
 				id = fmt.Sprintf("%s#%d", did, j)
 			}
-			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier})
+			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier, Except: excepts})
 		}
 	}
 	if len(r.errors) > before {
 		return &RuleSet{byDID: map[string][]Rule{}}
 	}
-	return set
+	return set.withFences()
+}
+
+// excepts checks an allow entry's except list and returns its patterns,
+// normalised. resource is the entry's own pattern, normalised, or "" when it
+// does not load.
+func (r *reader) excepts(value any, p, resource string) []string {
+	if problem := exceptListProblem(value); problem != "" {
+		r.err(p, problem)
+		return nil
+	}
+	var out []string
+	for k, pattern := range value.([]interface{}) {
+		normalised, problem := normalizeExcept(pattern, resource)
+		if problem != "" {
+			r.err(fmt.Sprintf("%s/%d", p, k), problem)
+			continue
+		}
+		out = append(out, normalised)
+	}
+	return out
 }
 
 func hasControl(s string) bool {

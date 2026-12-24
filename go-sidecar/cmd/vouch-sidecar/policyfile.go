@@ -104,8 +104,9 @@ func revokedRefusal(p *policy.Policy, did string, parent, delegatee any) string 
 // the target and the resource (see policy.SignerRules for the "*" rules),
 // unless signing.allowAnyAction is set; with checks.requireResource a resource
 // of "unspecified" is refused. underGrant says the request carries a grant to
-// sign under, which grantRefusal then checks.
-func policyRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool) string {
+// sign under, which grantRefusal then checks. chain is the DIDs that grant
+// names (grantChainDIDs): the except lists of their blocks hold too.
+func policyRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool, chain ...string) string {
 	if p == nil {
 		return ""
 	}
@@ -115,11 +116,11 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 	if p.Signing.AllowAnyAction {
 		return ""
 	}
-	if d := p.SignerRules(did, underGrant).Check(did, action, target, resource); !d.Allow {
+	if d := p.SignerRules(did, underGrant).Check(did, action, target, resource, chain...); !d.Allow {
 		why := "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
-		if !underGrant && p.SignerRules(did, true).Check(did, action, target, resource).Allow {
+		if !underGrant && p.SignerRules(did, true).Check(did, action, target, resource, chain...).Allow {
 			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
-		} else if p.Rules.Check(did, action, target, resource).Allow {
+		} else if p.Rules.Check(did, action, target, resource, chain...).Allow {
 			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource, false)
 		} else if d.Reason != policy.ReasonInvalidResource {
 			why += ". " + allowIt(p, did, action, target, resource, false)
@@ -263,9 +264,10 @@ func asciiJSON(text string) string {
 
 // handOnRefusal is why the policy does not let this sidecar hand on authority
 // over the resource, or "". A grant for "reports" covers everything under it
-// too, so the rules must as well.
-func handOnRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool) string {
-	if p == nil || p.Signing.AllowAnyAction || p.SignerRules(did, underGrant).CoversEverythingUnder(did, action, target, resource) {
+// too, so the rules must as well, and no except may reach into it. chain is
+// the DIDs of the grant it signs under (grantChainDIDs).
+func handOnRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool, chain ...string) string {
+	if p == nil || p.Signing.AllowAnyAction || p.SignerRules(did, underGrant).CoversEverythingUnder(did, action, target, resource, chain...) {
 		return ""
 	}
 	return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar " +
@@ -281,9 +283,10 @@ func grantRefusal(p *policy.Policy, did string, parent any, keys signer.GrantKey
 	if p == nil || p.Signing.AllowAnyAction {
 		return ""
 	}
+	chain := grantChainDIDs(parent)
 	own := p.SignerRules(did, false)
-	if own.Check(did, action, target, resource).Allow &&
-		(!handsOn || own.CoversEverythingUnder(did, action, target, resource)) {
+	if own.Check(did, action, target, resource, chain...).Allow &&
+		(!handsOn || own.CoversEverythingUnder(did, action, target, resource, chain...)) {
 		return ""
 	}
 	check, err := signer.CheckParentGrants(parent, keys)
@@ -320,4 +323,33 @@ func grantRefusal(p *policy.Policy, did string, parent any, keys signer.GrantKey
 		}
 	}
 	return "the grant does not start at one of the policy's trust.roots"
+}
+
+// grantChainDIDs is the DIDs a grant or grant chain names, root first: each
+// grant's issuer and the delegatee it names. A parent that is not a grant
+// names none; signing under it is refused later (signer.DelegationLinksWith).
+func grantChainDIDs(parent any) []string {
+	if parent == nil {
+		return nil
+	}
+	grants, err := signer.ParentGrants(parent)
+	if err != nil {
+		return nil
+	}
+	var dids []string
+	for _, grant := range grants {
+		issuer, _ := grant["issuer"].(string)
+		if object, isObject := grant["issuer"].(map[string]any); isObject {
+			issuer, _ = object["id"].(string)
+		}
+		subject, _ := grant["credentialSubject"].(map[string]any)
+		intent, _ := subject["intent"].(map[string]any)
+		delegatee, _ := intent["delegatee"].(string)
+		for _, did := range []string{issuer, delegatee} {
+			if did != "" {
+				dids = append(dids, did)
+			}
+		}
+	}
+	return dids
 }

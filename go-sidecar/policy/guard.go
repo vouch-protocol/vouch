@@ -65,6 +65,13 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 			d := rules.Check(did, action, target, resource)
 			return d.Allow, d.Reason, d.RuleID, d.Tier
 		},
+		ChainRules: func(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {
+			if rules == nil {
+				return false, ReasonUnknownDID, "", "", ""
+			}
+			d := rules.Check(did, action, target, resource, chain...)
+			return d.Allow, d.Reason, d.RuleID, d.Tier, d.Fence
+		},
 		Source: p.Source,
 	}
 	if list := p.RevokedList(); list != nil {

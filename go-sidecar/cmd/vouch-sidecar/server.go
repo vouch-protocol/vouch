@@ -693,7 +693,13 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		h.refuse(w, r, http.StatusForbidden, why)
 		return
 	}
-	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
+	// The except lists of every DID in the grant hold for what is signed
+	// under it, as they do at the guard that checks it.
+	var chain []string
+	if hasParent && h.cfg.policy != nil && h.cfg.policy.Rules.HasExcepts() {
+		chain = grantChainDIDs(parent)
+	}
+	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent, chain...); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
 		return
 	}
@@ -706,7 +712,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		return
 	}
 	if isGrant {
-		if why := handOnRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
+		if why := handOnRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent, chain...); why != "" {
 			h.refuse(w, r, http.StatusForbidden, why)
 			return
 		}
