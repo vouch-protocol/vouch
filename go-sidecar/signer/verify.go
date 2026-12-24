@@ -1,8 +1,8 @@
 // Credential verification: the verifier's decision runs in the Rust core
 // (vouch_core::decision, through internal/core), the same code every SDK
 // calls. This file keeps the host's jobs: the Go options, asking the
-// caller's key resolvers, resolving did:webvh issuers through the caller's
-// log fetcher, fetching status lists, and the replay store.
+// caller's key resolvers, reading did:web documents and did:webvh logs through
+// the caller's fetchers, fetching status lists, and the replay store.
 //
 // VerifyWith is the full verifier. VerifyCredential and Verify are the older
 // entry points; they run the same checks.
@@ -125,6 +125,11 @@ type ReplayStore interface {
 // resolver does not know (a did:key then uses its own key). An error means
 // the lookup failed: the DID is refused, and a did:key's own key is never
 // used in its place.
+//
+// A KeyResolver gives one key, so one signature is checked with it: the
+// Ed25519 one. A DID document can list a post-quantum key as well.
+// WithDIDDocumentFetcher (WithGuardDIDDocumentFetcher for a guard) reads the
+// document, so that signature is asked for and checked too.
 type KeyResolver func(did string) (ed25519.PublicKey, error)
 
 // unusablePostQuantumKey stands for a lookup that failed or answered
@@ -197,6 +202,7 @@ type verifyConfig struct {
 	hasExpected       bool
 	statusFetch       StatusListFetcher
 	didLogFetch       DIDLogFetcher
+	didDocFetch       DIDDocumentFetcher
 	webvhRecord       DIDWebVHVersionRecord
 	noWebvhRecord     bool
 	chainOutsideRoots bool
@@ -320,8 +326,10 @@ func WithChainKeys(keys map[string]ed25519.PublicKey) VerifyOption {
 	}
 }
 
-// WithKeyResolver resolves delegation grant issuer keys the other options do
-// not supply (for example a did:web resolver).
+// WithKeyResolver resolves the Ed25519 key of a delegation grant issuer, or of
+// the credential issuer, that the other options do not supply. It gives one
+// key, so it checks one signature. For a did:web DID, WithDIDDocumentFetcher
+// reads every key the DID document lists, a post-quantum key too.
 func WithKeyResolver(resolver KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.keyResolver = resolver }
 }
@@ -444,6 +452,40 @@ func WithStatusFetcher(fetch StatusListFetcher) VerifyOption {
 // unless WithDIDWebVHStateCache is given.
 func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
 	return func(c *verifyConfig) { c.didLogFetch = fetch }
+}
+
+// WithDIDDocumentFetcher reads did:web DID documents through fetch, which
+// returns the document at the URL DIDWebDocumentURL names. Without it nothing
+// is fetched and a did:web issuer needs a key from the other options.
+//
+// The credential issuer's key, and each delegation grant issuer's, comes from
+// its document when no other option supplies it: the key the proof names must
+// be one the document lists in assertionMethod, controlled by the DID. When
+// the document lists a post-quantum key there (ML-DSA-44 or
+// SLH-DSA-SHA2-128s), that proof is required and checked too. A document is
+// read even for a DID whose Ed25519 key another option supplies, so the
+// post-quantum key it lists counts there as well.
+//
+// A DID is looked up only once it is known to matter: the credential's window
+// and chain fields are checked first, a grant issuer is looked up after every
+// grant above it has verified, and the credential issuer comes last. Each
+// document is fetched once per verification. When it cannot be fetched, a DID
+// with no key from another option is refused, and one with a key is checked
+// with that key. WithMLDSA44KeyResolver and WithMLDSA44PublicKey ask for the
+// post-quantum proof whether or not the document can be fetched.
+//
+// A document says whose signature this is. Whether you trust that issuer is
+// yours to decide: name your trusted roots (WithTrustedRoots), or compare the
+// passport's Issuer with your own list. The fetch is yours too: use HTTPS
+// only, follow no redirects, reach public addresses only, set a time limit and
+// a size limit, and refuse a document that names a member twice (see
+// DIDDocumentFetcher). VerifyWith sets no time limit of
+// its own across fetches: a verification asks for every document it needs, so
+// stop your fetcher once your own time for the call is spent.
+//
+// did:webvh DIDs are read with WithDIDLogFetcher. A nil fetch is no fetcher.
+func WithDIDDocumentFetcher(fetch DIDDocumentFetcher) VerifyOption {
+	return func(c *verifyConfig) { c.didDocFetch = fetch }
 }
 
 // WithDIDWebVHVersionRecord gives did:webvh resolution the caller's record of
@@ -851,10 +893,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 
 	issuer := credentialIssuerDID(credential)
-	var documents *didDocumentSource
-	if cfg.didLogFetch != nil {
-		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
-	}
+	documents := cfg.documentSource()
 	verdict := func(reason, limit, cause string) (bool, *CredentialPassport, string, error) {
 		if cfg.limitOut != nil && reason == ReasonBudgetExceeded {
 			*cfg.limitOut = limit
@@ -863,9 +902,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			*cfg.causeOut = cause
 		}
 		switch {
-		// A did:webvh issuer resolved through the caller's fetcher whose
-		// document lists no such key is an invalid credential, not a
-		// caller error.
+		// An issuer whose document the caller's fetcher gets, and which lists
+		// no such key, is an invalid credential, not a caller error.
 		case reason == "no key to check the signature with" && !documents.resolves(issuer):
 			return false, nil, reason, ErrNoVerificationKey
 		case len(cfg.trustedRoots) == 0 && strings.HasPrefix(reason, "the chain's starting point is not trusted"):

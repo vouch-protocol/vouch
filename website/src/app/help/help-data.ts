@@ -823,7 +823,7 @@ How it picks a key:
 
 Whichever key is active signs as \`<did>#key-1\`. So the \`#key-1\` entry in your DID document must hold the public key of the key that's signing right now. The \`key_id\` values are labels for your own records and for the \`on_rotation\` callback. They don't appear in the credential.
 
-Removing a key takes up to five minutes to reach every verifier. The guards (the FastAPI \`RouteGuard\`, the Hasura webhook, the MCP guard and the others) keep each did:web DID document they fetch for 300 seconds. So a guard that fetched your document just before you removed a key can still accept that key for up to five minutes.
+Removing a key takes up to five minutes to reach every verifier. The guards (the FastAPI \`RouteGuard\`, the Hasura webhook, the MCP guard and the others) keep each did:web DID document they fetch for 300 seconds. So a guard that fetched your document just before you removed a key can still accept that key for up to five minutes. In Go, your fetch function decides how long a document is kept, so keep it for at most 300 seconds too.
 
 If a key leaked, remove it from the DID document and also revoke the credentials it signed. Or restart the guards so they forget what they kept.
 `,
@@ -1327,6 +1327,8 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 - you supply an ML-DSA-44 key
 - you require the post-quantum profile
 - the issuer's DID document publishes an ML-DSA-44 key
+
+**Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
 
 ## DID Document layout
 
