@@ -725,6 +725,13 @@ namespace vouch_core {
     string policy_rules(string request_json);
     [Throws=CoreError]
     string guard_rules(string request_json);
+
+    // The audit trail, the public log, outcomes and history, each one JSON
+    // rule entry ({"fn": ...}). trail_file is the one that opens a file.
+    [Throws=CoreError]
+    string accountability_rules(string request_json);
+    [Throws=CoreError]
+    string trail_file(string request_json);
 };
 
 dictionary Ed25519KeyPair {

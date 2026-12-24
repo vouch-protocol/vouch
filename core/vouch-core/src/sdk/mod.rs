@@ -4,7 +4,10 @@
 //! It is behind the `sdk` feature, which is off by default. It reads files and
 //! the clock, and the language bindings never turn it on.
 
+pub mod audit_trail;
 pub mod guard;
 pub mod identity;
+pub mod outcomes;
 pub mod policy;
 pub mod replay;
+pub mod transparency;

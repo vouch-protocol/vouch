@@ -711,3 +711,31 @@ func PolicyRules(request any) ([]byte, error) {
 func GuardRules(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_guard_rules), request)
 }
+
+// callWiped runs an entry whose request may hold a secret anywhere in it. Both
+// copies of the request text are wiped after the call, and the core wipes its
+// own. A Go string cannot be wiped, so a caller gives a seed as a
+// json.RawMessage (base64 in quotes) and clears it.
+func callWiped(f C.vouch_fn1, request any) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(f, b, true)
+}
+
+// AccountabilityRules runs one accountability rule
+// (vouch_accountability_rules): {"fn": "trailAppend" | "checkInclusion" |
+// "commitOutcome" | "history" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func AccountabilityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_accountability_rules), request)
+}
+
+// TrailFile runs one rule on an audit trail's file (vouch_trail_file): {"fn":
+// "open" | "append" | "read" | "truncateTornTail", ...}. An error means that
+// nothing was written.
+func TrailFile(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_trail_file), request)
+}

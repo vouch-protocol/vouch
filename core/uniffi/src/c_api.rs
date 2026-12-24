@@ -5436,6 +5436,20 @@ fn json_entry(
     })
 }
 
+/// [`json_entry`] for a rule whose request or answer may hold a secret: every
+/// copy the library made is wiped.
+fn secret_json_entry(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    f: fn(String) -> vouch_core::error::Result<serde_json::Value>,
+) -> *mut c_char {
+    guard_secret(err_out, move || {
+        f(cstr_in(request_json)?)
+            .map(vouch_core::jcs::secret_json_text)
+            .map_err(|e| e.to_string())
+    })
+}
+
 /// A credential's shape, dates and proof fields, no signature checked:
 /// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
 /// {"problem"} (null when nothing is wrong).
@@ -6101,6 +6115,45 @@ pub extern "C" fn vouch_guard_rules(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     json_entry(request_json, err_out, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules (vouch_core::accountability_json::rules_json), one
+/// JSON request with the rule's name in "fn":
+///
+/// - the audit trail: "trailAppend", "trailRead", "signedHead",
+///   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
+/// - the public log: "entryDigest", "logRoot", "inclusionProof",
+///   "consistencyProof", "signTreeHead", "verifyTreeHead", "checkInclusion",
+///   "checkConsistency", "merkleTree", "verifyMerkleProof";
+/// - outcomes: "commitOutcome", "verifyCommitment", "attestOutcome",
+///   "verifyAttestation", "timestampAnchor", "accountabilityPointer";
+/// - "recorderLine", "history" and "historyTable".
+///
+/// It reads no file, clock or network. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_accountability_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (vouch_core::trail_file::rules_json): {"fn": "open" |
+/// "append" | "read" | "truncateTornTail", ...}. This is the one function of
+/// the library that opens a file. NULL (with *err_out set) means nothing was
+/// written.
+#[no_mangle]
+pub extern "C" fn vouch_trail_file(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::trail_file::rules_json)
 }
 
 #[cfg(test)]

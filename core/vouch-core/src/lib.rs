@@ -45,19 +45,29 @@ pub mod collections {
     pub use alloc::collections::{BTreeMap as HashMap, BTreeSet as HashSet};
 }
 
+#[cfg(feature = "std")]
+pub mod accountability_json;
 pub mod attenuation;
+#[cfg(feature = "std")]
+pub mod audit_trail;
 pub mod authority_state;
 #[cfg(feature = "std")]
 pub mod call_text;
+#[cfg(feature = "std")]
+pub mod capability;
 pub mod credentials;
 pub mod data_integrity;
 pub mod decision;
 pub mod delegation;
+#[cfg(feature = "std")]
+pub mod deliberation;
 pub mod did_document;
 pub mod did_web;
 pub mod did_webvh;
 pub mod error;
 pub mod fleet;
+#[cfg(feature = "std")]
+pub mod flight_recorder;
 mod float;
 pub mod grant_chain;
 #[cfg(feature = "std")]
@@ -65,21 +75,31 @@ pub mod guard;
 pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
+pub mod history;
+#[cfg(feature = "std")]
 mod host_letters;
 pub mod hybrid;
 pub mod issuance;
 pub mod jcs;
+#[cfg(feature = "std")]
+pub mod justification;
 pub mod keys;
 pub mod lineage;
+#[cfg(feature = "std")]
+pub mod merkle;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
+#[cfg(feature = "std")]
+pub mod outcomes;
 #[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
 mod policy_text;
 pub mod pq;
 pub mod proof_json;
+#[cfg(feature = "std")]
+mod py_json_line;
 mod py_printable;
 mod random;
 pub mod reasoning;
@@ -113,6 +133,10 @@ pub mod threshold;
 pub mod threshold_json;
 pub mod time;
 pub mod time_json;
+#[cfg(feature = "trail-file")]
+pub mod trail_file;
+#[cfg(feature = "std")]
+pub mod transparency;
 pub mod verification_method;
 #[cfg(feature = "std")]
 mod web_address;

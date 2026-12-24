@@ -2307,6 +2307,33 @@ char *vouch_policy_rules(const char *request_json, char **err_out);
  */
 char *vouch_guard_rules(const char *request_json, char **err_out);
 
+/**
+ * The accountability rules (vouch_core::accountability_json::rules_json), one
+ * JSON request with the rule's name in "fn":
+ *
+ * - the audit trail: "trailAppend", "trailRead", "signedHead",
+ *   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
+ * - the public log: "entryDigest", "logRoot", "inclusionProof",
+ *   "consistencyProof", "signTreeHead", "verifyTreeHead", "checkInclusion",
+ *   "checkConsistency", "merkleTree", "verifyMerkleProof";
+ * - outcomes: "commitOutcome", "verifyCommitment", "attestOutcome",
+ *   "verifyAttestation", "timestampAnchor", "accountabilityPointer";
+ * - "recorderLine", "history" and "historyTable".
+ *
+ * It reads no file, clock or network. The library wipes its copy of the
+ * request, which may hold a seed. NULL (with *err_out set) on a request it
+ * cannot read. A caller treats that as a no.
+ */
+char *vouch_accountability_rules(const char *request_json, char **err_out);
+
+/**
+ * The audit trail's file (vouch_core::trail_file::rules_json): {"fn": "open" |
+ * "append" | "read" | "truncateTornTail", ...}. This is the one function of
+ * the library that opens a file. NULL (with *err_out set) means nothing was
+ * written.
+ */
+char *vouch_trail_file(const char *request_json, char **err_out);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

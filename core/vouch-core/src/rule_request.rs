@@ -1,9 +1,10 @@
-//! Reads the members of a policy or guard request.
+//! Reads the members of a rule request.
 //!
 //! A request holds only names the rule knows. A name it does not know is
 //! refused, so a mistyped option never goes unseen.
 
 use serde_json::{Map, Value};
+use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
 
@@ -45,4 +46,15 @@ pub(crate) fn unknown_rule<T>(known: &[&str]) -> Result<T> {
         "\"fn\" must be one of: {}",
         known.join(", ")
     )))
+}
+
+/// Run a rule on a request text that may hold a secret, such as a seed. The
+/// text, and every string of the parsed request, are wiped once the rule has
+/// run. The text is read strictly: a name twice in one object is refused.
+pub(crate) fn with_secrets(request: String, rule: fn(&Value) -> Result<Value>) -> Result<Value> {
+    let request = Zeroizing::new(request);
+    let mut value = crate::authority_state::parse_json_no_duplicates(&request)?;
+    let out = rule(&value);
+    crate::jcs::wipe_strings(&mut value);
+    out
 }

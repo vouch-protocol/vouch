@@ -439,24 +439,29 @@ mod tests {
 
     fn sources() -> Vec<(String, String)> {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let std_only = [
-            "recovery.rs",
-            "recovery_json.rs",
-            "threshold.rs",
-            "threshold_json.rs",
-            "call_text.rs",
-            "guard.rs",
-            "policy.rs",
-            "policy_text.rs",
-            "rule_request.rs",
-            "rules.rs",
-            "web_address.rs",
-        ];
+        // The modules `lib.rs` builds only with a feature on. The no_std build
+        // does not have them.
+        let lib = std::fs::read_to_string(format!("{dir}/lib.rs")).unwrap();
+        let lines: Vec<&str> = lib.lines().collect();
+        let std_only: Vec<String> = lines
+            .windows(2)
+            .filter(|pair| pair[0].starts_with("#[cfg(feature = "))
+            .filter_map(|pair| {
+                let line = pair[1].strip_prefix("pub ").unwrap_or(pair[1]);
+                Some(format!(
+                    "{}.rs",
+                    line.strip_prefix("mod ")?.strip_suffix(';')?
+                ))
+            })
+            .collect();
+        for known in ["recovery.rs", "threshold.rs", "guard.rs"] {
+            assert!(std_only.iter().any(|f| f == known), "{known}");
+        }
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let file = path.file_name().unwrap().to_str().unwrap().to_string();
-            if !file.ends_with(".rs") || std_only.contains(&file.as_str()) {
+            if !file.ends_with(".rs") || std_only.contains(&file) {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();

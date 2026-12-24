@@ -1374,6 +1374,13 @@ fileprivate struct FfiConverterDictionaryStringData: FfiConverterRustBuffer {
         return dict
     }
 }
+public func accountabilityRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_accountability_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func attenuationRules(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_attenuation_rules(
@@ -3475,6 +3482,13 @@ public func timeRules(requestJson: String)throws  -> String {
     )
 })
 }
+public func trailFile(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_trail_file(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func validateDelegationChain(requestJson: String) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(
@@ -3681,6 +3695,9 @@ private var initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_vouch_core_uniffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_accountability_rules() != 46738) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_attenuation_rules() != 60062) {
         return InitializationResult.apiChecksumMismatch
@@ -4478,6 +4495,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_trail_file() != 59736) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950) {
