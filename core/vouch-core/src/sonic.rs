@@ -57,6 +57,10 @@
 //!   stored record, and never take it as proof by itself.
 //! - Anyone can copy a mark into another sound, or add one. A mark is a hint
 //!   that a record may exist. A signature is what shows who.
+//! - A sound with no mark gives an id by chance about 3 times in 10,000
+//!   (measured on 10,000 clips of speech, music, noise, tones and the mark's
+//!   own shape with random bits). A found id is a reason to look up a record,
+//!   never a reason to accept.
 //! - Marking checks its own work: if the mark cannot be found again in the
 //!   marked sound, the request is refused and the sound is not changed.
 

@@ -1002,8 +1002,9 @@ fn sounds_of_the_wrong_size_are_refused() {
 /// music, soft noise, clicks, sweeps and the mark's own tones in random order,
 /// damaged sound, and the mark's exact shape with a random check value. 8 to
 /// 48 kHz, 3 to 12 seconds each. The same clips, seed for seed, as the
-/// side-by-side check against mobile/sonic-dsp. Slow, so run it by hand:
-/// `cargo test --release --test sonic -- --ignored --nocapture`.
+/// side-by-side check against mobile/sonic-dsp. The core finds 3, seeds 1816,
+/// 2809 and 3841: in each, a 16-bit check value fit by chance. Slow, so run it
+/// by hand: `cargo test --release --test sonic -- --ignored --nocapture`.
 #[test]
 #[ignore = "slow: 10,000 clips; run with --release -- --ignored"]
 fn false_alarms_on_ten_thousand_unmarked_clips() {
