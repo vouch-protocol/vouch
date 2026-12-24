@@ -354,6 +354,24 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: "
 
 `signer.Guard` decides a call with the same steps and refusal words as the Python and TypeScript guards. `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.
 
+The guard can read an agent's DID document. Give it a function that gets JSON from a URL, and it works out the URL from the agent's `did:web`. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`):
+
+```go
+guard, err := p.Guard(
+	signer.WithGuardDIDDocumentFetcher(getJSON), // the DID documents of agents
+	signer.WithGuardStatusFetcher(getJSON),      // the lists of revoked credentials
+)
+```
+
+- The agent's keys come from its document. When a post-quantum key is listed there for signing, the guard asks for that signature too, on the call and on every grant above it.
+- A pinned agent's document is read as well, for the same reason. If it cannot be fetched, the pinned keys decide.
+- An agent is refused when the document at its address is not its own: one with another `id`, or with none. That holds for a pinned agent too.
+- The guard asks your function only for agents the policy accepts, only for addresses on a host in `network.fetchHosts`, and never with `network.didResolution` off. It stops asking once the time in `network.fetchBudget` is spent.
+- Your function decides how long a fetched document is kept. Keep it for at most 300 seconds, as the other guards do.
+- `WithGuardDIDLogFetcher` does the same for `did:webvh`.
+- `VerifyWith` has both options too: `WithDIDDocumentFetcher` and `WithDIDLogFetcher`.
+- `WithGuardKeyResolver` gives the guard one key, so the guard checks one signature with it. With both, the document alone decides for a `did:web` agent. The key resolver is not asked for that agent, also when its document cannot be fetched or `network.didResolution` is off.
+
 A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoots`). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
 
 The sidecar's `-s` / `--sensitive` flag stops the start with "sensitive mode is not available in this release".

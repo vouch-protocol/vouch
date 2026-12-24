@@ -163,6 +163,8 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_GRANT_EPOCH: e.REASON_AUTHORITY,
         e.DETAIL_NO_WORKSPACE_CHECK: e.REASON_UNTRUSTED_ISSUER,
         a2a.DETAIL_CARD_CHANGED: e.REASON_MISMATCH,
+        a2a.DETAIL_CARD_ADDRESS: e.REASON_NOT_READABLE,
+        a2a.DETAIL_CARD_FOREIGN: e.REASON_UNTRUSTED_ISSUER,
     }
     if mcp is not None:
         # Added after the reason's own detail for a later round of a call.

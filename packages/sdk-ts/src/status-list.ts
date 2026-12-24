@@ -847,10 +847,15 @@ export async function checkCredentialStatus(
       } catch {
         // An unreadable document leaves every proof without a key: refused below.
       }
-      if (published?.mldsa44) required.requirePostQuantum = true;
-      if (published?.slhdsa128) {
+      // Each published key asks for its own proof, by name: a proof of the
+      // other suite does not stand in for it.
+      for (const [listed, suite] of [
+        [published?.mldsa44, MLDSA44_CRYPTOSUITE_ID],
+        [published?.slhdsa128, SLHDSA128_CRYPTOSUITE_ID],
+      ] as const) {
+        if (!listed) continue;
         const suites = required.requireSuites ?? [];
-        if (!suites.includes(SLHDSA128_CRYPTOSUITE_ID)) suites.push(SLHDSA128_CRYPTOSUITE_ID);
+        if (!suites.includes(suite)) suites.push(suite);
         required.requireSuites = suites;
       }
     }

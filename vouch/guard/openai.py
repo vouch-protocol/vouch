@@ -10,6 +10,9 @@
 The call binds to the function name and the JCS of the parsed arguments
 (``resource=`` maps them to another string), with the policy's target. The
 sending side signs the same way: ``vouch.integrations.openai.sign_tool_call``.
+A call whose arguments name one thing twice is refused, because two readers may
+take different values from it. So is one whose arguments nest lists and objects
+more than 64 levels deep.
 """
 
 from __future__ import annotations
@@ -47,20 +50,23 @@ def check_tool_call(
     may leave an argument out: one that either of them names and the call does
     not pass refuses the call.
     """
-    from vouch.guard._tool_calls import _extract
+    from vouch.guard._tool_calls import UnreadableArgumentsError, _parse_args, _parts
 
     if not isinstance(guard, Guard):
         raise TypeError("check_tool_call takes a vouch.guard.Guard")
+    problem = "arguments are not an object"
     try:
-        name, arguments = _extract(tool_call)
+        name, raw = _parts(tool_call)
     except ValueError:
-        name, arguments = "", None
+        name, raw = "", []
+    try:
+        arguments = _parse_args(raw)
+    except UnreadableArgumentsError as exc:
+        arguments, problem = None, exc.problem
     check_resource(resource, None, name)
     check_amount_setting(amount, None, name)
     if not isinstance(arguments, dict):
-        call = Call(
-            name or "-", "", transport="openai", resource_error="arguments are not an object"
-        )
+        call = Call(name or "-", "", transport="openai", resource_error=problem)
         return guard.check(credential, call)
     try:
         value, error = call_resource(arguments, resource), None
