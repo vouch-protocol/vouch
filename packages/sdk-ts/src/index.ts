@@ -395,6 +395,8 @@ export {
   PHYSICAL_SCOPE_TYPE,
   buildPhysicalScopeCredential,
   checkPhysicalAction,
+  checkSignedPhysicalAction,
+  SCOPE_NOT_VERIFIED,
   attenuates,
 } from './robotics/capability';
 export type {
@@ -402,6 +404,7 @@ export type {
   CheckResult,
   ShiftWindow,
   BuildPhysicalScopeOptions,
+  CheckSignedPhysicalActionOptions,
 } from './robotics/capability';
 export {
   HELLO,
@@ -468,10 +471,12 @@ export {
   buildStatusListEntry as buildRoboticsStatusListEntry,
   attachCredentialStatus,
   checkCredentialStatus,
+  checkRobotCredentialStatus,
 } from './robotics/revocation';
 export type {
   AttachCredentialStatusOptions,
   CheckCredentialStatusOptions,
+  CheckRobotCredentialStatusOptions,
 } from './robotics/revocation';
 export {
   SAFETY_RECORD_TYPE,
@@ -535,6 +540,8 @@ export {
   verifyOwnershipTransfer,
   buildCustodyHead,
   verifyCustodyChain,
+  buildOwnershipHead,
+  verifyOwnershipChain,
   buildKeyRotation,
   verifyKeyRotation,
   verifyKeyHistory,
@@ -545,6 +552,8 @@ export type {
   BuildOwnershipTransferOptions,
   BuildCustodyHeadOptions,
   VerifyCustodyChainOptions,
+  BuildOwnershipHeadOptions,
+  VerifyOwnershipChainOptions,
   BuildKeyRotationOptions,
   BuildDecommissionOptions,
   VerifyDecommissionOptions,
@@ -691,6 +700,10 @@ export {
   verifyPq,
   verifyRobotCredential,
   migrateToPq,
+  signRobotPostQuantum,
+  verifyRobotPostQuantum,
+  isPostQuantum,
+  migrateToPostQuantum,
 } from './robotics/pq';
 export type { VerifyRobotCredentialOptions } from './robotics/pq';
 
@@ -872,11 +885,13 @@ export type {
 // Python `vouch.robotics.root_identity` module.
 export {
   buildRobotIdentity,
+  buildRobotIdentityCredential,
   verifyRobotIdentityChain,
 } from './robotics/root-identity';
 export type {
   RobotIdentityChainResult,
   BuildRobotIdentityOptions,
+  BuildRobotIdentityCredentialOptions,
   VerifyRobotIdentityChainOptions,
 } from './robotics/root-identity';
 
