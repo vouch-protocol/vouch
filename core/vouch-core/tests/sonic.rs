@@ -358,8 +358,9 @@ fn the_id_is_the_one_mobile_sonic_dsp_makes() {
     assert_eq!(detect(&marked, RATE).as_deref(), Some(PINNED_PAYLOAD_HASH));
 }
 
-const PINNED_WATERMARK_ID: &str = "PIN_WATERMARK_ID";
-const PINNED_PAYLOAD_HASH: &str = "PIN_PAYLOAD_HASH";
+const PINNED_WATERMARK_ID: &str = "sonic-316fd21278c178e1";
+const PINNED_PAYLOAD_HASH: &str =
+    "9a9d7043d65c302f56f368c85ce9da8057207b12923b68f9971856e76978b534";
 
 #[test]
 fn the_time_is_read_to_the_millisecond() {
@@ -400,6 +401,29 @@ fn a_mark_is_found_at_48_khz_and_in_silence() {
 
     let silence = vec![0u8; seconds(5.0, RATE) * 2];
     let (answer, marked) = embed(&silence, RATE, DID, NOW).unwrap();
+    assert_eq!(
+        detect(&marked, RATE).as_deref(),
+        answer["payloadHash"].as_str()
+    );
+}
+
+#[test]
+fn a_mark_is_found_after_a_loud_start_and_in_silent_pauses() {
+    // A loud first second, then a quiet voice broken by stretches of exact
+    // silence, as speech made by a program often is.
+    let rate = RATE as f32;
+    let voice = voice(seconds(7.0, RATE), rate, 41);
+    let (loud, gap) = (seconds(1.0, RATE), seconds(0.7, RATE));
+    let host: Vec<f32> = voice
+        .iter()
+        .enumerate()
+        .map(|(i, v)| match i {
+            i if i < loud => (v * 1.9).clamp(-1.0, 1.0),
+            i if (i / gap) % 2 == 1 => 0.0,
+            _ => v * 0.02,
+        })
+        .collect();
+    let (answer, marked) = embed(&pcm(&host), RATE, DID, NOW).unwrap();
     assert_eq!(
         detect(&marked, RATE).as_deref(),
         answer["payloadHash"].as_str()

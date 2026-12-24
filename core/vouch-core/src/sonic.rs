@@ -564,9 +564,13 @@ fn find_chirp_candidates(samples: &[f32], chirp: &[f32], k: usize) -> Vec<usize>
         return Vec::new();
     }
     let scale = 1.0 / n as f32;
-    let mut prefix = vec![0.0f32; ls + 1];
+    // The running sum of the sound's energy, in 64-bit numbers. After a loud
+    // start, a 32-bit sum stops growing when quiet samples follow, and the
+    // loudness of a later stretch reads as nothing.
+    let mut prefix = vec![0.0f64; ls + 1];
     for i in 0..ls {
-        prefix[i + 1] = prefix[i] + samples[i] * samples[i];
+        let x = samples[i] as f64;
+        prefix[i + 1] = prefix[i] + x * x;
     }
     let t_norm = chirp.iter().map(|x| x * x).sum::<f32>().max(1e-12).sqrt();
 
@@ -575,7 +579,7 @@ fn find_chirp_candidates(samples: &[f32], chirp: &[f32], k: usize) -> Vec<usize>
     let mut sumsq = 0.0f64;
     for m in 0..=(ls - lt) {
         let raw = (s_re[m] as f32) * scale;
-        let local = (prefix[m + lt] - prefix[m]).max(1e-12).sqrt();
+        let local = (prefix[m + lt] - prefix[m]).max(1e-12).sqrt() as f32;
         let v = raw / (t_norm * local);
         nc[m] = v;
         sumsq += (v as f64) * (v as f64);
