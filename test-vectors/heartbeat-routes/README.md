@@ -31,8 +31,9 @@ with `pytest tests/test_heartbeat_vectors.py`.
   `count` times, or the JSON object `json` with its member `list` set to
   `item` repeated `count` times, written with no spaces.
 
-The requests go to the host `validator.example`. The operator's checks
-(`isOperator` in the design) are the token in `revokeToken`.
+The requests go to the host `validator.example`. The operator check is the
+token in `revokeToken`: `POST /revoke` and `POST /reset` ask for it before
+they look at the body.
 
 ## What is compared
 
@@ -40,11 +41,6 @@ The status, the body and the chosen headers, whole, except the paths a step
 lists in `loose`. They are the parts made from a random voucher id: the id,
 the proof value signed over it, and the ETag made from it. For those, check
 that they are there, and that the proof verifies under the validator's key.
-
-## Waiting cases
-
-`waiting` lists cases that will be added after the change on branch
-`fix/heartbeat-recovery` lands, by name, with what each one will show.
 
 ## Not in this file
 

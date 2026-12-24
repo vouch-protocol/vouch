@@ -36,8 +36,3 @@ journal one language writes is also read back.
 - An agent file that stops the start: the error, `damaged` or `anotherDid`.
 - A revocation file that stops the start: that it stops. The `error` text is
   Python's own.
-
-## Waiting cases
-
-`waiting` lists cases that will be added after the change on branch
-`fix/heartbeat-recovery` lands, by name, with what each one will show.

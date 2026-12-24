@@ -42,6 +42,9 @@ anyone can make the same keys again.
   `did`.
 - `agentKeys` are the keys of agents that are not `did:key`, by DID.
 - `revoked` lists the DIDs that are revoked for the whole case.
+- `journal`, when a case has it, is the validator's journal (`lineage.jsonl`)
+  before the first step, as a file store finds it at start. Read it the way
+  `heartbeat-files` says, then play the steps.
 - `now` is the validator's clock for that step.
 - An `event` is one of: `heartbeat` (the request text as it arrives),
   `authorityState` (a pushed state), or `reset` with `sessionId`, `newKey` or
@@ -68,12 +71,6 @@ Everything, with two exceptions.
   with its first `:`. The text after it is Python's own message. All other
   reasons are compared whole, including the numbers in `missed_heartbeats:`
   and `stale_interval_index:`. The order of the reasons counts.
-
-## Waiting cases
-
-`waiting` lists cases that will be added after the change on branch
-`fix/heartbeat-recovery` lands, by name, with what each one will show. Until
-then a language does not need to give those answers.
 
 ## Not in these files
 

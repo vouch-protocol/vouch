@@ -7,8 +7,7 @@
 
 Every key, clock, session id and canary secret is fixed, so a run changes
 nothing unless the Python code changed. `--digests` prints one line for each
-case, waiting ones included, so two versions of the code can be compared
-case by case.
+case, so two versions of the code can be compared case by case.
 
 The files and what they hold are described in test-vectors/heartbeat-*/README.md
 and test-vectors/conformance-receipt/README.md.
@@ -38,7 +37,6 @@ VECTORS = ROOT / "test-vectors"
 
 T0 = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
 FIXED_URN = "urn:uuid:00000000-0000-4000-8000-000000000001"
-WAITING_FOR = "fix/heartbeat-recovery"
 SECRET_RULE = (
     "Canary secrets are fixed: the nth secret made in one script (counted from 0) is "
     "the single byte (n + 1) % 256, 32 times."
@@ -163,8 +161,10 @@ def sign_as(
     method: Optional[str] = None,
     purpose: str = "assertionMethod",
     created: Optional[datetime] = None,
+    in_proof: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """`body` (sidecars kept beside it) signed again by `signer`."""
+    """`body` (sidecars kept beside it) signed again by `signer`. Members in
+    `in_proof` are added to the proof and signed with it."""
     from vouch.crypto import data_integrity
     from vouch.heartbeat.lineage import SIDECAR_FIELDS
 
@@ -180,9 +180,31 @@ def sign_as(
         proof_purpose=purpose,
         created=created,
     )
+    if in_proof:
+        import base58
+
+        proof = dict({k: v for k, v in proof.items() if k != "proofValue"}, **in_proof)
+        signature = signer._raw_priv.sign(data_integrity.hash_data(unsigned, proof))
+        proof["proofValue"] = "z" + base58.b58encode(signature).decode("ascii")
     out = dict(body)
     out["proof"] = proof
     return out
+
+
+def nested(depth: int) -> Any:
+    """The number 1 inside `depth` lists."""
+    value: Any = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def signed_size(body: Dict[str, Any]) -> int:
+    """How long a heartbeat is as a validator keeps it: its signed body as
+    JCS text, sidecars left out."""
+    from vouch.heartbeat.lineage import SIDECAR_FIELDS
+
+    return len(jcs_text({k: v for k, v in body.items() if k not in SIDECAR_FIELDS}).encode())
 
 
 def edited(body: Dict[str, Any], signer: Any = None, **changes: Any) -> Dict[str, Any]:
@@ -394,6 +416,7 @@ class Script:
         agent_keys: Optional[Dict[str, Optional[str]]] = None,
         revoked: Optional[List[str]] = None,
         beats: Optional[List[str]] = None,
+        journal: Optional[str] = None,
     ) -> None:
         self.name = name
         self.what = what
@@ -401,6 +424,7 @@ class Script:
         self.agent_keys = dict(agent_keys or {})
         self.revoked = list(revoked or [])
         self.beats = beats
+        self.journal = journal
         self.steps: List[Tuple[datetime, Dict[str, Any]]] = []
 
     def heartbeat(self, when: datetime, request: Any) -> "Script":
@@ -413,13 +437,16 @@ class Script:
         return self
 
     def run(self) -> Dict[str, Any]:
-        validator = make_validator(self.settings, self.agent_keys, self.revoked)
         steps = []
-        for when, event in self.steps:
-            CLOCK.now = when
-            step: Dict[str, Any] = {"now": iso(when), "event": event}
-            step.update(_run_event(validator, event))
-            steps.append(step)
+        with validator_of(
+            {"settings": self.settings, "agentKeys": self.agent_keys, "revoked": self.revoked,
+             "journal": self.journal}
+        ) as (validator, _):  # fmt: skip
+            for when, event in self.steps:
+                CLOCK.now = when
+                step: Dict[str, Any] = {"now": iso(when), "event": event}
+                step.update(_run_event(validator, event))
+                steps.append(step)
         what = self.what or (
             "This heartbeat fails two checks. The answer is the earlier check's, never "
             + " or ".join(self.beats or [])
@@ -431,8 +458,30 @@ class Script:
         case["settings"] = dict(VALIDATOR_DEFAULTS, **self.settings)
         case["agentKeys"] = self.agent_keys
         case["revoked"] = self.revoked
+        if self.journal is not None:
+            case["journal"] = self.journal
         case["steps"] = steps
         return case
+
+
+@contextlib.contextmanager
+def validator_of(case: Dict[str, Any]) -> Iterator[Tuple[Any, str]]:
+    """The validator of a case and the path of its journal. A case with a
+    `journal` starts from that text, the way a file store starts from its
+    lineage.jsonl."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "lineage.jsonl")
+        given = case.get("journal")
+        if given is not None:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(given)
+        validator = make_validator(
+            case["settings"],
+            case["agentKeys"],
+            case["revoked"],
+            lineage_path=path if given is not None else None,
+        )
+        yield validator, path
 
 
 def _run_event(validator: Any, event: Dict[str, Any]) -> Dict[str, Any]:
@@ -690,6 +739,17 @@ def validator_scripts() -> List[Script]:
         .heartbeat(at(250), n0)
         .event(at(251), {"type": "reset", "did": a.did, "sessionId": sid(1)})
         .heartbeat(at(252), edited(n0, a.signer, issued_at=iso(at(252))))
+    )
+    out.append(
+        Script(
+            "lapse_requires_reset_report_mode",
+            "lapseRequiresReset works in enforce mode only. In report mode a session "
+            "that follows a lapsed one is taken with no reset.",
+            {"did": val.did, "sessionLineage": "report", "lapseRequiresReset": True},
+        )
+        .heartbeat(at(0), h0)
+        .heartbeat(at(240), h4)
+        .heartbeat(at(250), n0)
     )
     g = agent()
     h0, h1 = g.beat(at(0)), g.beat(at(60))
@@ -1039,6 +1099,7 @@ def validator_scripts() -> List[Script]:
 
     # -- session lineage -------------------------------------------------------------
     out.extend(_lineage_scripts(val, a, b, base, enforce))
+    out.extend(_opening_scripts(val, a, base, enforce))
     # -- authority state by reference -------------------------------------------------
     out.extend(_authority_scripts(val, a, b, auth, auth2, authority_state_digest))
     # -- limits ------------------------------------------------------------------------
@@ -1228,6 +1289,124 @@ def _lineage_scripts(
         .heartbeat(at(60), n0)
         .heartbeat(at(70), c0)
     )
+    return out
+
+
+def _opening_scripts(
+    val: Key, a: Key, base: Dict[str, Any], enforce: Dict[str, Any]
+) -> List[Script]:
+    """What a validator that keeps a lineage takes as a session's first
+    heartbeat: one a proof can hold, and in enforce mode one short enough to
+    keep as text."""
+    out: List[Script] = []
+
+    def opening(n: int, when: datetime, predecessor: Any = "genesis") -> Dict[str, Any]:
+        return Agent(a, sid(n), audience=val.did, predecessor=predecessor).beat(when)
+
+    follow = {"session": sid(1)}
+    h0 = opening(1, at(0))
+    odd_ones: List[Tuple[str, str, Dict[str, Any], bool]] = [
+        ("top_123_levels", "a member 123 lists deep", {"x": nested(123)}, False),
+        ("top_124_levels", "a member 124 lists deep", {"x": nested(124)}, False),
+        ("top_125_levels", "a member 125 lists deep", {"x": nested(125)}, False),
+        ("number_2_64", "the whole number 2^64", {"x": 2**64}, False),
+        ("number_below_64_bits", "the whole number -2^63 - 1", {"x": -(2**63) - 1}, False),
+        ("number_2_64_minus_1", "the whole number 2^64 - 1", {"x": 2**64 - 1}, False),
+        ("number_minus_2_63", "the whole number -2^63", {"x": -(2**63)}, False),
+        ("proof_2_64", "the whole number 2^64 in its proof", {"x": 2**64}, True),
+        ("proof_124_levels", "a proof member 124 lists deep", {"x": nested(124)}, True),
+        ("proof_125_levels", "a proof member 125 lists deep", {"x": nested(125)}, True),
+    ]
+    for depth in (122, 123):
+        odd_ones.append(
+            (
+                f"digest_{depth}_levels",
+                f"a member of behavioralDigest {depth} lists deep",
+                {"behavioralDigest": dict(h0["behavioralDigest"], x=nested(depth))},
+                False,
+            )
+        )
+    for name, what, change, proof in odd_ones:
+        made = opening(2, at(10), follow)
+        if proof:
+            odd = sign_as(made, a.signer, in_proof=change)
+        else:
+            odd = edited(made, a.signer, **change)
+        for mode, settings in (("report", base), ("enforce", enforce)):
+            script = Script(
+                f"opening_{name}_{mode}",
+                f"A session's first heartbeat with {what}. A validator that keeps a lineage "
+                "takes it only when a proof made of it twice would hold, so a second opening "
+                "after the same session always gives a proof.",
+                settings,
+            )
+            script.heartbeat(at(0), h0).heartbeat(at(10), odd)
+            script.heartbeat(at(20), opening(3, at(20), follow))
+            if mode == "enforce":
+                script.heartbeat(at(30), opening(4, at(30), follow))
+            out.append(script)
+
+    # The longest first heartbeat enforce mode keeps, and one byte more.
+    def sized(n: int, size: int, when: datetime) -> Dict[str, Any]:
+        """An opening padded to `size` bytes. The signature's text is 86 to 88
+        letters long, so a few letters are tried until one fits."""
+        made = opening(n, when)
+        pad = size - signed_size(made) - len(',"x":""')
+        for letter in "abcdefgh":
+            for each in (pad - 2, pad - 1, pad, pad + 1, pad + 2):
+                body = edited(made, a.signer, x=letter * each)
+                if signed_size(body) == size:
+                    return body
+        raise AssertionError(f"no opening of {size} bytes")
+
+    for size in (4096, 4097):
+        long = sized(1, size, at(0))
+        for mode, settings in (("report", base), ("enforce", enforce)):
+            out.append(
+                Script(
+                    f"opening_{size}_bytes_{mode}",
+                    f"A session's first heartbeat {size} bytes long as signed JCS text. "
+                    "Enforce mode takes one of at most 4096 bytes, so it can keep its text. "
+                    "Report mode takes it either way.",
+                    settings,
+                ).heartbeat(at(0), long)
+            )
+
+    # A journal that holds a successor of session 1 no proof can use: the
+    # opening's text was not kept, or it names the key in a way the DID does
+    # not publish. A second opening after session 1 still freezes the key.
+    successor = opening(2, at(10), follow)
+    for name, text in (
+        ("no_text", None),
+        ("unpublished_key_name", jcs_text(sign_as(successor, a.signer, method=a.did + "#x"))),
+    ):
+        lines = [
+            {"op": "succ", "did": a.did, "pred": "genesis",
+             "entry": {"session": sid(1), "key": a.multikey, "opening": jcs_text(h0)}},
+            {"op": "head", "did": a.did,
+             "entry": {"session": sid(1), "key": a.multikey, "opening": jcs_text(h0)}},
+            {"op": "succ", "did": a.did, "pred": "session:" + sid(1),
+             "entry": {"session": sid(2), "key": a.multikey, "opening": text}},
+            {"op": "head", "did": a.did,
+             "entry": {"session": sid(2), "key": a.multikey, "opening": text}},
+        ]  # fmt: skip
+        journal = "".join(
+            json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n" for line in lines
+        )
+        copy = Agent(a, sid(3), audience=val.did, predecessor=follow)
+        c0 = copy.beat(at(30))
+        out.append(
+            Script(
+                f"journal_successor_{name}",
+                "The journal already holds a successor of session 1 that no proof can use. "
+                "A second opening after session 1 still freezes the key, with no proof to "
+                "show, and both sessions are refused from then on.",
+                enforce,
+                journal=journal,
+            )
+            .heartbeat(at(30), c0)
+            .heartbeat(at(90), copy.beat(at(90)))
+        )
     return out
 
 
@@ -2028,14 +2207,11 @@ def write_revocations(records: List[Any]) -> str:
 
 
 def journal_of(case: Dict[str, Any]) -> str:
-    """The journal a validator writes while it runs a validator case."""
+    """The journal a validator holds once it has run a validator case, with
+    its file store. A case with a `journal` starts from that text."""
     from vouch.timefmt import parse_protocol_time
 
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "lineage.jsonl")
-        validator = make_validator(
-            case["settings"], case["agentKeys"], case["revoked"], lineage_path=path
-        )
+    with validator_of(dict(case, journal=case.get("journal", ""))) as (validator, path):
         for step in case["steps"]:
             CLOCK.now = parse_protocol_time(step["now"])
             _run_event(validator, step["event"])
@@ -2144,12 +2320,12 @@ def build_files_vector() -> Tuple[str, List[Dict[str, Any]]]:
 
 
 # ---------------------------------------------------------------------------
-# heartbeat-store: the two methods every validator store has (design 2.4)
+# heartbeat-store: the two methods every validator store has
 # ---------------------------------------------------------------------------
 
 
 class StoreModel:
-    """The store as the design gives it: read(keys) and commit(seen, writes).
+    """The store every validator writes through: read(keys) and commit(seen, writes).
 
     A record is (value, version, keepUntil, dropAfter). At or past keepUntil it
     counts as absent. A record with no dropAfter (a listed agent's) never
@@ -2392,6 +2568,34 @@ def store_cases() -> List[Dict[str, Any]]:
             ],
         ),
         (
+            "old_version_after_delete",
+            "A version read before a record was removed stays stale once the record is "
+            "written again: a store never gives one version twice for one key.",
+            5,
+            [
+                C(1000, {"a": None}, W("a", "one")),
+                R(1001, "a"),
+                C(1002, {"a": 1}, W("a", None)),
+                R(1003, "a"),
+                C(1004, {"a": 3}, W("a", "new")),
+                C(1005, {"a": 1}, W("a", "stale")),
+                R(1006, "a"),
+            ],
+        ),
+        (
+            "old_version_after_keep_until",
+            "A version read before a record ran out stays stale once the record is written again.",
+            5,
+            [
+                C(1000, {"a": None}, W("a", "one", keep=1010)),
+                R(1001, "a"),
+                R(1011, "a"),
+                C(1012, {"a": 2}, W("a", "new")),
+                C(1013, {"a": 1}, W("a", "stale")),
+                R(1014, "a"),
+            ],
+        ),
+        (
             "journal_lines_ignored",
             "A memory store keeps no journal; the lines change nothing.",
             5,
@@ -2417,9 +2621,9 @@ def store_cases() -> List[Dict[str, Any]]:
 
 def build_store_cases() -> Tuple[str, List[Dict[str, Any]]]:
     return (
-        "The store every validator writes through, as design section 2.4 gives it: "
-        "read(keys) and commit(seen, writes). Written from the design: Python's own store "
-        "has other methods. In seen, a number is the version that the read step of that "
+        "The store every validator writes through: read(keys) and commit(seen, writes), "
+        "with the rules in this folder's README. Python's own store has other methods, so "
+        "these cases are written from those rules. In seen, a number is the version that the read step of that "
         "number (counted from 0 in the case) gave for the key, and null means the key was "
         "read as absent.",
         store_cases(),
@@ -3152,6 +3356,8 @@ def route_cases() -> List[Route]:
             headers={"authorization": f"Bearer {TOKEN}"},
         )
         .call(at(5), "POST", "/revoke", body="[]", headers={"authorization": f"Bearer {TOKEN}"})
+        .call(at(5), "POST", "/revoke", body={"did": a.did})
+        .call(at(5), "POST", "/revoke", body="x", headers={"content-type": "text/plain"})
         .call(
             at(6),
             "POST",
@@ -3159,6 +3365,31 @@ def route_cases() -> List[Route]:
             body={"did": a.did, "revoked_by": "did:web:ops.example"},
             headers={"authorization": f"Bearer {TOKEN}"},
         )
+    )
+    out.append(
+        Route(
+            "reset_checks",
+            "Reset asks for the operator before it looks at the body: a wrong token, "
+            "another scheme or no token at all is refused, whatever the body is.",
+            base,
+        )
+        .call(
+            at(0),
+            "POST",
+            "/reset",
+            body={"did": a.did, "session_id": sid(1)},
+            headers={"authorization": "Bearer wrong"},
+        )
+        .call(
+            at(1),
+            "POST",
+            "/reset",
+            body={"did": a.did, "session_id": sid(1)},
+            headers={"authorization": f"Basic {TOKEN}"},
+        )
+        .call(at(2), "POST", "/reset", body={"did": a.did, "session_id": sid(1)})
+        .call(at(3), "POST", "/reset", body="x", headers={"content-type": "text/plain"})
+        .call(at(4), "POST", "/reset", body={"did": a.did, "new_key": b.multikey})
     )
     g3 = Agent(a, sid(1), audience=val.did)
     j0 = g3.beat(at(0))
@@ -3647,8 +3878,8 @@ def agent_cases() -> List[Dict[str, Any]]:
     out.append(
         agent_case(
             "drop_audience",
-            "The audience is dropped, the waiting heartbeat "
-            "signed again without it, and adopted back later.",
+            "The audience is dropped and adopted back. Each resend names the "
+            "session's audience as it is when the resend is made.",
             [
                 ("build", at(0)),
                 ("dropAudience", val2.did, True),
@@ -3765,63 +3996,9 @@ def build_agent_vector() -> Tuple[str, List[Dict[str, Any]]]:
     )
 
 
-# Scheduler scripts: what the agent does with each answer. The Python fix
-# on fix/heartbeat-recovery changes these, so they are made after it lands.
-AGENT_WAITING: Dict[str, str] = {
-    "scheduler_accepted_voucher": "an answer with a voucher, then the next beat one interval later",
-    "scheduler_lost_answer_resend": "no answer: the same heartbeat at the next beat",
-    "scheduler_lapse_one_validator": "a lapse answered by one validator starts a new session",
-    "scheduler_refusals_in_a_row": "more refusals in a row than maxMissed start a new session",
-    "scheduler_clock_jump_ahead": "a clock that jumped ahead and back recovers",
-    "scheduler_date_refusal_waits": "a refusal of the date alone waits for the clock",
-    "scheduler_unconfirmed_openings": "after five sessions no validator took, the fifth is kept",
-    "scheduler_action_limit": "a heartbeat carries at most 10,000 actions, the rest wait",
-    "scheduler_audience_adopted": "an audience learned from an answer signs the waiting heartbeat again",
-    "scheduler_audience_from_healthz": "the validator's name is asked from GET /healthz",
-    "scheduler_lineage_required_follow": "a validator's head is followed when the history is not known",
-    "scheduler_superseded": "a newer session of the key is reported",
-    "scheduler_frozen_proven": "a freeze with a proof that holds is reported as a second key",
-    "scheduler_broken_chain_own": "a broken chain with only the agent's own heartbeats",
-    "scheduler_broken_chain_foreign": "a broken chain with a heartbeat the agent never signed",
-    "scheduler_quorum_rejections": "each quorum member's reasons are read",
-    "scheduler_restart_on_broken_chain": "restartOnBrokenChain with one validator",
-    "session_forked_process": "a session or lineage file used in a forked copy is refused",
-}
 # ---------------------------------------------------------------------------
 # Writing the files
 # ---------------------------------------------------------------------------
-
-# Cases whose answer the Python fix on branch fix/heartbeat-recovery changes.
-# They are made once that fix has landed.
-WAITING: Dict[str, str] = {
-    "lapse_requires_reset_quiet_session": "a session quiet for too long counts as lapsed",
-    "signature_unpublished_key_name": "the key is named the way the DID publishes it",
-    "first_heartbeat_with_reveal": "a session's first heartbeat carries no canary reveal",
-    "later_heartbeat_with_predecessor": "only a session's first heartbeat names a predecessor",
-    "equivocation_unpublished_key_name": "the key is named the way the DID publishes it",
-    "journal_written_equivocation_unpublished_key_name": "the second opening's key name is "
-    "checked first, so no freeze is written",
-    "journal_read_equivocation_unpublished_key_name": "the journal of the case above",
-    "healthz_in_process_quorum": "a quorum run in one process names its members",
-    "heartbeat_audience_missing": "the refusal says which name to put in the audience",
-}
-
-# Cases that can be made only once the fix has landed.
-FILES_WAITING: Dict[str, str] = {
-    "journal_older_opening_unpublished_name": "a journal written by an older version holds an "
-    "opening signed under a key name the DID does not publish; a second opening after the "
-    "same session is refused, and nothing is frozen without a proof that holds",
-}
-
-
-def _split(cases: List[Dict[str, Any]], waiting: Dict[str, str]) -> Tuple[List[Any], List[Any]]:
-    kept = [c for c in cases if c["name"] not in waiting]
-    held = [
-        {"name": c["name"], "for": WAITING_FOR, "what": waiting[c["name"]]}
-        for c in cases
-        if c["name"] in waiting
-    ]
-    return kept, held
 
 
 def _run_scripts(make: Callable[[], List[Script]]) -> List[Dict[str, Any]]:
@@ -3854,17 +4031,16 @@ def build_validator_random() -> Tuple[str, List[Dict[str, Any]]]:
 
 def serialize(vector: Dict[str, Any]) -> str:
     """The vector as text: one case on each line, so a change shows as one line."""
-    head = {k: v for k, v in vector.items() if k not in ("cases", "waiting")}
+    head = {k: v for k, v in vector.items() if k != "cases"}
     lines = ["{"]
     for name, value in head.items():
         lines.append(f" {json.dumps(name)}: {json.dumps(value, ensure_ascii=False)},")
-    for name in ("cases", "waiting"):
-        items = vector[name]
-        lines.append(f' "{name}": [')
-        for i, item in enumerate(items):
-            comma = "," if i + 1 < len(items) else ""
-            lines.append("  " + json.dumps(item, ensure_ascii=False, separators=(",", ":")) + comma)
-        lines.append(" ]" + ("," if name == "cases" else ""))
+    items = vector["cases"]
+    lines.append(' "cases": [')
+    for i, item in enumerate(items):
+        comma = "," if i + 1 < len(items) else ""
+        lines.append("  " + json.dumps(item, ensure_ascii=False, separators=(",", ":")) + comma)
+    lines.append(" ]")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -3881,27 +4057,19 @@ FILES: List[Tuple[str, Builder]] = [
 ]
 
 
-def build(path: str, builder: Builder) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+def build(path: str, builder: Builder) -> Dict[str, Any]:
     _KEYS.clear()
     CLOCK.now = T0
     description, cases = builder()
     names = [c["name"] for c in cases]
     assert len(names) == len(set(names)), f"{path}: case names repeat"
-    kept, held = _split(cases, {n: w for n, w in WAITING.items() if n in names})
-    extra = {
-        "heartbeat-agent/vector.json": AGENT_WAITING,
-        "heartbeat-files/vector.json": FILES_WAITING,
-    }.get(path, {})
-    held += [{"name": n, "for": WAITING_FOR, "what": w} for n, w in extra.items()]
-    vector = {
+    return {
         "description": description,
         "made": "scripts/gen_heartbeat_vectors.py, from the Python reference",
         "version": 1,
         "keys": {k.name: k.table() for k in sorted(_KEYS.values(), key=lambda k: k.name)},
-        "cases": kept,
-        "waiting": held,
+        "cases": cases,
     }
-    return vector, cases
 
 
 def _digest_line(path: str, case: Dict[str, Any]) -> str:
@@ -3916,14 +4084,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--only", help="make the files whose path starts with this only")
     args = parser.parse_args(argv)
     stale = []
-    seen = set()
     for path, builder in FILES:
         if args.only and not path.startswith(args.only):
             continue
-        vector, every = build(path, builder)
-        seen.update(c["name"] for c in every)
+        vector = build(path, builder)
         if args.digests:
-            for case in every:
+            for case in vector["cases"]:
                 print(_digest_line(path, case))
             continue
         target = VECTORS / path
@@ -3934,15 +4100,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
-        print(
-            f"wrote test-vectors/{path}: {len(vector['cases'])} cases, "
-            f"{len(vector['waiting'])} waiting, {len(text)} bytes"
-        )
-    if not args.only:
-        missing = sorted(set(WAITING) - seen)
-        if missing:
-            print("waiting cases that no file makes: " + ", ".join(missing))
-            return 1
+        print(f"wrote test-vectors/{path}: {len(vector['cases'])} cases, {len(text)} bytes")
     if stale:
         print("out of date: " + ", ".join(stale))
         return 1

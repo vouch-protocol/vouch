@@ -32,10 +32,3 @@ runs it with `pytest tests/test_heartbeat_vectors.py`.
 Everything. The signed heartbeat is compared as JSON, member by member,
 including the proof. No secret appears twice in a case: a secret is used for
 one heartbeat only, and a build that fails throws its secret away.
-
-## Waiting cases
-
-`waiting` lists the scheduler scripts and the copied-process case. They will
-be added after the change on branch `fix/heartbeat-recovery` lands, because
-that change decides when a scheduler opens a new session and how many actions
-one heartbeat carries.

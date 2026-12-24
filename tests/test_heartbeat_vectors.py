@@ -2,7 +2,11 @@
 
 Each test reads one file in test-vectors/ and plays its cases from what the
 file says, the way the other languages run them. The store cases are played
-on a second store, written here from the design apart from the generator's.
+on a second store, written here from the rules in
+test-vectors/heartbeat-store/README.md, apart from the generator's.
+
+The files follow the Python code they were made from. To check them against
+another checkout of that code, run this file with PYTHONPATH set to it.
 """
 
 from __future__ import annotations
@@ -19,7 +23,6 @@ from unittest import mock
 import pytest
 
 pytest.importorskip("fastapi")
-pytest.importorskip("httpx")
 
 from vouch.timefmt import parse_protocol_time  # noqa: E402
 
@@ -79,13 +82,24 @@ def no_network(monkeypatch: Any) -> None:
 @pytest.mark.parametrize("path,name", _each(*VALIDATOR_FILES))
 def test_the_validator_answers_as_the_vector_says(path: str, name: str) -> None:
     case = _cases(path)[name]
-    with gen.pinned():
-        validator = gen.make_validator(case["settings"], case["agentKeys"], case["revoked"])
+    with gen.pinned(), gen.validator_of(case) as (validator, _):
         for number, step in enumerate(case["steps"]):
             gen.CLOCK.now = parse_protocol_time(step["now"])
             got = _plain(gen._run_event(validator, step["event"]))
             want = {k: step[k] for k in ("expect", "session", "lineage") if k in step}
             assert got == want, f"{name}, step {number}"
+
+
+def test_a_first_heartbeat_no_proof_can_hold_has_cases() -> None:
+    """The refusals that keep a copied key from slipping past the freeze."""
+    reasons = set()
+    for case in DATA[VALIDATOR_FILES[0]]["cases"]:
+        if case["name"].startswith(("opening_", "journal_successor_")):
+            for step in case["steps"]:
+                reasons.update(step["expect"]["reasons"])
+    assert "schema_invalid:a session's first heartbeat must be one a proof can hold" in reasons
+    assert "schema_invalid:a session's first heartbeat is at most 4096 bytes long" in reasons
+    assert "agent_frozen" in reasons
 
 
 # Every reason the Python validator gives, by the part before its first ":".
@@ -177,8 +191,9 @@ def test_every_journal_a_script_writes_is_read_back() -> None:
 
 
 class _Store:
-    """The store of design section 2.4, written apart from the generator's
-    model. Versions are random tokens, so no case can rely on their form."""
+    """The store of heartbeat-store/README.md, written apart from the
+    generator's model. Versions are random tokens, so no case can rely on
+    their form."""
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
@@ -310,20 +325,18 @@ def test_the_receipts_are_as_the_vector_says(path: str, name: str) -> None:
         made_id = uuid.UUID(given["id"][9:]) if "id" in given else uuid.uuid4()
         observed = parse_protocol_time(given["observedAt"])
         try:
-            with (
-                gen.pinned(),
-                mock.patch("vouch.heartbeat.conformance.uuid.uuid4", return_value=made_id),
-            ):
-                gen.CLOCK.now = observed  # the proof is made at the observation
-                got: Any = cr.build_conformance_receipt(
-                    subject=given["subject"],
-                    surface=given["surface"],
-                    criteria=given["criteria"],
-                    result=given["result"],
-                    private_key=private.export_private(),
-                    did=prober.did,
-                    observed_at=observed,
-                )
+            with gen.pinned():
+                with mock.patch("vouch.heartbeat.conformance.uuid.uuid4", return_value=made_id):
+                    gen.CLOCK.now = observed  # the proof is made at the observation
+                    got: Any = cr.build_conformance_receipt(
+                        subject=given["subject"],
+                        surface=given["surface"],
+                        criteria=given["criteria"],
+                        result=given["result"],
+                        private_key=private.export_private(),
+                        did=prober.did,
+                        observed_at=observed,
+                    )
         except cr.LivenessError as e:
             got = {"error": str(e)}
         assert _plain(got) == case["expect"]
@@ -372,13 +385,11 @@ def test_the_receipts_are_as_the_vector_says(path: str, name: str) -> None:
 
 
 @pytest.mark.parametrize("path", FILES)
-def test_each_file_names_its_cases_once_and_says_what_waits(path: str) -> None:
+def test_each_file_names_its_cases_once(path: str) -> None:
     data = DATA[path]
-    names = [c["name"] for c in data["cases"]] + [w["name"] for w in data["waiting"]]
+    assert set(data) == {"description", "made", "version", "keys", "cases"}
+    names = [c["name"] for c in data["cases"]]
     assert len(names) == len(set(names))
-    for waiting in data["waiting"]:
-        assert set(waiting) == {"name", "for", "what"}
-        assert waiting["for"] == "fix/heartbeat-recovery"
     for case in data["cases"]:
         assert case["what"], case["name"]
 

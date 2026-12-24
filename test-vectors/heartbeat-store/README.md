@@ -7,8 +7,8 @@ read(keys)            -> {key: (text, version)} or absent
 commit(seen, writes)  -> ok | changed | full
 ```
 
-`cases.json` is written from the heartbeat design (section 2.4), because
-Python's own store has other methods. Every store a language ships, and every
+`cases.json` is written from the rules below, because Python's own store has
+other methods. Every store a language ships, and every
 store a developer writes (Redis, SQL), must give these answers. Python plays
 them on a second store written apart from the generator, with
 `pytest tests/test_heartbeat_vectors.py`.
@@ -16,7 +16,9 @@ them on a second store written apart from the generator, with
 ## The rules
 
 - A record is absent from its `keepUntil` on (`now >= keepUntil`).
-- A version is an opaque token. Only "the same" or "not the same" counts.
+- A version is an opaque token. Only "the same" or "not the same" counts. A
+  store never gives the same version twice for one key, also after the record
+  was removed or ran out and was written again.
 - A commit is all or nothing. If any key in `seen` no longer has the version
   that was read, the answer is `changed` and nothing is written.
 - A write with a `null` value removes the record.
