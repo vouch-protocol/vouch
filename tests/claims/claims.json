@@ -2,6 +2,72 @@
   "description": "Every security claim in CHANGELOG.md (Unreleased and every release from 4.0.0 on) and every normative refusal in the specification, with the tests that check it. tests/claims/check_claims.py keeps this list complete; languages names where the claim is checked; knownFailure names a recorded finding while a test is marked xfail.",
   "claims": [
     {
+      "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
+      "source": "CHANGELOG.md",
+      "line": 13,
+      "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
+      "tests": [
+        "sdks/cpp/test/test_agent.cpp::verify_with refuses a credential with a zero character",
+        "sdks/cpp/test/test_agent.cpp::verify_with refuses a key with a zero character",
+        "sdks/cpp/test/test_agent.cpp::canonicalize refuses a zero character",
+        "sdks/cpp/test/test_agent.cpp::a robotics call refuses a zero character",
+        "sdks/cpp/test/test_agent.cpp::a JSON request with a zero character is refused",
+        "sdks/cpp/test/test_agent.cpp::every text reaches the core through one check",
+        "sdks/dotnet/VouchCore.Tests/NativeTextTests.cs::VerifyWithRefusesAZeroCharacter",
+        "sdks/dotnet/VouchCore.Tests/NativeTextTests.cs::EveryCallRefusesAZeroCharacter",
+        "sdks/dotnet/VouchCore.Tests/NativeTextTests.cs::EveryTextGoesThroughOneCheck",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/NativeTextTest.java::verifyWithRefusesAZeroCharacter",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/NativeTextTest.java::everyCallRefusesAZeroCharacter",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/NativeTextTest.java::noNativeCallTakesTextAnyOtherWay"
+      ],
+      "languages": [
+        "cpp",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
+      "id": "cl-175-in-net-and-java-text-that-holds-half-of-a-chara",
+      "source": "CHANGELOG.md",
+      "line": 13,
+      "text": "In .NET and Java, text that holds half of a character pair is refused the same way.",
+      "tests": [
+        "sdks/dotnet/VouchCore.Tests/NativeTextTests.cs::HalfOfACharacterIsRefused",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/NativeTextTest.java::halfOfACharacterIsRefused"
+      ],
+      "languages": [
+        "dotnet",
+        "java"
+      ]
+    },
+    {
+      "id": "cl-176-java-credentials-and-answers-from-the-core-are-r",
+      "source": "CHANGELOG.md",
+      "line": 15,
+      "text": "**Java: credentials and answers from the core are read as JSON only.** When the SDK reads a credential or an answer from the core, it refuses a key named twice in one object, a number JSON does not have (such as `+1` or `01`) and nesting deeper than 1,024 levels.",
+      "tests": [
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JsonReaderTest.java::aKeyNamedTwiceIsRefused",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JsonReaderTest.java::numbersJsonDoesNotHaveAreRefused",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JsonReaderTest.java::veryDeepNestingIsRefusedNotACrash",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JsonReaderTest.java::nestingUpToTheLimitIsRead"
+      ],
+      "languages": [
+        "java"
+      ]
+    },
+    {
+      "id": "cl-177-very-deep-text-is-refused-the-same-way-on-a-thr",
+      "source": "CHANGELOG.md",
+      "line": 15,
+      "text": "Very deep text is refused the same way on a thread with a small stack.",
+      "tests": [
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JsonReaderTest.java::deepNestingIsReadOrRefusedOnASmallStack"
+      ],
+      "languages": [
+        "java"
+      ]
+    },
+    {
       "id": "cl-46-a-later-round-with-no-new-credential-says-each-r",
       "source": "CHANGELOG.md",
       "line": 23,
