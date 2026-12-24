@@ -217,7 +217,7 @@ fn now_millis(members: &Map<String, Value>) -> Result<u64> {
 
 /// The raw bytes as samples between -1 and 1.
 fn sound(data: &[u8]) -> Result<Vec<f32>> {
-    if data.len() % 2 != 0 {
+    if !data.len().is_multiple_of(2) {
         return Err(refusal(
             "the sound must be whole 16-bit samples, so an even number of bytes",
         ));
@@ -284,7 +284,7 @@ fn pcm_to_float(pcm: &[u8]) -> Vec<f32> {
 fn float_to_pcm(samples: &[f32]) -> Vec<u8> {
     let mut pcm = Vec::with_capacity(samples.len() * 2);
     for &s in samples {
-        let clamped = s.max(-1.0).min(1.0);
+        let clamped = s.clamp(-1.0, 1.0);
         let i16_val = (clamped * 32767.0) as i16;
         pcm.extend_from_slice(&i16_val.to_le_bytes());
     }
@@ -457,8 +457,8 @@ impl Masking {
         self.re.resize(fft_size, 0.0);
         self.im.clear();
         self.im.resize(fft_size, 0.0);
-        for i in 0..frame_size {
-            self.re[i] = (samples[i] * self.window[i]) as f64;
+        for ((to, &s), &w) in self.re.iter_mut().zip(samples).zip(&self.window) {
+            *to = (s * w) as f64;
         }
         let transformed = match self.plan.as_ref() {
             Some(plan) => plan.forward(&mut self.re, &mut self.im),
@@ -687,9 +687,9 @@ fn embed_v3(samples: &[f32], payload: &[u8], sample_rate: f32) -> Vec<f32> {
 /// the 0 tones are. The sign is the bit, the size how sure.
 fn layer_chip_soft(chip: &[f32], window: &[f32], high: &[f32], low: &[f32]) -> f32 {
     let (mut ch, mut cl) = (0.0f32, 0.0f32);
-    for s in 0..chip.len() {
+    for (s, &x) in chip.iter().enumerate() {
         let w = window.get(s).copied().unwrap_or(0.0);
-        let xw = chip[s] * w;
+        let xw = x * w;
         ch += xw * high.get(s).copied().unwrap_or(0.0);
         cl += xw * low.get(s).copied().unwrap_or(0.0);
     }
@@ -805,7 +805,7 @@ impl Decoder<'_> {
             let score = if mag > 1e-20 { dot / mag } else { 0.0 };
             let id = &frame[..self.payload_len];
             let crc_ok = crc16(id) == [frame[self.payload_len], frame[self.payload_len + 1]];
-            if crc_ok && best.as_ref().map_or(true, |(_, s)| score > *s) {
+            if crc_ok && best.as_ref().is_none_or(|(_, s)| score > *s) {
                 best = Some((id.to_vec(), score));
             }
         }
