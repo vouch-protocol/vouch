@@ -210,6 +210,8 @@ mod tests {
         assert!(COMPATIBLE.iter().all(|r| r.0 <= r.1));
         assert!(COMPATIBLE.windows(2).all(|w| w[0].1 < w[1].0));
         assert_eq!(crate::text_form_data::UNICODE_VERSION.split('.').count(), 3);
+        // One Unicode version for every table in the core.
+        assert_eq!(crate::text_form_data::UNICODE_VERSION, "15.0.0");
     }
 
     #[test]

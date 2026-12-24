@@ -1,5 +1,5 @@
 //! The tables of `text_form.rs`, made by `scripts/gen_text_form.py` from
-//! Python 3.13 (`unicodedata`, Unicode 15.1.0). Do not edit them by hand:
+//! Python's `unicodedata` (Unicode 15.0.0). Do not edit them by hand:
 //! run the script again.
 
 #[allow(unused_imports)]
@@ -7,7 +7,7 @@ use crate::prelude::*;
 
 /// The Unicode version these tables come from. The tests read it.
 #[cfg(test)]
-pub(crate) const UNICODE_VERSION: &str = "15.1.0";
+pub(crate) const UNICODE_VERSION: &str = "15.0.0";
 
 /// `(first, last, class)`: the combining class of every character that has
 /// one. Every other character has class 0.

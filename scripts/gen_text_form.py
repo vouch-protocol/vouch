@@ -17,10 +17,14 @@ these tables, all taken from Python's own ``unicodedata``:
 * ``COMPATIBLE``: the characters NFKC changes and NFC keeps, or whose parts
   NFKC changes, as ``(first, last)`` ranges.
 
-Run it with the Python whose answers the core must give, from the top of the
-repository::
+The tables use one Unicode version, ``UNICODE``: the same one as the core's
+printable table (``py_printable.rs``). Run it with a Python whose
+``unicodedata`` has that version (Python 3.12 has 15.0.0), from the top of
+the repository::
 
-    python scripts/gen_text_form.py
+    python3.12 scripts/gen_text_form.py
+
+Any other version is refused, so the tables never change by accident.
 
 It writes ``core/vouch-core/src/text_form_data.rs``. With ``--check`` it only
 says whether that file is up to date.
@@ -33,6 +37,9 @@ import sys
 import unicodedata
 from pathlib import Path
 from typing import Iterable, List, Tuple
+
+#: The Unicode version of every table in the core.
+UNICODE = "15.0.0"
 
 OUT = Path(__file__).resolve().parent.parent / "core" / "vouch-core" / "src" / "text_form_data.rs"
 
@@ -136,8 +143,7 @@ def render() -> str:
     hexed = lambda n: f"0x{n:04X}"  # noqa: E731
     lines = [
         "//! The tables of `text_form.rs`, made by `scripts/gen_text_form.py` from",
-        f"//! Python {sys.version_info.major}.{sys.version_info.minor} "
-        f"(`unicodedata`, Unicode {unicodedata.unidata_version}). Do not edit them by hand:",
+        f"//! Python's `unicodedata` (Unicode {UNICODE}). Do not edit them by hand:",
         "//! run the script again.",
         "",
         "#[allow(unused_imports)]",
@@ -145,7 +151,7 @@ def render() -> str:
         "",
         "/// The Unicode version these tables come from. The tests read it.",
         "#[cfg(test)]",
-        f'pub(crate) const UNICODE_VERSION: &str = "{unicodedata.unidata_version}";',
+        f'pub(crate) const UNICODE_VERSION: &str = "{UNICODE}";',
         "",
     ]
     lines += table(
@@ -181,6 +187,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="only say whether the file is current")
     args = parser.parse_args()
+    if unicodedata.unidata_version != UNICODE:
+        print(
+            f"this Python has Unicode {unicodedata.unidata_version}; the tables use "
+            f"Unicode {UNICODE}: run it with python3.12",
+            file=sys.stderr,
+        )
+        return 2
     text = render()
     if args.check:
         same = OUT.exists() and OUT.read_text(encoding="utf-8") == text

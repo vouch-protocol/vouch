@@ -38,11 +38,12 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::call_text::{fill_template, template_problem};
+use crate::call_text::{field_names, fill_template, template_problem};
 use crate::error::{CoreError, Result};
-use crate::grant_chain::{py_repr, py_repr_float, py_repr_str, truthy};
+use crate::grant_chain::{py_repr, py_repr_str, truthy};
 use crate::jcs;
 use crate::nesting::Nested;
+use crate::py_json_line::{self, Style};
 use crate::py_printable::is_printable;
 use crate::rule_request::object;
 use crate::text_form::{text_problem, TextProblem};
@@ -63,16 +64,15 @@ const MAX_STATE_ONLY_ROUNDS: u64 = 1;
 /// How long each credential for one MCP call stays valid.
 const VALID_SECONDS: u64 = 60;
 /// The largest amount: the largest whole number every language reads exactly.
-const MAX_AMOUNT: u64 = (1 << 53) - 1;
+const MAX_AMOUNT: u64 = crate::attenuation::MAX_SAFE_INTEGER as u64;
 /// The target of a function call when nothing else names one.
 const DEFAULT_TARGET: &str = "agent:tool-call";
 /// The keys a published intent may hold. `target` is compared, never used.
 const KNOWN_KEYS: [&str; 5] = ["version", "resource", "arguments", "amount", "target"];
-/// How deep a value may nest for this file to write it out.
-const MAX_WRITE_DEPTH: usize = 512;
-/// How deep the arguments of one call, and a function's own defaults, may
-/// nest. Python cannot write a value much deeper than this as JSON.
-const MAX_ARGUMENT_NESTING: usize = 512;
+/// How deep a value may nest: what a server lists, the arguments of one
+/// call, and a function's own defaults. Python cannot write a value much
+/// deeper than this as JSON.
+const MAX_NESTING: usize = 512;
 /// How many levels of a value a message shows. A message shows at most 60
 /// characters, and each level takes at least one.
 const SHOWN_LEVELS: usize = 64;
@@ -420,7 +420,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if given.contains_key(CREDENTIAL_ARG) {
         return Ok(refusal(&not_sent, CREDENTIAL_GIVEN));
     }
-    if given.nests_past(MAX_ARGUMENT_NESTING) {
+    if given.nests_past(MAX_NESTING) {
         return Ok(refusal(&not_sent, TOO_DEEP));
     }
     let Some(entry) = seen.tools.get(tool) else {
@@ -685,14 +685,13 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             filled.insert(key.clone(), value.clone());
         }
     }
-    let worked_out =
-        if given.nests_past(MAX_ARGUMENT_NESTING) || defaults.nests_past(MAX_ARGUMENT_NESTING) {
-            Err(format!(
-                "its arguments nest more than {MAX_ARGUMENT_NESTING} levels deep"
-            ))
-        } else {
-            function_intent(&filled, &given, target, resource, amount, parent)
-        };
+    let worked_out = if given.nests_past(MAX_NESTING) || defaults.nests_past(MAX_NESTING) {
+        Err(format!(
+            "its arguments nest more than {MAX_NESTING} levels deep"
+        ))
+    } else {
+        function_intent(&filled, &given, target, resource, amount, parent)
+    };
     match worked_out {
         Err(why) => {
             let hint = if resource.is_some() {
@@ -877,26 +876,6 @@ fn granted_max_spend(parent: Option<&Value>) -> bool {
         .is_some_and(|cap| !cap.is_null())
 }
 
-/// The names `template` fills, in order: each `{name}` whose name is ASCII
-/// letters, digits and `_`, not starting with a digit.
-fn field_names(template: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while let Some(open) = template[at..].find('{').map(|i| at + i) {
-        at = open + 1;
-        let rest = &template[at..];
-        let long = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count();
-        if long > 0 && !rest.as_bytes()[0].is_ascii_digit() && rest[long..].starts_with('}') {
-            out.push(&rest[..long]);
-            at += long + 1;
-        }
-    }
-    out
-}
-
 /// The name of the tool a request is about.
 fn tool_name(members: &Map<String, Value>) -> Result<&str> {
     match members.get("tool") {
@@ -984,92 +963,34 @@ fn shallow(value: &Value, levels: usize) -> Value {
 /// `json.dumps(value)` in Python: `ensure_ascii` as given, keys in the order
 /// they came.
 fn dumps(value: &Value, ascii: bool) -> Result<String> {
-    let mut out = String::new();
-    write_json(value, ascii, false, 0, &mut out)?;
-    Ok(out)
+    let style = Style {
+        ascii,
+        sort: false,
+        compact: false,
+    };
+    py_json_line::dumps(value, style, MAX_NESTING).map_err(|_| too_deep())
 }
 
 /// `json.dumps(value, sort_keys=True, ensure_ascii=False)`: one text for one
 /// value, to see whether a server changed what it says.
 fn canonical(value: &Value) -> Result<String> {
-    let mut out = String::new();
-    write_json(value, false, true, 0, &mut out)?;
-    Ok(out)
+    let style = Style {
+        ascii: false,
+        sort: true,
+        compact: false,
+    };
+    py_json_line::dumps(value, style, MAX_NESTING).map_err(|_| too_deep())
 }
 
-fn write_json(
-    value: &Value,
-    ascii: bool,
-    sort: bool,
-    depth: usize,
-    out: &mut String,
-) -> Result<()> {
-    if depth > MAX_WRITE_DEPTH {
-        return Err(bad("what the server lists nests too deeply"));
-    }
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(yes) => out.push_str(if *yes { "true" } else { "false" }),
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() => out.push_str(&py_repr_float(f)),
-            _ => out.push_str(&n.to_string()),
-        },
-        Value::String(text) => out.push_str(&quote(text, ascii)),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_json(item, ascii, sort, depth + 1, out)?;
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            let mut keys: Vec<&String> = members.keys().collect();
-            if sort {
-                keys.sort();
-            }
-            out.push('{');
-            for (i, key) in keys.into_iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&quote(key, ascii));
-                out.push_str(": ");
-                write_json(&members[key], ascii, sort, depth + 1, out)?;
-            }
-            out.push('}');
-        }
-    }
-    Ok(())
+/// What a server lists, or a call's arguments, nest too deeply.
+fn too_deep() -> CoreError {
+    bad(&format!("it nests more than {MAX_NESTING} levels deep"))
 }
 
-/// A JSON string as Python's `json.dumps` writes it. With `ascii`, every
-/// character outside the printable ASCII range is written as `\uXXXX`.
+/// A JSON string as Python's `json.dumps` writes it.
 fn quote(text: &str, ascii: bool) -> String {
     let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c if ascii && !(' '..='~').contains(&c) => {
-                let mut units = [0u16; 2];
-                for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("\\u{unit:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
+    py_json_line::quote(text, ascii, &mut out);
     out
 }
 
