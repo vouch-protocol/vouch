@@ -11,18 +11,35 @@ The card's ``vouchCredential`` must name the action ``operate``, the card's
 url of its first ``supportedInterfaces`` entry) and ``a2a:agent-card`` as its
 resource, and carry the
 digest of the whole card (``intent.cardDigest``), so a credential lifted onto
-another card, or a card edited after signing, is refused. The issuer must be
+another card, or a card edited after signing, is refused.
+
+Every address in the card must belong to the agent that signed it: its
+``url``, the url of each entry of ``supportedInterfaces`` and
+``additionalInterfaces``, and the addresses in members A2A does not define.
+There, an address is text that starts as one does (a scheme such as
+``https://`` or ``wss://``, or ``//``), a host and a port such as
+``agents.acme.com:443``, and any text in a member whose name ends in url, uri
+or endpoint. An issuer listed in ``trust.issuers``, ``trust.keys`` or
+``trust.roots`` speaks for all of them. For any other issuer, each address is
 one of these:
 
-- listed in ``trust.issuers``, ``trust.keys`` or ``trust.roots``;
-- an agent whose credential carries a valid delegation chain from one of
-  ``trust.roots``, when the policy accepts delegates (``trust.acceptDelegates``,
-  on by default whenever roots are set), the same rule the guard applies to a
-  call;
-- the ``did:web`` of the card url's host (or a did:web path on that host the
-  url sits under).
+- an address on the host the issuer's ``did:web`` names (or under its path on
+  that host);
+- an address in the ``target`` of every grant the credential is signed under,
+  when it carries a valid delegation chain from one of ``trust.roots`` and the
+  policy accepts delegates (``trust.acceptDelegates``, on by default whenever
+  roots are set), the same rule the guard applies to a call. A grant's
+  ``target`` may list several addresses.
 
-So a self-made did:key card for someone else's url is refused.
+So a self-made did:key card for someone else's url is refused. The addresses of
+others may stand in a card as they are: the provider's website, the documents,
+the icon, the login service and the extensions.
+
+The ``url`` and the interfaces must also be plain https addresses, whoever
+signed the card: no user name, space or backslash, and a host written in ASCII.
+A card for this computer may use ``http://localhost:4000`` (or ``127.0.0.1`` or
+``[::1]``), and ``localhost:4001`` for gRPC. An interface's ``tenant`` is one
+plain name, because a client writes it into the path it calls.
 
 A card is a published document many peers check, so it is not marked used
 and its lifetime cap is ``credential.maxPresentationLifetime``.
@@ -36,14 +53,18 @@ Signing stays on the sending side: ``vouch.integrations.a2a.sign_agent_card``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from vouch.guard._cards import (
     VOUCH_CARD_FIELD,
     _issuer_owns_url,
+    card_addresses,
     card_digest,
     card_identity,
     card_url,
+    foreign_address,
+    is_https_address,
+    unreadable_address,
 )
 
 from vouch.guard._engine import (
@@ -56,7 +77,14 @@ from vouch.guard._engine import (
     Guard,
 )
 
-__all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE", "DETAIL_CARD_CHANGED"]
+__all__ = [
+    "check_agent_card",
+    "CARD_ACTION",
+    "CARD_RESOURCE",
+    "DETAIL_CARD_ADDRESS",
+    "DETAIL_CARD_CHANGED",
+    "DETAIL_CARD_FOREIGN",
+]
 
 CARD_ACTION = "operate"
 CARD_RESOURCE = "a2a:agent-card"
@@ -66,6 +94,12 @@ DETAIL_CARD_CHANGED = (
     "the card does not match its credential: it was changed after signing, or the "
     "credential was signed for another card"
 )
+#: The refusal details for the addresses in a card. The log says which one.
+#: The first is for an address callers read (whoever signed the card), and for
+#: any other address that is not https when the policy does not list the signer
+#: and no grant covers the card.
+DETAIL_CARD_ADDRESS = "an address in the card is not a plain https address"
+DETAIL_CARD_FOREIGN = "an address in the card does not belong to the agent that signed it"
 
 
 def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = False) -> Decision:
@@ -106,27 +140,55 @@ def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Opt
         return Decision(
             False, REASON_MISMATCH, DETAIL_CARD_CHANGED, passport=passport, issuer=decision.issuer
         )
+    addresses = card_addresses(card)
+    unreadable = unreadable_address(addresses)
+    if unreadable is not None:
+        return Decision(
+            False,
+            REASON_NOT_READABLE,
+            DETAIL_CARD_ADDRESS,
+            passport=passport,
+            issuer=decision.issuer,
+            note=unreadable.place,
+        )
     trust = guard.policy.trust
-    if (
-        passport.iss in trust.issuers
-        or passport.iss in trust.keys
-        or passport.iss in trust.roots
-        or _delegate_of_a_root(passport, trust)
-        or _issuer_owns_url(passport.iss, card_url(card))
-    ):
+    if passport.iss in trust.issuers or passport.iss in trust.keys or passport.iss in trust.roots:
         return None
-    return Decision(False, REASON_UNTRUSTED_ISSUER, decision.issuer, issuer=decision.issuer)
+    grants = _grants_of_a_root(passport, trust)
+    foreign = foreign_address(addresses, passport.iss, grants)
+    if foreign is None and (grants or card_url(card) is not None):
+        return None
+    detail = decision.issuer
+    if foreign is not None and (grants or _issuer_owns_url(passport.iss, card_url(card))):
+        # The issuer is fine, one more address is not: it is somebody else's or
+        # outside the grant. Or, with no grant, it is not https, so nothing
+        # shows whose it is.
+        plain = bool(grants) or is_https_address(foreign.value)
+        detail = DETAIL_CARD_FOREIGN if plain else DETAIL_CARD_ADDRESS
+    return Decision(
+        False,
+        REASON_UNTRUSTED_ISSUER,
+        detail,
+        issuer=decision.issuer,
+        note=foreign.place if foreign is not None else None,
+    )
 
 
-def _delegate_of_a_root(passport: Any, trust: Any) -> bool:
-    """True when the policy accepts delegates and the credential, which the
-    guard has verified, reached its issuer through a delegation chain whose
-    first grant was issued by one of ``trust.roots``."""
+def _grants_of_a_root(passport: Any, trust: Any) -> List[Any]:
+    """The intent of every grant the credential is signed under, when the
+    policy accepts delegates and the credential, which the guard has verified,
+    reached its issuer through a delegation chain whose first grant was issued
+    by one of ``trust.roots``. Else none."""
     if not trust.delegates_accepted:
-        return False
+        return []
     chain = getattr(passport, "delegation_chain", None) or []
     if not chain:
-        return False
-    first = chain[0]
-    root = first.get("issuer") if isinstance(first, dict) else getattr(first, "issuer", None)
-    return isinstance(root, str) and root in trust.roots
+        return []
+    root = _link_member(chain[0], "issuer")
+    if not (isinstance(root, str) and root in trust.roots):
+        return []
+    return [_link_member(link, "intent") for link in chain]
+
+
+def _link_member(link: Any, name: str) -> Any:
+    return link.get(name) if isinstance(link, dict) else getattr(link, name, None)
