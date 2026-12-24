@@ -1378,7 +1378,8 @@ impl<'a> Check<'a> {
         let settings = p.freshness.tier(tier);
         self.session(settings, issuer, verified)?;
 
-        // Everything else that has to be asked for, in one round.
+        // Everything else a host may be asked for goes into one round, as soon
+        // as one of the checks below needs an answer.
         let authority = self.host.can.contains(&"authority");
         let checks_epochs = |t: &TierPolicy| t.authority.is_some_and(|a| a.enforce_epoch);
         // A source of authority facts knows the epochs too.
@@ -1397,18 +1398,19 @@ impl<'a> Check<'a> {
             wanted.push(("lastPulse", issuer.into()));
         }
         if let Some(kind) = epochs {
-            let recorded = links
-                .iter()
-                .filter(|l| recorded_epoch(l).flatten().is_some());
+            let recorded = links.iter().rev();
+            let recorded = recorded.filter(|l| recorded_epoch(l).flatten().is_some());
             let dids = recorded.filter_map(|l| l["subject"].as_str().filter(|d| !d.is_empty()));
             wanted.extend(dids.map(|did| (kind, did.to_string())));
         }
-        self.host.answers.ask(wanted)?;
-
         if authority {
+            self.host.answers.ask(wanted.clone())?;
             self.authority(tier, settings, issuer, links, verified)?;
         }
         if let Some(max_age) = settings.intent_seal_max_age {
+            if self.host.can.contains(&"lastPulse") {
+                self.host.answers.ask(wanted.clone())?;
+            }
             let Some(last_pulse) = self.last_pulse(issuer) else {
                 // As in the reference, nothing more is said then.
                 self.known.issuer = None;
@@ -1418,6 +1420,7 @@ impl<'a> Check<'a> {
             self.seal(tier, max_age, last_pulse, &verified.credential)?;
         }
         if let Some(kind) = epochs {
+            self.host.answers.ask(wanted)?;
             let epoch_of = |did: &str| {
                 let answer = self.host.answers.get(kind, did)?.as_object()?;
                 match (kind, answer.len(), answer.get("epoch")) {
