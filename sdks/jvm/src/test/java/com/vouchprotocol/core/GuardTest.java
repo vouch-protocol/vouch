@@ -277,23 +277,45 @@ class GuardTest {
     }
 
     @Test
-    void theClockIsReadOnceMoreJustBeforeTheMark() {
+    void theClockIsReadJustBeforeTheMarkAndJustAfterIt() {
         Instant ends = Instant.ofEpochSecond(LATER);
-        for (long past : new long[] {0, 1}) {
+        for (long[] past : new long[][] {{0, 0}, {1, 1}, {0, 1}}) {
             FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
-            // The core still sees the credential's last moment. The mark comes at that moment, or just after it.
-            List<Instant> times = new ArrayList<>(Arrays.asList(ends, ends.plus(past, ChronoUnit.MICROS)));
+            // The core still sees the credential's last moment. The mark, or its answer, comes then or just after.
+            List<Instant> times = new ArrayList<>(Arrays.asList(ends, ends.plus(past[0], ChronoUnit.MICROS),
+                    ends.plus(past[1], ChronoUnit.MICROS)));
             List<Instant> marked = new ArrayList<>();
             Decision d = guard(core, quiet().clock(new Clock() {
                 @Override public ZoneId getZone() { return ZoneOffset.UTC; }
                 @Override public Clock withZone(ZoneId zone) { return this; }
                 @Override public Instant instant() { return times.remove(0); }
             }).replayStore((key, until, now) -> marked.add(now))).check("{}", READ);
-            assertTrue(times.isEmpty(), "the clock was read twice");
+            assertEquals(past[0] == 0 ? 0 : 1, times.size(), "how often the clock was not read");
             assertEquals(ends.toString(), core.asked("step").get(0).get("now"));
-            assertEquals(past == 0, d.allowed());
-            assertEquals(past == 0 ? 1 : 0, marked.size());
+            assertEquals(past[1] == 0, d.allowed());
+            assertEquals(past[0] == 0 ? 1 : 0, marked.size());
         }
+    }
+
+    @Test
+    void aSlowStorePastTheEndGivesAUsedCredentialNoSecondYes() {
+        Instant[] now = {NOW};
+        // It drops ended keys by its own clock, as a shared store does, and the second answer takes long.
+        MemoryReplayStore kept = new MemoryReplayStore();
+        int[] wait = {0};
+        Guard gate = guard(FakeCore.with(FakeCore.mark("k", LATER)), quiet().clock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return now[0]; }
+        }).replayStore((key, until, asked) -> {
+            now[0] = now[0].plusSeconds(wait[0]);
+            return kept.checkAndMark(key, until, now[0]);
+        }));
+        assertTrue(gate.check("{}", READ).allowed());
+        wait[0] = 301;
+        Decision d = gate.check("{}", READ);
+        refused(d, GuardReason.DID_NOT_VERIFY, FAILED);
+        assertEquals("the credential ended during the check", d.note());
     }
 
     @Test
@@ -418,7 +440,7 @@ class GuardTest {
     @Test
     void theTimeNeverGoesBackDuringACheck() {
         FakeCore core = FakeCore.with(askFor("documents", "did:web:a.example"), FakeCore.mark("k", LATER));
-        List<Instant> times = new ArrayList<>(Arrays.asList(NOW, NOW.minusSeconds(3600), NOW.minusSeconds(7200)));
+        List<Instant> times = new ArrayList<>(Arrays.asList(NOW, NOW.minusSeconds(3600), NOW.minusSeconds(7200), NOW.minusSeconds(9000)));
         List<Instant> marked = new ArrayList<>();
         assertTrue(guard(core, quiet().fetchDocument(did -> "{}").clock(new Clock() {
             @Override public ZoneId getZone() { return ZoneOffset.UTC; }

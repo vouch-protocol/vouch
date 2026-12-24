@@ -319,17 +319,28 @@ public final class Guard {
             throw new BadAnswer(trouble);
         }
         // Time has passed since the core was told the time.
-        Instant now = noEarlier(asked);
-        if (now.isAfter(expiresAt)) {
-            throw new BadAnswer("the credential ended during the check");
-        }
+        Instant now = stillGood(asked, expiresAt);
         boolean first;
         try {
             first = store.checkAndMark(key, expiresAt, now);
         } catch (Throwable e) {
             return new Decision(noted(answer.get("ifFailed"), nameOf(e)), null);
         }
-        return first ? ifFirst : ifUsed;
+        if (!first) {
+            return ifUsed;
+        }
+        // A slow store can forget a key that ends while it answers, and then call it new.
+        stillGood(now, expiresAt);
+        return ifFirst;
+    }
+
+    /** Reads the clock again, and refuses when the credential has ended by now. */
+    private Instant stillGood(Instant last, Instant expiresAt) {
+        Instant now = noEarlier(last);
+        if (now.isAfter(expiresAt)) {
+            throw new BadAnswer("the credential ended during the check");
+        }
+        return now;
     }
 
     /** A decision of the core with what went wrong on this side added to its note and its log line. */
