@@ -21,6 +21,7 @@
  * SDK stays an optional peer dependency.
  */
 
+import { helpFor } from '../help';
 import { callResource } from '../guard/engine';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
@@ -77,16 +78,24 @@ export interface AiSdkSignOptions {
 /** A call that could not be signed, and so did not run. */
 export class AiSdkSigningRefused extends Error {
   readonly toolName: string;
+  /** What to do next, in one or two plain sentences, when the table has help for the refusal. The message is unchanged. */
+  declare readonly help?: string;
   constructor(toolName: string, message: string) {
     super(message);
     this.name = 'AiSdkSigningRefused';
     this.toolName = toolName;
+    const help = helpFor(message);
+    if (help !== undefined) this.help = help;
   }
 }
 
 /** The text a refused call answers the model with. */
 export function aiSdkRefusalText(error: Error): string {
-  return `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  const said = `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  const known = (error as { help?: unknown }).help;
+  const help = typeof known === 'string' ? known : helpFor(error.message);
+  // The help sentence goes last, so the model reads what to do next.
+  return help === undefined ? said : `${said} ${help}`;
 }
 
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');

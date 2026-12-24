@@ -59,6 +59,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from jwcrypto import jwk
 
 from vouch import _corecall, _forksafe
+from vouch._help import help_for
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
@@ -184,6 +185,8 @@ class VerifyOutcome(tuple):
 
     It also carries ``reason``: None when valid, otherwise a short, fixed
     explanation of the first check that failed (it never holds fetched data).
+    Beside it, ``help`` says what to do next in one or two plain sentences
+    (None when valid, or when the help table has nothing for the reason).
 
     It also carries ``issuer_key``: the issuer's Ed25519 key the signature
     was checked with (an ``Ed25519PublicKey``), when valid.
@@ -208,6 +211,9 @@ class VerifyOutcome(tuple):
       outcome = vouch.verify(credential, agent.public_key_jwk)
       print(outcome.valid, outcome.reason)  # True None
       ok, passport = outcome  # it also unpacks as a pair
+      again = vouch.verify(credential, agent.public_key_jwk)
+      print(again.reason)  # this credential was already used
+      print(again.help)  # This credential was already accepted once, ...
       ```
     """
 
@@ -246,6 +252,19 @@ class VerifyOutcome(tuple):
     def passport(self) -> Optional["CredentialPassport"]:
         """What the accepted credential says (None when it was refused)."""
         return self[1]
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next when the credential was refused, in one or two
+        plain sentences from the help table for ``reason``.
+
+        It is fixed text, so it never repeats anything from the credential.
+        None when the credential was accepted, or when the table has no help
+        for the reason.
+        """
+        if self.valid:
+            return None
+        return help_for(self.reason)
 
 
 def _refuse(

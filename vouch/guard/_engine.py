@@ -30,7 +30,8 @@ The steps, in order. The first failure wins.
 
 Every refusal is a fixed string (see the ``REASON_`` and ``DETAIL_``
 constants). Nothing fetched is ever echoed, and the arguments are never
-logged, only a digest.
+logged, only a digest. A refusal also carries ``help``: one or two plain
+sentences from the help table on what to do next.
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ from typing import (
 )
 
 from vouch import _forksafe
+from vouch._help import help_for
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
@@ -268,6 +270,9 @@ class Call:
 class Decision:
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
 
+    A refusal also has ``help``: what the caller can do next, in one or two
+    plain sentences.
+
     Example:
       ```python
       from vouch import Agent, Call, Guard, Policy
@@ -282,6 +287,7 @@ class Decision:
       credential = agent.sign(action="read", target="ledger", resource="accounts/7")
       decision = guard.check(credential, Call(action="transfer", resource="accounts/7"))
       print(decision.allowed, decision.reason)  # False credential does not match request
+      print(decision.help)  # The credential names a different action from the one called. ...
       ```
     """
 
@@ -296,13 +302,30 @@ class Decision:
     def __bool__(self) -> bool:
         return self.allowed
 
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, for a refusal.
+
+        The text comes from the help table for ``reason`` (and ``detail``,
+        when it has a row of its own). It is fixed text, so it never repeats
+        anything the caller sent. None when the call was allowed, or when the
+        table has no help for this reason.
+        """
+        if self.allowed:
+            return None
+        return help_for(self.reason, self.detail)
+
     def refusal(self, name: str) -> Dict[str, Any]:
         """The structured refusal a transport sends back:
-        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...}``
-        (``detail`` left out when empty)."""
+        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
+        "help": ...}`` (``detail`` left out when empty, ``help`` when the
+        table has none for this reason; ``help`` is always last)."""
         out: Dict[str, Any] = {"error": "refused", "reason": self.reason, "tool": name}
         if self.detail:
             out["detail"] = self.detail
+        text = self.help
+        if text is not None:
+            out["help"] = text
         return out
 
     def refusal_text(self, name: str) -> str:

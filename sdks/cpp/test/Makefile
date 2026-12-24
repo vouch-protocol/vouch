@@ -9,11 +9,15 @@ test_agent: test_agent.cpp ../include/vouch.hpp
 test_robotics: test_robotics.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics.cpp -o test_robotics $(LDFLAGS)
 
-run: test_agent test_robotics
+test_help: test_help.cpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_help.cpp -o test_help $(LDFLAGS)
+
+run: test_agent test_robotics test_help
 	LD_LIBRARY_PATH=../lib ./test_agent
+	LD_LIBRARY_PATH=../lib ./test_help
 	LD_LIBRARY_PATH=../lib ./test_robotics
 
 clean:
-	rm -f test_agent test_robotics
+	rm -f test_agent test_robotics test_help
 
 .PHONY: run clean

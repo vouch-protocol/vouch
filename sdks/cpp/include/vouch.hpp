@@ -31,8 +31,30 @@ namespace vouch {
 
 class VouchError : public std::runtime_error {
  public:
-  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {}
+  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {
+    // One lookup in the core's help table. The text is fixed and never repeats
+    // what the caller sent. The message itself is unchanged.
+    const char* found = vouch_help_for(msg.c_str(), nullptr);
+    if (found != nullptr) {
+      help_ = found;
+      has_help_ = true;
+    }
+  }
+  // What to do next, in one or two plain sentences. Empty when there is none.
+  const std::string& help() const noexcept { return help_; }
+  bool has_help() const noexcept { return has_help_; }
+
+ private:
+  std::string help_;
+  bool has_help_ = false;
 };
+
+// Help for a refusal reason (and its detail) from the core's table. Returns an
+// empty string when there is none.
+inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {
+  const char* found = vouch_help_for(reason.c_str(), detail.empty() ? nullptr : detail.c_str());
+  return found != nullptr ? std::string(found) : std::string();
+}
 
 namespace detail {
 

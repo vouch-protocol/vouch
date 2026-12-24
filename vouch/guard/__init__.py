@@ -11,6 +11,10 @@ refusal into what their framework expects:
 - ``vouch.guard.a2a``: A2A agent cards (``check_agent_card``);
 - ``vouch.guard.openai``: OpenAI tool calls (``check_tool_call``).
 
+Every refusal also carries ``help`` (``Decision.help``, ``Refused.help``, the
+last key of the MCP and HTTP refusal JSON): what the caller can do next, in one
+or two plain sentences.
+
 Importing this package loads no framework; each adapter imports its own when
 it is first imported.
 """

@@ -8,7 +8,10 @@ namespace VouchProtocol.Core;
 /// <summary>Thrown when the Vouch Protocol core reports an error.</summary>
 public sealed class VouchException : Exception
 {
-    public VouchException(string message) : base(message) { }
+    public VouchException(string message) : base(message) { Help = Vouch.HelpFor(message); }
+
+    /// <summary>What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.</summary>
+    public string? Help { get; }
 }
 
 /// <summary>
@@ -23,6 +26,24 @@ public static class Vouch
 
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
     [DllImport(Lib)] private static extern IntPtr vouch_version();
+    // Returns a fixed string owned by the library (never freed), or IntPtr.Zero.
+    [DllImport(Lib)] private static extern IntPtr vouch_help_for([MarshalAs(UnmanagedType.LPUTF8Str)] string reason, [MarshalAs(UnmanagedType.LPUTF8Str)] string? detail);
+
+    /// <summary>Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.</summary>
+    public static string? HelpFor(string reason, string? detail = null)
+    {
+        IntPtr p;
+        try
+        {
+            p = vouch_help_for(reason, string.IsNullOrEmpty(detail) ? null : detail);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // A core library built before help existed. The error itself still reaches the caller.
+            return null;
+        }
+        return p == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(p);
+    }
     [DllImport(Lib)] private static extern IntPtr vouch_canonicalize([MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_generate_ed25519(out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_sign([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string vm, [MarshalAs(UnmanagedType.LPUTF8Str)] string created, out IntPtr err);

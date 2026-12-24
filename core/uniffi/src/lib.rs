@@ -122,6 +122,18 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// The help for a refusal reason (and its detail), or None when the table has
+/// none. Fixed text: it never repeats what the caller sent.
+pub fn help_for(reason: String, detail: Option<String>) -> Option<String> {
+    vouch_core::help::help_for(&reason, detail.as_deref()).map(str::to_owned)
+}
+
+/// The help for an error a command or server prints, by its text and, when
+/// known, its exit code. Always returns help.
+pub fn help_for_message(text: String, exit_code: Option<i32>) -> String {
+    vouch_core::help::help_for_message(&text, exit_code).to_owned()
+}
+
 pub fn canonicalize(json: String) -> Result<String, CoreError> {
     // JCS reads any JSON number (an integer past 64 bits as its nearest
     // double), so canonicalization keeps the plain reader.

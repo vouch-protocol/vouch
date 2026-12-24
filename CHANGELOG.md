@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A refusal now says what to do next.** Before, a refused caller got a reason such as `no credential` and had to work out the rest. Now the answer can also carry a short `help` sentence. For example: "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."
+- **Where you see it.** The MCP guard and the HTTP guard add a `help` key at the end of the JSON. The function guard has a `.help` attribute. The Go guard has a `Help` field. The sidecars send a `Vouch-Help` header. The verifier has a `help` value, and `vouch verify --json` has a `help` key. The command line prints one more line, `What to do: ...`. The MCP signer adds a last line, `What to do: ...`, to plain refusals. C, C++, .NET, JVM and Swift have a `help` property.
+- **Nothing that exists changes.** Reasons, details, error codes, messages, HTTP statuses and exit codes stay as they were. The help is fixed text. It never repeats what the caller sent. A refusal with no help line has no `help` at all.
+- **The website lists it.** The reference page for each reason shows a "What to do" line. The FAQ and the help guides explain how to use it.
+- **Docs no longer tell a caller to trust more.** Where a doc said to add a trusted root as the fix, it now says the caller should get a credential from someone the server trusts, and that only the server's owner decides to add a root.
+
 ## [4.4.1] - 2026-12-24
 
 ### Upgrading to 4.4.1

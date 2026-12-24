@@ -21,6 +21,8 @@ public final class Vouch {
     /** Direct mapping of the C ABI. Functions return a heap C string (freed here). */
     interface Lib extends Library {
         Pointer vouch_version();
+        /** Fixed string owned by the library (never freed), or null. */
+        Pointer vouch_help_for(String reason, String detail);
         Pointer vouch_canonicalize(String json, PointerByReference err);
         Pointer vouch_generate_ed25519(PointerByReference err);
         Pointer vouch_sign(String cred, String seedB64, String vm, String created, PointerByReference err);
@@ -85,7 +87,34 @@ public final class Vouch {
 
     /** Thrown when the core reports an error. */
     public static final class VouchException extends RuntimeException {
-        public VouchException(String message) { super(message); }
+        private final String help;
+
+        public VouchException(String message) {
+            super(message);
+            this.help = helpFor(message, null);
+        }
+
+        /** What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. */
+        public String help() { return help; }
+
+        public String getHelp() { return help; }
+    }
+
+    /**
+     * Help for a refusal reason (and its detail): one or two plain sentences on
+     * what to do next, or null when the core has none. Fixed text; it never
+     * repeats what the caller sent.
+     */
+    public static String helpFor(String reason, String detail) {
+        if (reason == null || reason.isEmpty()) return null;
+        Pointer p;
+        try {
+            p = LIB.vouch_help_for(reason, (detail == null || detail.isEmpty()) ? null : detail);
+        } catch (UnsatisfiedLinkError older) {
+            // A core library built before help existed. The error itself still reaches the caller.
+            return null;
+        }
+        return p == null ? null : p.getString(0);
     }
 
     private Vouch() {}

@@ -23,7 +23,7 @@ export default function RefusalsReferencePage() {
                 lede={
                     <>
                         When a guard, the policy rules or the verifier says no, it says why in a fixed phrase, the same in
-                        Python, TypeScript and Go. Here are all {total} of them, each with what it means and what to do.
+                        Python, TypeScript and Go. Here are all {total} of them, each with what it means, how to fix it, and the short "What to do" line a refused caller sees in the help field.
                         Paste the reason you got into the search box.
                     </>
                 }

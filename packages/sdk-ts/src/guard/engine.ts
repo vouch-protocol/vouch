@@ -31,6 +31,7 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
+import { helpFor } from '../help';
 import { canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
@@ -276,6 +277,8 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
+  help?: string;
 }
 
 /**
@@ -360,6 +363,9 @@ export type GuardLogSink = (line: string, decision: Decision) => void;
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
   const out: Record<string, unknown> = { error: 'refused', reason: decision.reason, tool: name };
   if (decision.detail) out.detail = decision.detail;
+  // Last, so every existing key keeps its place. Fixed text, never built from the call.
+  const help = helpFor(decision.reason, decision.detail);
+  if (help !== undefined) out.help = help;
   return out;
 }
 
@@ -584,6 +590,10 @@ export class Guard {
       });
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
+    }
+    if (!decision.allowed && decision.help === undefined) {
+      const help = helpFor(decision.reason, decision.detail);
+      if (help !== undefined) decision = { ...decision, help };
     }
     this.log(decision, call);
     return decision;

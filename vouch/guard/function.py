@@ -14,8 +14,10 @@ runs), else from :data:`incoming_credential`, a context variable a transport
 can set. The call binds to the function's name and the JCS of its bound
 arguments (defaults included), unless ``action=`` or ``resource=`` say
 otherwise (a credential for the arguments as they were passed, defaults left
-out, counts too). A refusal raises :class:`vouch.exceptions.Refused`. While the body
-runs, :func:`current_passport` returns the verified passport.
+out, counts too). A refusal raises :class:`vouch.exceptions.Refused`; its
+``help`` says what the caller can do next, in one or two plain sentences (None
+for a reason the help table does not know). While the body runs,
+:func:`current_passport` returns the verified passport.
 """
 
 from __future__ import annotations
@@ -196,7 +198,11 @@ def require(
             return credential, call, kwargs
 
         def refused(decision: Any) -> Refused:
-            return Refused(decision, name)
+            error = Refused(decision, name)
+            if not hasattr(Refused, "help"):  # unless Refused reads it itself
+                # The message stays as it was; the help rides beside it.
+                error.help = decision.help  # type: ignore[attr-defined]
+            return error
 
         if _is_async(func):
 

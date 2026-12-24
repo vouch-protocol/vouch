@@ -703,7 +703,7 @@ def test_intent_freshness_checks_signature_and_escrow(own):
     out = notary.check_intent_freshness(
         json.dumps(tampered), escrow_public_key=escrow_kp.public_key_jwk, **kwargs
     )
-    assert out == "REJECTED (tier=high): invalid_proof"
+    assert out == notary.with_help("REJECTED (tier=high): invalid_proof")
 
 
 def test_intent_freshness_of_an_agent_that_was_revoked(own, tmp_path):
@@ -878,7 +878,8 @@ def from_a_site(own, monkeypatch):
         pulse = (now - timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         said = notary.check_intent_freshness(json.dumps(credential), pulse, tier="low")
         # Its escrow is not one this server knows, which is asked last.
-        return said.endswith("escrow_receipt_invalid"), list(asked)
+        verdict = said.split(f"\n{notary.HELP_PREFIX}")[0]
+        return verdict.endswith("escrow_receipt_invalid"), list(asked)
 
     site.snapshot, site.decision = snapshot, decision
     return site
@@ -1240,7 +1241,7 @@ def test_verify_tool_is_single_use_and_says_so(own):
     _, _, signer = own
     cred = json.dumps(signer.sign(action="read", target="files", resource="reports/q3.txt"))
     assert notary.verify(cred).startswith("VERIFIED")
-    assert notary.verify(cred) == "REJECTED: this credential was already used"
+    assert notary.verify(cred) == notary.with_help("REJECTED: this credential was already used")
     source = inspect.getsource(notary)
     start = source.index("def verify(")
     doc = " ".join(source[start : source.index("@mcp.tool()", start)].split())

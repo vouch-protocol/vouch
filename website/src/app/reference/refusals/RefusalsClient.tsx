@@ -11,7 +11,7 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
     const groups = useMemo(
         () =>
             data.groups
-                .map((g) => ({ ...g, reasons: g.reasons.filter((r) => matches(query, r.reason, r.meaning, r.fix, g.title)) }))
+                .map((g) => ({ ...g, reasons: g.reasons.filter((r) => matches(query, r.reason, r.meaning, r.fix, r.help ?? '', g.title)) }))
                 .filter((g) => g.reasons.length > 0),
         [data.groups, query],
     );
@@ -33,6 +33,12 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                                 <span className="font-mono uppercase text-[0.66rem] tracking-[0.14em] text-ink-faint mr-2">Fix</span>
                                 <Inline text={r.fix} />
                             </p>
+                            {r.help && (
+                                <p className="text-ink leading-relaxed mt-1">
+                                    <span className="font-mono uppercase text-[0.66rem] tracking-[0.14em] text-ink-faint mr-2">What to do</span>
+                                    <Inline text={r.help} />
+                                </p>
+                            )}
                         </article>
                     ))}
                 </section>
