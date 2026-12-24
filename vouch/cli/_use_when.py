@@ -389,6 +389,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when this server should only open one part of what it has, for example "
             "reports. Leave it out to let each grant decide."
         ),
+        "--except PATTERN": (
+            "Use it with --resource to keep one part of it closed, for example reports/private. "
+            "No other rule and no grant can open that part again. Give it more than once to "
+            "keep more parts closed."
+        ),
         "--target TARGET": (
             "Use it for an HTTP API, which has no name of its own: callers sign for this name. "
             "An MCP server already has a name, so leave it out there."

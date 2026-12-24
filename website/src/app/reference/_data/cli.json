@@ -1252,7 +1252,8 @@
           "help": "Leave this part out of the --resource that holds it, whatever any other rule allows, written as --resource is (reports/private covers reports/private/q3); repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again. Give it more than once to keep more parts closed."
         },
         {
           "name": "--signer",
