@@ -23,13 +23,17 @@ acts on instead: text such as ``"reports"``, a template filled from the route's
 path parameters (``"reports/{name}"`` on ``/reports/{name}``), or a function of
 the request.
 
-The path and query are the ones the router reads (the ASGI scope's
-``path`` and ``query_string``), so a credential covers the route that runs.
-The path is the whole path the client asked for, also under a mounted app
-or behind uvicorn's ``--root-path`` (uvicorn 0.26 or newer). It is the
-decoded one, with only ``%``, ``?`` and ``#`` escaped again (as ``%25``,
-``%3F`` and ``%23``): a client that sends ``/files/my%20report`` or
-``/files/my%20%72eport`` signs ``GET https://api.example/files/my report``.
+The path and query are the ones the client sent (the ASGI scope's
+``raw_path`` and ``query_string``), in one form that the TypeScript guard
+signs too, and the path must decode to the one the router reads, so a
+credential covers the route that runs. The path is the whole path the client
+asked for, also under a mounted app or behind uvicorn's ``--root-path``
+(uvicorn 0.26 or newer). In that form each escape is in upper case, an
+escaped letter, digit, ``-``, ``.``, ``_`` or ``~`` is written plain, and a
+space, a quote or a letter outside ASCII is escaped: a client that sends
+``/files/my%20report``, ``/files/my%20%72eport`` or ``/files/my report``
+signs ``GET https://api.example/files/my%20report``.
+:func:`vouch.guard.http_resource` writes a URL that way.
 The host is the ``Host`` header, which must be a plain host and an optional
 port, such as ``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It
 must be in the one form a URL parser writes: lower case, an IPv6 address in

@@ -442,7 +442,7 @@ describe('the checked path and query are the ones the router reads', () => {
     'an escaped ? or # in the path, as in %s, is refused',
     async (url) => {
       const g = guard();
-      const decision = await check(g, await signedFor(url));
+      const decision = await check(g, await signedFor(url, httpResource('GET', url)));
       expect([decision.allowed, decision.reason]).toEqual([false, INVALID]);
     },
   );
@@ -450,7 +450,6 @@ describe('the checked path and query are the ones the router reads', () => {
   test.each([
     'x=/../b',
     'x=/./a',
-    '..',
     'x=..&y=/..',
     'a=..\\..\\b',
     'a=x%2f..%2fb',
@@ -460,6 +459,17 @@ describe('the checked path and query are the ones the router reads', () => {
     'a=/%2E%2e/b',
     'a=/.%2e/b',
     'a=/%2e/b',
+    'file=..%2Fsecret',
+    'file=../secret',
+    'file=%2e%2e%2Fsecret',
+    'path=..%2Fsecret',
+    'next=..%2F..&a=1',
+    'next=/..&a=1',
+    'next=/..%23x',
+    'next=%EF%BC%8E%EF%BC%8E%EF%BC%8Fx',
+    'next=%252e%252e%252fx',
+    'q=%C3%28',
+    'q=%FF',
   ])('the query %j is refused', async (query) => {
     const g = guard();
     const decision = await check(g, await signedFor(`http://testserver/items?${query}`));
@@ -474,6 +484,14 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/a%2f.%2fb',
     'http://testserver/a%5c..%5cb',
     'http://testserver/a/%2e%2e%2fb',
+    'http://testserver/files/%EF%BC%8E%EF%BC%8E',
+    'http://testserver/files/a%EF%BC%8F..%EF%BC%8Fetc',
+    'http://testserver/files/%E2%80%A5/x',
+    'http://testserver/files/%252e%252e',
+    'http://testserver/files/%252E%252E/x',
+    'http://testserver/files/%FF',
+    'http://testserver/files/%C3x',
+    'http://testserver/files/..%3Fx',
   ])('the path of %s is refused', async (url) => {
     const g = guard();
     const decision = await check(g, await signedFor(url));
@@ -481,27 +499,34 @@ describe('the checked path and query are the ones the router reads', () => {
   });
 
   test.each([
-    'http://testserver/%61/x',
-    'http://testserver/a/%41',
-    'http://testserver/a/%5A',
-    'http://testserver/a/%7a',
-    'http://testserver/a/%30',
-    'http://testserver/a/%39',
-    'http://testserver/a/b%2Dc',
-    'http://testserver/a/b%2ec',
-    'http://testserver/a/b%5Fc',
-    'http://testserver/a/b%7ec',
-  ])('the path of %s, which escapes a letter, digit, "-", ".", "_" or "~", is refused', async (url) => {
+    ['http://testserver/%61/x', 'http://testserver/a/x'],
+    ['http://testserver/a/%41', 'http://testserver/a/A'],
+    ['http://testserver/a/%5A', 'http://testserver/a/Z'],
+    ['http://testserver/a/%7a', 'http://testserver/a/z'],
+    ['http://testserver/a/%30', 'http://testserver/a/0'],
+    ['http://testserver/a/%39', 'http://testserver/a/9'],
+    ['http://testserver/a/b%2Dc', 'http://testserver/a/b-c'],
+    ['http://testserver/a/b%2ec', 'http://testserver/a/b.c'],
+    ['http://testserver/a/b%5Fc', 'http://testserver/a/b_c'],
+    ['http://testserver/a/b%7ec', 'http://testserver/a/b~c'],
+    ['http://testserver/a/my%20report', 'http://testserver/a/my%20report'],
+    ['http://testserver/a/caf%c3%a9', 'http://testserver/a/caf%C3%A9'],
+    ['http://testserver/a/caf\u00e9', 'http://testserver/a/caf%C3%A9'],
+    ["http://testserver/a/it's", 'http://testserver/a/it%27s'],
+    ['http://testserver/a%3Bb', 'http://testserver/a%3Bb'],
+    ["http://testserver/items?q='x y'&r=%c3%a9&s=%61", 'http://testserver/items?q=%27x%20y%27&r=%C3%A9&s=a'],
+  ])('the path and query of %s are signed in one form, as %s', async (url, signed) => {
     const g = guard();
-    const decision = await check(g, await signedFor(url));
-    expect([decision.allowed, decision.reason, decision.detail]).toEqual([false, INVALID, NOT_PLAIN_TARGET]);
+    const decision = await check(g, await signedFor(url, `GET ${signed}`));
+    expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
+    expect(httpResource('GET', url)).toBe(`GET ${signed}`);
   });
 
-  test('an escaped letter is refused on a template route too', async () => {
+  test('an escaped letter on a template route is read as the router reads it', async () => {
     const g = guard('reports/**');
     const request = await signedFor('http://testserver/%72eports/q3', 'reports/q3');
     const decision = await checkRequest(g, request, { action: 'call', resource: 'reports/{name}', params: { name: 'q3' } });
-    expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN_TARGET]);
+    expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
   });
 
   test.each([
@@ -510,7 +535,8 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/items?v=1.2..3&w=...',
     'http://testserver/items?p=/a/.b/c',
     'http://testserver/items?path=a/b&redirect=/home',
-    'http://testserver/items?q=%61',
+    'http://testserver/items?x=..&y=.',
+    'http://testserver/items?..',
     'http://testserver/a/',
     'http://testserver/a/.well-known/x',
     'http://testserver/a/a..b',
@@ -518,6 +544,7 @@ describe('the checked path and query are the ones the router reads', () => {
     'http://testserver/a/my%20report',
     'http://testserver/a/caf%C3%A9',
     'http://testserver/a/%21%28x%29',
+    'http://testserver/a/(x)!',
     'http://testserver/',
   ])('%s still passes', async (url) => {
     const g = guard();
@@ -547,11 +574,11 @@ describe('the glue for Express and node:http', () => {
     expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN_TARGET]);
   });
 
-  test('an escaped letter passes the glue and the guard refuses it', async () => {
+  test('an escaped letter passes the glue and the guard reads it as the router does', async () => {
     const g = guard();
-    const request = await signedNodeRequest('testserver', '/%61/x', 'GET http://testserver/%61/x');
+    const request = await signedNodeRequest('testserver', '/%61/x', 'GET http://testserver/a/x');
     const decision = await check(g, request);
-    expect([decision.allowed, decision.detail]).toEqual([false, NOT_PLAIN_TARGET]);
+    expect([decision.allowed, decision.reason]).toEqual([true, undefined]);
   });
 
   test('passes the body, so a route that signs the body works', async () => {

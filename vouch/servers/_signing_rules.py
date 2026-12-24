@@ -90,8 +90,9 @@ def allow_it(
     )
     # A web address's query or fragment (from a ? or #) is matched apart from
     # its path, with nothing under it. What a grant covers under it, only a
-    # rule for its folder can, so the advice first asks for the address
-    # without its query. Otherwise it also says how to allow any query.
+    # rule for the address without its query and everything under it can, so
+    # the advice first asks for the address without its query. Otherwise it
+    # also says how to allow any query.
     tail = "" if arguments else _url_tail(resource)
     query = bool(tail)
     folder = _url_folder(resource) if query and subtree else None
@@ -109,7 +110,7 @@ def allow_it(
     covers = (
         "for any arguments or resource"
         if arguments
-        else "for its folder and everything under it"
+        else "for the address without its query and everything under it"
         if folder
         else "for that resource"
         if query
@@ -146,13 +147,13 @@ URL_FORM = (
 
 
 def _url_folder(resource: str) -> str:
-    """The rule for the folder a web address with a query sits in, such as
-    ``GET https://api.example/**`` for ``GET https://api.example/items?page=2``.
-    For an address with no path, that is its host."""
+    """The rule for a web address with a query, without its query, and
+    everything under it, such as ``GET https://api.example/items/**`` for
+    ``GET https://api.example/items?page=2``."""
     from vouch.policy.rules import _url_parts
 
     start, host, _path, parts, _tail = _url_parts(resource)
-    return start + host + "".join("/" + part for part in parts[:-1]) + "/**"
+    return start + host + "".join("/" + part for part in parts if part) + "/**"
 
 
 def _is_object(text: str) -> bool:

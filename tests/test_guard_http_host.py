@@ -446,17 +446,20 @@ def test_a_routed_path_with_a_hash_and_dot_pieces_is_refused():
     "sent, signed, rest",
     [
         ("/a/100%25", "/a/100%25", "100%"),
-        ("/a/my%20report", "/a/my report", "my report"),
-        ("/a/caf%C3%A9", "/a/caf\u00e9", "caf\u00e9"),
+        ("/a/my%20report", "/a/my%20report", "my report"),
+        ("/a/caf%C3%A9", "/a/caf%C3%A9", "caf\u00e9"),
+        ("/a/caf%c3%a9", "/a/caf%C3%A9", "caf\u00e9"),
+        ("/a/caf\u00e9", "/a/caf%C3%A9", "caf\u00e9"),
+        ("/a/it's", "/a/it%27s", "it's"),
         ("/a/%62%7E", "/a/b~", "b~"),
         ("/%61/x", "/a/x", "x"),
     ],
 )
-def test_the_checked_path_is_the_decoded_path_with_percent_question_and_hash_escaped(
-    sent, signed, rest
-):
-    """The server decodes every escape before the router reads the path, so
-    the guard checks the same text the router matches."""
+def test_the_signed_path_is_the_path_as_sent_in_one_form(sent, signed, rest):
+    """The guard signs the path the client sent, in one form: escapes in
+    upper case, an escaped letter, digit, "-", ".", "_" or "~" decoded, and
+    a space, a letter outside ASCII or a quote escaped. The TypeScript guard
+    signs the same text for the same request."""
     did, signer = identity()
     ran: List[str] = []
     client = TestClient(
@@ -634,7 +637,6 @@ def test_a_resource_function_route_refuses_a_path_that_hides_a_query(path):
     [
         b"x=/../b",
         b"x=/./a",
-        b"..",
         b"x=..&y=/..",
         b"a=..\\..\\b",
         b"a=x%2f..%2fb",
@@ -644,6 +646,17 @@ def test_a_resource_function_route_refuses_a_path_that_hides_a_query(path):
         b"a=/%2E%2e/b",
         b"a=/.%2e/b",
         b"a=/%2e/b",
+        b"file=..%2Fsecret",
+        b"file=../secret",
+        b"file=%2e%2e%2Fsecret",
+        b"path=..%2Fsecret",
+        b"next=..%2F..&a=1",
+        b"next=/..&a=1",
+        b"next=/..%23x",
+        b"next=%EF%BC%8E%EF%BC%8E%EF%BC%8Fx",
+        b"next=%252e%252e%252fx",
+        b"q=%C3%28",
+        b"q=%FF",
     ],
 )
 def test_request_url_refuses_dot_pieces_in_the_query(query):
@@ -690,17 +703,71 @@ def test_request_url_refuses_a_path_that_is_not_plain(path):
         ("/a/", b"", "http://h/a/"),
         ("/a/.b/c", b"", "http://h/a/.b/c"),
         ("/a/b..c/...", b"", "http://h/a/b..c/..."),
-        ("/a/my report", b"q=a%20b", "http://h/a/my report?q=a%20b"),
+        ("/a/my report", b"q=a%20b", "http://h/a/my%20report?q=a%20b"),
         ("/items", b"next=/home", "http://h/items?next=/home"),
         ("/items", b"url=http://a.example/b//c", "http://h/items?url=http://a.example/b//c"),
         ("/items", b"v=1.2..3&w=...", "http://h/items?v=1.2..3&w=..."),
         ("/items", b"p=/a/.b/c", "http://h/items?p=/a/.b/c"),
         ("/a?b#c%d", b"", "http://h/a%3Fb%23c%25d"),
+        ("/items", b"x=..&y=.", "http://h/items?x=..&y=."),
+        ("/items", b"..", "http://h/items?.."),
+        ("/items", b"q='x y'", "http://h/items?q=%27x%20y%27"),
+        ("/items", b"q=caf\xc3\xa9&r=%c3%a9&s=%61", "http://h/items?q=caf%C3%A9&r=%C3%A9&s=a"),
     ],
 )
 def test_request_url_keeps_plain_paths_and_queries(path, query, expected):
     scope = {"scheme": "http", "path": path, "query_string": query, "headers": [(b"host", b"h")]}
     assert request_url(scope) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    "raw_path, path, expected",
+    [
+        (b"/a/caf%c3%a9", "/a/caf\u00e9", "http://h/a/caf%C3%A9"),
+        (b"/a/my%20report", "/a/my report", "http://h/a/my%20report"),
+        (b"/a%3Bb", "/a;b", "http://h/a%3Bb"),
+        (b"/%61/x", "/a/x", "http://h/a/x"),
+        (b"/a/100%25", "/a/100%", "http://h/a/100%25"),
+        # A path that a middleware wrote again is signed as the router reads it.
+        (b"/v2/a/x", "/a/x", "http://h/a/x"),
+    ],
+)
+def test_request_url_signs_the_path_as_sent_in_one_form(raw_path, path, expected):
+    scope = {
+        "scheme": "http",
+        "path": path,
+        "raw_path": raw_path,
+        "query_string": b"",
+        "headers": [(b"host", b"h")],
+    }
+    assert request_url(scope) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    "raw_path, path",
+    [
+        (b"/files/%EF%BC%8E%EF%BC%8E", "/files/\uff0e\uff0e"),
+        (b"/files/a%EF%BC%8F..%EF%BC%8Fetc", "/files/a\uff0f..\uff0fetc"),
+        (b"/files/%E2%80%A5/x", "/files/\u2025/x"),
+        (b"/files/%252e%252e", "/files/%2e%2e"),
+        (b"/files/%252E%252E/x", "/files/%2E%2E/x"),
+        (b"/files/%FF", "/files/\ufffd"),
+        (b"/files/%C3x", "/files/\ufffdx"),
+        (b"/files/..%3Fx", "/files/..?x"),
+    ],
+)
+def test_request_url_refuses_a_path_that_reads_as_a_dot_part_once_decoded(raw_path, path):
+    """A path that holds a "." or ".." part once the app decodes it, read as
+    the rules read one (look-alikes count, and its escapes are decoded once
+    more), or that holds an escape that is not UTF-8, is refused."""
+    scope = {
+        "scheme": "http",
+        "path": path,
+        "raw_path": raw_path,
+        "query_string": b"",
+        "headers": [(b"host", b"h")],
+    }
+    assert request_url(scope) == (None, NOT_PLAIN_TARGET)
 
 
 # ---------------------------------------------------------------------------
@@ -858,7 +925,8 @@ def test_a_port_written_another_way_is_refused_before_the_route_runs(scheme, hos
         ("/a/.well-known/x", "GET http://testserver/a/.well-known/x"),
         ("/a/a..b", "GET http://testserver/a/a..b"),
         ("/a/report.v2..final.pdf", "GET http://testserver/a/report.v2..final.pdf"),
-        ("/a/caf%C3%A9", "GET http://testserver/a/caf\u00e9"),
+        ("/a/caf%C3%A9", "GET http://testserver/a/caf%C3%A9"),
+        ("/items?x=..&y=.", "GET http://testserver/items?x=..&y=."),
     ],
 )
 def test_ordinary_paths_and_queries_still_pass(target, signed):
@@ -1031,7 +1099,8 @@ def test_a_mounted_app_checks_the_whole_path():
 @pytest.mark.parametrize("tenant", ["acme", "a.b", "a+b", "a.*", "a{2}", "(a)", "[a]"])
 def test_a_mount_with_a_path_parameter_routes_the_checked_path(tenant):
     """Under ``Mount("/{tenant}")`` the sub-app routes the rest of the path,
-    whatever the tenant's name holds."""
+    whatever the tenant's name holds. The signer writes the path in the one
+    form the guard signs, with ``http_resource``."""
     did, signer = identity()
     ran: List[str] = []
     route_guard = RouteGuard(make_guard(did))
@@ -1050,7 +1119,8 @@ def test_a_mount_with_a_path_parameter_routes_the_checked_path(tenant):
 
     api = Starlette(routes=[Mount("/{tenant}", app=sub)])
     for path, expected in ((f"/{tenant}/files/x", "files:x"), (f"/{tenant}/settings", "settings")):
-        status, answer = asgi_call(api, path, with_host(signer, f"GET http://testserver{path}"))
+        signed = http_resource("GET", f"http://testserver{path}")
+        status, answer = asgi_call(api, path, with_host(signer, signed))
         assert status == 200, (path, answer)
         assert ran == [expected], path
         ran.clear()
@@ -1315,7 +1385,7 @@ def test_paths_and_queries_through_uvicorn_on_loopback():
         for target, signed in [
             ("/b/y", "GET http://testserver/b/y"),
             ("/items?next=/home", "GET http://testserver/items?next=/home"),
-            ("/b/my%20report", "GET http://testserver/b/my report"),
+            ("/b/my%20report", "GET http://testserver/b/my%20report"),
             ("/%62/z", "GET http://testserver/b/z"),
         ]:
             status, answer = server.send(target, signed_headers(signer, signed))

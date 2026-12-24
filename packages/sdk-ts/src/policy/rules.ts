@@ -256,22 +256,32 @@ const ENCODED_IN_PATH = /%(?:2f|5c|3f|23)/i;
 const MARK = /[?#]|%3f|%23/i;
 
 /**
- * What a server may read as a `/`, a `.` or a `;` once it has the resource: a
- * backslash, the percent-encoded forms, and the look-alikes.
+ * What a server may read as a `/` or a `.` once it has decoded the resource: a
+ * backslash and the look-alikes.
  */
-const DISGUISED = new RegExp(
-  `\\\\|%2[ef]|%5c|%3b|[${Object.keys(LOOK_ALIKE_DOTS_AS).join('')}${LOOK_ALIKE_SLASHES}]`,
-  'gi',
-);
+const DISGUISED = new RegExp(`[\\\\${Object.keys(LOOK_ALIKE_DOTS_AS).join('')}${LOOK_ALIKE_SLASHES}]`, 'g');
 const DISGUISED_AS: Record<string, string> = {
-  '%2e': '.',
-  '%2f': '/',
-  '%5c': '/',
-  '%3b': ';',
   '\\': '/',
   ...LOOK_ALIKE_DOTS_AS,
   ...Object.fromEntries([...LOOK_ALIKE_SLASHES].map((c) => [c, '/'])),
 };
+
+/** A run of percent escapes, decoded together as UTF-8. */
+const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/g;
+
+/** Where a part ends for the dot check: its first `;`, `?` or `#`. */
+const PART_END = /[;?#]/;
+
+/**
+ * Where a query or fragment splits into pieces for the dot check, once it is
+ * decoded: `/`, `&`, `=`, `;`, `#` and `?`.
+ */
+const TAIL_BREAK = /([/&=;#?])/;
+
+/** The port each scheme uses when an address names none. A web guard leaves it out, so a rule must too. */
+const OWN_PORTS: Record<string, number> = { http: 80, ws: 80, https: 443, wss: 443, ftp: 21 };
+
+const NOT_UTF8 = 'its percent escapes do not spell UTF-8 text, so no call can match it';
 
 /** The look-alike dots, as plain ones. */
 const LOOK_ALIKE_DOTS = new RegExp(`[${Object.keys(LOOK_ALIKE_DOTS_AS).join('')}]`, 'g');
@@ -295,20 +305,37 @@ function splitTail(value: string): [string, string] {
 }
 
 /**
- * `text` as a server may read it once it decodes `%2e`, `%2f`, `%5c`, `%3b`, a
- * backslash and the look-alike dots and slashes.
+ * `text` with every percent escape decoded, a run of them at a time as UTF-8,
+ * or null when one does not spell UTF-8 text. A `%` that starts no escape stays
+ * as it is.
  */
-function shown(text: string): string {
-  return text.replace(DISGUISED, (m) => DISGUISED_AS[m.toLowerCase()]);
+function decoded(text: string): string | null {
+  try {
+    return text.replace(ESCAPES, (run) => decodeURIComponent(run));
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Whether a part is `.` or `..` up to its first `;` and without what some tools
- * drop at its end (see ONLY_DROPPED), as some servers read `..;`, `.. ` and
- * `..%20`. A look-alike dot counts as a dot.
+ * `text` as a server may read it once it decodes it: every percent escape
+ * decoded (see decoded), then a backslash and the look-alike slashes read as
+ * `/` and the look-alike dots as dots. null when an escape does not spell UTF-8
+ * text.
+ */
+function shown(text: string): string | null {
+  const plain = decoded(text);
+  return plain === null ? null : plain.replace(DISGUISED, (m) => DISGUISED_AS[m]);
+}
+
+/**
+ * Whether a part is `.` or `..` up to its first `;`, `?` or `#` and without
+ * what some tools drop at its end (see ONLY_DROPPED), as some servers read
+ * `..;`, `.. ` and `..%20`, and a reader that takes a `?` or `#` for the end of
+ * a path reads `..?x`. A look-alike dot counts as a dot.
  */
 function isDot(piece: string): boolean {
-  const cut = piece.split(';', 1)[0].replace(LOOK_ALIKE_DOTS, (m) => LOOK_ALIKE_DOTS_AS[m]);
+  const cut = piece.split(PART_END, 1)[0].replace(LOOK_ALIKE_DOTS, (m) => LOOK_ALIKE_DOTS_AS[m]);
   return ['..', '.'].some((dots) => cut.startsWith(dots) && ONLY_DROPPED.test(cut.slice(dots.length)));
 }
 
@@ -350,10 +377,29 @@ function oddHostInName(value: string): [string, string] | null {
 
 /**
  * True when `text` holds a `.` or `..` part between `/` or `\`, plain, encoded
- * or written with look-alikes. `?v=1.2` holds none.
+ * or written with look-alikes, or an escape that does not spell UTF-8 text.
+ * `?v=1.2` holds none.
  */
-function hasADotPart(text: string): boolean {
-  return shown(text).split('/').some(isDot);
+export function hasADotPart(text: string): boolean {
+  const seen = shown(text);
+  return seen === null || seen.split('/').some(isDot);
+}
+
+/**
+ * True when a web address's query or fragment holds a `.` or `..` piece with a
+ * `/` or `\` right before or after it, plain, encoded or written with
+ * look-alikes, or an escape that does not spell UTF-8 text. Pieces split at
+ * `/`, `&`, `=`, `;`, `#` and `?`. So `?file=../b`, `?next=/..&a=1` and
+ * `?next=..%2F..` hold one, and `?x=..&y=.` and `?v=1.2` do not.
+ */
+export function tailHasADotPart(tail: string): boolean {
+  const seen = shown(tail);
+  if (seen === null) return true;
+  const pieces = seen.split(TAIL_BREAK); // piece, mark, piece, mark, ..., piece
+  for (let at = 0; at < pieces.length; at += 2) {
+    if (isDot(pieces[at]) && (pieces[at - 1] === '/' || pieces[at + 1] === '/')) return true;
+  }
+  return false;
 }
 
 /**
@@ -479,6 +525,13 @@ function hostProblem(authority: string, scheme: string, pattern: boolean): strin
   if (port !== '' && (digits === '' || [...digits].some((c) => !('0123456789'.includes(c) || (pattern && c === '*'))))) {
     return 'its port is not a number; write it as digits, as in :8443';
   }
+  if (!(pattern && fetched)) return null;
+  if (/[A-Z]/.test(host.slice(0, host.length - port.length))) {
+    return 'its host holds an upper-case letter; write the host in lower case';
+  }
+  if (port !== '' && !digits.includes('*') && Number(digits) === OWN_PORTS[scheme]) {
+    return `it names the port "${scheme}:" uses anyway; leave out ${port}`;
+  }
   return null;
 }
 
@@ -499,7 +552,9 @@ function urlProblem(value: string, pattern = false): string | null {
   const [method, scheme] = methodAndScheme(start);
   if (!pattern && method.startsWith('*')) return 'a call names its method';
   if (value.includes('\\')) return 'it holds a backslash; write "/" instead';
-  const end = tail !== '' ? value : value.replace(/\/+$/, '');
+  let cut = value.length;
+  while (tail === '' && cut > 0 && value[cut - 1] === '/') cut -= 1;
+  const end = value.slice(0, cut);
   if (end !== '' && A_SPACE.test(end.slice(-1))) return 'it ends with a space; take it out';
   const problem = hostProblem(host, scheme, pattern);
   if (problem !== null) return problem;
@@ -550,7 +605,7 @@ function view(value: string, url: boolean): [string[], string] {
   if (!url) return [value.split('/'), ''];
   if (urlStart(value) > 0) {
     const [start, host, , parts, tail] = urlParts(value);
-    return [[start.slice(0, -2), ...(host === '**' ? ['*', '**'] : [host]), ...parts], tail];
+    return [[start.slice(0, -2), ...(host === '**' ? ['*:*', '**'] : [host]), ...parts], tail];
   }
   const [head, tail] = splitTail(value);
   return [head.split('/').filter((segment) => segment !== ''), tail];
@@ -566,7 +621,7 @@ function view(value: string, url: boolean): [string[], string] {
 function hidesAClimb(value: string): boolean {
   return value.split(/[/?#]|%3f|%23/i).some((segment) => {
     const text = shown(segment);
-    return text !== segment && text.split('/').some(isDot);
+    return text === null || (text !== segment && text.split('/').some(isDot));
   });
 }
 
@@ -579,7 +634,7 @@ function hidesAClimb(value: string): boolean {
  */
 function nameOutOfForm(value: string): boolean {
   if (URL_LIKE.test(value) || hidesAClimb(value) || oddHostInName(value) !== null) return true;
-  if (value.split('/').some((part) => isDot(part) && part !== '.' && part !== '..')) return true;
+  if ((shown(value) ?? '').split('/').some((part) => isDot(part) && part !== '.' && part !== '..')) return true;
   const mark = value.search(MARK);
   if (mark >= 0 && hasADotPart(value.slice(mark))) return true;
   return schemesIn(value).length > 0 && value.split(/[/\\?#]/).some(isDot);
@@ -608,7 +663,7 @@ export function normalizeResource(value: unknown): string | null {
   if (urlStart(value) > 0) {
     if (urlProblem(value) !== null) return null;
     const [start, host, path, parts, tail] = urlParts(value);
-    if ([...authorityNames(host), ...parts, tail].some(hasADotPart)) return null;
+    if ([...authorityNames(host), ...parts].some(hasADotPart) || tailHasADotPart(tail)) return null;
     return joinUrl(start, host, path, parts, tail);
   }
   if (nameOutOfForm(value)) return null;
@@ -667,6 +722,7 @@ export function normalizePattern(value: unknown): string {
     throw new RuleError('resource pattern must be a non-empty string');
   }
   if (hasControlChars(value)) throw refused(value, 'it holds a control character');
+  if (decoded(value) === null) throw refused(value, NOT_UTF8);
 
   let parts: string[];
   let names: string[] = [];
@@ -710,7 +766,7 @@ export function normalizePattern(value: unknown): string {
     if (isDot(segment)) throw refused(value, READS_AS_A_DOT);
     if (segment.includes('**') && segment !== '**') throw refused(value, NOT_A_WHOLE_PART);
   }
-  if (hasADotPart(tail)) throw refused(value, A_DOT_PART);
+  if (tailHasADotPart(tail)) throw refused(value, A_DOT_PART);
   const before = normalised.slice(0, normalised.length - tail.length).split('/').pop() as string;
   if (tail !== '' && before === '**' && (tail.slice(1) === '*' || tail.slice(1) === '**')) {
     throw refused(value, `"**" already covers any query and fragment, so drop "${tail}"`);
@@ -771,7 +827,8 @@ function queryFits(pattern: string, tail: string): boolean {
 /**
  * Whether a pattern's host covers a web address's host. A `*` never stands for
  * an empty host and never reaches across an `@`, and the user name before an
- * `@` is compared exactly.
+ * `@` is compared exactly. The name and the port are matched apart (see
+ * nameAndPortFit).
  */
 function hostFits(pattern: string, host: string): boolean {
   if (host === '' || pattern.includes('@') || host.includes('@')) {
@@ -779,9 +836,54 @@ function hostFits(pattern: string, host: string): boolean {
     const mine = pattern.indexOf('@');
     const theirs = host.indexOf('@');
     if (mine < 0 || theirs < 0 || theirs === host.length - 1) return false;
-    return pattern.slice(0, mine) === host.slice(0, theirs) && pieceMatches(pattern.slice(mine + 1), host.slice(theirs + 1));
+    return pattern.slice(0, mine) === host.slice(0, theirs) && nameAndPortFit(pattern.slice(mine + 1), host.slice(theirs + 1));
   }
-  return pieceMatches(pattern, host);
+  return nameAndPortFit(pattern, host);
+}
+
+/** A host as `[name, port]`; the port is null when there is none. */
+function hostAndPort(host: string): [string, string | null] {
+  if (host[0] === '[') {
+    const end = host.indexOf(']') + 1;
+    return [host.slice(0, end), end < host.length ? host.slice(end + 1) : null];
+  }
+  const colon = host.indexOf(':');
+  return colon < 0 ? [host, null] : [host.slice(0, colon), host.slice(colon + 1)];
+}
+
+/**
+ * Whether a pattern's host name and port cover a web address's. A name of `*`
+ * alone covers any one host name, dots and all. Otherwise the names are
+ * compared label by label, between the dots, and a `*` in a label stands for
+ * one or more characters of that label. A port of `*` covers any port and no
+ * port; no port covers only no port; any other port is compared the same way
+ * as a label.
+ */
+function nameAndPortFit(pattern: string, host: string): boolean {
+  const [name, port] = hostAndPort(pattern);
+  const [theirName, theirPort] = hostAndPort(host);
+  if (port === null && theirPort !== null) return false;
+  if (port !== null && port !== '*' && (theirPort === null || !labelFits(port, theirPort))) return false;
+  if (name === '*') return theirName !== '';
+  const mine = name.split('.');
+  const theirs = theirName.split('.');
+  return mine.length === theirs.length && mine.every((label, at) => labelFits(label, theirs[at]));
+}
+
+/** Whether one label of a pattern's host covers one label of a host, where each `*` stands for one or more characters. */
+function labelFits(pattern: string, text: string): boolean {
+  const [start, ...middle] = pattern.split('*');
+  if (middle.length === 0) return text === pattern;
+  const end = middle.pop() as string;
+  const stop = text.length - end.length;
+  let at = start.length;
+  if (!text.startsWith(start) || !text.endsWith(end)) return false;
+  for (const piece of middle) {
+    const found = text.indexOf(piece, at + 1);
+    if (found < 0 || found + piece.length > stop) return false;
+    at = found + piece.length;
+  }
+  return at < stop;
 }
 
 function pieceMatches(pattern: string, text: string): boolean {
@@ -852,6 +954,7 @@ export function resourceMatches(pattern: string, resource: string): boolean {
   const [segments, tail] = view(pattern, url);
   const [theirs, theirTail] = view(resource, url);
   if (!matchSegments(segments, theirs, url)) return false;
+  if (tail === '?**' && theirTail[0] !== '?') return true;
   if (tail !== '') return queryFits(tail, theirTail);
   const last = segments[segments.length - 1];
   return theirTail === '' || last === '*' || last === '**';

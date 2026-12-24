@@ -861,6 +861,26 @@
         },
         {
           "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds an upper-case letter; write the host in lower case"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"https:\" uses anyway; leave out :443"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"http:\" uses anyway; leave out :80"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"ftp:\" uses anyway; leave out :21"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+        },
+        {
+          "value": null,
           "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
         },
         {

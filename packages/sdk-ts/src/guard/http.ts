@@ -71,10 +71,11 @@ import {
   REASON_STATUS_UNAVAILABLE,
   httpResource,
   refusalPayload,
+  urlText,
   type Decision,
   type Guard,
 } from './engine';
-import { REASON_INVALID_RESOURCE } from '../policy/rules';
+import { REASON_INVALID_RESOURCE, hasADotPart, tailHasADotPart } from '../policy/rules';
 import { parseStrictJson } from '../policy/strict-json';
 import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
 import { checkResource, fillTemplate, resourceProblem } from '../template';
@@ -283,41 +284,39 @@ function plainHost(text: string): boolean {
   return rest[0] === ':' && PORT.test(port) && Number(port) <= 65535;
 }
 
-/** What splits a path or a query into pieces, for some reader: "/", "\", and their escaped forms. */
-const PIECE_BREAK = /\/|\\|%2f|%5c/i;
-
-/**
- * Whether `text` holds a `.` or `..` piece. Pieces are split at `/` and `\` and at their escaped forms `%2f` and
- * `%5c`, and `%2e` counts as a dot. So `a/../b`, `a%2f..%2fb` and `%2e%2e/b` hold one, and `a..b`, `.well-known`
- * and `...` do not. Mirrors `has_dot_piece` in vouch/guard/_resource.py.
- */
-function hasDotPiece(text: string): boolean {
-  return text.split(PIECE_BREAK).some((piece) => {
-    const shown = piece.replace(/%2e/gi, '.');
-    return shown === '.' || shown === '..';
-  });
+/** `text` with its escapes decoded once, as UTF-8, as the app reads it, or undefined when they are not UTF-8 text. */
+function decodedOnce(text: string): string | undefined {
+  try {
+    return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => decodeURIComponent(run));
+  } catch {
+    return undefined;
+  }
 }
 
-/** An escaped letter, digit, "-", ".", "_" or "~": `%41`-`%5A`, `%61`-`%7A`, `%30`-`%39`, `%2D`, `%2E`, `%5F`, `%7E`. */
-const UNRESERVED_ESCAPE = /%(?:[46][1-9a-f]|[57][0-9a]|3[0-9]|2[de]|5f|7e)/i;
-
 /**
- * Whether a URL's path is one every reader splits and reads the same way: no `.`, `..` or empty piece, except one
- * empty piece at the end for a trailing slash, and no escaped letter, digit, `-`, `.`, `_` or `~`. The URL parser
- * has resolved plain dot pieces already; what it keeps, such as `//` or `%2F..%2F`, a router reads as text and the
- * rules would resolve. Hono reads `%61` as `a` before it routes, while the rules read it as sent. Mirrors
- * `plain_path`, which reads the path the server decoded already.
+ * Whether a URL's path, decoded once as the app reads it, is one every reader splits and reads the same way: it
+ * starts with `/`, has no empty piece except one at the end for a trailing slash, and no `.` or `..` piece as the
+ * rules read one (they decode its escapes once more, as some apps do, and read the look-alike dots and slashes as
+ * dots and slashes). The URL parser has resolved plain dot pieces already; what it keeps, such as `//` or
+ * `%2F..%2F`, a router reads as text and the rules would resolve. Mirrors `plain_path` in
+ * vouch/guard/_resource.py, which reads the path the server decoded already.
  */
-function plainPath(pathname: string): boolean {
-  if (!pathname.startsWith('/')) return false;
-  if (pathname.slice(1).split('/').slice(0, -1).includes('')) return false;
-  if (UNRESERVED_ESCAPE.test(pathname)) return false;
-  return !hasDotPiece(pathname);
+function plainPath(path: string): boolean {
+  if (!path.startsWith('/')) return false;
+  if (path.slice(1).split('/').slice(0, -1).includes('')) return false;
+  return !hasADotPart(path);
 }
 
-/** Why the request's path or query cannot be read as the router reads it, or undefined. */
+/**
+ * Why the request's path or query cannot be read as the router reads it, or undefined: its escapes are not UTF-8
+ * text, its path is not plain (see plainPath), or its query holds a `.` or `..` piece next to a `/` as the rules
+ * read one. Mirrors `request_url` in vouch/guard/_resource.py.
+ */
 function targetProblem(url: URL): string | undefined {
-  return plainPath(url.pathname) && !hasDotPiece(url.search.slice(1)) ? undefined : DETAIL_TARGET;
+  const path = decodedOnce(url.pathname);
+  const query = decodedOnce(url.search.slice(1));
+  if (path === undefined || query === undefined) return DETAIL_TARGET;
+  return plainPath(path) && !tailHasADotPart(`?${query}`) ? undefined : DETAIL_TARGET;
 }
 
 /**
@@ -591,7 +590,9 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
       if (typeof resource !== 'string' || !resource) throw new Error('resource must give a non-empty string');
     } else {
       const url = address.url ?? new URL(request.url);
-      const base = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
+      // The path and query in the one form both guards sign, the form httpResource writes.
+      const query = url.search === '' ? '' : `?${urlText(url.search.slice(1), true)}`;
+      const base = `${url.protocol}//${url.host}${urlText(url.pathname)}${query}`;
       if (options.bindBody !== false && !inBody && announcesBody(request)) {
         // The credential for this method covers no body, while the route may still read the one that came.
         return { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_UNSIGNED_BODY };

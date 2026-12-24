@@ -144,19 +144,21 @@ const urlForm = `A URL is read only as scheme://host/path?query, so ask for it t
 	`and no encoded /, \, ? or #, and no space at its end. Only schemes other than http, ` +
 	`https, ws, wss, ftp and file may have a user name before the host or an empty host`
 
-// urlFolder is the rule for the folder a web address with a query sits in,
-// such as "GET https://api.example/**" for "GET https://api.example/items?page=2".
-// For an address with no path, that is its host.
+// urlFolder is the rule for a web address with a query, without its query,
+// and everything under it, such as "GET https://api.example/items/**" for
+// "GET https://api.example/items?page=2".
 func urlFolder(resource string) string {
 	start, host, _, parts, _ := policy.URLParts(resource)
-	if len(parts) > 0 {
-		parts = parts[:len(parts)-1]
-	}
-	folder := start + host
+	var folder strings.Builder
+	folder.WriteString(start + host)
 	for _, part := range parts {
-		folder += "/" + part
+		if part != "" {
+			folder.WriteString("/")
+			folder.WriteString(part)
+		}
 	}
-	return folder + "/**"
+	folder.WriteString("/**")
+	return folder.String()
 }
 
 // allowIt is what the owner does to allow this: a command to run when the
@@ -204,12 +206,13 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 	if tail := policy.URLTail(resource); !arguments && tail != "" {
 		// A web address's query or fragment is matched apart from its path,
 		// with nothing under it. What a grant covers under it, only a rule for
-		// its folder can, so the advice first asks for the address without its
-		// query. Otherwise it also says how to allow any query.
+		// the address without its query and everything under it can, so the
+		// advice first asks for the address without its query. Otherwise it
+		// also says how to allow any query.
 		covers, under = "for that resource", resource
 		if subtree {
 			named = urlFolder(resource)
-			covers, under = "for its folder and everything under it", named
+			covers, under = "for the address without its query and everything under it", named
 			lead = "Ask for the grant on " + resource[:len(resource)-len(tail)] + ", without its query: a rule for " +
 				"that address and everything under it can allow that. Or, to allow this one"
 		} else {

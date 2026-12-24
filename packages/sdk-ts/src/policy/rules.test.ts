@@ -346,11 +346,18 @@ describe('Shield primitives', () => {
     expect(normalizeResource('reports/a%20b')).toBe('reports/a%20b');
     expect(normalizeResource('reports/\u00a5100')).toBe('reports/\u00a5100');
     expect(normalizeResource('proxy/http\u017f://a?b/x')).toBe('proxy/http\u017f:/a?b/x');
-    expect(() => normalizePattern('https://..:443/**')).toThrow('its host or user name reads as "." or ".."');
+    expect(() => normalizePattern('https://..:8443/**')).toThrow('its host or user name reads as "." or ".."');
   });
 
   it('reads a long name at once', () => {
-    for (const value of ['a'.repeat(200000), 'a1'.repeat(100000), `x/${'a'.repeat(200000)}!:/x?`, `reports/${' '.repeat(200000)}x`]) {
+    for (const value of [
+      'a'.repeat(200000),
+      'a1'.repeat(100000),
+      `x/${'a'.repeat(200000)}!:/x?`,
+      `reports/${' '.repeat(200000)}x`,
+      `GET https://h/${'a/'.repeat(100000)}`,
+      `GET https://h/${'/'.repeat(200000)}x`,
+    ]) {
       const began = Date.now();
       normalizeResource(value);
       expect(() => normalizePattern(value)).not.toThrow(/never/);

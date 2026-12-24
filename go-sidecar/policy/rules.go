@@ -1,12 +1,15 @@
 package policy
 
 import (
+	"encoding/hex"
 	"errors"
 	"log"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Any is the rules wildcard: a block for any issuer, or any action or target.
@@ -58,14 +61,20 @@ func hasControlChars(s string) bool {
 // big solidus, set minus, small reverse solidus, yen sign and won sign.
 const lookAlikeSlashes = "\uff0f\uff3c\u2215\u2044\u29f8\u2216\ufe68\u00a5\u20a9"
 
-// disguised turns what a server may read as a "/", a "." or a ";" once it has
-// the resource into that character: a backslash, the percent-encoded forms,
-// and the look-alike dots (fullwidth, one dot leader, small full stop, two dot
-// leader and its vertical form) and slashes.
-var disguised = strings.NewReplacer("\\", "/", "%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/",
-	"%3b", ";", "%3B", ";", "\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..", "\ufe30", "..",
+// disguised turns what a server may read as a "/" or a "." once it has decoded
+// the resource into that character: a backslash and the look-alike dots
+// (fullwidth, one dot leader, small full stop, two dot leader and its vertical
+// form) and slashes.
+var disguised = strings.NewReplacer("\\", "/", "\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..", "\ufe30", "..",
 	"\uff0f", "/", "\uff3c", "/", "\u2215", "/", "\u2044", "/", "\u29f8", "/",
 	"\u2216", "/", "\ufe68", "/", "\u00a5", "/", "\u20a9", "/")
+
+// escapes finds a run of percent escapes, decoded together as UTF-8.
+var escapes = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+`)
+
+// ownPorts is the port each scheme uses when an address names none. A web
+// guard leaves it out, so a rule must too.
+var ownPorts = map[string]int{"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}
 
 // lookAlikeDots turns the look-alike dots into plain ones.
 var lookAlikeDots = strings.NewReplacer("\uff0e", ".", "\u2024", ".", "\ufe52", ".", "\u2025", "..", "\ufe30", "..")
@@ -320,6 +329,17 @@ func hostProblem(authority, scheme string, pattern bool) string {
 			return "its port is not a number; write it as digits, as in :8443"
 		}
 	}
+	if !pattern || !isFetched {
+		return ""
+	}
+	if strings.ContainsAny(host[:len(host)-len(port)], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+		return "its host holds an upper-case letter; write the host in lower case"
+	}
+	if own, known := ownPorts[scheme]; known && port != "" && !strings.Contains(port, "*") {
+		if number, err := strconv.Atoi(port[1:]); err == nil && number == own {
+			return `it names the port "` + scheme + `:" uses anyway; leave out ` + port
+		}
+	}
 	return ""
 }
 
@@ -383,17 +403,36 @@ func startProblem(value string) string {
 	return `it has one "/" after "` + scheme + `:"; write two`
 }
 
-// shown is the text as a server may read it once it decodes "%2e", "%2f",
-// "%5c", "%3b", a backslash and the look-alike dots and slashes.
-func shown(text string) string {
-	return disguised.Replace(text)
+// decoded is the text with every percent escape decoded, a run of them at a
+// time as UTF-8, and false when one does not spell UTF-8 text. A "%" that
+// starts no escape stays as it is.
+func decoded(text string) (string, bool) {
+	ok := true
+	plain := escapes.ReplaceAllStringFunc(text, func(run string) string {
+		raw, _ := hex.DecodeString(strings.ReplaceAll(run, "%", ""))
+		ok = ok && utf8.Valid(raw)
+		return string(raw)
+	})
+	return plain, ok
 }
 
-// isDot reports whether a piece is "." or ".." up to its first ";" and without
-// what some tools drop at its end (see onlyDropped), as some servers read
-// "..;", ".. " and "..%20". A look-alike dot counts as a dot.
+// shown is the text as a server may read it once it decodes it: every percent
+// escape decoded (see decoded), then a backslash and the look-alike slashes
+// read as "/" and the look-alike dots as dots. False when an escape does not
+// spell UTF-8 text.
+func shown(text string) (string, bool) {
+	plain, ok := decoded(text)
+	return disguised.Replace(plain), ok
+}
+
+// isDot reports whether a piece is "." or ".." up to its first ";", "?" or "#"
+// and without what some tools drop at its end (see onlyDropped), as some
+// servers read "..;", ".. " and "..%20", and a reader that takes a "?" or "#"
+// for the end of a path reads "..?x". A look-alike dot counts as a dot.
 func isDot(piece string) bool {
-	piece, _, _ = strings.Cut(piece, ";")
+	if end := strings.IndexAny(piece, ";?#"); end >= 0 {
+		piece = piece[:end]
+	}
 	piece = lookAlikeDots.Replace(piece)
 	for _, dots := range []string{"..", "."} {
 		if strings.HasPrefix(piece, dots) && onlyDropped.MatchString(piece[len(dots):]) {
@@ -404,12 +443,46 @@ func isDot(piece string) bool {
 }
 
 // hasADotPart is true when text holds a "." or ".." part between "/" or "\",
-// plain, encoded or written with look-alikes. "?v=1.2" holds none.
+// plain, encoded or written with look-alikes, or an escape that does not
+// spell UTF-8 text. "?v=1.2" holds none.
 func hasADotPart(text string) bool {
-	for _, piece := range strings.Split(shown(text), "/") {
+	seen, ok := shown(text)
+	if !ok {
+		return true
+	}
+	for _, piece := range strings.Split(seen, "/") {
 		if isDot(piece) {
 			return true
 		}
+	}
+	return false
+}
+
+// tailHasADotPart is true when a web address's query or fragment holds a "."
+// or ".." piece with a "/" or "\" right before or after it, plain, encoded or
+// written with look-alikes, or an escape that does not spell UTF-8 text.
+// Pieces split at "/", "&", "=", ";", "#" and "?". So "?file=../b",
+// "?next=/..&a=1" and "?next=..%2F.." hold one, and "?x=..&y=." and "?v=1.2"
+// do not.
+func tailHasADotPart(tail string) bool {
+	seen, ok := shown(tail)
+	if !ok {
+		return true
+	}
+	before := byte(0) // the mark before the piece, or 0 at the start
+	for seen != "" || before != 0 {
+		end := strings.IndexAny(seen, "/&=;#?")
+		piece, after := seen, byte(0)
+		if end >= 0 {
+			piece, after = seen[:end], seen[end]
+		}
+		if isDot(piece) && (before == '/' || after == '/') {
+			return true
+		}
+		if end < 0 {
+			return false
+		}
+		seen, before = seen[end+1:], after
 	}
 	return false
 }
@@ -418,14 +491,17 @@ func hasADotPart(text string) bool {
 // its path segments, then the tail as it was written, after the "/" of a path
 // that is "/" alone.
 func joinURL(start, host, path string, parts []string, tail string) string {
-	joined := start + host
+	var joined strings.Builder
+	joined.WriteString(start + host)
 	for _, part := range parts {
-		joined += "/" + part
+		joined.WriteString("/")
+		joined.WriteString(part)
 	}
 	if tail != "" && path == "/" {
-		joined += "/"
+		joined.WriteString("/")
 	}
-	return joined + tail
+	joined.WriteString(tail)
+	return joined.String()
 }
 
 // view returns how a normalised resource or pattern is matched: its segments,
@@ -443,7 +519,7 @@ func view(value string, url bool) ([]string, string) {
 		start, host, _, parts, tail := URLParts(value)
 		hosts := []string{host}
 		if host == "**" {
-			hosts = []string{"*", "**"}
+			hosts = []string{"*:*", "**"}
 		}
 		return append(append([]string{start[:len(start)-2]}, hosts...), parts...), tail
 	}
@@ -467,7 +543,10 @@ var nameBreak = regexp.MustCompile(`(?i)[/?#]|%3f|%23`)
 // one is found wherever it sits.
 func hidesAClimb(value string) bool {
 	for _, seg := range nameBreak.Split(value, -1) {
-		text := shown(seg)
+		text, ok := shown(seg)
+		if !ok {
+			return true
+		}
 		if text == seg {
 			continue
 		}
@@ -489,7 +568,8 @@ func nameOutOfForm(value string) bool {
 	if urlLike.MatchString(value) || hidesAClimb(value) || oddHostInName.MatchString(value) {
 		return true
 	}
-	for _, part := range strings.Split(value, "/") {
+	seen, _ := shown(value)
+	for _, part := range strings.Split(seen, "/") {
 		if isDot(part) && part != "." && part != ".." {
 			return true
 		}
@@ -559,10 +639,13 @@ func NormalizeResource(value string) (string, bool) {
 			return "", false
 		}
 		start, host, path, parts, tail := URLParts(value)
-		for _, part := range append(append(authorityNames(host), parts...), tail) {
+		for _, part := range append(authorityNames(host), parts...) {
 			if hasADotPart(part) {
 				return "", false
 			}
+		}
+		if tailHasADotPart(tail) {
+			return "", false
 		}
 		return joinURL(start, host, path, parts, tail), true
 	}
@@ -607,6 +690,7 @@ const (
 	starBeforeTail = `it has a "**" right before its query or fragment; write "*" there, or end the rule with ` +
 		`"**", which covers any query`
 	starInTail = `it has a "**" inside its query or fragment; "**" may only end it`
+	notUTF8    = "its percent escapes do not spell UTF-8 text, so no call can match it"
 )
 
 // NormalizePattern normalises a rule's resource pattern, refusing "." and
@@ -622,6 +706,9 @@ func NormalizePattern(value string) (string, error) {
 	}
 	if hasControlChars(value) {
 		return "", patternError("it holds a control character")
+	}
+	if _, ok := decoded(value); !ok {
+		return "", patternError(notUTF8)
 	}
 	var parts, names []string
 	var normalised, tail string
@@ -677,7 +764,7 @@ func NormalizePattern(value string) (string, error) {
 			return "", patternError(notAWholePart)
 		}
 	}
-	if hasADotPart(tail) {
+	if tailHasADotPart(tail) {
 		return "", patternError(aDotPart)
 	}
 	before := normalised[:len(normalised)-len(tail)]
@@ -776,7 +863,8 @@ func queryFits(pattern, tail string) bool {
 
 // hostFits reports whether a pattern's host covers a web address's host. A
 // "*" never stands for an empty host and never reaches across an "@", and the
-// user name before an "@" is compared exactly.
+// user name before an "@" is compared exactly. The name and the port are
+// matched apart (see nameAndPortFit).
 func hostFits(pattern, host string) bool {
 	if host == "" || strings.Contains(pattern, "@") || strings.Contains(host, "@") {
 		if pattern == host {
@@ -784,9 +872,77 @@ func hostFits(pattern, host string) bool {
 		}
 		mine, name, at := strings.Cut(pattern, "@")
 		theirs, other, there := strings.Cut(host, "@")
-		return at && there && other != "" && mine == theirs && pieceMatches(name, other)
+		return at && there && other != "" && mine == theirs && nameAndPortFit(name, other)
 	}
-	return pieceMatches(pattern, host)
+	return nameAndPortFit(pattern, host)
+}
+
+// hostAndPort splits a host into its name and port; hasPort is false when
+// there is no port.
+func hostAndPort(host string) (name, port string, hasPort bool) {
+	if strings.HasPrefix(host, "[") {
+		end := strings.IndexByte(host, ']') + 1
+		if end < len(host) {
+			return host[:end], host[end+1:], true
+		}
+		return host[:end], "", false
+	}
+	return strings.Cut(host, ":")
+}
+
+// nameAndPortFit reports whether a pattern's host name and port cover a web
+// address's. A name of "*" alone covers any one host name, dots and all.
+// Otherwise the names are compared label by label, between the dots, and a
+// "*" in a label stands for one or more characters of that label. A port of
+// "*" covers any port and no port; no port covers only no port; any other
+// port is compared the same way as a label.
+func nameAndPortFit(pattern, host string) bool {
+	name, port, hasPort := hostAndPort(pattern)
+	theirName, theirPort, theyHavePort := hostAndPort(host)
+	if !hasPort && theyHavePort {
+		return false
+	}
+	if hasPort && port != "*" && (!theyHavePort || !labelFits(port, theirPort)) {
+		return false
+	}
+	if name == "*" {
+		return theirName != ""
+	}
+	mine, theirs := strings.Split(name, "."), strings.Split(theirName, ".")
+	if len(mine) != len(theirs) {
+		return false
+	}
+	for at, label := range mine {
+		if !labelFits(label, theirs[at]) {
+			return false
+		}
+	}
+	return true
+}
+
+// labelFits reports whether one label of a pattern's host covers one label of
+// a host, where each "*" stands for one or more characters.
+func labelFits(pattern, text string) bool {
+	pieces := strings.Split(pattern, "*")
+	if len(pieces) == 1 {
+		return text == pattern
+	}
+	start, middle, end := pieces[0], pieces[1:len(pieces)-1], pieces[len(pieces)-1]
+	if !strings.HasPrefix(text, start) || !strings.HasSuffix(text, end) {
+		return false
+	}
+	at, stop := len(start), len(text)-len(end)
+	for _, piece := range middle {
+		if at+1 > stop {
+			return false
+		}
+		found := strings.Index(text[at+1:stop], piece)
+		if found < 0 {
+			return false
+		}
+		at += 1 + found + len(piece)
+	}
+	return at < stop
 }
 
 func pieceMatches(pattern, text string) bool {
@@ -867,6 +1023,9 @@ func ResourceMatches(pattern, resource string) bool {
 	theirs, theirTail := view(resource, url)
 	if !matchSegments(segments, theirs, url) {
 		return false
+	}
+	if tail == "?**" && !strings.HasPrefix(theirTail, "?") {
+		return true
 	}
 	if tail != "" {
 		return queryFits(tail, theirTail)

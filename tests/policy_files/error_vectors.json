@@ -966,7 +966,7 @@
       "allow": [
        {
         "action": "a",
-        "resource": "https://..:443/**"
+        "resource": "https://..:8443/**"
        }
       ]
      }
@@ -1078,6 +1078,214 @@
    },
    "errors": [
     "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+   ]
+  },
+  {
+   "name": "rule web address with an upper-case host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://API.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds an upper-case letter; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address with an upper-case IPv6 address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://[::A]/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds an upper-case letter; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address that writes the https port",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://api.example.com:443/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"https:\" uses anyway; leave out :443"
+   ]
+  },
+  {
+   "name": "rule web address that writes the http port",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET http://api.example.com:80/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"http:\" uses anyway; leave out :80"
+   ]
+  },
+  {
+   "name": "rule web address that writes the ftp port",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ftp://files.example.com:21/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names the port \"ftp:\" uses anyway; leave out :21"
+   ]
+  },
+  {
+   "name": "rule web address with an escape that is not UTF-8",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com/files/%FF"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+   ]
+  },
+  {
+   "name": "rule name with an escape that is not UTF-8",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "files/%C3x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+   ]
+  },
+  {
+   "name": "rule web address with a dot part in its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com/d?f=../x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
    ]
   },
   {

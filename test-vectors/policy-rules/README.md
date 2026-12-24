@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 433 calls with their expected decisions. |
+| `cases.json` | 512 calls with their expected decisions. |
 
 ## Running them
 
@@ -62,25 +62,34 @@ case.
   The host is a name of letters and marks that Unicode 15.0 has, digits, `.`,
   `-`, `_` and `~`, or an IPv6 address in brackets, then an optional `:` and
   port number; a rule may write `*` in both. For http, https, ws, wss, ftp and
-  file that is all, and only `file:` may leave the host empty. Any other
+  file that is all, and only `file:` may leave the host empty. A rule for one
+  of those writes its host in lower case and leaves out the scheme's own port
+  (`:80`, `:443`, `:21`), as a web guard writes them, or it fails to load. Any other
   scheme may leave it empty, as in `sqlite:///data/app.db`, or put one plain
   user name before it, as in `ssh://git@github.com/org/repo`. The host is a
   segment of its own, also when it is empty. A `*` there never stands for an
   empty host or reaches across a user name, which must match exactly, and a
-  rule's `**` host is a `*` and then a `**`, so `GET https://**/b/**` needs a
-  host before `b`. The path and the tail, everything from the first `?` or
+  rule's `**` host is a `*:*` and then a `**`, so `GET https://**/b/**` needs a
+  host before `b`. The host name and the port are matched apart. A host name
+  of `*` alone covers any host name. Otherwise the names are compared label by
+  label, between the dots, and a `*` in a label covers one or more characters
+  of that label, so `*.example.com` covers `a.example.com` and not
+  `a.b.example.com` or `.example.com`. A rule with no port covers only an
+  address with no port, and a port of `*` covers any port and no port. The path and the tail, everything from the first `?` or
   `#`, are matched apart: the rule's path segments against the address's, then
   the rule's tail against the address's. A rule with a tail matches it piece by
   piece: a `*` covers one value and stops at `/`, `\`, `&`, `;`, `#` and their
   encoded forms, an empty piece matches only an empty piece, and a `**` at the
-  end covers the rest of it. A rule without a tail whose last segment is `*` or
+  end covers the rest of it. A rule whose tail is `?**` also covers no tail and
+  a tail that starts with `#`, such as a body hash. A rule without a tail whose last segment is `*` or
   `**` covers any tail; any other rule without one matches only addresses with
   no tail. A `/` at the end of the path counts: it leaves an empty last segment,
   which only `**` or an empty rule segment matches, so `/api/**` covers `/api`
   and `/api/`, and `/api/*` covers neither `/api/` nor `/api`. A path of `/`
   alone is the same as none. A `.` or `..` part in the path, as the host or a
-  user name, or between slashes after the `?` or `#`, plain or encoded, makes
-  the address unusable, and so do a backslash anywhere, a space
+  user name, or after the `?` or `#` with a `/` or `\` right before or after
+  it, plain or encoded, makes the address unusable (in the tail a part ends at
+  `/`, `&`, `=`, `;`, `#` and `?`, so `?x=..&y=.` is fine), and so do a backslash anywhere, a space
   at the end, any other character in the host (such as `%`, `;` or a space), a
   port that is not a number, and `//`, `%2F`, `%5C`, `%3F` or `%23` in the
   path. `?v=1.2` holds no such part. A rule that ends in `?.../**`, as older
@@ -102,9 +111,11 @@ case.
   (U+FF20, U+FE6B) before the next `/`, and a rule written that way fails to
   load, as no name could match it. A scheme there is two or more ASCII letters,
   digits, `+`, `.` and `-`, starting with a letter.
-- **Dot parts written another way.** Everywhere, a part counts as `.` or `..`
-  when it is one up to its first `;` (also written `%3B`) and without what some
-  tools drop at its end: spaces, tabs and `+`, and a control character, space
+- **Dot parts written another way.** Everywhere, every percent escape is
+  decoded first, as UTF-8, and text whose escapes are not UTF-8, such as
+  `files/%FF`, is unusable (a rule like that fails to load). A part counts as
+  `.` or `..` when it is one up to its first `;`, `?` or `#` and without what
+  some tools drop at its end: spaces, tabs and `+`, and a control character, space
   or tab written percent-encoded, as in `..;`, `.. ` or `..%20`. The look-alikes
   U+FF0E, U+2024 and U+FE52 count as `.`, U+2025 and U+FE30 as `..`, and
   U+FF0F, U+FF3C, U+2215, U+2044, U+29F8, U+2216, U+FE68, U+00A5 and U+20A9 as

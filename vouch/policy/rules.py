@@ -206,14 +206,14 @@ _LOOK_ALIKE_DOTS_AS = {"\uff0e": ".", "\u2024": ".", "\ufe52": ".", "\u2025": ".
 #: solidus, set minus, small reverse solidus, yen sign and won sign.
 _LOOK_ALIKE_SLASHES = "\uff0f\uff3c\u2215\u2044\u29f8\u2216\ufe68\u00a5\u20a9"
 
-#: What a server may read as a ``/``, a ``.`` or a ``;`` once it has the
-#: resource: a backslash, the percent-encoded forms, and the look-alikes.
-_DISGUISED = re.compile(
-    "\\\\|%2[ef]|%5c|%3b|[" + "".join(_LOOK_ALIKE_DOTS_AS) + _LOOK_ALIKE_SLASHES + "]",
-    re.IGNORECASE,
+#: What a server may read as a ``/`` or a ``.`` once it has decoded the
+#: resource: a backslash and the look-alikes.
+_DISGUISED_AS = str.maketrans(
+    {"\\": "/", **_LOOK_ALIKE_DOTS_AS, **dict.fromkeys(_LOOK_ALIKE_SLASHES, "/")}
 )
-_DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "%3b": ";", "\\": "/", **_LOOK_ALIKE_DOTS_AS}
-_DISGUISED_AS.update(dict.fromkeys(_LOOK_ALIKE_SLASHES, "/"))
+
+#: A run of percent escapes, decoded together as UTF-8.
+_ESCAPES = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 
 #: The characters read as a space: the space, and the Unicode spaces that
 #: look like one.
@@ -274,6 +274,10 @@ _FETCHED = frozenset({"http", "https", "ws", "wss", "ftp", "file"})
 #: What a web address's host name holds besides letters of other scripts.
 _HOST_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_~")
 
+#: The port each scheme uses when an address names none. A web guard leaves
+#: it out, so a rule must too.
+_OWN_PORTS = {"http": 80, "ws": 80, "https": 443, "wss": 443, "ftp": 21}
+
 #: What the user name before a host may hold, with at most one ":".
 _USER_CHARACTERS = _HOST_CHARACTERS | {":"}
 
@@ -313,21 +317,51 @@ def _split_tail(value: str) -> Tuple[str, str]:
     return value[: match.start()], value[match.start() :]
 
 
-def _shown(text: str) -> str:
-    """``text`` as a server may read it once it decodes ``%2e``, ``%2f``,
-    ``%5c``, ``%3b``, a backslash and the look-alike dots and slashes."""
-    return _DISGUISED.sub(lambda m: _DISGUISED_AS[m.group(0).lower()], text)
+def _decoded(text: str) -> Optional[str]:
+    """``text`` with every percent escape decoded, a run of them at a time as
+    UTF-8, or None when one does not spell UTF-8 text. A ``%`` that starts no
+    escape stays as it is."""
+    pieces: List[str] = []
+    at = 0
+    for run in _ESCAPES.finditer(text):
+        try:
+            pieces += [
+                text[at : run.start()],
+                bytes.fromhex(run.group(0).replace("%", "")).decode(),
+            ]
+        except UnicodeDecodeError:
+            return None
+        at = run.end()
+    return "".join(pieces) + text[at:]
+
+
+def _shown(text: str) -> Optional[str]:
+    """``text`` as a server may read it once it decodes it: every percent
+    escape decoded (see :func:`_decoded`), then a backslash and the
+    look-alike slashes read as ``/`` and the look-alike dots as dots. None
+    when an escape does not spell UTF-8 text."""
+    decoded = _decoded(text)
+    return None if decoded is None else decoded.translate(_DISGUISED_AS)
 
 
 #: The look-alike dots, as plain ones.
 _LOOK_ALIKE_DOTS = str.maketrans(_LOOK_ALIKE_DOTS_AS)
 
+#: Where a part ends for the dot check: its first ";", "?" or "#".
+_PART_END = re.compile(r"[;?#]")
+
+#: Where a query or fragment splits into pieces for the dot check, once it is
+#: decoded: "/", "&", "=", ";", "#" and "?".
+_TAIL_BREAK = re.compile(r"([/&=;#?])")
+
 
 def _is_dot(piece: str) -> bool:
-    """Whether a part is ``.`` or ``..`` up to its first ``;`` and without
-    what some tools drop at its end (see ``_ONLY_DROPPED``), as some servers
-    read ``..;``, ``.. `` and ``..%20``. A look-alike dot counts as a dot."""
-    cut = piece.split(";", 1)[0].translate(_LOOK_ALIKE_DOTS)
+    """Whether a part is ``.`` or ``..`` up to its first ``;``, ``?`` or
+    ``#`` and without what some tools drop at its end (see
+    ``_ONLY_DROPPED``), as some servers read ``..;``, ``.. `` and ``..%20``,
+    and a reader that takes a ``?`` or ``#`` for the end of a path reads
+    ``..?x``. A look-alike dot counts as a dot."""
+    cut = _PART_END.split(piece, 1)[0].translate(_LOOK_ALIKE_DOTS)
     return any(
         cut.startswith(dots) and _ONLY_DROPPED.fullmatch(cut, len(dots)) is not None
         for dots in ("..", ".")
@@ -364,9 +398,28 @@ def _odd_host_in_name(value: str) -> Optional[Tuple[str, str]]:
 
 def _has_a_dot_part(text: str) -> bool:
     """True when ``text`` holds a ``.`` or ``..`` part between ``/`` or
-    ``\\``, plain, encoded or written with look-alikes. ``?v=1.2`` holds
-    none."""
-    return any(_is_dot(piece) for piece in _shown(text).split("/"))
+    ``\\``, plain, encoded or written with look-alikes, or an escape that
+    does not spell UTF-8 text. ``?v=1.2`` holds none."""
+    shown = _shown(text)
+    return shown is None or any(_is_dot(piece) for piece in shown.split("/"))
+
+
+def _tail_has_a_dot_part(tail: str) -> bool:
+    """True when a web address's query or fragment holds a ``.`` or ``..``
+    piece with a ``/`` or ``\\`` right before or after it, plain, encoded or
+    written with look-alikes, or an escape that does not spell UTF-8 text.
+    Pieces split at ``/``, ``&``, ``=``, ``;``, ``#`` and ``?``. So
+    ``?file=../b``, ``?next=/..&a=1`` and ``?next=..%2F..`` hold one, and
+    ``?x=..&y=.`` and ``?v=1.2`` do not."""
+    shown = _shown(tail)
+    if shown is None:
+        return True
+    pieces = _TAIL_BREAK.split(shown)  # piece, mark, piece, mark, ..., piece
+    for at in range(0, len(pieces), 2):
+        marks = pieces[at - 1 : at] if at else []
+        if _is_dot(pieces[at]) and "/" in marks + pieces[at + 1 : at + 2]:
+            return True
+    return False
 
 
 def _url_tail(value: str) -> str:
@@ -486,6 +539,12 @@ def _host_problem(authority: str, scheme: str, pattern: bool) -> Optional[str]:
         port[1:] and all(c in "0123456789" or (pattern and c == "*") for c in port[1:])
     ):
         return "its port is not a number; write it as digits, as in :8443"
+    if not (pattern and fetched):
+        return None
+    if any("A" <= c <= "Z" for c in host[: len(host) - len(port)]):
+        return "its host holds an upper-case letter; write the host in lower case"
+    if port and "*" not in port and int(port[1:]) == _OWN_PORTS.get(scheme):
+        return f'it names the port "{scheme}:" uses anyway; leave out {port}'
     return None
 
 
@@ -558,7 +617,7 @@ def _view(value: str, url: bool) -> Tuple[List[str], str]:
         return value.split("/"), ""
     if _url_start(value):
         start, host, _path, parts, tail = _url_parts(value)
-        return [start[:-2], *(["*", "**"] if host == "**" else [host]), *parts], tail
+        return [start[:-2], *(["*:*", "**"] if host == "**" else [host]), *parts], tail
     head, tail = _split_tail(value)
     return [segment for segment in head.split("/") if segment], tail
 
@@ -571,7 +630,7 @@ def _hides_a_climb(value: str) -> bool:
     a hidden one is found wherever it sits."""
     for segment in re.split(r"[/?#]|%3f|%23", value, flags=re.IGNORECASE):
         shown = _shown(segment)
-        if shown != segment and any(_is_dot(piece) for piece in shown.split("/")):
+        if shown is None or (shown != segment and any(_is_dot(p) for p in shown.split("/"))):
             return True
     return False
 
@@ -584,7 +643,8 @@ def _name_out_of_form(value: str) -> bool:
     and then a host with a character a URL reader may end the host at."""
     if _URL_LIKE.match(value) or _hides_a_climb(value) or _odd_host_in_name(value):
         return True
-    if any(_is_dot(part) and part not in (".", "..") for part in value.split("/")):
+    shown = _shown(value) or ""
+    if any(_is_dot(part) and part not in (".", "..") for part in shown.split("/")):
         return True
     mark = _MARK.search(value)
     if mark is not None and _has_a_dot_part(value[mark.start() :]):
@@ -617,7 +677,9 @@ def normalize_resource(value: Any) -> Optional[str]:
         if _url_problem(value) is not None:
             return None
         start, host, path, parts, tail = _url_parts(value)
-        if any(_has_a_dot_part(part) for part in [*_authority_names(host), *parts, tail]):
+        if any(_has_a_dot_part(part) for part in [*_authority_names(host), *parts]):
+            return None
+        if _tail_has_a_dot_part(tail):
             return None
         return _join_url(start, host, path, parts, tail)
     if _name_out_of_form(value):
@@ -657,6 +719,7 @@ _STAR_BEFORE_TAIL = (
     '"**", which covers any query'
 )
 _STAR_IN_TAIL = 'it has a "**" inside its query or fragment; "**" may only end it'
+_NOT_UTF8 = "its percent escapes do not spell UTF-8 text, so no call can match it"
 
 
 def _refused(value: str, reason: str) -> RuleError:
@@ -679,6 +742,8 @@ def normalize_pattern(value: Any) -> str:
         raise RuleError("resource pattern must be a non-empty string")
     if _has_control_chars(value):
         raise _refused(value, "it holds a control character")
+    if _decoded(value) is None:
+        raise _refused(value, _NOT_UTF8)
 
     dropped = False
     if _url_start(value):
@@ -719,7 +784,7 @@ def normalize_pattern(value: Any) -> str:
             raise _refused(value, _READS_AS_A_DOT)
         if "**" in segment and segment != "**":
             raise _refused(value, _NOT_A_WHOLE_PART)
-    if _has_a_dot_part(tail):
+    if _tail_has_a_dot_part(tail):
         raise _refused(value, _A_DOT_PART)
     before = normalised[: len(normalised) - len(tail)].rsplit("/", 1)[-1]
     if tail and before == "**" and tail[1:] in ("*", "**"):
@@ -793,14 +858,61 @@ def _query_fits(pattern: str, tail: str) -> bool:
 def _host_fits(pattern: str, host: str) -> bool:
     """Whether a pattern's host covers a web address's host. A ``*`` never
     stands for an empty host and never reaches across an ``@``, and the user
-    name before an ``@`` is compared exactly."""
+    name before an ``@`` is compared exactly. The name and the port are
+    matched apart (see :func:`_name_and_port_fit`)."""
     if not host or "@" in pattern or "@" in host:
         mine, at, name = pattern.partition("@")
         theirs, there, other = host.partition("@")
         return pattern == host or (
-            bool(at and there and other) and mine == theirs and _piece_matches(name, other)
+            bool(at and there and other) and mine == theirs and _name_and_port_fit(name, other)
         )
-    return _piece_matches(pattern, host)
+    return _name_and_port_fit(pattern, host)
+
+
+def _host_and_port(host: str) -> Tuple[str, Optional[str]]:
+    """A host as ``(name, port)``; the port is None when there is none."""
+    if host.startswith("["):
+        end = host.find("]") + 1
+        return host[:end], host[end + 1 :] if host[end:] else None
+    name, colon, port = host.partition(":")
+    return name, port if colon else None
+
+
+def _name_and_port_fit(pattern: str, host: str) -> bool:
+    """Whether a pattern's host name and port cover a web address's. A name
+    of ``*`` alone covers any one host name, dots and all. Otherwise the names
+    are compared label by label, between the dots, and a ``*`` in a label
+    stands for one or more characters of that label. A port of ``*`` covers
+    any port and no port; no port covers only no port; any other port is
+    compared the same way as a label."""
+    name, port = _host_and_port(pattern)
+    their_name, their_port = _host_and_port(host)
+    if port is None and their_port is not None:
+        return False
+    if port not in (None, "*") and (their_port is None or not _label_fits(port, their_port)):
+        return False
+    if name == "*":
+        return bool(their_name)
+    mine, theirs = name.split("."), their_name.split(".")
+    return len(mine) == len(theirs) and all(map(_label_fits, mine, theirs))
+
+
+def _label_fits(pattern: str, text: str) -> bool:
+    """Whether one label of a pattern's host covers one label of a host,
+    where each ``*`` stands for one or more characters."""
+    start, *middle = pattern.split("*")
+    if not middle:
+        return text == pattern
+    end = middle.pop()
+    at, stop = len(start), len(text) - len(end)
+    if not (text.startswith(start) and text.endswith(end)):
+        return False
+    for piece in middle:
+        at = text.find(piece, at + 1, stop)
+        if at < 0:
+            return False
+        at += len(piece)
+    return at < stop
 
 
 def _piece_matches(pattern: str, text: str) -> bool:
@@ -867,6 +979,8 @@ def resource_matches(pattern: str, resource: str) -> bool:
     theirs, their_tail = _view(resource, url)
     if not _match_segments(segments, theirs, url):
         return False
+    if tail == "?**" and their_tail[:1] != "?":
+        return True
     if tail:
         return _query_fits(tail, their_tail)
     return not their_tail or segments[-1:] in (["*"], ["**"])

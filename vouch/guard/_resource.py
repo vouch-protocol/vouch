@@ -12,8 +12,10 @@ import inspect
 import ipaddress
 import math
 import re
+import string
 import unicodedata
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from urllib.parse import unquote_to_bytes
 
 from vouch._template import Resource, TemplateError, fill_template, plain_number
 from vouch.crypto import jcs
@@ -30,6 +32,7 @@ __all__ = [
     "http_resource",
     "json_ready",
     "resource_problem",
+    "url_text",
 ]
 
 #: The argument (or keyword) that carries the credential when the transport
@@ -136,12 +139,62 @@ def call_spend(args: Dict[str, Any], amount: Optional[Amount]) -> Optional[Union
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else math.nan
 
 
+#: What a URL's path keeps as it is: letters, digits, "-", ".", "_", "~"
+#: and ``!$&()*+,;=:@/``. Its query keeps ``?`` too.
+_KEPT_IN_PATH = frozenset((string.ascii_letters + string.digits + "-._~!$&()*+,;=:@/").encode())
+_KEPT_IN_QUERY = _KEPT_IN_PATH | {ord("?")}
+#: What an escape stands for that is written plain: letters, digits, "-",
+#: ".", "_" and "~".
+_UNESCAPED = frozenset((string.ascii_letters + string.digits + "-._~").encode())
+_HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+#: The start of a web address and its path, query and fragment.
+_URL_PIECES = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*)([^?#]*)(?:\?([^#]*))?")
+
+
+def url_text(text: Union[str, bytes], query: bool = False) -> str:
+    """A URL's path, or its query with ``query``, in the one form both HTTP
+    guards sign, the Python and the TypeScript one.
+
+    Each percent escape is written in upper case, and one that stands for a
+    letter, digit, ``-``, ``.``, ``_`` or ``~`` is written plain. A ``%``
+    that starts no escape becomes ``%25``. Any other character than a
+    letter, digit, ``-``, ``.``, ``_``, ``~`` or one of ``!$&()*+,;=:@/``
+    (and ``?`` in a query) is written as the escapes of its UTF-8 bytes. So
+    ``/files/café``, ``/files/caf%c3%a9`` and ``/%66iles/caf%C3%A9`` are all
+    ``/files/caf%C3%A9``, and ``q='x y'`` is ``q=%27x%20y%27``. An escaped
+    ``/``, ``?``, ``#`` or ``;`` stays escaped, so it never reads as a
+    break.
+    """
+    raw = text.encode("utf-8") if isinstance(text, str) else bytes(text)
+    kept = _KEPT_IN_QUERY if query else _KEPT_IN_PATH
+    out: List[str] = []
+    at = 0
+    while at < len(raw):
+        byte = raw[at]
+        if (
+            byte == 0x25
+            and at + 2 < len(raw)
+            and raw[at + 1] in _HEX_DIGITS
+            and raw[at + 2] in _HEX_DIGITS
+        ):
+            value = int(raw[at + 1 : at + 3], 16)
+            out.append(chr(value) if value in _UNESCAPED else "%%%02X" % value)
+            at += 3
+            continue
+        out.append(chr(byte) if byte in kept else "%%%02X" % byte)
+        at += 1
+    return "".join(out)
+
+
 def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
     """The default resource of an HTTP request.
 
     The upper-case method, a space, and the request URL
     (``scheme://host/path``, plus ``?query`` when there is one), so a
     credential for one method never authorises another on the same URL.
+    The path and query are written in the one form the guards sign
+    (:func:`url_text`), an empty path is ``/``, and a fragment, which a
+    client never sends, is left out.
     For ``POST``, ``PUT`` and ``PATCH``, and for ``DELETE`` when it carries
     a body, the body is bound too: ``#sha256:<hex digest of the body bytes>``
     follows the URL. So ``"POST https://api.example/charge#sha256:<hex>"``
@@ -149,6 +202,12 @@ def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:
     same string with this function before it sends the request.
     """
     verb = method.upper()
+    pieces = _URL_PIECES.match(url)
+    if pieces is not None:
+        start, path, query = pieces.groups()
+        url = (
+            start + (url_text(path) or "/") + ("" if query is None else "?" + url_text(query, True))
+        )
     if verb in BODY_BOUND_METHODS and (verb not in _BODY_BOUND_WHEN_PRESENT or body):
         digest = hashlib.sha256(body or b"").hexdigest()
         return f"{verb} {url}#sha256:{digest}"
@@ -185,10 +244,6 @@ _IPV6_TEXT = re.compile(r"[0-9a-f:.]{2,45}")
 _NOT_IN_A_NAME = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zs", "Zl", "Zp"))
 _PORT = re.compile(r"[0-9]{1,5}")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-#: What splits a path or a query into pieces, for some reader: "/", "\\",
-#: and their escaped forms.
-_PIECE_BREAK = re.compile(r"/|\\|%2f|%5c", re.IGNORECASE)
-_ESCAPED_DOT = re.compile(r"%2e", re.IGNORECASE)
 
 
 def plain_host(text: Any) -> bool:
@@ -269,15 +324,22 @@ def _encoded_label(label: str) -> bool:
     )
 
 
-def has_dot_piece(text: str) -> bool:
-    """Whether ``text`` holds a ``.`` or ``..`` piece.
+def has_dot_piece(text: str, query: bool = False) -> bool:
+    """Whether ``text``, a path or with ``query`` a query, as the app reads
+    it (decoded once), holds a ``.`` or ``..`` piece as the rules read one.
 
-    Pieces are split at ``/`` and ``\\`` and at their escaped forms
-    ``%2f`` and ``%5c``, and ``%2e`` counts as a dot. So ``a/../b``,
-    ``..\\b``, ``a%2f..%2fb`` and ``%2e%2e/b`` hold one, and ``a..b``,
-    ``.well-known`` and ``...`` do not.
+    The rules decode its escapes once more, as some apps do, and read a
+    backslash and the look-alike slashes as ``/`` and the look-alike dots as
+    dots; an escape that is not UTF-8 text counts too. In a path, a piece
+    lies between ``/``. In a query, it lies between ``/``, ``&``, ``=``,
+    ``;``, ``#`` or ``?``, and counts when a ``/`` stands right before or
+    after it. So ``a/../b``, ``a%2f..%2fb``, ``%252e%252e/b`` and, in a
+    query, ``next=/..&a=1`` hold one, and ``a..b``, ``.well-known``,
+    ``...`` and the query ``x=..&y=.`` do not.
     """
-    return any(_ESCAPED_DOT.sub(".", piece) in (".", "..") for piece in _PIECE_BREAK.split(text))
+    from vouch.policy.rules import _has_a_dot_part, _tail_has_a_dot_part
+
+    return _tail_has_a_dot_part("?" + text) if query else _has_a_dot_part(text)
 
 
 def plain_path(path: Any) -> bool:
@@ -354,11 +416,13 @@ def _server_host(name: str) -> str:
     return name.lower()
 
 
-def _path_in_url(path: str) -> str:
-    """``path``, as the router reads it, written so that it reads the same
-    way inside a URL: ``%``, ``?`` and ``#`` are escaped, and nothing else
-    changes."""
-    return path.replace("%", "%25").replace("?", "%3F").replace("#", "%23")
+def _decoded_once(text: Union[str, bytes]) -> Optional[str]:
+    """``text`` with its escapes decoded once, as UTF-8, or None when it is
+    not UTF-8 text then."""
+    try:
+        return unquote_to_bytes(text).decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
@@ -367,11 +431,14 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     Returns ``(url, None)``, or ``(None, why)`` when the request names no
     URL the guard can read. ``why`` is one of the fixed ``DETAIL_*`` texts.
 
-    The path is ``scope["path"]``: the path the router matches, already
-    decoded by the server, so a credential covers the route that runs. A
-    ``%``, ``?`` or ``#`` in it is escaped again, so that it stays part of
-    the path. The query is ``scope["query_string"]`` as it was sent, with a
-    ``#`` in it escaped, so that all of what the route reads is covered.
+    The path is ``scope["raw_path"]``, the path as the client sent it, and
+    the query is ``scope["query_string"]``, both in the one form both HTTP
+    guards sign (:func:`url_text`), the form a signer computes with
+    :func:`http_resource`. The path must decode to ``scope["path"]``, the
+    path the router matches, so a credential covers the route that runs.
+    When it does not, because something before the guard wrote the path
+    again, or when the server gives no ``raw_path``, the guard signs
+    ``scope["path"]`` in that form, with a ``%`` in it written ``%25``.
 
     The host is the one ``Host`` header, as it was sent. It must be a plain
     host and port (:func:`plain_host`), already in the one form a URL parser
@@ -381,11 +448,13 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     address, as Starlette reads it, without the scheme's default port.
 
     These name no URL: two Host headers, a Host header that holds anything
-    more, a scheme other than ``http`` or ``https``, a path that is not a
-    plain path (:func:`plain_path`: it must start with ``/`` and hold no
-    ``.``, ``..`` or empty piece), and a query with a ``.`` or ``..`` piece
-    (:func:`has_dot_piece`). The rules resolve such pieces, while the router
-    reads the path as text, so they would read the request as another one.
+    more, a scheme other than ``http`` or ``https``, a path or query whose
+    escapes are not UTF-8 text, a path that is not a plain path
+    (:func:`plain_path`: it must start with ``/`` and hold no ``.``, ``..``
+    or empty piece), and a query with a ``.`` or ``..`` piece next to a
+    ``/`` (:func:`has_dot_piece`). The rules resolve such pieces, while the
+    router reads the path as text, so they would read the request as
+    another one.
     """
     scheme = scope.get("scheme", "http")
     if scheme not in _DEFAULT_PORTS:
@@ -410,14 +479,22 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     path = scope.get("path")
     if not plain_path(path):
         return None, DETAIL_TARGET
-    try:
-        query = bytes(scope.get("query_string") or b"").decode("utf-8")
-    except UnicodeDecodeError:
+    raw_path = scope.get("raw_path")
+    sent = url_text(raw_path) if isinstance(raw_path, (bytes, bytearray)) else None
+    if sent is not None:
+        seen = _decoded_once(sent)
+        if seen is None:
+            return None, DETAIL_TARGET
+        if seen != path:
+            sent = None
+    if sent is None:
+        sent = url_text(path.replace("%", "%25"))
+    raw_query = bytes(scope.get("query_string") or b"")
+    query = _decoded_once(raw_query)
+    if query is None or has_dot_piece(query, query=True):
         return None, DETAIL_TARGET
-    if has_dot_piece(query):
-        return None, DETAIL_TARGET
-    url = f"{scheme}://{host}{_path_in_url(path)}"
-    return (url + "?" + query.replace("#", "%23") if query else url), None
+    url = f"{scheme}://{host}{sent}"
+    return (url + "?" + url_text(raw_query, query=True) if raw_query else url), None
 
 
 def json_ready(value: Any) -> Any:

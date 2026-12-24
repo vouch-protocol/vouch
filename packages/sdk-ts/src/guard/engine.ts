@@ -403,13 +403,58 @@ export const BODY_BOUND_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const BODY_BOUND_WHEN_PRESENT = ['DELETE'];
 
+/** What a URL's path keeps as it is: letters, digits, `-`, `.`, `_`, `~` and `!$&()*+,;=:@/`. */
+const KEPT_IN_PATH = new Set(Buffer.from('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&()*+,;=:@/'));
+/** What a URL's query keeps as it is: the same and `?`. */
+const KEPT_IN_QUERY = new Set([...KEPT_IN_PATH, 0x3f]);
+/** What an escape stands for that is written plain: letters, digits, `-`, `.`, `_` and `~`. */
+const UNESCAPED = new Set(Buffer.from('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~'));
+/** Whether a byte is a hex digit. */
+const isHex = (byte: number | undefined): boolean => byte !== undefined && /^[0-9A-Fa-f]$/.test(String.fromCharCode(byte));
+/** The start of a web address and its path, query and fragment. */
+const URL_PIECES = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)(?:\?([^#]*))?/;
+
+/**
+ * A URL's path, or its query with `query`, in the one form both HTTP guards sign, this one and Python's. Each
+ * percent escape is written in upper case, and one that stands for a letter, digit, `-`, `.`, `_` or `~` is written
+ * plain. A `%` that starts no escape becomes `%25`. Any other character than a letter, digit, `-`, `.`, `_`, `~` or
+ * one of `!$&()*+,;=:@/` (and `?` in a query) is written as the escapes of its UTF-8 bytes. So `/files/café`,
+ * `/files/caf%c3%a9` and `/%66iles/caf%C3%A9` are all `/files/caf%C3%A9`, and `q='x y'` is `q=%27x%20y%27`. An
+ * escaped `/`, `?`, `#` or `;` stays escaped, so it never reads as a break. Same as Python's
+ * `vouch.guard._resource.url_text`.
+ */
+export function urlText(text: string, query = false): string {
+  const raw = Buffer.from(text, 'utf8');
+  const kept = query ? KEPT_IN_QUERY : KEPT_IN_PATH;
+  const escaped = (byte: number): string => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+  const out: string[] = [];
+  for (let at = 0; at < raw.length; ) {
+    const byte = raw[at];
+    if (byte === 0x25 && isHex(raw[at + 1]) && isHex(raw[at + 2])) {
+      const value = parseInt(String.fromCharCode(raw[at + 1], raw[at + 2]), 16);
+      out.push(UNESCAPED.has(value) ? String.fromCharCode(value) : escaped(value));
+      at += 3;
+      continue;
+    }
+    out.push(kept.has(byte) ? String.fromCharCode(byte) : escaped(byte));
+    at += 1;
+  }
+  return out.join('');
+}
+
 /**
  * The default resource of an HTTP request: the upper-case method, a space and
  * the URL (`METHOD <url>`), and for POST, PUT and PATCH, and DELETE with a
- * body, `METHOD <url>#sha256:<hex of the body>`. Same as Python's
- * `vouch.guard.http_resource`.
+ * body, `METHOD <url>#sha256:<hex of the body>`. The path and query are
+ * written in the one form the guards sign (see urlText), an empty path is
+ * `/`, and a fragment, which a client never sends, is left out. Same as
+ * Python's `vouch.guard.http_resource`.
  */
 export function httpResource(method: string, url: string, body?: Uint8Array): string {
+  const pieces = URL_PIECES.exec(url);
+  if (pieces !== null) {
+    url = pieces[1] + (urlText(pieces[2]) || '/') + (pieces[3] === undefined ? '' : `?${urlText(pieces[3], true)}`);
+  }
   const verb = method.toUpperCase();
   if (BODY_BOUND_METHODS.includes(verb) && (!BODY_BOUND_WHEN_PRESENT.includes(verb) || (body !== undefined && body.length > 0))) {
     return `${verb} ${url}#sha256:${createHash('sha256').update(body ?? new Uint8Array()).digest('hex')}`;

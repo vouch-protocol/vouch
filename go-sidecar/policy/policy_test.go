@@ -675,7 +675,7 @@ func TestThePathAndTheQueryAreMatchedApart(t *testing.T) {
 	for pattern, why := range map[string]string{
 		"GET https://h/**?*":   `"**" already covers any query and fragment, so drop "?*"`,
 		"GET https://h/**?q=1": `or end the rule with "**", which covers any query`,
-		"https://..:443/**":    `its host or user name reads as "." or ".."`,
+		"https://..:8443/**":   `its host or user name reads as "." or ".."`,
 		"file://C:/a/**":       "it has a drive where the host goes; write three slashes before the drive",
 		"mongodb://a,b/x":      "it names more than one host; a rule names one host, so write one rule for each",
 		"mysql://u:p%40@a/x":   `its user name or password holds "%"; leave the password out of the rule`,
@@ -713,6 +713,7 @@ func TestALongNameIsReadAtOnce(t *testing.T) {
 	for _, value := range []string{
 		strings.Repeat("a", 200000), strings.Repeat("a1", 100000), "x/" + strings.Repeat("a", 200000) + "!:/x?",
 		"reports/" + strings.Repeat(" ", 200000) + "x",
+		"GET https://h/" + strings.Repeat("a/", 100000), "GET https://h/" + strings.Repeat("/", 200000) + "x",
 	} {
 		began := time.Now()
 		NormalizeResource(value)

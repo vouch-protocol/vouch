@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -497,15 +498,33 @@ func TestTheAdviceForAURLWithAQuerySaysHowToAllowAnyQuery(t *testing.T) {
 	}
 }
 
-// For a grant, which covers everything under the resource too, a web address
-// with a query needs a rule for its folder. The advice first asks for the
-// address without its query, then names a rule for its folder that covers it.
-func TestTheAdviceForAGrantOnAURLWithAQueryNamesItsFolder(t *testing.T) {
+// The advice for a grant on a long web address with a query takes no longer to
+// write than for a short one many times over.
+func TestTheAdviceForALongAddressIsWrittenAtOnce(t *testing.T) {
 	p := &policy.Policy{Source: "/srv/p.json"}
-	const runs = "Or, to allow this one, for its folder and everything under it, the owner runs this and starts the sidecar again"
+	for _, value := range []string{"GET https://h/" + strings.Repeat("a/", 100000) + "a?q=1", "https://h/" + strings.Repeat("a/", 100000) + "?q=1"} {
+		began := time.Now()
+		allowIt(p, "did:web:a.example", "read", "files", value, true)
+		folder := urlFolder(value)
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", value, took)
+		}
+		if want := strings.TrimRight(value[:strings.IndexByte(value, '?')], "/") + "/**"; folder != want {
+			t.Errorf("%.20q: %.60q", value, folder)
+		}
+	}
+}
+
+// For a grant, which covers everything under the resource too, a web address
+// with a query needs a rule for the address without its query and everything
+// under it. The advice first asks for the address without its query, then
+// names that rule.
+func TestTheAdviceForAGrantOnAURLWithAQueryNamesItWithoutTheQuery(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	const runs = "Or, to allow this one, for the address without its query and everything under it, the owner runs this and starts the sidecar again"
 	for _, c := range []struct{ resource, folder, want string }{
-		{"https://a.example/x?y=1", "https://a.example/**", runs},
-		{"GET https://a.example/v1/items?page=2", "GET https://a.example/v1/**", "for its folder and everything under it"},
+		{"https://a.example/x?y=1", "https://a.example/x/**", runs},
+		{"GET https://api.example/v1/items?page=2", "GET https://api.example/v1/items/**", "for the address without its query and everything under it"},
 		{"https://a.example/x/?y=1", "https://a.example/x/**", runs},
 		{"https://a.example?y=1", "https://a.example/**", runs},
 		{"https://a.example/?y=1", "https://a.example/**", runs},
