@@ -298,7 +298,6 @@ fn arguments_that_can_be_read_in_two_ways_are_refused() {
         r#"{"a":"\\","b":-Infinity}"#,
         r#"{"a":"\"","b":NaN}"#,
         r#"{"a":"\ud800"}"#,
-        r#"{"a":{"b":1,"b":2}"#,
         &deep,
     ] {
         // Also with a template that does not name what is wrong.
@@ -306,6 +305,73 @@ fn arguments_that_can_be_read_in_two_ways_are_refused() {
             let answer = openai(text, resource);
             assert!(is_refused(&answer), "{text}: {answer}");
         }
+    }
+}
+
+#[test]
+fn a_name_that_stands_twice_is_found_in_text_that_is_no_json() {
+    let refused = |text: &str| {
+        for resource in [Value::Null, json!("pay/{a}")] {
+            let answer = openai(text, resource);
+            assert!(is_refused(&answer), "{text}: {answer}");
+            let why = &answer["call"]["resourceError"];
+            assert_eq!(why, "an argument is named twice", "{text}");
+        }
+    };
+    let deep = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+    let twice = [
+        r#""a":{"b":1,"b":2}"#,
+        r#""a":{"b":1,"\u0062" : 2}"#,
+        r#""a":[{"x":"}"},{"b\"":1,"c":{"b":1},"b\"":2}]"#,
+        r#""a":{"\ud83d\ude00":1,"\ud83d\uDE00":2}"#,
+        r#""a":{"\ud800":1,"\ud800":2}"#,
+    ];
+    for twice in twice {
+        // It ends too early, or goes on too long.
+        refused(&format!("{{{twice}"));
+        refused(&format!("{{{twice}}} x"));
+        // Beside it stands something that stops a strict reader first.
+        for other in [
+            "-",
+            "18446744073709551616",
+            "-9223372036854775809",
+            "1e999",
+            "NaN",
+            r#""\ud800""#,
+            &deep,
+        ] {
+            refused(&format!("{{\"n\":{other},{twice}"));
+            refused(&format!("{{{twice},\"n\":{other}"));
+            refused(&format!("{{{twice},\"n\":{other}}}"));
+        }
+    }
+    // The same through the whole guard, for a credential that says just this.
+    let file = vector("other-calls");
+    let good = &cases(&file, "openai")[0];
+    for text in [
+        r#"{"a":{"b":1,"b":2}"#,
+        r#"{"a":{"b":1,"b":2},"n":-}"#,
+        r#"{"a":{"b":1,"b":2},"n":18446744073709551616"#,
+    ] {
+        let answer = openai(text, Value::Null);
+        let decision = decide(good, &good["credential"], &answer["call"], |_| None);
+        assert_eq!(decision["reason"], "credential does not match request");
+        assert_eq!(decision["detail"], "arguments cannot be canonicalized");
+    }
+}
+
+#[test]
+fn a_name_may_stand_again_in_another_object() {
+    for text in [
+        r#"{"a":{"b":1},"c":{"b":1}"#,
+        r#"{"a":"a","b":["a","a"],"c":"{\"x\":1,\"x\":2}""#,
+        r#"{"a":1,"A":2,"a\\":3,"\\u0061":4"#,
+        r#"{"a":18446744073709551616"#,
+        r#"{"a":-"#,
+        r#""a": 1, "a": 2"#,
+    ] {
+        let answer = openai(text, Value::Null);
+        assert_eq!(answer["arguments"], json!({ "_raw": text }), "{text}");
     }
 }
 

@@ -5,6 +5,8 @@
 //! Each is turned into the call that `step` checks. For Hasura there is also
 //! the way back: from a decision to what the webhook answers.
 
+use std::collections::HashSet;
+
 use serde::de::IgnoredAny;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -26,6 +28,7 @@ fn bad(text: impl Into<String>) -> CoreError {
 
 /// Why no resource could be made of a tool call's arguments.
 const NOT_AN_OBJECT: &str = "arguments are not an object";
+const NAMED_TWICE: &str = "an argument is named twice";
 const TWO_READINGS: &str = "arguments can be read in two ways";
 
 /// `{"fn": "openaiCall", "toolCall": {...} | text, "resource":
@@ -40,9 +43,10 @@ const TWO_READINGS: &str = "arguments can be read in two ways";
 /// and nothing else: they are the ones that were checked. They are null when no
 /// function may run, and `step` then refuses the call.
 ///
-/// The model writes the arguments as text. JSON that says something twice, or
-/// holds a number that not every language reads the same way, is refused. Text
-/// that is no JSON at all stands for itself, as `{"_raw": text}`.
+/// The model writes the arguments as text. JSON that holds a number that not
+/// every language reads the same way is refused. So is any text that names one
+/// thing twice in an object, also when it is no JSON as a whole. Other text that
+/// is no JSON stands for itself, as `{"_raw": text}`.
 pub fn openai_call_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "toolCall", "resource", "amount"])?;
     let tool_call = match members.get("toolCall") {
@@ -94,27 +98,99 @@ fn read_arguments(written: &Value) -> core::result::Result<Map<String, Value>, &
         Value::String(text) => match parse_json_no_duplicates(text) {
             Ok(Value::Object(arguments)) => Ok(arguments),
             Ok(_) => Err(NOT_AN_OBJECT),
-            Err(why) if some_reader_takes(text, &why) => Err(TWO_READINGS),
+            Err(_) if names_a_thing_twice(text) => Err(NAMED_TWICE),
+            Err(_) if some_reader_takes(text) => Err(TWO_READINGS),
             Err(_) => Ok(as_text(text)),
         },
         other => Ok(as_text(&py_repr(Some(other)))),
     }
 }
 
-/// Whether a JSON reader that is less strict than ours could take `text`, which
-/// ours refused because of `why`: one that lets a name stand twice, rounds a
-/// long number, or knows `NaN`. A name that stands twice counts also when the
-/// text goes wrong further on.
-fn some_reader_takes(text: &str, why: &CoreError) -> bool {
+/// Whether a JSON reader that is less strict than ours takes `text`: one that
+/// rounds a long number, knows `NaN` or lets half a letter pass.
+fn some_reader_takes(text: &str) -> bool {
     let has_a_word_for_no_number = || {
         // Outside of quotes, so every second piece. `\\` and `\"` end no text.
         let plain = text.replace("\\\\", "").replace("\\\"", "");
         let mut outside = plain.split('"').step_by(2);
         outside.any(|t| t.contains("NaN") || t.contains("Infinity"))
     };
-    serde_json::from_str::<IgnoredAny>(text).is_ok()
-        || why.to_string().contains("duplicate key")
-        || has_a_word_for_no_number()
+    serde_json::from_str::<IgnoredAny>(text).is_ok() || has_a_word_for_no_number()
+}
+
+/// Whether an object in `text` has two members of one name. It looks at every
+/// object there is, whatever stands before, between or after them, so a text
+/// that goes wrong somewhere else hides nothing. A name is a text in quotes with
+/// a `:` after it.
+fn names_a_thing_twice(text: &str) -> bool {
+    // The names in each object that is open.
+    let mut open: Vec<HashSet<Vec<u16>>> = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['{', '}', '"']) {
+        let mark = rest.as_bytes()[at];
+        rest = &rest[at + 1..];
+        match mark {
+            b'{' => open.push(HashSet::new()),
+            b'}' => drop(open.pop()),
+            _ => {
+                let Some(end) = closing_quote(rest) else {
+                    return false;
+                };
+                let name = letters(&rest[..end]);
+                rest = &rest[end + 1..];
+                let is_name = rest
+                    .trim_start_matches([' ', '\t', '\n', '\r'])
+                    .starts_with(':');
+                if is_name && open.last_mut().is_some_and(|names| !names.insert(name)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Where the text in quotes that `rest` stands in ends.
+fn closing_quote(rest: &str) -> Option<usize> {
+    let mut escaped = false;
+    rest.bytes().position(|b| {
+        let ends = b == b'"' && !escaped;
+        escaped = b == b'\\' && !escaped;
+        ends
+    })
+}
+
+/// The letters of a text in quotes with its escapes read, as UTF-16, where half
+/// a letter has a place too.
+fn letters(quoted: &str) -> Vec<u16> {
+    let mut out = Vec::new();
+    let mut rest = quoted.chars();
+    while let Some(c) = rest.next() {
+        let escape = if c == '\\' { rest.next() } else { None };
+        let plain = match escape {
+            None => c,
+            Some('b') => '\u{8}',
+            Some('f') => '\u{c}',
+            Some('n') => '\n',
+            Some('r') => '\r',
+            Some('t') => '\t',
+            Some('u') => {
+                let code = rest
+                    .as_str()
+                    .get(..4)
+                    .map(|hex| u16::from_str_radix(hex, 16));
+                if let Some(Ok(unit)) = code {
+                    out.push(unit);
+                    rest = rest.as_str()[4..].chars();
+                    continue;
+                }
+                'u'
+            }
+            Some(other) => other,
+        };
+        out.extend_from_slice(plain.encode_utf16(&mut [0; 2]));
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
