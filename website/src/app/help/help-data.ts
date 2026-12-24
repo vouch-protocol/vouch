@@ -5970,6 +5970,21 @@ The score moves like this:
   - \`cautionary\` for ≥ 25
   - \`untrusted\` otherwise
 
+A slash or a boost takes a finite number, such as \`5\` or \`2.5\`. Infinity or NaN (not a number) is refused with a \`ValueError\`. An amount that is not an int or a float, such as \`True\`, is refused with a \`TypeError\`. Nothing is saved when an amount is refused.
+
+## When the store cannot answer
+
+A read raises \`ReputationStoreError\` when the store cannot answer. For example, Redis is down, or it holds a value the store did not write. You get an error, never a neutral score in place of an unknown one. Catch it where you read a score, and treat the agent as one you do not know yet.
+
+\`\`\`python
+from vouch.profiles.reputation.engine import ReputationStoreError
+
+try:
+    score = await engine.get_score(did)
+except ReputationStoreError:
+    score = None  # unknown, so give this agent the least room
+\`\`\`
+
 ## Memory backend (dev)
 
 \`\`\`python
@@ -6035,6 +6050,26 @@ So you trust the signatures and the math, not a server's stored number.
 3. A signed snapshot is checked against the issuer key, the subject and its validity window. A plain score dict is accepted only with \`allow_unsigned=True\`.
 4. \`build_reputation_proof\` proves the agent clears a threshold without revealing its score.
 5. \`apply_resolution\` drops a receipt an arbiter has ruled invalid, including one that reaches the ledger after the ruling.
+
+### When a proof or snapshot counts
+
+A signed threshold proof or snapshot counts only between its dates, \`validFrom\` and \`validUntil\`. Too early or too late, \`verify_reputation_proof\` and \`verify_reputation_credential\` refuse it and return \`(False, None)\`. One with no \`validUntil\` has no end, so give \`valid_seconds\` when you build one.
+
+Both checks take two new options:
+
+- \`at=\` checks the dates at another moment (an aware datetime), such as the day you got a snapshot you kept as a record. The default is now.
+- \`clock_skew_seconds=\` says how far the issuer's clock may differ from yours, a whole number from 0 to 120. The default is 30, as elsewhere in the SDK.
+
+\`evaluate_reputation\` gives a snapshot the same 30 seconds, so the two checks agree.
+
+\`\`\`python
+from vouch.profiles.reputation.ledger import verify_reputation_credential
+from vouch.profiles.reputation.portability import verify_reputation_proof
+
+ok, assertions = verify_reputation_proof(proof, registry_pub, audience=verifier_did)
+ok, subject = verify_reputation_credential(snapshot, registry_pub)
+ok, subject = verify_reputation_credential(snapshot, registry_pub, at=received_at)
+\`\`\`
 
 ### Demo
 
@@ -6230,6 +6265,28 @@ Pass \`sample_seed=\`, \`log=\`, \`log_entries=\` (the verifier's own read of th
 - A copied commitment opens only for the participant whose DID it covers. So the copy is ignored (\`copied_commitment\`), and the participant that opens it keeps its place.
 - \`evidence\` is keyed by \`evidence_key\`, the record's signed form. So an unsigned draft logged before the close never places a commitment in the round, and two forms of one signed commitment count as one commitment.
 - Pass every commitment read from the log. One that's left out can't disqualify anyone.
+
+### Restarts, threads and shared places
+
+**Keep state over a restart.** These objects live in memory. Save their state and pass it back when your service starts again:
+
+- \`AdmissionController\`: save \`tally\` and \`admitted\`, so the custody total carries on.
+- \`NonceLedger\`: save \`remaining\` and \`consumed\`, so a spent receipt stays spent.
+- \`LivenessChain\`: save \`commitment\` and \`last_seen\`. A new chain has had no sign of life yet, so it cannot lapse. To count the author's silence from the registration, start it with \`LivenessChain(last_seen=registered_at)\`.
+
+Saved state of the wrong shape, or totals that do not add up, are refused with a \`PacingError\`.
+
+**Threads may share one \`AdmissionController\` or one \`NonceLedger\`.** Every admission is counted. \`authorize_step\` checks the ratio and the class floors and spends the receipts in one go. If another step spent part of the same receipts in between, a step that the rest no longer covers is refused, and nothing is spent.
+
+**The pace in force is the same in any order.** When several pace records carry one epoch number, \`select_epoch\` takes the faster rate for each class. Run \`verify_epoch\` on every record first. Pass the record it gave you last time as \`last_accepted\`, and it stays in force until a higher number replaces it.
+
+**A grant counts from its start.** \`effective_standing\` is 0.0 before \`anchored_at\`. \`check_load\` refuses a load before \`anchoredAt\` with the reason \`not_yet_anchored\`.
+
+**A sign of life is dated by your own clock.** Give \`pulse\` the time your service got it. A time with no timezone, or one more than two minutes ahead of your clock, is refused with a \`PacingError\`, and the chain stays as it was.
+
+**Equal values share a place.** When several participants share the highest value, \`evaluate_predicate\` gives \`None\` as the result and names them all in \`tied\`.
+
+\`human_distance\` measures a chain of artifacts of any length.
 
 ### Others
 - \`chain_census(..., period=...)\` names the period the new census is for, so every decommission must name it.

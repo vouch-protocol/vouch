@@ -7,9 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+Some answers in reputation scores and the Pacing Profile are stricter now. If you use them, check these first. The details are under Changed.
+
+- **Catch `ReputationStoreError` where you read a score.** Then treat the agent as one you do not know. Before, a Redis store that could not answer gave a neutral score.
+- **Check `evaluate_predicate` for a shared top place.** Its `result` is `None` when several participants share the highest value.
+- **Save the state of a `LivenessChain`,** and pass it back after a restart. A new chain has not lapsed.
+- **Pass only a pace record as `last_accepted`** to `select_epoch`.
+
+### Added
+
+- **Check a reputation proof at another moment.** `verify_reputation_proof` and `verify_reputation_credential` take `at=`, and `clock_skew_seconds=` from 0 to 120.
+- **Keep Pacing Profile state over a restart.** Pass the saved `tally` and `admitted` to `AdmissionController`, the saved `remaining` and `consumed` to `NonceLedger`, and the saved `last_seen` to `LivenessChain`.
+- **See who shares a place.** `evaluate_predicate` names them in `tied`. `Accumulation.classes` gives each receipt's work class, so `authorize_step` can check the class floors again.
+
 ### Changed
 
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
+
+**Reputation scores (`vouch.profiles.reputation`)**
+
+- **A signed proof or snapshot counts between its dates.** `verify_reputation_proof` and `verify_reputation_credential` check `validFrom` and `validUntil`. Too early, too late, or with a date that cannot be read, the proof is refused with `(False, None)`. Pass `at=` to check another moment, such as the day you got an old snapshot. One with no `validUntil` has no end. The two clocks may differ by 30 seconds, as elsewhere in the SDK. Pass `clock_skew_seconds=` to choose from 0 to 120. `evaluate_reputation` gives a snapshot the same 30 seconds, so the two agree.
+- **A proof of the wrong shape shows nothing.** A signed proof whose subject or statements are of the wrong kind is refused, and the check never stops with an error. A predicate in a proof holds only when `satisfied` is `true`.
+- **A store that cannot answer says so.** Reads raise `ReputationStoreError` when Redis is away, or holds a value the store did not write. An unknown score is never shown as a neutral one. Import the error with `from vouch.profiles.reputation.engine import ReputationStoreError`.
+- **Redis clients made with `decode_responses=True` work in full.** Fading, the number of actions and the success rate are there for them too. A score with a fraction is saved in plain digits, so it reads back.
+- **The memory store counts every change.** Changes that arrive at once, from tasks or threads, are all counted.
+- **A slash or boost must be a finite number.** Infinity, NaN, or a whole number too large for a float is refused with a `ValueError`, and nothing is saved. An amount that is not an int or a float, such as `True` or a fraction object, is refused with a `TypeError`. A slash or boost with a fraction, such as 2.5, works.
+
+**The Pacing Profile (`vouch.profiles.pacing`)**
+
+- **Compute custody adds up everything it admits.** Threads may share one `AdmissionController`. The ceiling for one workload covers all the parts admitted under its `workload_id`, and `admitted` holds their total. A mandate with a ceiling that is not a whole number admits nothing, and every workload is refused with `malformed_mandate`. `compute_mandate` refuses a ceiling below zero.
+- **Keep the custody total over a restart.** Save `tally` and `admitted`, and pass them to the new `AdmissionController`, so the total carries on. Saved totals of the wrong shape, or that do not add up, are refused with a `PacingError`.
+- **The pace in force does not depend on the order of a list or on a clock that was set back.** When several records carry one epoch number, `select_epoch` uses the faster rate for each class, over the wider scope. If none of them is the fastest in every class, it gives back one new record that joins them, and the same set of records gives the same record in any order. The record you pass as `last_accepted` stays in force until a higher number replaces it. A `last_accepted` that is not a pace record is refused with a `PacingError`.
+- **Check each pace record before you pass it on.** Run `verify_epoch` on every record, then `select_epoch`. A joined record is not one the holders endorsed, so `verify_epoch` cannot check it again. Keep the originals and their endorsements if you want to check again after a restart, and pass the joined record back as `last_accepted`.
+- **A rate that cannot be read stays refused.** When one of the records with the same number has a rate that is not a finite number, zero or more, the answer of `select_epoch` carries no rate for that class, and `effective_lambda` raises a `PacingError` for it, as it does for that record alone.
+- **A grant has no standing before it starts.** `effective_standing` is 0.0 before `anchored_at`. `check_load` refuses a load before `anchoredAt` with the reason `not_yet_anchored`, whatever the threshold table says.
+- An observation that lies more than `max_age_seconds` in the future counts as stale in `effective_lambda`.
+- **Equal values share a place.** When the highest value belongs to several participants, `evaluate_predicate` gives `None` as the result and names all of them in `tied`. An ordering lists equal values by name, with a gap of 0.0, and `tied` says which places are shared. Every predicate uses one meaning of equal: two values that agree to 12 decimal places.
+- **A new sign-of-life chain has not lapsed.** `LivenessChain` lapses after a sign of life and then silence. If your service restarts, save `commitment` and `last_seen` and pass them back, or the new chain never lapses. To count from the day of the registration, start it with `LivenessChain(last_seen=registered_at)`. A sign of life with an earlier time leaves `last_seen` where it is. `last_seen` may come back as the text you saved, such as `last_seen.isoformat()`.
+- **A sign of life is dated by your own clock.** Give `pulse` the time your service got it. A time with no timezone, or one more than two minutes ahead of the clock, is refused with a `PacingError`, and the chain stays as it was. A chain cannot start with a `last_seen` that far ahead either.
+- **Threads may share one `NonceLedger`.** `authorize_step` checks the ratio and the class floors against what the ledger holds at that moment, and spends the receipts in the same go. The authorization states those live amounts. When another step has spent part of the same receipts in between, a step that the rest no longer covers is refused with a `PacingError`, and nothing is spent.
+- **Keep the nonce ledger over a restart.** Save `remaining` and `consumed`, and pass them to the new ledger, so a spent receipt stays spent. A saved or spent amount that is not a finite number, zero or more, is refused with a `PacingError`. Spent receipts that are not a list or a set of keys are refused too. A saved amount counts for the receipt's own measure at most.
+- **A chain of artifacts can be any length.** `human_distance` measures it, and gives the same number for every order of the parents.
 
 ## [4.4.1] - 2026-12-24
 

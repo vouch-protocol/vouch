@@ -739,7 +739,7 @@ If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key D
 
 It can sign only a salted fingerprint of the call (a hash with a random value mixed in), so the call stays private until later. Once the result is in, a settlement record reveals the call and binds the real outcome to it. A neutral party can sign that record.
 
-Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number.`,
+Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number. A signed score or threshold proof counts only between its dates, so an old one can't pass for a current one.`,
         helpLinks: [
           { label: 'Proving a track record', href: '/help/#outcome-evidence' },
           { label: 'Reputation', href: '/help/#reputation' },

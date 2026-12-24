@@ -13,6 +13,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
@@ -32,9 +34,50 @@ class PacingError(Exception):
     """Raised when a pacing artifact is malformed or a rule is violated."""
 
 
+class LockedState:
+    """
+    Gives an object one lock of its own, for state that several threads share.
+
+    The lock is made on first use, so a subclass does not have to set it up. It
+    is left out of copies and pickles, which get a lock of their own.
+    """
+
+    @property
+    def _lock(self) -> Any:
+        return self.__dict__.setdefault("_state_lock", threading.RLock())
+
+    def __getstate__(self) -> Dict[str, Any]:
+        state = dict(self.__dict__)
+        state.pop("_state_lock", None)
+        return state
+
+
 def now_utc() -> datetime:
     """Current time in UTC. Isolated so tests can reason about a single source."""
     return datetime.now(timezone.utc)
+
+
+def finite_non_negative(value: Any) -> Optional[float]:
+    """
+    An int or float that is finite and zero or more, as a float. None for
+    anything else: a bool, text, an infinity, NaN, a negative number, or an int
+    too large for a float.
+    """
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def aware(value: Any, name: str) -> datetime:
+    """A caller's moment in UTC. Raises PacingError for one with no timezone, or no datetime."""
+    try:
+        return timefmt.require_aware(value, name)
+    except timefmt.ProtocolTimeError as exc:
+        raise PacingError(str(exc)) from exc
 
 
 def iso(dt: datetime) -> str:
