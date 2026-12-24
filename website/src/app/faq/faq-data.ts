@@ -1124,6 +1124,36 @@ For more safety, run several validators under different operators, and have the 
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
+        q: 'What happens to heartbeats when my agent\'s computer sleeps or its clock jumps?',
+        a: `The agent recovers by itself. \`HeartbeatScheduler\` does it for you.
+
+**The computer slept.** The validator answers that the session lapsed. The scheduler starts a new session, and the next heartbeat opens it and gets a voucher.
+
+**The clock jumped ahead and was put right.** The scheduler dates the waiting heartbeat by the clock again, and the same session goes on.
+
+**The program started again.** The scheduler first sends the last session's first heartbeat again if no validator took it yet. So every session links to the last one a validator took.
+
+Nothing the agent recorded is left out. What a heartbeat reported is kept until a validator takes it, and goes into the new session when one starts first.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'My heartbeat is refused with audience_missing. What do I do?',
+        a: `Name the validator in the heartbeat. Most validators take only heartbeats that name them, so a copy meant for one validator gets nothing from another.
+
+There are two ways:
+
+\`\`\`python
+# 1. Name it yourself. GET /healthz on the validator shows its DID.
+session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:validator.example.com")
+
+# 2. Or let the scheduler ask the validator for its name.
+scheduler = HeartbeatScheduler(session, interval_seconds=60, submit_callback=submit, validator_url="https://validator.example.com")
+\`\`\`
+
+The refusal itself says which name to use. An audience you set on a session that is already running goes into the heartbeat that is waiting.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
         q: 'How should I run a status list in production?',
         a: `Three things matter.
 

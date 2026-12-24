@@ -26,13 +26,17 @@ one chain head per agent DID: the session it accepted an opening for last.
   session but different session ids prove the key is held twice. The
   validator freezes the DID for that key (`agent_frozen`) and keeps both
   openings as an equivocation proof that anyone can check with
-  `verify_equivocation_proof`. It checks the proof itself first, so every
-  freeze comes with a proof that holds. Two openings that both name "genesis" are
-  never a proof: an honest agent that starts again without its lineage file
-  sends those, and a real second key holder is caught at its next
-  succession. A freeze never runs out and holds for each key proven to be
-  held twice. The operator's reset after a key rotation names the new key;
-  a reset that names a frozen key is refused.
+  `verify_equivocation_proof`. It checks every opening the way a proof is
+  checked before it takes it, so the proof holds. Two openings that both
+  name "genesis" are never a proof: an honest agent that starts again
+  without its lineage file sends those, and a real second key holder is
+  caught at its next succession. A freeze never runs out and holds for each
+  key held twice. The operator's reset after a key rotation names the new
+  key; a reset that names a frozen key is refused.
+- A registry may keep an opening without its text, or one written under
+  other rules. When a second opening under the same key follows the same
+  session as such a record, the validator freezes the key too, and shows
+  no proof: it checked both signatures itself, and nobody else can.
 
 Two heartbeats of one session are never an equivocation (a resend, a
 re-dated resend, a resend without its audience, or the next interval).
@@ -40,8 +44,9 @@ re-dated resend, a resend without its audience, or the next interval).
 The mode (`--session-lineage`): `off` ignores lineage; `report` (the default
 for this release) records heads and proofs and reports problems without
 refusing anything, and takes openings without a predecessor; `enforce`
-refuses as described and asks every new session for a predecessor
-(`lineage_required`).
+refuses as described, asks every new session for a predecessor
+(`lineage_required`), and takes a session's first heartbeat only when it is
+at most MAX_OPENING_BYTES long, so its text is always kept.
 
 Limits: heads are per validator, so a copy that uses other validators is not
 seen here (vouchers carry `sessionId` so verifiers can spot overlapping
@@ -68,6 +73,11 @@ MAX_LINEAGE_LINKS = 4
 # most this long.
 MAX_OPENING_BYTES = 4096
 EQUIVOCATION_TYPE = "VouchHeartbeatEquivocation"
+# What a registry keeps for a key it froze without a proof to show.
+UNPROVEN_FREEZE_TYPE = "VouchHeartbeatUnprovenFreeze"
+# What the proof check says of a proof made of one opening twice, when that
+# opening can stand in a proof.
+_OPENING_CHECKS = (False, "proof_same_session")
 
 LINEAGE_OFF = "off"
 LINEAGE_REPORT = "report"
@@ -222,6 +232,29 @@ def verify_equivocation_proof(proof: Any, public_key: Any) -> Tuple[bool, str]:
     return bool(verdict["valid"]), verdict["reason"]
 
 
+def opening_problem(
+    opening: Dict[str, Any], did: str, key: str, *, must_keep: bool = False
+) -> Optional[str]:
+    """Why a validator does not take `opening` (a signed first heartbeat,
+    sidecars left out) of `did` under `key` (Multikey text), or None.
+
+    An opening kept as text is checked the way a proof is: a proof made of
+    it twice must pass every check up to the last one (shape, subject, key
+    name, signature and predecessor), so two such openings always make a
+    proof that holds. With `must_keep` (enforce mode), an opening too long to
+    keep as text is refused too."""
+    text = opening_text(opening)
+    if text is None:
+        if must_keep:
+            return f"a session's first heartbeat is at most {MAX_OPENING_BYTES} bytes long"
+        return None
+    kept = json.loads(text)
+    trial = build_equivocation_proof(did, kept, kept)
+    if verify_equivocation_proof(trial, "did:key:" + key) != _OPENING_CHECKS:
+        return "a session's first heartbeat must be one a proof can hold"
+    return None
+
+
 def proof_applies_to(proofs: Any, did: str, public_key: Any) -> Optional[Dict[str, Any]]:
     """The first proof in `proofs` that holds for `did` under `public_key`.
 
@@ -250,6 +283,9 @@ class LineageDecision:
     accept: bool = True
     reason: Optional[str] = None
     proof: Optional[Dict[str, Any]] = None
+    # With agent_frozen and no proof: what the registry keeps for the freeze
+    # (two openings under one key follow one session, and it cannot be shown).
+    unproven: Optional[Dict[str, Any]] = None
     superseded: Optional[str] = None
     # (predecessor key, session id, opening text) to record as successions.
     successions: List[Tuple[str, str, Optional[str]]] = field(default_factory=list)
@@ -270,17 +306,6 @@ def _head_view(head: Dict[str, Any]) -> Dict[str, Any]:
         except ValueError:
             opening = None
     return {"session": head["session"], "opening": opening}
-
-
-def _conflict_decision(
-    key: Optional[str], proof: Dict[str, Any], head: Dict[str, Any]
-) -> LineageDecision:
-    """The decision for two openings that follow the same session: a freeze
-    when the proof holds the way everyone else will check it, else a plain
-    refusal. Nothing is ever frozen without a proof that holds."""
-    if key is not None and verify_equivocation_proof(proof, "did:key:" + key)[0]:
-        return LineageDecision(accept=False, reason=REASON_AGENT_FROZEN, proof=proof)
-    return LineageDecision(accept=False, reason=REASON_PREDECESSOR_MISMATCH, head=_head_view(head))
 
 
 def _entry_problem(entry: Any) -> Optional[str]:
@@ -329,6 +354,11 @@ def _entry_problem(entry: Any) -> Optional[str]:
     if op == "auth_drop":
         return None if isinstance(entry.get("key"), str) else "an authority drop is malformed"
     return f"unknown entry {op!r}"
+
+
+def _is_proof(kept: Any) -> bool:
+    """True for a kept freeze record that is a proof to show."""
+    return isinstance(kept, dict) and kept.get("type") != UNPROVEN_FREEZE_TYPE
 
 
 def _opening_bytes(record: Any) -> int:
@@ -560,16 +590,22 @@ class LineageRegistry:
             entry = self._heads.get(did)
             return dict(entry) if entry is not None else None
 
+    def is_frozen(self, did: str, key: Optional[str]) -> bool:
+        """Whether `did` is frozen for `key`, with a proof or without one.
+        Only a key held twice is frozen; a key the agent rotated to is not."""
+        with self._lock:
+            entry = self._freezes.get(did)
+            return entry is not None and key is not None and key in entry["keys"]
+
     def frozen(self, did: str, key: Optional[str]) -> Optional[Dict[str, Any]]:
-        """The equivocation proof that freezes `did` for `key`, or None. Only
-        a key proven to be held twice is frozen; a key the agent rotated to
-        is not."""
+        """The equivocation proof that freezes `did` for `key`, or None (also
+        for a key frozen without a proof to show: ask `is_frozen`)."""
         with self._lock:
             entry = self._freezes.get(did)
             if entry is None or key is None:
                 return None
             proof = entry["keys"].get(key)
-            return dict(proof) if proof is not None else None
+            return dict(proof) if _is_proof(proof) else None
 
     def frozen_keys(self, did: str) -> List[str]:
         """The keys `did` is frozen for."""
@@ -578,11 +614,12 @@ class LineageRegistry:
             return list(entry["keys"]) if entry is not None else []
 
     def equivocations(self, did: str) -> List[Dict[str, Any]]:
-        """The equivocation proofs kept for `did`, one per frozen key
-        (published, see N4)."""
+        """The equivocation proofs kept for `did`, one per key frozen with a
+        proof (published, see N4)."""
         with self._lock:
             entry = self._freezes.get(did)
-            return [dict(p) for p in entry["keys"].values()] if entry is not None else []
+            kept = entry["keys"].values() if entry is not None else []
+            return [dict(p) for p in kept if _is_proof(p)]
 
     def decide(
         self,
@@ -635,10 +672,9 @@ class LineageRegistry:
                     head=_head_view(head),
                 )
             succ = self._succ.get(did, OrderedDict())
-            if pk != GENESIS:
-                proof = self._conflict(did, key, succ, pk, session_id, text)
-                if proof is not None:
-                    return _conflict_decision(key, proof, head)
+            conflict = self._conflict(did, key, succ, pk, session_id, text)
+            if conflict is not None:
+                return conflict
             head_key = session_key_of(head["session"])
             state = head_state(head["session"])
             if pk == head_key:
@@ -655,9 +691,9 @@ class LineageRegistry:
                     accept=False, reason=REASON_PREDECESSOR_MISMATCH, head=_head_view(head)
                 )
             for link_pred, link_session, link_text in path:
-                proof = self._conflict(did, key, succ, link_pred, link_session, link_text)
-                if proof is not None:
-                    return _conflict_decision(key, proof, head)
+                conflict = self._conflict(did, key, succ, link_pred, link_session, link_text)
+                if conflict is not None:
+                    return conflict
             if state == "lapsed" and lapse_requires_reset:
                 return LineageDecision(accept=False, reason=REASON_PREDECESSOR_LAPSED)
             return LineageDecision(
@@ -674,7 +710,11 @@ class LineageRegistry:
         pk: str,
         session_id: str,
         text: Optional[str],
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Optional[LineageDecision]:
+        """The freeze for a second opening under `key` that follows the same
+        session as a recorded one, or None when there is no such record. It
+        comes with a proof when both texts are kept and the proof holds the
+        way everyone else checks it, and without one otherwise."""
         prior = succ.get(pk)
         if (
             pk == GENESIS
@@ -682,11 +722,22 @@ class LineageRegistry:
             or prior.get("session") == session_id
             or key is None
             or prior.get("key") != key
-            or not prior.get("opening")
-            or text is None
         ):
             return None
-        return build_equivocation_proof(did, json.loads(prior["opening"]), json.loads(text))
+        if prior.get("opening") and text is not None:
+            proof = build_equivocation_proof(did, json.loads(prior["opening"]), json.loads(text))
+            if verify_equivocation_proof(proof, "did:key:" + key)[0]:
+                return LineageDecision(accept=False, reason=REASON_AGENT_FROZEN, proof=proof)
+        return LineageDecision(
+            accept=False,
+            reason=REASON_AGENT_FROZEN,
+            unproven={
+                "type": UNPROVEN_FREEZE_TYPE,
+                "agent": did,
+                "predecessor": pk,
+                "sessions": [prior["session"], session_id],
+            },
+        )
 
     def _link_path(
         self,
@@ -763,8 +814,10 @@ class LineageRegistry:
         return out
 
     def freeze(self, did: str, key: Optional[str], proof: Dict[str, Any]) -> None:
-        """Freeze `did` for `key` with its proof. Never runs out. Another key
-        proven to be held twice later is added to the DID's frozen keys."""
+        """Freeze `did` for `key` with its proof (or with a decision's
+        `unproven` record, which is kept here and never shown as a proof).
+        Never runs out. Another key held twice later is added to the DID's
+        frozen keys."""
         if key is None:
             return
         with self._lock:
@@ -898,6 +951,9 @@ def _checked_link(
         alg, raw = decode(key)
         if alg != "Ed25519" or not data_integrity.verify_proof(signed, public_key_from_bytes(raw)):
             return None
+        if not any_name and opening_problem(signed, did, key) is not None:
+            # Recorded links are kept for proofs, so each must hold in one.
+            return None
     except Exception:  # noqa: BLE001 - a link that does not verify is no link
         return None
     return predecessor_key(request.predecessor), request.session_id, text
@@ -920,6 +976,7 @@ class AgentLineageStore:
 
     The file keeps the agent's chain head (the session it opened last), the
     opening it sent for it and whether a validator confirmed it, the last
+    session a validator took, the last
     few openings (sent along as `lineage`), and the digests of the openings
     it signed (to tell its own openings in an equivocation proof from
     another key holder's). It is written and fsynced before an opening is
@@ -1030,6 +1087,13 @@ class AgentLineageStore:
         return dict(pending) if isinstance(pending, dict) else None
 
     @property
+    def confirmed(self) -> Optional[str]:
+        """The last session a validator took a heartbeat of, when the file
+        says (a file written before this was kept does not)."""
+        confirmed = self.data.get("confirmed")
+        return confirmed if isinstance(confirmed, str) else None
+
+    @property
     def openings(self) -> List[Dict[str, Any]]:
         return [dict(o) for o in self.data.get("openings") or []]
 
@@ -1053,11 +1117,15 @@ class AgentLineageStore:
         self._save()
 
     def confirm(self, session_id: str) -> None:
-        """A validator accepted the opening of `session_id`."""
+        """A validator accepted a heartbeat of `session_id`. Written only
+        when it changes what the file says."""
         pending = self.data.get("pending")
-        if isinstance(pending, dict) and pending.get("session_id") == session_id:
+        waiting = isinstance(pending, dict) and pending.get("session_id") == session_id
+        if waiting or self.data.get("confirmed") != session_id:
             self._check_process()
-            self.data["pending"] = None
+            if waiting:
+                self.data["pending"] = None
+            self.data["confirmed"] = session_id
             self._save()
 
     def close(self) -> None:
@@ -1155,6 +1223,8 @@ __all__ = [
     "LineageDecision",
     "LineageRegistry",
     "AgentLineageStore",
+    "UNPROVEN_FREEZE_TYPE",
+    "opening_problem",
     "build_equivocation_proof",
     "verify_equivocation_proof",
     "proof_applies_to",

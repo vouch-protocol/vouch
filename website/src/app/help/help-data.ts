@@ -4958,7 +4958,8 @@ The scheduler keeps the voucher from the latest accepted heartbeat in \`schedule
 - A did:key validator is named after its first answer, because its key comes from its DID.
 - A \`did:web\` validator is named only when you pass \`voucher_key_resolver=\`, a function from the validator's DID to its key. Without it, set \`audience\` yourself.
 - For a quorum, set \`audience\` to the list of validators yourself.
-- Or pass \`validator_url="https://validator.example.com"\`. The scheduler then asks the validator's \`GET /healthz\` for its name before the first heartbeat, and for a quorum it names every member. The address must be \`https://\`, or \`http://\` on this machine.
+- Or pass \`validator_url="https://validator.example.com"\`. The scheduler then asks the validator's \`GET /healthz\` for its name before the first heartbeat, and for a quorum it names every member. The address must be \`https://\`, or \`http://\` on this machine. It keeps the name when the first voucher that comes back is that validator's. For a validator that is not a did:key, also pass \`voucher_key_resolver\`, so the voucher's signature is checked under its key.
+- An audience you set on a session that is already running goes into the heartbeat that is waiting, at its next send.
 
 If that validator later refuses a heartbeat with \`audience_mismatch\`, the scheduler drops the name. It sends the same heartbeat again at the next tick, signed with no audience, so the canary chain stays whole.
 
@@ -4979,9 +4980,13 @@ A few rules about resends:
 
 If signing fails (say a remote signer times out), the chain stays where it was, and the next tick builds the same interval again.
 
-**After a pause, the agent recovers by itself.** Say the computer slept, and the validator answers that the session lapsed. Or a clock jumped, and the validator refused more than \`max_missed_intervals\` heartbeats in a row. The scheduler then starts a new session, and the next heartbeat opens it and gets a voucher.
+**After a pause, the agent recovers by itself.** Say the computer slept, and the validator answers that the session lapsed. The scheduler then starts a new session, and the next heartbeat opens it and gets a voucher. Say a clock jumped ahead and was put right. The scheduler dates the waiting heartbeat by the clock again, and the same session goes on.
 
-One heartbeat reports up to 10,000 actions. The rest go into the next one.
+When the agent's program starts again, the scheduler first sends the last session's first heartbeat again if no validator took it yet. So the sessions an agent opens always link to the last one a validator took.
+
+One heartbeat reports up to 10,000 actions. The rest go into the next one. A session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so actions.
+
+What a heartbeat reported is kept until a validator takes it. When a new session starts first, its actions and counts go into the new session's heartbeats.
 
 **One process, one session.** If your program forks, make a new \`HeartbeatSession\` in the child. The parent's session refuses to work there, and the error says what to do. When both processes go on, give the child an identity of its own (\`vouch.delegation.replica.issue_replica_identity\`).
 
@@ -5046,7 +5051,7 @@ These are the command-line flags:
 | \`--trusted-authority <DID=KEY>\` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | \`--max-authority-state-seconds\` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | \`--session-lineage\` | report | \`off\`, \`report\` or \`enforce\` (see Session lineage below). \`report\` records and reports, refusing nothing |
-| \`--lapse-requires-reset\` | off | Refuse a new session that follows a lapsed one until \`POST /reset\` clears the lapsed session. A session quiet for more than \`maxMissed\` intervals counts as lapsed. Needs \`--session-lineage enforce\` |
+| \`--lapse-requires-reset\` | off | Refuse a new session that follows a lapsed one until \`POST /reset\` clears the lapsed session. A session quiet for more than \`maxMissed\` intervals counts as lapsed. Needs \`--session-lineage enforce\`: the validator does not start with this flag and another mode |
 
 The policy file's \`heartbeat.validator\` section holds the rest:
 

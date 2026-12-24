@@ -282,6 +282,22 @@ def _coordinator_dids(coordinator: Any) -> List[str]:
     return [did] if isinstance(did, str) else []
 
 
+def _names_to_use(coordinator: Any, signer: Any) -> List[str]:
+    """The validator DIDs an agent names in a heartbeat's audience here: every
+    member of a quorum, else this validator."""
+    members = getattr(coordinator, "quorum_members", None)
+    if not members and isinstance(coordinator, HeartbeatQuorum):
+        members = _coordinator_dids(coordinator)
+    return list(members) if members else [signer.did]
+
+
+def _names_no_validator(result: Dict[str, Any]) -> bool:
+    """Whether a refusal says the heartbeat named no validator (for a quorum
+    run in one process, what any of its validators said)."""
+    said = [result.get("reasons")] + list((result.get("rejections") or {}).values())
+    return any("audience_missing" in (reasons or []) for reasons in said)
+
+
 def _coordinator_now(coordinator: Any) -> datetime:
     """The coordinator's clock (injectable in tests), or the system clock."""
     validators = getattr(coordinator, "validators", None)
@@ -645,12 +661,9 @@ def create_validator_app(
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "validator": signer.get_did()}
-        members = getattr(coordinator, "quorum_members", None)
-        if not members and isinstance(coordinator, HeartbeatQuorum):
-            members = _coordinator_dids(coordinator)
-        if members:
+        if getattr(coordinator, "quorum_members", None) or isinstance(coordinator, HeartbeatQuorum):
             # A quorum: an agent names all of these in its audience.
-            answer["quorum"] = list(members)
+            answer["quorum"] = _names_to_use(coordinator, signer)
         max_missed = _coordinator_max_missed(coordinator)
         if max_missed is not None:
             # An agent sends at least this many earlier canary reveals.
@@ -709,11 +722,10 @@ def create_validator_app(
         # agent's HTTP client sees it as a failure and resends.
         result = await run_in_threadpool(_validate, body)
         if not result["ok"]:
-            if "audience_missing" in result["reasons"]:
-                named = getattr(coordinator, "quorum_members", None) or [signer.did]
+            if _names_no_validator(result):
                 result["help"] = (
                     "This validator takes only heartbeats that name it. Put this in the "
-                    f"heartbeat's audience: {', '.join(named)}"
+                    f"heartbeat's audience: {', '.join(_names_to_use(coordinator, signer))}"
                 )
             if _session_latch(coordinator, did, session_id) is not None:
                 # The session latched (or already was): its voucher is no
@@ -2006,6 +2018,13 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         raise ValidatorSetupError(
             f"cannot read the lineage file in {data_dir}: {_short(e)}"
         ) from None
+    mode = getattr(args, "session_lineage", None) or "report"
+    if getattr(args, "lapse_requires_reset", False) and mode != "enforce":
+        raise ValidatorSetupError(
+            "--lapse-requires-reset needs --session-lineage enforce: only that mode refuses "
+            "the session that follows a lapsed one. Start it with: "
+            "vouch validator --session-lineage enforce --lapse-requires-reset"
+        )
     try:
         validator = _AcceptedAgents(
             validator_did=did,
@@ -2024,7 +2043,7 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
             require_action_leaf_hashes=settings.require_action_leaf_hashes,
             trusted_authorities=trusted or None,
             max_authority_state_seconds=int(getattr(args, "max_authority_state_seconds", 3600)),
-            session_lineage=getattr(args, "session_lineage", None) or "report",
+            session_lineage=mode,
             lapse_requires_reset=bool(getattr(args, "lapse_requires_reset", False)),
             lineage=lineage,
         )

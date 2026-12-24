@@ -690,9 +690,13 @@ def test_the_largest_accepted_heartbeat_fits_the_body_limit(keystore):
     client = TestClient(app)
     agent = did_key_agent()
     session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    # A session's first heartbeat is a small one. The largest comes after it.
+    first = client.post("/heartbeat", json=session.build_request().to_dict()).json()
+    assert first["ok"] is True, first
     for i in range(validator_server.MAX_ACTION_LEAF_HASHES):
         session.record_action(b"action %d" % i)
     request = session.build_request().to_dict()
+    assert len(request["actionLeafHashes"]) == validator_server.MAX_ACTION_LEAF_HASHES
     body = client.post("/heartbeat", json=request).json()
     assert body["ok"] is True, body
     # One leaf hash more is refused with 400, not 413.

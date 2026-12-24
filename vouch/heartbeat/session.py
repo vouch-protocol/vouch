@@ -109,6 +109,10 @@ heartbeat with `HeartbeatSession.retry_request()` at the next tick instead of
 building a new one (not in a tight loop: each resend is dated a second later).
 `HeartbeatScheduler` does this on its own. A heartbeat carries at most
 MAX_ACTIONS_PER_HEARTBEAT actions, and the rest go into the next one. A
+session's first heartbeat is kept to 4096 bytes: it takes the first actions
+that fit, so a validator can keep it and the next session can carry it as a
+link. What a heartbeat reported is kept until a validator takes it, and
+goes into the new session when one starts first. A
 session belongs to the process that made it: a forked copy of that process
 makes a session of its own. A resend is answered once: an
 exact copy of it is a replay and is refused. A new heartbeat is never dated
@@ -197,11 +201,13 @@ from vouch.heartbeat.lineage import (
     LINEAGE_MODES,
     LINEAGE_OFF,
     MAX_LINEAGE_LINKS,
+    MAX_OPENING_BYTES,
     REASON_AGENT_FROZEN,
     REASON_SESSION_SUPERSEDED,
     LineageDecision,
     LineageRegistry,
     key_fingerprint,
+    opening_text,
     predecessor_problem,
     strip_sidecars,
 )
@@ -248,6 +254,12 @@ MAX_EVIDENCE_BYTES = 4096
 # The most actions one heartbeat reports (its `actionLeafHashes`). A validator
 # service takes no more. What is over goes into the next heartbeat.
 MAX_ACTIONS_PER_HEARTBEAT = 10_000
+# What one more action adds to a heartbeat's JSON text: its leaf hash (a
+# multibase SHA-256 digest), two quotes and a comma.
+_LEAF_BYTES = len(_encode_multibase(hash_leaf(b""))) + 3
+# Room a session's first heartbeat leaves for an audience named later (the
+# scheduler may learn the validator's name after it built the heartbeat).
+_AUDIENCE_ROOM = 256
 # How many heartbeats a session remembers signing (the newest ones), so the
 # scheduler can tell its own heartbeats from those of another key holder.
 MAX_SIGNED_REMEMBERED = 64
@@ -786,6 +798,9 @@ class HeartbeatSession:
     _interval_index: int = field(default=0, init=False)
     _actions: List[bytes] = field(default_factory=list, init=False)
     _pending: Optional[HeartbeatRequest] = field(default=None, init=False, repr=False)
+    # What the heartbeat in `_pending` reported (its actions, and the
+    # collector's signals), until a validator takes it.
+    _waiting: Optional[Tuple[List[bytes], Any]] = field(default=None, init=False, repr=False)
     _sent_reveals: List[str] = field(default_factory=list, init=False, repr=False)
     # The heartbeats signed in this session, newest last: content digest ->
     # [interval index, first issued_at, last issued_at] (whole seconds).
@@ -844,11 +859,13 @@ class HeartbeatSession:
                 # again first, so no validator sees this session's opening
                 # name the same predecessor as an opening it never got.
                 self._resend_opening = pending
-            known = [o.get("session_id") for o in self._recent_openings]
-            if pending is None:
+            confirmed = getattr(store, "confirmed", None)
+            if isinstance(confirmed, str):
+                self._confirmed_session = confirmed
+            elif pending is None:
                 self._confirmed_session = store.head
-            elif len(known) > 1:
-                self._confirmed_session = known[-2]
+            # Else the file does not say which session a validator took
+            # last: every opening it keeps counts as waiting.
 
     def _check_process(self) -> None:
         """Refuse to go on in a forked copy of the session's process. Asked
@@ -896,29 +913,68 @@ class HeartbeatSession:
             self.predecessor = predecessor
 
     def take_opening_resend(self, *, now: Optional[datetime] = None) -> Optional[HeartbeatRequest]:
-        """The unconfirmed opening found in the lineage store at start,
-        signed again with a fresh time, once (None when there is none)."""
+        """The unconfirmed opening found in the lineage store at start, signed
+        again with a fresh time and the audience set now, with the openings
+        before it beside it (None when there is none). It is handed out once,
+        and at every call while `waits_for_opening`."""
         self._check_process()
         with self._lock:
-            pending, self._resend_opening = self._resend_opening, None
-        if pending is None:
-            return None
-        try:
-            request = HeartbeatRequest.from_dict(pending)
-        except HeartbeatError:
-            return None
-        issued_at = timefmt.resolve_now(now).replace(microsecond=0)
-        if issued_at <= request.issued_at:
-            issued_at = request.issued_at.replace(microsecond=0) + timedelta(seconds=1)
-        request = dataclasses.replace(request, issued_at=issued_at, proof=None)
-        if self.signer is not None:
-            request.sign(self.signer)
-        return request
+            pending = self._resend_opening
+            if pending is None:
+                return None
+            if not self._chain_is_full():
+                self._resend_opening = None
+            try:
+                request = HeartbeatRequest.from_dict(pending)
+            except HeartbeatError:
+                self._resend_opening = None
+                return None
+            issued_at = timefmt.resolve_now(now).replace(microsecond=0)
+            if issued_at <= request.issued_at:
+                issued_at = request.issued_at.replace(microsecond=0) + timedelta(seconds=1)
+            request = dataclasses.replace(
+                request,
+                issued_at=issued_at,
+                proof=None,
+                audience=self.audience if self.audience is not None else request.audience,
+            )
+            request.lineage = self._lineage_links(request) or None
+            if self.signer is not None:
+                request.sign(self.signer)
+            return request
+
+    def _chain_is_full(self) -> bool:
+        """True when one more session could not be linked to the last one a
+        validator took (call with the lock held): a heartbeat carries the
+        openings of MAX_LINEAGE_LINKS earlier sessions."""
+        return self._unconfirmed_openings > MAX_LINEAGE_LINKS
+
+    @property
+    def waits_for_opening(self) -> bool:
+        """True while the session opened before this program started still
+        waits for a validator, and one more session could not be linked to
+        the last one a validator took. `HeartbeatScheduler` then sends that
+        opening again (`take_opening_resend`) and builds this session's
+        first heartbeat only after a validator took it."""
+        with self._lock:
+            return self._resend_opening is not None and self._chain_is_full()
+
+    def skip_opening_resend(self) -> None:
+        """Stop sending the unconfirmed opening found at start."""
+        with self._lock:
+            self._resend_opening = None
 
     def confirm_opening(self, session_id: str) -> None:
         """A validator accepted a heartbeat of `session_id`: its opening is
-        confirmed in the lineage store."""
-        self._confirmed_session = session_id
+        confirmed in the lineage store. For this session, the heartbeat sent
+        last is the one accepted, so what it reported is settled."""
+        with self._lock:
+            self._confirmed_session = session_id
+            if session_id == self.session_id:
+                self._waiting = None
+            waiting = self._resend_opening
+            if isinstance(waiting, dict) and waiting.get("session_id") == session_id:
+                self._resend_opening = None
         if self.lineage_store is not None:
             self.lineage_store.confirm(session_id)
 
@@ -953,7 +1009,11 @@ class HeartbeatSession:
         A validator keeps a lapsed or broken session refused; the agent goes
         on in a new session instead (`HeartbeatScheduler` does this when a
         validator answers that the session lapsed). A heartbeat still waiting
-        to be accepted is not sent again in the new session.
+        to be accepted is not sent again. What it reported (its actions and
+        its behavioral signals) goes into the new session's heartbeats, the
+        oldest first, so nothing the agent recorded is left out. A heartbeat
+        counts as accepted once `confirm_opening` was called for its session
+        (`HeartbeatScheduler` does that).
 
         `follow` names another session as the one the new session follows
         (the chain head a validator showed to an agent that does not know
@@ -965,6 +1025,13 @@ class HeartbeatSession:
         if problem is not None:
             raise HeartbeatError(problem)
         with self._lock:
+            waiting, self._waiting = self._waiting, None
+            if waiting is not None:
+                actions, signals = waiting
+                self._actions[0:0] = actions
+                restore = getattr(self.collector, "restore", None)
+                if signals is not None and callable(restore):
+                    restore(signals)
             self.predecessor = predecessor
             self.session_id = f"urn:uuid:{uuid.uuid4()}"
             self.chain = CanaryChain()
@@ -978,11 +1045,14 @@ class HeartbeatSession:
     def _lineage_links(self, req: HeartbeatRequest) -> List[Dict[str, Any]]:
         """The openings that ride along with `req` (call with the lock held):
         for an opening, the earlier ones; for a later heartbeat, its own
-        session's opening too."""
+        session's opening too. An opening too long for a validator to keep
+        is no use as a link, so it is left out."""
         if req.interval_index == 0:
             earlier = [o for o in self._recent_openings if o.get("session_id") != req.session_id]
-            return earlier[-MAX_LINEAGE_LINKS:]
-        return self._recent_openings[-(MAX_LINEAGE_LINKS + 1) :]
+            links = earlier[-MAX_LINEAGE_LINKS:]
+        else:
+            links = self._recent_openings[-(MAX_LINEAGE_LINKS + 1) :]
+        return [link for link in links if opening_text(link) is not None]
 
     def _remember_opening(self, req: HeartbeatRequest) -> None:
         """Keep a new session's opening (call with the lock held): in the
@@ -1048,6 +1118,7 @@ class HeartbeatSession:
         its interval and its canary values, so sending it again keeps the
         canary chain whole.
         """
+        self._check_process()
         with self._lock:
             if self.audience is None or self.audience != audience:
                 return False
@@ -1063,8 +1134,9 @@ class HeartbeatSession:
 
     def adopt_audience(self, audience: Audience, *, include_pending: bool = False) -> bool:
         """Name `audience` in every heartbeat built from now on, when no
-        audience is set yet. A heartbeat already built (and its resends)
-        keeps what it was signed with. Returns True when it was set.
+        audience is set yet. A heartbeat already built keeps what it was
+        signed with until it is sent again: a resend (`retry_request`) names
+        the audience set by then. Returns True when it was set.
 
         With `include_pending`, a heartbeat already built without an audience
         (the one `retry_request` sends again) is signed again with it. It
@@ -1074,6 +1146,7 @@ class HeartbeatSession:
         Raises:
           HeartbeatError: `audience` is not a validator DID or a list of them.
         """
+        self._check_process()
         if _audience_list(audience) is None:
             raise HeartbeatError(
                 f"audience must be a validator DID or a list of 1 to {MAX_AUDIENCE} of them"
@@ -1123,6 +1196,13 @@ class HeartbeatSession:
          MAX_ACTIONS_PER_HEARTBEAT actions; the rest stay for the next one.
         - `interval_index` is incremented.
 
+        A session's first heartbeat is kept to 4096 bytes, so a validator
+        can keep it and the next session can carry it as a link. It takes
+        the first actions that fit (about 60), and the rest go into the next
+        heartbeat. When the fixed parts alone are longer (many long resource
+        names, say), it lists fewer resources and marks the list as cut
+        (`resourcesTruncated`, `resourcesTotal`).
+
         Send each built request before building the next one. When a send
         fails, or it may have arrived but the answer was lost, send
         `retry_request()` instead. A new build after an unsent one skips an
@@ -1154,38 +1234,22 @@ class HeartbeatSession:
                 saved = (chain._pending_secret, chain._started)  # noqa: SLF001
             cm = chain.next_heartbeat()
             try:
-                actions = self._actions[:MAX_ACTIONS_PER_HEARTBEAT]
-                action_root = compute_action_merkle_root(actions)
-                digest = self.collector.digest()
-                earlier = (
-                    self._sent_reveals[-self.earlier_reveals :] if self.earlier_reveals else []
-                )
-                req = HeartbeatRequest(
-                    subject_did=self.subject_did,
-                    session_id=self.session_id,
-                    interval_index=self._interval_index,
-                    issued_at=issued_at,
-                    action_merkle_root=action_root,
-                    canary_commitment=cm.commitment,
-                    canary_reveal=cm.reveal,
-                    behavioral_digest=digest,
-                    authority_epoch=self.authority_epoch,
-                    action_leaf_hashes=[_encode_multibase(hash_leaf(a)) for a in actions],
-                    audience=self.audience,
-                    canary_earlier_reveals=list(earlier) or None,
-                )
                 opening = self._interval_index == 0
-                if self.authority_state is not None:
-                    from vouch.status.authority import authority_state_digest
-
-                    req.authority_state_digest = authority_state_digest(self.authority_state)
-                    req.authority_state = self.authority_state
+                digest = self.collector.digest()
+                snapshot = getattr(self.collector, "snapshot", None)
+                signals = snapshot() if callable(snapshot) else None
+                count = min(len(self._actions), MAX_ACTIONS_PER_HEARTBEAT)
                 if opening:
-                    req.predecessor = self.predecessor
-                if opening or self.attach_lineage:
-                    req.lineage = self._lineage_links(req) or None
-                if self.signer is not None:
-                    req.sign(self.signer)
+                    digest, count = self._fit_opening(cm, issued_at, digest, count)
+                while True:
+                    req = self._request(cm, issued_at, digest, count)
+                    if self.signer is not None:
+                        req.sign(self.signer)
+                    over = _signed_bytes(req) - MAX_OPENING_BYTES if opening else 0
+                    if over <= 0 or count == 0:
+                        break
+                    # The proof took more room than was counted for it.
+                    count = max(0, count - over // _LEAF_BYTES - 1)
                 if opening:
                     self._remember_opening(req)
             except BaseException:
@@ -1198,19 +1262,94 @@ class HeartbeatSession:
                 self._sent_reveals.append(cm.reveal)
                 del self._sent_reveals[:-MAX_EARLIER_REVEALS]
             self._interval_index += 1
-            del self._actions[: len(actions)]
+            # Kept until a validator takes this heartbeat: a new session
+            # that starts first reports them again.
+            self._waiting = (self._actions[:count], signals)
+            del self._actions[:count]
             self.collector.reset()
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
             return req
 
-    def retry_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
+    def _request(
+        self, cm: Any, issued_at: datetime, digest: Dict[str, Any], count: int
+    ) -> HeartbeatRequest:
+        """The next heartbeat, unsigned, with the oldest `count` actions
+        (call with the lock held)."""
+        actions = self._actions[:count]
+        earlier = self._sent_reveals[-self.earlier_reveals :] if self.earlier_reveals else []
+        req = HeartbeatRequest(
+            subject_did=self.subject_did,
+            session_id=self.session_id,
+            interval_index=self._interval_index,
+            issued_at=issued_at,
+            action_merkle_root=compute_action_merkle_root(actions),
+            canary_commitment=cm.commitment,
+            canary_reveal=cm.reveal,
+            behavioral_digest=digest,
+            authority_epoch=self.authority_epoch,
+            action_leaf_hashes=[_encode_multibase(hash_leaf(a)) for a in actions],
+            audience=self.audience,
+            canary_earlier_reveals=list(earlier) or None,
+        )
+        opening = self._interval_index == 0
+        if self.authority_state is not None:
+            from vouch.status.authority import authority_state_digest
+
+            req.authority_state_digest = authority_state_digest(self.authority_state)
+            req.authority_state = self.authority_state
+        if opening:
+            req.predecessor = self.predecessor
+        if opening or self.attach_lineage:
+            req.lineage = self._lineage_links(req) or None
+        return req
+
+    def _fit_opening(
+        self, cm: Any, issued_at: datetime, digest: Dict[str, Any], count: int
+    ) -> Tuple[Dict[str, Any], int]:
+        """The digest and the number of actions (at most `count`) that keep a
+        session's first heartbeat, signed, within MAX_OPENING_BYTES (call
+        with the lock held). The digest lists fewer resources only when the
+        heartbeat is too long with no action in it."""
+        proof = 0
+        if self.signer is not None:
+            # The longest proof this signer makes: a signature is at most 88
+            # base58 characters.
+            proof = len(',"proof":') + len(
+                jcs.canonicalize(
+                    {
+                        "type": "DataIntegrityProof",
+                        "cryptosuite": "eddsa-jcs-2022",
+                        "created": _iso(issued_at),
+                        "verificationMethod": self.signer.verification_method_id(),
+                        "proofPurpose": "assertionMethod",
+                        "proofValue": "z" + "1" * 88,
+                    }
+                )
+            )
+
+        def room(with_digest: Dict[str, Any]) -> int:
+            bare = self._request(cm, issued_at, with_digest, 0)
+            return MAX_OPENING_BYTES - proof - len(jcs.canonicalize(bare.unsigned_dict()))
+
+        left = room(digest)
+        if left < 0:
+            digest = _with_fewer_resources(digest, -left)
+            left = room(digest)
+        if self.audience is None:
+            left -= _AUDIENCE_ROOM
+        return digest, min(count, max(0, (left + 1) // _LEAF_BYTES))
+
+    def retry_request(
+        self, *, now: Optional[datetime] = None, by_clock: bool = False
+    ) -> HeartbeatRequest:
         """
         The last built heartbeat again, with a fresh `issued_at` (re-signed).
 
         Everything it reports stays the same: the interval index, the canary
         commitment and reveal, the actions and the behavioral digest; it is
-        dated at least a second after the last send. Use it after a failed
+        dated at least a second after the last send, and it names the
+        audience the session names now. Use it after a failed
         send or a lost answer. If the validator never got the
         first send, this is simply its first delivery. If it did, the
         validator recognises the same heartbeat and answers again, with a
@@ -1225,6 +1364,11 @@ class HeartbeatSession:
         its own (`issued_at_in_future`). `HeartbeatScheduler` resends at its
         next tick.
 
+        `by_clock` dates the resend by the clock even when the last send is
+        dated more than a second after it. Use it only when no validator took
+        that send because of its date: the clock was ahead when it was made,
+        and is right again. `HeartbeatScheduler` does.
+
         Raises:
           HeartbeatError: no heartbeat has been built yet.
         """
@@ -1236,8 +1380,12 @@ class HeartbeatSession:
             # only when it is dated after the copy it accepted (an exact copy is
             # a replay). So the resend is always at least a second later.
             issued_at = timefmt.resolve_now(now).replace(microsecond=0)
-            earliest = self._pending.issued_at.replace(microsecond=0) + timedelta(seconds=1)
-            req = dataclasses.replace(self._pending, issued_at=max(issued_at, earliest), proof=None)
+            sent = self._pending.issued_at.replace(microsecond=0)
+            if not (by_clock and sent - issued_at > timedelta(seconds=1)):
+                issued_at = max(issued_at, sent + timedelta(seconds=1))
+            req = dataclasses.replace(
+                self._pending, issued_at=issued_at, proof=None, audience=self.audience
+            )
             if self.attach_lineage:
                 # A validator could not place this session: the openings
                 # ride along beside the signed body on every resend too.
@@ -1247,6 +1395,32 @@ class HeartbeatSession:
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
             return req
+
+
+def _signed_bytes(req: HeartbeatRequest) -> int:
+    """How long a heartbeat is as a validator keeps it: its signed body as
+    JSON (JCS) text, sidecars left out."""
+    return len(jcs.canonicalize(strip_sidecars(req.to_dict())))
+
+
+def _with_fewer_resources(digest: Dict[str, Any], over: int) -> Dict[str, Any]:
+    """`digest` with as many resources left off the end of its list as make
+    its JSON text `over` bytes shorter, marked as cut the way the collector
+    marks a list it cut. Unchanged when it lists none."""
+    listed = digest.get("resourcesAccessed")
+    if not isinstance(listed, list) or not listed:
+        return digest
+    target = len(jcs.canonicalize(digest)) - over
+    total = digest.get("resourcesTotal")
+    cut = dict(digest, resourcesTruncated=True)
+    cut["resourcesTotal"] = max(total, len(listed)) if _is_safe_uint(total) else len(listed)
+    kept = list(listed)
+    while kept:
+        kept.pop()
+        cut["resourcesAccessed"] = list(kept)
+        if len(jcs.canonicalize(cut)) <= target:
+            break
+    return cut
 
 
 def _fits(value: Any, limit: int, depth: int = 8) -> bool:

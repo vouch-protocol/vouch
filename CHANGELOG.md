@@ -9,14 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Heartbeat sessions recover by themselves after a pause.** Say an agent's computer sleeps for five minutes, or its clock jumps and is put right. `HeartbeatScheduler` now opens a new session and gets a voucher again. It works the same with one validator and with several.
-- **An agent that does a lot between two heartbeats keeps its session.** One heartbeat reports up to 10,000 actions, and the rest go into the next one.
+- **Heartbeat sessions recover by themselves after a pause.** Say an agent's computer sleeps for five minutes. `HeartbeatScheduler` now opens a new session and gets a voucher again. Say its clock jumps ahead and is put right. The same session goes on. It works the same with one validator and with several, and when the agent's program starts again in between.
+- **An agent that does a lot between two heartbeats keeps its session.** One heartbeat reports up to 10,000 actions, and the rest go into the next one. A session's first heartbeat stays under 4096 bytes, so it takes the first 60 or so actions.
+- **What a heartbeat reported reaches a validator.** When a new session starts before a validator took the last heartbeat, that heartbeat's actions and counts go into the new session, the oldest first.
 
 ### Changed
 
 - **Heartbeat signatures must use the agent's published key name.** For a did:key agent that is `did:key:<key>#<key>` or `did:key:<key>#key-1`. The SDK's signers already do this, so there is nothing to change unless you make the proof yourself.
-- **The scheduler can ask the validator for its name.** Most validators take only heartbeats that name them. Pass `validator_url="https://validator.example.com"` to `HeartbeatScheduler` and it looks the name up. If a heartbeat names no validator, the refusal now says what to do.
+- **The scheduler can ask the validator for its name.** Most validators take only heartbeats that name them. Pass `validator_url="https://validator.example.com"` to `HeartbeatScheduler` and it looks the name up. It keeps the name when the first voucher that comes back is that validator's. If a heartbeat names no validator, the refusal now says what to do. An audience you set on a running session goes into the heartbeat that is waiting.
 - **A heartbeat session belongs to one process.** If your program forks, make a new `HeartbeatSession` in the child. The parent's session stops there with a message that says so.
+- **A session's first heartbeat has a fixed shape.** It carries no canary reveal, and it is the one heartbeat that names the session it follows. A validator that keeps session lineage takes it when a proof can hold it: plain JSON, nested up to 120 levels, whole numbers that fit in 64 bits. With `--session-lineage enforce` it is also at most 4096 bytes long. The SDK builds it this way, so there is nothing to change unless you build heartbeats yourself.
+- **`--lapse-requires-reset` goes with `--session-lineage enforce`.** `vouch validator` refuses to start with the first and without the second, and prints the command to use. With both, a session that was quiet for more than `maxMissed` intervals counts as lapsed.
+- `restart_on_broken_chain=True` works the same with one validator. `validator_url` needs `learn_audience`, which is on by default.
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
 
 ## [4.4.1] - 2026-12-24

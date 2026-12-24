@@ -49,6 +49,7 @@ from vouch.heartbeat.lineage import (
     LineageDecision,
     LineageRegistry,
     key_fingerprint,
+    opening_problem,
     predecessor_problem,
     strip_sidecars,
 )
@@ -683,12 +684,15 @@ class HeartbeatValidator:
         that authority said earlier does not count. It may raise
         `RevocationUnavailable` when it cannot tell.
       session_lineage: "off", "report" (default) or "enforce": the session
-        lineage rules of `vouch.heartbeat.lineage`.
+        lineage rules of `vouch.heartbeat.lineage`. Unless it is "off", a
+        session's first heartbeat that names a predecessor is taken only when
+        an equivocation proof can hold it; with "enforce" it is also at most
+        4096 bytes long (HeartbeatSession builds it that way).
       lapse_requires_reset: Refuse a new session that follows a lapsed one
         until an operator resets the lapsed session. A session counts as
         lapsed once more than `max_missed_intervals` intervals went by
         without a heartbeat, whether or not a late one arrived. It takes
-        `session_lineage="enforce"`; in report mode it is a warning.
+        `session_lineage="enforce"`, and any other mode is refused with it.
       lineage: Where chain heads, freezes and authority records are kept (a
         `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
         data directory). Default: in memory.
@@ -747,6 +751,11 @@ class HeartbeatValidator:
             raise HeartbeatError(str(e)) from None
         if self.session_lineage not in LINEAGE_MODES:
             raise HeartbeatError(f"session_lineage must be one of {', '.join(LINEAGE_MODES)}")
+        if self.lapse_requires_reset and self.session_lineage != LINEAGE_ENFORCE:
+            raise HeartbeatError(
+                'lapse_requires_reset needs session_lineage="enforce": only that mode refuses '
+                "the session that follows a lapsed one"
+            )
         if (
             not isinstance(self.max_authority_state_seconds, int)
             or isinstance(self.max_authority_state_seconds, bool)
@@ -1066,6 +1075,22 @@ class HeartbeatValidator:
             sig_reason, agent_key = self._signature_key(request, req.subject_did)
             if sig_reason is not None:
                 return HeartbeatValidationResult(ok=False, reasons=[sig_reason])
+        key_mk = key_fingerprint(agent_key) if agent_key is not None else None
+        if (
+            req.predecessor is not None
+            and key_mk is not None
+            and self.session_lineage != LINEAGE_OFF
+        ):
+            # Checked at the door the way a proof is checked later, so every
+            # opening this validator keeps can stand in one.
+            unfit = opening_problem(
+                strip_sidecars(request),
+                req.subject_did,
+                key_mk,
+                must_keep=self.session_lineage == LINEAGE_ENFORCE,
+            )
+            if unfit is not None:
+                return HeartbeatValidationResult(ok=False, reasons=[f"schema_invalid:{unfit}"])
 
         if req.audience is None:
             if self.require_audience:
@@ -1103,16 +1128,15 @@ class HeartbeatValidator:
         with self._lock:
             assert self.lineage is not None
             mode = self.session_lineage
-            key_mk = key_fingerprint(agent_key) if agent_key is not None else None
             warnings: List[str] = []
-            if mode != LINEAGE_OFF and key_mk is not None:
-                frozen = self.lineage.frozen(req.subject_did, key_mk)
-                if frozen is not None:
-                    if mode == LINEAGE_ENFORCE:
-                        return HeartbeatValidationResult(
-                            ok=False, reasons=[REASON_AGENT_FROZEN], equivocation=frozen
-                        )
-                    warnings.append(REASON_AGENT_FROZEN)
+            if mode != LINEAGE_OFF and self.lineage.is_frozen(req.subject_did, key_mk):
+                if mode == LINEAGE_ENFORCE:
+                    return HeartbeatValidationResult(
+                        ok=False,
+                        reasons=[REASON_AGENT_FROZEN],
+                        equivocation=self.lineage.frozen(req.subject_did, key_mk),
+                    )
+                warnings.append(REASON_AGENT_FROZEN)
             loaded = self._load_state(req.subject_did, req.session_id)
             state = loaded or {
                 "last_commitment": None,
@@ -1146,9 +1170,13 @@ class HeartbeatValidator:
                     head_state=lambda sid: self._session_condition(req.subject_did, sid),
                     lapse_requires_reset=self.lapse_requires_reset,
                 )
-                if decision.proof is not None:
+                if decision.proof is not None or decision.unproven is not None:
                     if mode == LINEAGE_ENFORCE:
-                        self.lineage.freeze(req.subject_did, key_mk, decision.proof)
+                        # Two openings under one key follow one session. With
+                        # no proof to show, the freeze is kept here all the same.
+                        kept = decision.proof or decision.unproven
+                        assert kept is not None
+                        self.lineage.freeze(req.subject_did, key_mk, kept)
                         return HeartbeatValidationResult(
                             ok=False, reasons=[REASON_AGENT_FROZEN], equivocation=decision.proof
                         )
