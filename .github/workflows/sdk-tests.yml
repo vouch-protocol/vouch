@@ -269,6 +269,8 @@ jobs:
           g++ -O2 -Wall -Wextra -std=c++17 -I../include test_agent.cpp -o test_agent \
             -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./test_agent
+          # This file compiles only when every C++ name in sdks/features.json exists.
+          g++ -Wall -Wextra -std=c++17 -I../include -fsyntax-only test_feature_names.cpp
 
   dotnet:
     name: .NET SDK
