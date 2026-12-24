@@ -224,7 +224,10 @@ type GuardPolicy struct {
 	Quorum            int64
 	Rules             RuleCheck
 	// ChainRules, when set, is asked in place of Rules, with the DIDs of the
-	// caller's delegation chain (policy.Policy.GuardPolicy sets both).
+	// caller's delegation chain (policy.Policy.GuardPolicy sets both). It is
+	// asked first with none, before the chain is verified. A Rules on its own
+	// is never told the chain: policy.RuleSet.Check then holds the excepts of
+	// every block.
 	ChainRules ChainRuleCheck
 	Source     string
 	// Revoked is the server's own list of revoked agents and grants, or nil
@@ -554,10 +557,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
-	// verification failure, never the rules' reason. The DIDs a credential
-	// claims for its chain only add the fences of their blocks, so a claimed
-	// chain never allows more.
-	allow, reason, ruleID, tier, fence := p.rules(claimed, claimedChainDIDs(credential), call.Action, target, call.Resource)
+	// verification failure, never the rules' reason. The excepts of the DIDs
+	// in its chain wait for step 7, once the chain is verified.
+	allow, reason, ruleID, tier, fence := p.rules(claimed, nil, call.Action, target, call.Resource)
 	// The tier whose statusMaxAge applies to the status lists fetched while
 	// verifying, as step 8 will pick it.
 	statusTier := tier
@@ -1064,24 +1066,6 @@ func fenceNote(fence string) string {
 		return ""
 	}
 	return "an except in rule " + fence
-}
-
-// claimedChainDIDs is each delegation link's issuer and subject, as the
-// credential claims them.
-func claimedChainDIDs(credential map[string]any) []string {
-	subject, _ := credential["credentialSubject"].(map[string]any)
-	links, _ := subject["delegationChain"].([]any)
-	var dids []string
-	for _, l := range links {
-		if link, ok := l.(map[string]any); ok {
-			for _, key := range []string{"issuer", "subject"} {
-				if did, isText := link[key].(string); isText {
-					dids = append(dids, did)
-				}
-			}
-		}
-	}
-	return dids
 }
 
 // guardWebHosts is every did:web or did:webvh host a check of credential

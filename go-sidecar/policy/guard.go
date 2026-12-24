@@ -69,7 +69,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 			if rules == nil {
 				return false, ReasonUnknownDID, "", "", ""
 			}
-			d := rules.Check(did, action, target, resource, chain...)
+			d := rules.CheckChain(did, chain, action, target, resource)
 			return d.Allow, d.Reason, d.RuleID, d.Tier, d.Fence
 		},
 		Source: p.Source,

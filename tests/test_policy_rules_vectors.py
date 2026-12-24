@@ -44,14 +44,14 @@ def test_shield_vector(case, default_rules):
     )
 
     # A case about a delegation chain names the DIDs in it, root first: the
-    # except lists of their blocks hold for the call too.
-    chain = {"chain": case["chain"]} if "chain" in case else {}
+    # except lists of their blocks hold for the call too. Any other case is
+    # about a caller with no chain.
     decision = rules.check(
         case.get("did", DEFAULT_DID),
         action=case["action"],
         target=case["target"],
         resource=case["resource"],
-        **chain,
+        chain=case.get("chain", []),
     )
 
     expected = case["expect"]

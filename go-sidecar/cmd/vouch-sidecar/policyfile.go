@@ -102,10 +102,11 @@ func revokedRefusal(p *policy.Policy, did string, parent, delegatee any) string 
 // policyRefusal is why the policy does not let this sidecar sign the intent,
 // or "" when it does: the rules must allow the sidecar's own DID the action on
 // the target and the resource (see policy.SignerRules for the "*" rules),
-// unless signing.allowAnyAction is set; with checks.requireResource a resource
-// of "unspecified" is refused. underGrant says the request carries a grant to
-// sign under, which grantRefusal then checks. chain is the DIDs that grant
-// names (grantChainDIDs): the except lists of their blocks hold too.
+// unless signing.allowAnyAction is set, when only the except lists are asked;
+// with checks.requireResource a resource of "unspecified" is refused.
+// underGrant says the request carries a grant to sign under, which grantRefusal
+// then checks. chain is the DIDs that grant names (grantChainDIDs): the except
+// lists of their blocks hold too.
 func policyRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool, chain ...string) string {
 	if p == nil {
 		return ""
@@ -114,13 +115,17 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 		return "the policy requires a resource (checks.requireResource)"
 	}
 	if p.Signing.AllowAnyAction {
-		return ""
+		// Any action, and still nothing an except leaves out.
+		if p.Rules.Fenced(did, chain, action, target, resource, false) == "" {
+			return ""
+		}
+		return "the policy does not allow this sidecar to sign that (" + policy.ReasonResourceOutsideScope + ")"
 	}
-	if d := p.SignerRules(did, underGrant).Check(did, action, target, resource, chain...); !d.Allow {
+	if d := p.SignerRules(did, underGrant).CheckChain(did, chain, action, target, resource); !d.Allow {
 		why := "the policy does not allow this sidecar to sign that (" + d.Reason + ")"
-		if !underGrant && p.SignerRules(did, true).Check(did, action, target, resource, chain...).Allow {
+		if !underGrant && p.SignerRules(did, true).CheckChain(did, chain, action, target, resource).Allow {
 			why += `: its "*" rule is for callers with a grant from trust.roots. Send the grant as parentCredential`
-		} else if p.Rules.Check(did, action, target, resource, chain...).Allow {
+		} else if p.Rules.CheckChain(did, chain, action, target, resource).Allow {
 			why += `: its "*" rule is for the callers in trust, and this sidecar is not one. ` + allowIt(p, did, action, target, resource, false)
 		} else if d.Reason != policy.ReasonInvalidResource {
 			why += ". " + allowIt(p, did, action, target, resource, false)
@@ -267,7 +272,16 @@ func asciiJSON(text string) string {
 // too, so the rules must as well, and no except may reach into it. chain is
 // the DIDs of the grant it signs under (grantChainDIDs).
 func handOnRefusal(p *policy.Policy, did, action, target, resource string, underGrant bool, chain ...string) string {
-	if p == nil || p.Signing.AllowAnyAction || p.SignerRules(did, underGrant).CoversEverythingUnder(did, action, target, resource, chain...) {
+	if p == nil {
+		return ""
+	}
+	if p.Signing.AllowAnyAction {
+		if p.Rules.Fenced(did, chain, action, target, resource, true) == "" {
+			return ""
+		}
+		return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar that"
+	}
+	if p.SignerRules(did, underGrant).CoversEverythingUnderChain(did, chain, action, target, resource) {
 		return ""
 	}
 	return "a grant for " + clip(resource) + " covers everything under it too, and the policy does not allow this sidecar " +
@@ -285,8 +299,8 @@ func grantRefusal(p *policy.Policy, did string, parent any, keys signer.GrantKey
 	}
 	chain := grantChainDIDs(parent)
 	own := p.SignerRules(did, false)
-	if own.Check(did, action, target, resource, chain...).Allow &&
-		(!handsOn || own.CoversEverythingUnder(did, action, target, resource, chain...)) {
+	if own.CheckChain(did, chain, action, target, resource).Allow &&
+		(!handsOn || own.CoversEverythingUnderChain(did, chain, action, target, resource)) {
 		return ""
 	}
 	check, err := signer.CheckParentGrants(parent, keys)

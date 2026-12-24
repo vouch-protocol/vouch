@@ -78,3 +78,35 @@ func TestTheSidecarRefusesToSignIntoAFenceUnderAGrant(t *testing.T) {
 		t.Fatalf("beside the fence: %d", code)
 	}
 }
+
+// signing.allowAnyAction skips the rules, and still signs nothing an except
+// leaves out.
+func TestASidecarOfAnyActionStillHoldsEveryExcept(t *testing.T) {
+	text := strings.Replace(exceptPolicyText, `{"version": 1,`, `{"version": 1, "signing": {"allowAnyAction": true},`, 1)
+	p, err := policy.Parse([]byte(text), "p.json", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	fenced, beside := grantRS+"/private/1", grantRS+"/public/1"
+	if got := policyRefusal(p, testDID, "read", "reports", fenced, false); got != "" {
+		t.Errorf("without the grant only its own block and the * block hold: %s", got)
+	}
+	if got := policyRefusal(p, testDID, "read", "reports", fenced, true, rootDID, testDID); !strings.Contains(got, "(resource outside scope)") {
+		t.Errorf("under the root's grant: %q", got)
+	}
+	if got := policyRefusal(p, rootDID, "read", "reports", fenced, false); !strings.Contains(got, "(resource outside scope)") {
+		t.Errorf("into its own fence: %q", got)
+	}
+	if got := policyRefusal(p, testDID, "read", "reports", beside, true, rootDID, testDID); got != "" {
+		t.Errorf("beside the fence: %s", got)
+	}
+	if got := policyRefusal(p, rootDID, "write", "elsewhere", "anything", false); got != "" {
+		t.Errorf("another action: %s", got)
+	}
+	if got := handOnRefusal(p, testDID, "read", "reports", grantRS, true, rootDID, testDID); got == "" {
+		t.Error("a grant reached into the root's fence")
+	}
+	if got := handOnRefusal(p, testDID, "read", "reports", beside, true, rootDID, testDID); got != "" {
+		t.Errorf("a grant beside the fence: %s", got)
+	}
+}

@@ -447,7 +447,7 @@ func TestTheSharedRuleCases(t *testing.T) {
 			did = shared.DID
 		}
 		checked++
-		got := p.Rules.Check(did, c.Action, c.Target, c.Resource, c.Chain...)
+		got := p.Rules.CheckChain(did, c.Chain, c.Action, c.Target, c.Resource)
 		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
 			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
 		}

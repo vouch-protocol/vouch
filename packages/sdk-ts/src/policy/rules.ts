@@ -1231,7 +1231,7 @@ function fits(pattern: string, segment: string, url: boolean, place: number): bo
   return pieceMatches(pattern, segment);
 }
 
-function matchSegments(pattern: string[], resource: string[], url = false): boolean {
+function matchSegments(pattern: string[], resource: string[], url = false, partFits = fits): boolean {
   // A `**` takes as few segments as it can. When what follows it does not fit,
   // only the last `**` takes one more: an earlier one would gain nothing.
   let at = 0;
@@ -1243,7 +1243,7 @@ function matchSegments(pattern: string[], resource: string[], url = false): bool
       last = at;
       took = place;
       at += 1;
-    } else if (at < pattern.length && fits(pattern[at], resource[place], url, place)) {
+    } else if (at < pattern.length && partFits(pattern[at], resource[place], url, place)) {
       at += 1;
       place += 1;
     } else if (last >= 0) {
@@ -1282,20 +1282,34 @@ export function resourceMatches(pattern: string, resource: string): boolean {
 // Except lists
 // ---------------------------------------------------------------------------
 
-/**
- * What a resource may not hold where an `except` holds (see `isPlain`): a
- * character outside printable ASCII, a `%`, a backslash or a `;`, `::` or
- * `:$`, a `~` right before a digit, or a part (between `/`, `?` and `#`) that
- * ends in a dot or a space.
- */
-const NOT_PLAIN = /[^\x20-\x7e]|[%\\;]|::|:\$|~[0-9]|[. ](?=[/?#]|$)/;
+/** What a resource may not hold where an `except` holds (see `isPlain`). */
+const NOT_PLAIN = /[^\x20-\x7e]|[%\\;<>|^"'`[\]{}]|:\$|~[0-9]|[$+@!:]\(|(?:^|[/:])[ :]|[. ](?=[/:?#]|$)/;
 
 /**
- * Whether a resource is written plain, as an `except` needs a call to be:
- * printable ASCII with no `%`, backslash or `;`, no `::` or `:$`, no `~` right
- * before a digit, and no part (between `/`, `?` and `#`) that ends in a dot or
- * a space. A server may read one name in several ways (an escape, a stream
- * name, a short name, a trailing dot); a plain name it reads in one.
+ * The same for a name that is not a web address, where a `?` or `#` starts no
+ * query of its own, and `https:host` is read as an address by some.
+ */
+const NAME_NOT_PLAIN = /[*?]|[^/]#|(?:^|[/: ])(?:https?|wss?|ftp|file):/i;
+
+/**
+ * Whether a resource is written plain, as an `except` needs a call to be. A
+ * server or the tool behind it may read one name in several ways (an escape, a
+ * stream name, a short name, a trailing dot, a wildcard, a quoted name); a
+ * plain name it reads in one. A plain name is printable ASCII with:
+ *
+ * - no `%`, backslash, `;`, quote, backtick, `<`, `>`, `|`, `^`, `[`, `]`, `{`
+ *   or `}`, so no IPv6 address either;
+ * - no `*` (a web address may hold one in its query), no `:$`, no `~` right
+ *   before a digit, and no `(` right after `$`, `+`, `@`, `!` or `:`;
+ * - no part, between `/` and `:`, that starts with a space, starts with a `:`
+ *   or ends in a dot or a space;
+ * - outside a web address, no `?`, a `#` only at the start of a part, as in
+ *   `slack/#general`, and no web scheme, as in `https:host/path`;
+ * - in a web address, no host with an empty label, as in `a..example`, and none
+ *   that is a number written another way than an IPv4 address is, as in
+ *   `ssh://127.1`.
+ *
+ * With `pattern` it is an `except`, which may also hold `*`.
  *
  * @example
  * ```ts
@@ -1305,8 +1319,15 @@ const NOT_PLAIN = /[^\x20-\x7e]|[%\\;]|::|:\$|~[0-9]|[. ](?=[/?#]|$)/;
  * console.log(isPlain('reports/%70rivate/q3.txt')); // false
  * ```
  */
-export function isPlain(resource: string): boolean {
-  return !NOT_PLAIN.test(resource);
+export function isPlain(resource: string, pattern = false): boolean {
+  const text = pattern ? resource.replace(/\*/g, 'x') : resource;
+  if (NOT_PLAIN.test(text)) return false;
+  if (urlStart(resource) === 0) return !NAME_NOT_PLAIN.test(text);
+  if (splitTail(text)[0].includes('*')) return false;
+  const host = urlParts(resource)[1];
+  const [name] = hostAndPort(host.slice(host.lastIndexOf('@') + 1));
+  if (name.startsWith('.') || name.includes('..')) return false;
+  return numberHostProblem(name, pattern) === null;
 }
 
 /** ASCII letters in lower case, and nothing else changed. */
@@ -1314,31 +1335,94 @@ function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
+/** The schemes a fence reads as one: a server often answers the same path on each of them. */
+const WEB_SCHEMES = new Set(['http', 'https', 'ws', 'wss']);
+
 /**
- * A normalised resource or `except` as a fence compares them: ASCII letters in
- * lower case, and a web address without its query or fragment and without a
- * `/` at the end of its path.
+ * A normalised resource (or, with `pattern`, an `except`) as a fence compares
+ * them: its parts, with ASCII letters in lower case. A web address is `method
+ * scheme://`, its host and its path parts, with nothing that leaves the server
+ * or the path the same: no user name, query, fragment or `/` at the end,
+ * `https` for http, ws and wss, and no host for file. A call with no port gets
+ * its scheme's own.
  */
-function fenceForm(normalised: string): string {
+function fenceParts(normalised: string, pattern: boolean): string[] {
   const folded = asciiLower(normalised);
-  if (urlStart(folded) === 0) return folded;
-  const [start, host, path, parts] = urlParts(folded);
+  if (urlStart(folded) === 0) return folded.split('/');
+  const [start, written, , parts] = urlParts(folded);
+  const [method, scheme] = methodAndScheme(start);
+  let host = scheme === 'file' ? '' : written.slice(written.lastIndexOf('@') + 1);
+  if (host !== '' && !pattern && hostAndPort(host)[1] === null && FETCHED.has(scheme)) host += `:${OWN_PORTS[scheme]}`;
   const kept = parts.length > 0 && parts[parts.length - 1] === '' ? parts.slice(0, -1) : parts;
-  return joinUrl(start, host, path, kept, '');
+  const shown = `${method} ${WEB_SCHEMES.has(scheme) ? 'https' : scheme}://`;
+  return [shown, ...(host === '**' ? ['*', '**'] : [host]), ...kept];
+}
+
+/** The start of an address that names no scheme (see `readings`). */
+const NO_SCHEME = ' ://';
+
+/**
+ * A call (from `fenceParts`), and what else a tool may read it as. A name may
+ * be a path on this computer, as `/etc/x` is `file:///etc/x`, or an address
+ * without its scheme, as curl reads `api.example/x` and git reads
+ * `git@h.example:x`. A `file:` address may be the name of its path.
+ */
+function readings(call: string[]): string[][] {
+  if (call[0].endsWith('://')) {
+    return call[0].endsWith(' file://') && call.length > 2 ? [call, call.slice(2)] : [call];
+  }
+  const first = call[0].slice(call[0].lastIndexOf(' ') + 1);
+  const [name, after] = hostAndPort(first.slice(first.lastIndexOf('@') + 1));
+  const host = ipv4(name.split('.')) ?? name;
+  const address = !after ? [host] : /^[0-9]+$/.test(after) ? [`${host}:${after}`] : [host, after];
+  return [call, [' file://', '', ...call], [NO_SCHEME, ...address, ...call.slice(1)]];
 }
 
 /**
- * Whether a fence (in `fenceForm`) covers `resource` or anything under it, at
- * any depth: some first parts of the fence match the resource whole, and what
- * is left can match what lies below.
+ * Whether one part of a fence covers one part of a call (both from
+ * `fenceParts`). Where the two leave something open, it does:
+ *
+ * - a method word that only one of them has does not count;
+ * - an `except` with no port covers every port, and one with a port also a call
+ *   with none, when the scheme's own port is not known;
+ * - a `*` that is a host name's first label covers one label or more;
+ * - a part of a name or path counts whole and up to each `:` in it, so
+ *   `reports/a.txt` covers `reports/a.txt:notes`.
  */
-function reachesUnder(fence: string, resource: string): boolean {
-  const url = urlStart(resource) > 0;
-  if (!url && urlStart(fence) > 0) return false;
-  const [mine] = view(fence, url);
-  const [theirs] = view(resource, url);
-  for (let end = 1; end <= mine.length; end += 1) {
-    if (matchSegments(mine.slice(0, end), theirs, url)) return true;
+function fenceFits(pattern: string, segment: string, url: boolean, place: number): boolean {
+  if (url && place === 0 && pattern.endsWith('://')) {
+    const [method, scheme] = pattern.split(' ');
+    const [theirs, theirScheme] = segment.split(' ');
+    const same = scheme === theirScheme || segment === NO_SCHEME;
+    return same && (['', '*', '**', theirs].includes(method) || theirs === '');
+  }
+  if (url && place === 1) {
+    const [name, port] = hostAndPort(pattern);
+    const [host, theirPort] = hostAndPort(segment);
+    if (port !== null && theirPort !== null && port !== '*' && !labelFits(port, theirPort)) return false;
+    if (name === '*') return true;
+    const mine = name.split('.');
+    let labels = host.split('.');
+    if (mine[0] === '*') labels = labels.slice(Math.max(0, labels.length - mine.length));
+    return mine.length === labels.length && mine.every((label, at) => labelFits(label, labels[at]));
+  }
+  return pieceMatches(pattern, segment) || (segment.includes(':') && pieceMatches(`${pattern}:*`, segment));
+}
+
+/**
+ * Whether an `except` covers a call: a name the `except` matches, or anything
+ * under one. With `under`, also whether it covers something under the call's
+ * resource: some first parts of the `except` match the resource whole, and what
+ * is left can match what lies below. `fence` is from `fenceParts` and `call`
+ * from `readings`.
+ */
+function fenceCovers(fence: string[], call: string[], under: boolean): boolean {
+  const url = call[0].endsWith('://');
+  // It names no host, so nothing says the name is one.
+  if (call[0] === NO_SCHEME && ['', '*'].includes(hostAndPort(fence[1])[0])) return false;
+  if (matchSegments([...fence, '**'], call, url, fenceFits)) return true;
+  for (let end = 1; under && end < fence.length; end += 1) {
+    if (matchSegments(fence.slice(0, end), call, url, fenceFits)) return true;
   }
   return false;
 }
@@ -1361,8 +1445,27 @@ export function exceptListProblem(value: unknown): string | null {
   return null;
 }
 
+/** Why an `except` that is not plain does not load. */
+const NOT_WRITTEN_PLAIN =
+  'must be written plain, as a call it covers must be: printable ASCII with none of ' +
+  "% \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # " +
+  'inside a part, and no part that starts with a space or : or ends in a dot or space. Write a ' +
+  'web address in full, as in https://host/path, and leave out an IPv6 address, as no call to ' +
+  'one is allowed where an except holds';
+
 /**
- * One `except` pattern, normalised. `resource` is the entry's own pattern,
+ * A normalised pattern without the `**` parts at its end: what is left names
+ * all of what the pattern covers, as an `except` reads it.
+ */
+function withoutRest(pattern: string): string {
+  let out = pattern;
+  while (out === '**' || out.endsWith('/**')) out = out.slice(0, -3);
+  return out;
+}
+
+/**
+ * One `except` pattern, normalised. It covers every name it matches and
+ * everything under each of them. `resource` is the entry's own pattern,
  * normalised, or null when it does not load (the except is then checked on
  * its own).
  *
@@ -1388,15 +1491,10 @@ export function normalizeExcept(value: unknown, resource: string | null): string
   if (urlStart(normalised) > 0 && urlParts(normalised)[4] !== '') {
     throw new RuleError('must have no query or fragment, as an except covers a path whatever query a call adds');
   }
-  if (!isPlain(value) || !isPlain(normalised)) {
-    // Also in its one form, which a policy written back out holds.
-    throw new RuleError(
-      'must be written plain, as a call it covers must be: printable ASCII with no %, backslash or ;, ' +
-        'no :: or :$, no ~ before a digit, and no part that ends in a dot or a space',
-    );
-  }
+  // Also in its one form, which a policy written back out holds.
+  if (!isPlain(value, true) || !isPlain(normalised, true)) throw new RuleError(NOT_WRITTEN_PLAIN);
   if (resource !== null) {
-    if (normalised === resource) {
+    if (withoutRest(normalised) === withoutRest(resource)) {
       throw new RuleError("is the whole of the entry's resource, so the entry would allow nothing");
     }
     if (!resourceMatches(resource, normalised)) throw new RuleError("must lie inside the entry's resource");
@@ -1442,16 +1540,14 @@ export class RuleSet {
    * an `except` covers the call.
    *
    * An entry's `except` patterns refuse what they cover, whatever any entry
-   * allows. They hold in the caller's block, the `"*"` block and the block of
-   * every DID in `chain` (the DIDs of the caller's delegation chain, root
-   * first), for a call the entry's own action and target cover. Only the
-   * caller's own block and the `"*"` block allow: a DID in the chain adds
-   * fences and nothing else. Where an except holds, the resource as sent must
-   * be plain (see `isPlain`). A fenced call gets `resource outside scope`, as
-   * any call outside what is allowed does; only `fence` on the decision names
-   * the entry. Same as Python's `RuleSet.check`.
+   * allows (see `fenced`). `chain` is the DIDs of the caller's delegation
+   * chain, root first, or `[]` for a caller that has none: their blocks add
+   * their excepts and nothing else. Left out, the chain is not known, and the
+   * excepts of every block hold. A fenced call gets `resource outside scope`,
+   * as any call outside what is allowed does; only `fence` on the decision
+   * names the entry. Same as Python's `RuleSet.check`.
    */
-  check(did: string, action: string, target: string, resource: string, chain: readonly string[] = []): RuleDecision {
+  check(did: string, action: string, target: string, resource: string, chain?: readonly string[]): RuleDecision {
     if (this.malformedReason !== undefined) {
       return { allow: false, reason: REASON_MALFORMED_RULES };
     }
@@ -1474,7 +1570,7 @@ export class RuleSet {
       if ((rule.action !== ANY && rule.action !== action) || (rule.target !== ANY && rule.target !== target)) continue;
       actMatched = true;
       if (resourceMatches(rule.resource, normalised)) {
-        const fence = this.fence(did, action, target, resource, normalised, chain, false);
+        const fence = this.fenced(did, action, target, resource, chain);
         if (fence !== null) return { allow: false, reason: REASON_RESOURCE_OUTSIDE_SCOPE, fence };
         return { allow: true, reason: ALLOWED, ruleId: rule.id, tier: rule.tier };
       }
@@ -1487,27 +1583,27 @@ export class RuleSet {
   }
 
   /**
-   * The id of an entry whose `except` covers `resource` or anything under it,
-   * for a grant that would cover all of it, else null. The same blocks hold as
-   * in `check`, and a resource that is not plain (see `isPlain`) or not usable
-   * counts as fenced where an except holds.
+   * The id of an entry whose `except` covers `resource`, else null. With
+   * `under`, also one that covers anything under it, for a grant that would
+   * cover all of it.
+   *
+   * An `except` holds in the caller's block, the `"*"` block and the block of
+   * every DID in `chain` (see `check`), for a call the entry's own action and
+   * target cover. Where one holds, the resource as sent and in its one form
+   * must be plain (see `isPlain`); one that is not, or is not usable, counts as
+   * fenced.
    */
-  fenceUnder(did: string, action: string, target: string, resource: string, chain: readonly string[] = []): string | null {
-    return this.fence(did, action, target, resource, normalizeResource(resource), chain, true);
-  }
-
-  private fence(
+  fenced(
     did: string,
     action: string,
     target: string,
     resource: string,
-    normalised: string | null,
-    chain: readonly string[],
-    under: boolean,
+    chain?: readonly string[],
+    under = false,
   ): string | null {
-    if (this.fences.size === 0) return null;
+    const names = chain === undefined ? this.fences.keys() : new Set([did, ANY, ...chain]);
     const entries: Rule[] = [];
-    for (const name of new Set([did, ANY, ...chain])) {
+    for (const name of names) {
       for (const rule of this.fences.get(name) ?? []) {
         if ((rule.action === ANY || rule.action === action) && (rule.target === ANY || rule.target === target)) {
           entries.push(rule);
@@ -1515,12 +1611,15 @@ export class RuleSet {
       }
     }
     if (entries.length === 0) return null;
-    if (normalised === null || !isPlain(resource)) return entries[0].id;
-    const form = fenceForm(normalised);
+    const normalised = normalizeResource(resource);
+    if (normalised === null || !isPlain(resource) || !isPlain(normalised)) return entries[0].id;
+    const [call, ...others] = readings(fenceParts(normalised, false));
     for (const rule of entries) {
-      for (const pattern of rule.except ?? []) {
-        const fence = fenceForm(pattern);
-        if (under ? reachesUnder(fence, form) : resourceMatches(fence, form)) return rule.id;
+      for (const fence of (rule.except ?? []).map((pattern) => fenceParts(pattern, true))) {
+        // A name's other readings are addresses, and an address's a name.
+        const address = fence[0].endsWith('://');
+        const read = [call, ...others.filter((other) => other[0].endsWith('://') === address)];
+        if (read.some((reading) => fenceCovers(fence, reading, under))) return rule.id;
       }
     }
     return null;

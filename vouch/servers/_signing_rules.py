@@ -230,7 +230,7 @@ def rules_problem(
     resource: str,
     *,
     subtree: bool = False,
-    chain: Sequence[str] = (),
+    chain: Optional[Sequence[str]] = None,
 ) -> Optional[Tuple[str, str]]:
     """``(reason, checked resource)`` when the rules do not allow ``did`` the
     action, else None.
@@ -238,20 +238,19 @@ def rules_problem(
     With ``subtree`` the rules must also allow everything under the resource
     (see :func:`_rules_cover_subtree`), and no ``except`` may reach into it.
     ``chain``: the DIDs of the grant ``did`` signs under, whose blocks'
-    ``except`` lists hold too (see RuleSet.check).
+    ``except`` lists hold too (see RuleSet.check): ``()`` for no grant, and
+    every block's hold when it is left out.
     """
     from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
 
-    checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
-    for checked in checked_resources:
-        decision = rules.check(did, action, target, checked, chain)
-        if not decision.allow:
-            return decision.reason, checked
-    if subtree and not _rules_cover_subtree(rules, did, action, target, resource):
-        return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
-    if subtree and rules.fence_under(did, action, target, resource, chain) is not None:
-        # A grant for the resource covers everything under it, and an except
-        # fences part of that.
+    decision = rules.check(did, action, target, resource, chain)
+    if not decision.allow:
+        return decision.reason, resource
+    if subtree and (
+        not _rules_cover_subtree(rules, did, action, target, resource)
+        or rules.fenced(did, action, target, resource, chain, under=True) is not None
+    ):
+        # A grant for the resource covers everything under it.
         return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
     return None
 
@@ -336,9 +335,13 @@ def signing_refusal(
     With ``subtree`` the rules must also allow everything under the resource
     (a delegation grant for ``r`` also covers everything under ``r/``).
     ``parent`` is the grant it signs under, if any: a ``"*"`` rule counts for
-    one that starts at a root (see Policy.signer_rules).
+    one that starts at a root (see Policy.signer_rules). With
+    ``signing.allowAnyAction`` only the ``except`` lists are asked.
     """
-    if policy.signing.allow_any_action:
+    from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
+
+    any_action = policy.signing.allow_any_action
+    if any_action and not policy.rules.has_excepts:
         return None
     chain: Tuple[str, ...] = ()
     if parent is not None and policy.rules.has_excepts:
@@ -347,9 +350,12 @@ def signing_refusal(
         try:
             chain = grant_chain_dids(parent)
         except (TypeError, ValueError) as exc:
-            from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
-
             return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, str(exc))
+    if any_action:
+        # Any action, and still nothing an except leaves out.
+        if policy.rules.fenced(did, action, target, resource, chain, under=subtree) is None:
+            return None
+        return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, None)
 
     def problem_with(rules: Any) -> Optional[Tuple[str, str]]:
         return rules_problem(rules, did, action, target, resource, subtree=subtree, chain=chain)

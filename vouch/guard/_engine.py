@@ -686,11 +686,9 @@ class Guard:
         # decided on one reading of it.
         listed = self._revoked.text() if self._revoked is not None else None
 
-        # 5. The rules, on the claimed values (D4). The DIDs a credential
-        # claims for its chain only add the fences of their blocks, so a
-        # claimed chain never allows more.
-        claimed_chain = [d for d in _credential_dids(credential)[1:] if isinstance(d, str)]
-        rules = p.rules.check(claimed, call.action, target or "", call.resource, claimed_chain)
+        # 5. The rules, on the claimed values (D4). The excepts of the DIDs in
+        # its chain wait for step 7, once the chain is verified.
+        rules = p.rules.check(claimed, call.action, target or "", call.resource, ())
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
             refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)

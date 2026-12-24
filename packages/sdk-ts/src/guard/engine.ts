@@ -683,13 +683,9 @@ export class Guard {
     // on one reading of it.
     const listed = this.revoked?.text();
 
-    // 5. The rules on the claimed values (D4). The DIDs a credential claims
-    // for its chain only add the fences of their blocks, so a claimed chain
-    // never allows more.
-    const claimedChain = credentialDids(credential)
-      .slice(1)
-      .filter((did): did is string => typeof did === 'string');
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, claimedChain);
+    // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
+    // chain wait for step 7, once the chain is verified.
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, []);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);

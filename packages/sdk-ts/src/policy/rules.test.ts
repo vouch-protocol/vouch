@@ -72,7 +72,7 @@ describe('Policy rules decision vectors', () => {
         testCase.action,
         testCase.target,
         testCase.resource,
-        testCase.chain,
+        testCase.chain ?? [],
       );
 
       expect(decision.allow).toBe(testCase.expect.allow);

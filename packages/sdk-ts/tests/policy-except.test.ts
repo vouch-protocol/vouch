@@ -11,6 +11,8 @@ import {
   MemoryReplayStore,
   PolicyError,
   REASON_RESOURCE_OUTSIDE_SCOPE,
+  RuleSet,
+  isPlain,
   loadPolicyRules,
   policyFromObject,
   refusalPayload,
@@ -18,6 +20,7 @@ import {
 import type { Decision } from '../src';
 
 const TARGET = 'files';
+const real = RuleSet.prototype.check;
 const READ = { action: 'read', target: TARGET, resource: 'reports/**' };
 
 function fenced(did: string, id = 'root-fence') {
@@ -104,6 +107,52 @@ describe('a fence at the guard', () => {
     expect(refusalPayload(fencedOff, 'read')).toEqual(refusalPayload(notAllowed, 'read'));
   });
 
+  test.each([
+    'GET https://admin.corp.example.:443/x',
+    'GET https://admin.corp.example.:8443/x',
+    'GET https://admin.corp.example:8443/x',
+    'GET https://[0:0:0:0:0:ffff:a9fe:a9fe]/latest',
+    'GET https://169.254.169.254/latest',
+  ])('a fenced host is refused however it is written: %s', async (resource) => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const entry = {
+      action: 'read',
+      resource: 'GET https://*:*/**',
+      except: ['GET https://admin.corp.example/**', 'GET https://169.254.169.254/**'],
+    };
+    const g = guardFor({ issuers: [agent.did] }, [{ did: agent.did, allow: [entry] }]);
+    const d = await g.check(await agent.sign(intent(resource)), { action: 'read', resource });
+    expect([d.allowed, d.reason]).toEqual([false, REASON_RESOURCE_OUTSIDE_SCOPE]);
+    const beside = 'GET https://www.corp.example:8443/x';
+    expect((await g.check(await agent.sign(intent(beside)), { action: 'read', resource: beside })).allowed).toBe(true);
+  });
+
+  test('the rules ask for a chain once it is verified', async () => {
+    // A chain a credential only claims costs nothing: its blocks are read once
+    // the chain is verified.
+    const { root, helper, grant } = await world();
+    const asked: Array<readonly string[] | undefined> = [];
+    const watched = vi.spyOn(RuleSet.prototype, 'check').mockImplementation(function (this: RuleSet, ...args) {
+      asked.push(args[4]);
+      return real.apply(this, args);
+    });
+    try {
+      const g = guardFor({ roots: [root.did] }, [fenced(root.did), readAll(helper.did, 'helper')]);
+      const resource = 'reports/private/q3';
+      const signed = (await helper.sign({ ...intent(resource), parentCredential: grant } as never)) as Record<string, any>;
+      const forged = { ...signed, proof: { ...signed.proof, proofValue: `z${'1'.repeat(87)}` } };
+      const refused = await g.check(forged, { action: 'read', resource });
+      expect(refused.allowed).toBe(false);
+      expect(refused.reason).not.toBe(REASON_RESOURCE_OUTSIDE_SCOPE);
+      expect(asked).toEqual([[]]);
+      expect((await g.check(signed, { action: 'read', resource })).reason).toBe(REASON_RESOURCE_OUTSIDE_SCOPE);
+      expect(asked[1]).toEqual([]);
+      expect(asked[2]).toContain(root.did);
+    } finally {
+      watched.mockRestore();
+    }
+  });
+
   test('a resource hidden by an encoding is refused under a fence', async () => {
     const { root, helper, grant } = await world();
     const g = guardFor({ roots: [root.did] }, [fenced(root.did), readAll(helper.did, 'helper')]);
@@ -129,7 +178,65 @@ describe('the rules on their own', () => {
     // A "*" in a chain names no block of its own; a DID in it does.
     expect(rules.check('did:web:b.example', 'read', TARGET, 'reports/private/x', ['*']).allow).toBe(true);
     expect(rules.check('did:web:b.example', 'read', TARGET, 'reports/private/x', ['did:web:a.example']).allow).toBe(false);
-    expect(rules.check('did:web:b.example', 'read', TARGET, 'reports/private/x').allow).toBe(true);
+    expect(rules.check('did:web:b.example', 'read', TARGET, 'reports/private/x', []).allow).toBe(true);
+  });
+
+  test('without a chain the excepts of every block hold', () => {
+    // Code that does not know the caller's chain is not told that a fence in
+    // some other block is open: only an empty chain says there is none.
+    const rules = loadPolicyRules([fenced('did:web:a.example'), readAll('did:web:b.example', 'b', '**')], TARGET);
+    const b = ['did:web:b.example', 'read', TARGET] as const;
+    expect(rules.check(...b, 'reports/private/x', []).allow).toBe(true);
+    const d = rules.check(...b, 'reports/private/x');
+    expect([d.allow, d.fence]).toEqual([false, 'root-fence']);
+    expect(rules.check(...b, 'reports/public/x').allow).toBe(true);
+    expect(rules.fenced(...b, 'reports/private/x')).toBe('root-fence');
+    expect(rules.fenced(...b, 'reports/private/x', [])).toBeNull();
+    expect(rules.fenced(...b, 'reports')).toBeNull();
+    expect(rules.fenced(...b, 'reports', undefined, true)).toBe('root-fence');
+  });
+
+  test.each([
+    ['reports/q3.txt', true],
+    ['reports/my file (1).txt', true],
+    ['slack/#general', true],
+    ['#general', true],
+    ['C:/reports/q3.txt', true],
+    ['GET https://api.example:8443/items?page=2&q=*', true],
+    ['ssh://git@github.com/org', true],
+    ['s3://bucket/key', true],
+    ['sqlite:///data/app.db', true],
+    ['', true],
+    ['reports/%70rivate', false],
+    ['reports/a;b', false],
+    ['reports/a?b', false],
+    ['a#b', false],
+    ['reports/*', false],
+    ['reports/a.', false],
+    ['reports/a.:b', false],
+    ['a::$DATA', false],
+    ['PRIVAT~1', false],
+    ['GET https://api.example./x', false],
+    ['GET https://api.example.:8443/x', false],
+    ['GET https://api.example/*', false],
+    ['GET http://[::1]/x', false],
+    ['ssh://127.1/x', false],
+    ['ssh://git@127.1:22/x', false],
+    ['reports/caf\u00e9', false],
+  ])('isPlain(%j) is %s', (written, plain) => {
+    expect(isPlain(written)).toBe(plain);
+  });
+
+  test('a * is plain in an except alone', () => {
+    expect([isPlain('reports/*/pay*', true), isPlain('reports/*/pay*')]).toEqual([true, false]);
+    expect(isPlain('* https://*.example:*/x/**', true)).toBe(true);
+    expect(isPlain('reports/*.', true)).toBe(false);
+  });
+
+  test("a scheme named like an object's own word has no port of its own", () => {
+    const entry = { action: 'read', resource: 'constructor://h:*/**', except: ['constructor://h:5/x'] };
+    const rules = loadPolicyRules([{ did: '*', allow: [entry] }], TARGET);
+    expect(rules.check('did:web:a.example', 'read', TARGET, 'constructor://h/x').allow).toBe(false);
   });
 
   test('64 long excepts against a long name answer at once', () => {

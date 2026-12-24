@@ -36,16 +36,66 @@ func TestTheDecisionNamesTheFenceForTheLog(t *testing.T) {
 func TestAStarOrTheCallerInTheChainCountsOnce(t *testing.T) {
 	rs := exceptPolicy(t, fenceRules+`, {"did": "*", "allow": [{"action": "read", "target": "files", "resource": "**"}]}`).Rules
 	for _, chain := range [][]string{{"*"}, {"did:web:a"}, {"did:web:a", "*", "did:web:a"}} {
-		if rs.Check("did:web:a", "read", "files", "reports/private/x", chain...).Allow {
+		if rs.CheckChain("did:web:a", chain, "read", "files", "reports/private/x").Allow {
 			t.Errorf("%v: the fence did not hold", chain)
 		}
 	}
 	// A "*" in a chain names no block of its own; a DID in it does.
-	if !rs.Check("did:web:b", "read", "files", "reports/private/x", "*").Allow {
+	if !rs.CheckChain("did:web:b", []string{"*"}, "read", "files", "reports/private/x").Allow {
 		t.Error(`a "*" in the chain fenced`)
 	}
-	if rs.Check("did:web:b", "read", "files", "reports/private/x", "did:web:a").Allow {
+	if rs.CheckChain("did:web:b", []string{"did:web:a"}, "read", "files", "reports/private/x").Allow {
 		t.Error("a DID in the chain did not fence")
+	}
+}
+
+// Code that does not know the caller's chain is not told that a fence in some
+// other block is open: only CheckChain with no DIDs says there is none.
+func TestWithoutAChainTheExceptsOfEveryBlockHold(t *testing.T) {
+	rs := exceptPolicy(t, fenceRules+`, {"did": "did:web:b", "allow": [{"action": "read", "target": "files", "resource": "**"}]}`).Rules
+	if !rs.CheckChain("did:web:b", nil, "read", "files", "reports/private/x").Allow {
+		t.Error("b has no chain, so no fence")
+	}
+	if d := rs.Check("did:web:b", "read", "files", "reports/private/x"); d.Allow || d.Fence != "keep-out" {
+		t.Errorf("%+v", d)
+	}
+	if !rs.Check("did:web:b", "read", "files", "reports/public/x").Allow {
+		t.Error("beside every fence")
+	}
+	if rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
+		t.Error("a grant whose chain is not known reached into a fence")
+	}
+	if got := rs.Fenced("did:web:b", nil, "read", "files", "reports/private/x", false); got != "" {
+		t.Errorf("no chain: %q", got)
+	}
+	if got := rs.Fenced("did:web:b", []string{"did:web:a"}, "read", "files", "reports", false); got != "" {
+		t.Errorf("reports itself: %q", got)
+	}
+	if got := rs.Fenced("did:web:b", []string{"did:web:a"}, "read", "files", "reports", true); got != "keep-out" {
+		t.Errorf("everything under reports: %q", got)
+	}
+	var none *RuleSet
+	if none.Fenced("did:web:b", nil, "read", "files", "x", true) != "" {
+		t.Error("no rules hold no except")
+	}
+}
+
+func TestIsPlain(t *testing.T) {
+	for written, plain := range map[string]bool{
+		"reports/q3.txt": true, "reports/my file (1).txt": true, "slack/#general": true, "#general": true,
+		"C:/reports/q3.txt": true, "GET https://api.example:8443/items?page=2&q=*": true, "ssh://git@github.com/org": true,
+		"s3://bucket/key": true, "sqlite:///data/app.db": true, "": true,
+		"reports/%70rivate": false, "reports/a;b": false, "reports/a?b": false, "a#b": false, "reports/*": false,
+		"reports/a.": false, "reports/a.:b": false, "a::$DATA": false, "PRIVAT~1": false,
+		"GET https://api.example./x": false, "GET https://api.example.:8443/x": false, "GET https://api.example/*": false,
+		"GET http://[::1]/x": false, "ssh://127.1/x": false, "ssh://git@127.1:22/x": false, "reports/caf\u00e9": false,
+	} {
+		if got := IsPlain(written); got != plain {
+			t.Errorf("%q: %v", written, got)
+		}
+	}
+	if !isPlain("* https://*.example:*/x/**", true) || !isPlain("reports/*/pay*", true) || isPlain("reports/*.", true) {
+		t.Error("a * is plain in an except alone")
 	}
 }
 
@@ -70,10 +120,10 @@ func TestAGrantMayNotReachIntoAFence(t *testing.T) {
 	}
 	// The fences of every DID in the chain hold for the grant too.
 	chained := exceptPolicy(t, fenceRules+`, {"did": "did:web:b", "allow": [{"action": "read", "target": "files", "resource": "**"}]}`).Rules
-	if !chained.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
+	if !chained.CoversEverythingUnderChain("did:web:b", nil, "read", "files", "reports") {
 		t.Fatal("b alone is not fenced")
 	}
-	if chained.CoversEverythingUnder("did:web:b", "read", "files", "reports", "did:web:a", "did:web:b") {
+	if chained.CoversEverythingUnderChain("did:web:b", []string{"did:web:a", "did:web:b"}, "read", "files", "reports") {
 		t.Error("a's fence did not hold for a grant under its chain")
 	}
 }
