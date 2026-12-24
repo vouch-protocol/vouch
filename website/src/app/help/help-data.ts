@@ -2093,6 +2093,30 @@ import { Guard } from '@vouch-protocol-official/sdk';
 const guard = new Guard();
 \`\`\`
 
+## Write the rules in Python {#rules-in-python}
+
+You can write the same rules in Python, with no JSON:
+
+\`\`\`python
+from vouch.guard.mcp import FastMCP
+from vouch.policy import Rules
+
+rules = (
+    Rules(target="crm", roots=["did:key:z6Mk..."])
+    .allow("read_customer", resource="customers/**")
+    .allow("update_customer", resource="customers/*", tier="sensitive")
+)
+mcp = FastMCP("crm", policy=rules)
+\`\`\`
+
+- \`Rules\` writes the policy file's own text and reads it the same way the file is read. So the checks are the same, and so are the messages.
+- \`Rules()\` allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+- \`roots=\` and \`issuers=\` fill the \`trust\` section. Any other section goes in by its name, as in the file: \`credential={"maxLifetime": "10m"}\`.
+- A rule is for every caller the policy trusts, unless you name one with \`did=\`.
+- A mistake stops at the line that made it, with the same message the file gives: \`<rules>: /rules/0/allow/0/resource: must be a non-empty string\`.
+
+Use it wherever a policy goes: \`Guard(rules)\`, \`FastMCP(policy=rules)\`, the MCP signer, and \`vouch.verify(credential, policy=rules)\`. \`rules.to_dict()\` gives the same rules as a policy file's JSON, to save or to check with \`vouch policy check\`.
+
 ## Add or remove a trusted root
 
 \`\`\`bash
@@ -3079,11 +3103,29 @@ These are the policy settings a server reads:
 
 If your users call the server from Codex, Claude Code or another assistant, one command does all of this section for them: \`vouch connect https://your-server/mcp\`. See [Connect Codex or Claude Code to a protected server](#connect-an-assistant).
 
-In a program of your own, the client signs each call itself. It sends the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
+## One line from Python {#call-from-python}
+
+In a program of your own, one line signs a call and sends it:
+
+\`\`\`python
+result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
+\`\`\`
+
+- \`agent_id\` is your agent (\`vouch.Agent\`). \`session\` is the MCP client session you opened, or on mcp 2.x a \`Client\`.
+- The server tells every client what to sign for each tool. \`call\` reads that, and signs exactly that.
+- Each call gets a new credential that lasts 60 seconds. It goes in the call's \`_meta\`, out of the model's sight.
+- On the newest MCP, a tool can ask a question before it finishes. \`call\` signs each round again.
+- \`target=\` is the name the server's policy checks calls against. It is the server's name, unless its policy names another. With a grant, leave it out: \`call\` uses the grant's target. Pass the grant with \`parent_credential=grant\`, or start the program with \`VOUCH_GRANT=grant.json\`.
+
+If the server doesn't say clearly what to sign for a tool, the call is not sent. It's the same when the arguments don't fit, or when the grant doesn't cover the call. You get \`CallNotSent\`, and the message says what to fix. A call is never sent unsigned.
+
+## Sign each call by hand {#sign-by-hand}
+
+To sign each call yourself, send the credential in the MCP request's \`_meta\` field, under \`com.vouch-protocol/credential\` (\`vouch.guard.CREDENTIAL_META_KEY\`). That keeps it out of the model's sight.
 
 - The credential's action is the tool's name.
 - Its target is the policy's \`target\`.
-- Its resource is the tool's \`resource=\` template filled in from the call's arguments. The server shows the template in the tool's description, and to programs in the tool's \`_meta\` under \`com.vouch-protocol/intent\`. A tool with no \`resource=\` is signed for the arguments themselves, as JSON.
+- Its resource is the tool's \`resource=\` template filled in from the call's arguments. The server shows the template in the tool's description, and to programs in the tool's \`_meta\` under \`com.vouch-protocol/intent\`. A tool with no \`resource=\` is signed for the arguments themselves, as JSON, and its \`_meta\` says so: \`{"arguments": "all"}\`.
 
 \`\`\`python
 from vouch import sign_intent
