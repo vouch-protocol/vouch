@@ -42,6 +42,9 @@ public sealed class Policy
         SharesReplayStore = !hasNetwork || network.Text("replayStore") != "memory";
         FetchBudget = Duration(hasNetwork ? network.Text("fetchBudget") : null) ?? TimeSpan.FromSeconds(20);
         RevokedListName = policy.TryGetProperty("checks", out JsonElement checks) ? checks.Text("revokedList") : null;
+        if (policy.TryGetProperty("trust", out JsonElement trust) && trust.TryGetProperty("roots", out JsonElement roots))
+            foreach (JsonElement root in roots.EnumerateArray())
+                if (root.GetString() is string did) Roots.Add(did);
         Source = source;
         File = file;
         _core = core;
@@ -59,6 +62,9 @@ public sealed class Policy
     internal string? File { get; }
 
     internal string? RevokedListName { get; }
+
+    /// <summary>The DIDs a chain of grants may start from.</summary>
+    internal List<string> Roots { get; } = new();
 
     /// <summary>True when the policy names a replay store that several servers share. Its address can hold a password, so it is kept nowhere.</summary>
     internal bool SharesReplayStore { get; }

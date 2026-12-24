@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -78,12 +79,20 @@ internal static class PolicyFile
                 }
             }
             if (RandomAccess.GetLength(open) > MaxBytes) throw TooLarge();
-            var bytes = new byte[MaxBytes + 1];
-            int length = 0;
-            for (int read = -1; read != 0 && length < bytes.Length; length += read)
-                read = RandomAccess.Read(open, bytes.AsSpan(length), length);
-            if (length > MaxBytes) throw TooLarge();
-            return bytes[..length];
+            // The file may grow while it is read, so it is read up to one byte more than the most.
+            byte[] bytes = ArrayPool<byte>.Shared.Rent(MaxBytes + 1);
+            try
+            {
+                int length = 0;
+                for (int read = -1; read != 0 && length <= MaxBytes; length += read)
+                    read = RandomAccess.Read(open, bytes.AsSpan(length, MaxBytes + 1 - length), length);
+                if (length > MaxBytes) throw TooLarge();
+                return bytes[..length];
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(bytes);
+            }
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {

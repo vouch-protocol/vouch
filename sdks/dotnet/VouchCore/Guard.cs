@@ -185,14 +185,24 @@ public sealed class GuardOptions
     /// <summary>Gives the status list at a web address, as JSON text, with the same care as <see cref="FetchDocument"/>.</summary>
     public Func<string, string?>? FetchStatusList { get; init; }
 
-    /// <summary>Gives what you know about the authority of a DID, as a JSON object, for a tier that checks it.</summary>
-    public Func<string, string?>? AuthoritySource { get; init; }
+    /// <summary>
+    /// Gives what you know about the authority of a DID, as a JSON object, for a tier
+    /// that checks it. It is handed the DID, and the session voucher that came with
+    /// the call as JSON, or null when none came. Say who said an epoch:
+    /// <c>{"lastSeenEpoch":{"by":{"did:web:authority.example":3}}}</c>. What an
+    /// authority on this server's own revoked list said does not count.
+    /// </summary>
+    public Func<string, string?, string?>? AuthoritySource { get; init; }
 
     /// <summary>Gives the time of the last heartbeat of a DID, or null when there was none.</summary>
     public Func<string, DateTimeOffset?>? LastPulse { get; init; }
 
-    /// <summary>Gives the authority epoch of a DID, or null when you do not know it. A grant from an older epoch is then refused.</summary>
-    public Func<string, long?>? Epochs { get; init; }
+    /// <summary>
+    /// Gives the authority epoch of a DID: the DID of each authority, and the highest
+    /// epoch it said. An empty answer or null means that nobody said one. A grant
+    /// from another epoch is refused.
+    /// </summary>
+    public Func<string, IReadOnlyDictionary<string, long>?>? Epochs { get; init; }
 
     /// <summary>The Ed25519 public key (Multikey text) of the escrow that seals intents, for a tier that sets intentSealMaxAge.</summary>
     public string? EscrowKey { get; init; }
@@ -219,8 +229,8 @@ public sealed class GuardOptions
 /// </example>
 public sealed class Guard
 {
-    /// <summary>The most questions to the core one call may take.</summary>
-    private const int MaxRounds = 5;
+    /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants.</summary>
+    private const int MaxRounds = 64;
 
     private readonly CoreRules _core;
     private readonly JsonEncodedText _policy;
@@ -230,8 +240,9 @@ public sealed class Guard
     private readonly string? _escrowKey;
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<string> _log;
-    // What this guard can be asked for, by the name the core uses.
-    private readonly Dictionary<string, Func<string, JsonNode?>> _fetch = new(StringComparer.Ordinal);
+    private readonly SeenVersions _seen;
+    // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's session voucher.
+    private readonly Dictionary<string, Func<string, string?, JsonNode?>> _fetch = new(StringComparer.Ordinal);
 
     /// <summary>A guard for rules written in code.</summary>
     /// <exception cref="PolicyException">These rules cannot protect anything as they are, such as when they trust nobody.</exception>
@@ -246,7 +257,7 @@ public sealed class Guard
     {
     }
 
-    internal Guard(Policy policy, GuardOptions? options, CoreRules core)
+    internal Guard(Policy policy, GuardOptions? options, CoreRules core, SeenVersions? seen = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         options ??= new GuardOptions();
@@ -260,12 +271,23 @@ public sealed class Guard
         _escrowKey = options.EscrowKey;
         _clock = options.Clock ?? (() => DateTimeOffset.UtcNow);
         _log = options.Log ?? (line => Console.Error.WriteLine(line));
-        if (options.FetchDocument is { } document) _fetch["documents"] = did => Text(document(did));
-        if (options.FetchDidLog is { } didLog) _fetch["logs"] = did => Text(didLog(did));
-        if (options.FetchStatusList is { } statusList) _fetch["statusLists"] = url => Text(statusList(url));
-        if (options.AuthoritySource is { } authority) _fetch["authority"] = did => authority(did) is string facts ? JsonNode.Parse(facts) : null;
-        if (options.LastPulse is { } pulse) _fetch["lastPulse"] = did => new JsonObject { ["at"] = pulse(did) is DateTimeOffset at ? Time(at) : null };
-        if (options.Epochs is { } epochs) _fetch["epochs"] = did => new JsonObject { ["epoch"] = epochs(did) };
+        _seen = seen ?? SeenVersions.Shared;
+        foreach (string root in policy.Roots) _seen.KeepRoot(root);
+        if (options.FetchDocument is { } document) _fetch["documents"] = (did, _) => Text(document(did));
+        if (options.FetchDidLog is { } didLog)
+            _fetch["logs"] = (did, _) => Text(didLog(did)) is JsonNode text ? new JsonObject { ["text"] = text, ["seen"] = _seen.Get(did) } : null;
+        if (options.FetchStatusList is { } statusList) _fetch["statusLists"] = (url, _) => Text(statusList(url));
+        if (options.AuthoritySource is { } authority)
+            _fetch["authority"] = (did, voucher) => authority(did, voucher) is string facts ? JsonNode.Parse(facts) : null;
+        if (options.LastPulse is { } pulse)
+            _fetch["lastPulse"] = (did, _) => new JsonObject { ["at"] = pulse(did) is DateTimeOffset at ? Time(at) : null };
+        if (options.Epochs is { } epochs)
+            _fetch["epochs"] = (did, _) =>
+            {
+                var by = new JsonObject();
+                foreach ((string who, long epoch) in epochs(did) ?? new Dictionary<string, long>()) by[who] = epoch;
+                return new JsonObject { ["by"] = by };
+            };
 
         _revoked = RevokedList.Of(policy, _log);
         string? listed = _revoked?.AtStart();
@@ -288,7 +310,7 @@ public sealed class Guard
         => Answer(call?.Action, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(credential, call.Write, call.Consume, default);
+            return Decide(credential, call.Write, call.SessionVoucher, call.Consume, default);
         });
 
     /// <summary>
@@ -381,21 +403,27 @@ public sealed class Guard
 
     /// <summary>Decide a call the core has written, handed back to it exactly as it came. Its credential is good for one call.</summary>
     internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments)
-        => Decide(credential, w => w.WriteJson("call", callJson), true, arguments);
+    {
+        string? voucher = GuardNative.Parse(callJson).TryGetProperty("sessionVoucher", out JsonElement sent) ? sent.GetRawText() : null;
+        return Decide(credential, w => w.WriteJson("call", callJson), voucher, true, arguments);
+    }
 
     /// <summary>
     /// Ask the core until it is done. The core keeps the order of the checks. This
     /// only fetches what it asks for, and marks the credential used when it says so.
     /// </summary>
-    private Decision Decide(string? credential, Action<Utf8JsonWriter> call, bool consume, JsonElement arguments)
+    private Decision Decide(string? credential, Action<Utf8JsonWriter> call, string? voucher, bool consume, JsonElement arguments)
     {
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
         var answers = new JsonObject();
         var spent = Stopwatch.StartNew();
+        DateTimeOffset now = DateTimeOffset.MinValue;
         for (int round = 0; round < MaxRounds; round++)
         {
-            DateTimeOffset now = _clock();
+            // A slow fetch never makes an old time count, and a clock that goes back does not either.
+            DateTimeOffset read = _clock();
+            if (read > now) now = read;
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("step", w =>
             {
                 w.WriteString("policy", _policy);
@@ -411,11 +439,13 @@ public sealed class Guard
             switch (answer.Text("next"))
             {
                 case "fetch":
-                    Fetch(answer.GetProperty("fetch"), answers, spent);
+                    Fetch(answer.GetProperty("fetch"), voucher, answers, spent);
                     break;
                 case "mark":
+                    KeepSeen(answer);
                     return Mark(answer, now, arguments);
                 case "done":
+                    KeepSeen(answer);
                     Decision decision = Decision.Read(answer.GetProperty("decision"), arguments);
                     if (decision.Allowed && consume) throw new JsonException("a yes that did not go through the replay store");
                     return decision;
@@ -427,19 +457,22 @@ public sealed class Guard
     }
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
-    private void Fetch(JsonElement wanted, JsonObject answers, Stopwatch spent)
+    private void Fetch(JsonElement wanted, string? voucher, JsonObject answers, Stopwatch spent)
     {
+        bool anything = false;
         foreach (JsonProperty kind in wanted.EnumerateObject())
         {
             if (answers[kind.Name] is not JsonObject found) answers[kind.Name] = found = new JsonObject();
             foreach (JsonElement item in kind.Value.EnumerateArray())
             {
-                string name = item.GetString() ?? throw new JsonException("a fetch that names nothing");
+                string? name = item.GetString();
+                if (name is null || found.ContainsKey(name)) throw new JsonException("a fetch that names nothing new");
                 found[name] = null;
-                if (spent.Elapsed > _fetchBudget || !_fetch.TryGetValue(kind.Name, out Func<string, JsonNode?>? fetch)) continue;
+                anything = true;
+                if (spent.Elapsed > _fetchBudget || !_fetch.TryGetValue(kind.Name, out Func<string, string?, JsonNode?>? fetch)) continue;
                 try
                 {
-                    found[name] = fetch(name);
+                    found[name] = fetch(name, voucher);
                 }
                 catch (Exception)
                 {
@@ -447,6 +480,13 @@ public sealed class Guard
                 }
             }
         }
+        if (!anything) throw new JsonException("a fetch of nothing");
+    }
+
+    /// <summary>Keep the versions the core read in the DID logs, whatever it decided about the call.</summary>
+    private void KeepSeen(JsonElement answer)
+    {
+        foreach (JsonProperty did in answer.GetProperty("seen").EnumerateObject()) _seen.Put(did.Name, did.Value.GetString()!);
     }
 
     /// <summary>The last step: mark the credential used, and take the decision the core has ready for what the store says.</summary>
@@ -482,5 +522,5 @@ public sealed class Guard
 
     /// <summary>A time as the protocol writes it, whatever the language of this computer.</summary>
     private static string Time(DateTimeOffset time)
-        => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+        => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);
 }

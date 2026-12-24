@@ -102,7 +102,8 @@ internal static class GuardNative
 
     internal static JsonElement Parse(string answer)
     {
-        using JsonDocument document = JsonDocument.Parse(answer);
+        // An answer holds the credential, which may nest 64 levels itself.
+        using JsonDocument document = JsonDocument.Parse(answer, new JsonDocumentOptions { MaxDepth = 256 });
         JsonElement root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("the answer is not an object");
         return root.Clone();
