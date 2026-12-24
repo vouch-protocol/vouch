@@ -850,6 +850,34 @@ enum Tail {
     Unsure,
 }
 
+/// How the first JSON value of a text reads.
+enum FirstValue {
+    /// It is whole, and only white space follows.
+    Alone,
+    /// It is whole, and more text follows.
+    Followed,
+    /// The text ends before the value does.
+    CutShort,
+    /// It cannot be read.
+    Unreadable,
+}
+
+fn first_value(text: &str) -> FirstValue {
+    let mut values = serde_json::Deserializer::from_str(text).into_iter::<serde::de::IgnoredAny>();
+    match values.next() {
+        Some(Ok(_))
+            if text[values.byte_offset()..]
+                .trim_start_matches([' ', '\t', '\r', '\n'])
+                .is_empty() =>
+        {
+            FirstValue::Alone
+        }
+        Some(Ok(_)) => FirstValue::Followed,
+        Some(Err(e)) if e.is_eof() => FirstValue::CutShort,
+        Some(Err(_)) | None => FirstValue::Unreadable,
+    }
+}
+
 /// Decide about a last line with no newline the way the Python reference
 /// does, and refuse wherever the two readers of JSON could differ.
 fn judge_fragment(fragment: &[u8]) -> Tail {
@@ -863,20 +891,29 @@ fn judge_fragment(fragment: &[u8]) -> Tail {
     let Ok(text) = std::str::from_utf8(fragment) else {
         return Tail::Remove;
     };
-    // A line cut by a crash ends before its JSON does. One cut part way
-    // through a number reads on when one more digit is added.
-    let cut_short = |text: &str| match serde_json::from_str::<serde::de::IgnoredAny>(text) {
-        Ok(_) => Some(false),
-        Err(e) if e.is_eof() => Some(true),
-        Err(_) => None,
-    };
-    match cut_short(text) {
-        Some(false) => {}
-        Some(true) => return Tail::Remove,
-        None => {
-            return match cut_short(&format!("{text}0")) {
-                Some(_) => Tail::Remove,
-                None => Tail::Unsure,
+    // No JSON reader takes these bytes as they are. A crash can leave zero
+    // bytes where a line should be.
+    if fragment
+        .iter()
+        .any(|b| matches!(b, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f))
+    {
+        return Tail::Remove;
+    }
+    // Near the depth where this reader stops and Python's does not.
+    if crate::nesting::text_too_deep(fragment, 100) {
+        return Tail::Unsure;
+    }
+    match first_value(text) {
+        FirstValue::Alone => {}
+        // A line cut by a crash ends before its JSON does, and Python finds
+        // nothing whole either way when more text follows a value.
+        FirstValue::CutShort | FirstValue::Followed => return Tail::Remove,
+        // One cut part way through a number reads on with one more digit.
+        FirstValue::Unreadable => {
+            return match first_value(&format!("{text}0")) {
+                FirstValue::Alone | FirstValue::CutShort => Tail::Remove,
+                _ if python_may_read(text) => Tail::Unsure,
+                _ => Tail::Remove,
             }
         }
     }
@@ -884,6 +921,23 @@ fn judge_fragment(fragment: &[u8]) -> Tail {
         return Tail::Unsure;
     };
     entry_shape(&value)
+}
+
+/// Whether the Python reader may read a text this reader cannot: NaN and
+/// Infinity, a half of a surrogate pair, and numbers too large for a double.
+fn python_may_read(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let exponent = bytes
+        .windows(2)
+        .any(|w| w[0].is_ascii_digit() && matches!(w[1], b'e' | b'E'));
+    let long_number = bytes
+        .split(|b| !b.is_ascii_digit())
+        .any(|run| run.len() >= 300);
+    ["NaN", "Infinity", "\\ud", "\\uD"]
+        .iter()
+        .any(|t| text.contains(t))
+        || exponent
+        || long_number
 }
 
 /// Whether a JSON value has the fields of an entry, with the types the Python
@@ -895,7 +949,9 @@ fn entry_shape(value: &Value) -> Tail {
     match entry.get("seq") {
         Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {}
         // "-0" reads as a fraction here and as a whole number in Python.
-        Some(Value::Number(_)) => return Tail::Unsure,
+        Some(Value::Number(n)) if n.as_f64().is_some_and(|f| f == 0.0 && f.is_sign_negative()) => {
+            return Tail::Unsure
+        }
         _ => return Tail::Remove,
     }
     let text = |name: &str| matches!(entry.get(name), Some(Value::String(_)));
@@ -1091,38 +1147,23 @@ fn platform_options(options: &mut OpenOptions) {
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
 }
 
-/// Windows gives no file number here. A link is caught by the way the file
-/// is opened, and every append reads the file again and finds its own chain
-/// at the start.
-#[cfg(windows)]
-fn same_file(_a: &Metadata, _b: &Metadata) -> bool {
-    true
-}
-
-#[cfg(windows)]
-fn identity(_meta: &Metadata) -> Option<Identity> {
-    None
-}
-
-#[cfg(windows)]
-fn fingerprint(_meta: &Metadata) -> Option<Fingerprint> {
-    None
-}
-
 #[cfg(not(any(unix, windows)))]
 fn platform_options(_options: &mut OpenOptions) {}
 
-#[cfg(not(any(unix, windows)))]
+/// Elsewhere there is no file number here. On Windows a link is caught by the
+/// way the file is opened, and every append reads the file again and finds
+/// its own chain at the start. Other systems write no trail file at all.
+#[cfg(not(unix))]
 fn same_file(_a: &Metadata, _b: &Metadata) -> bool {
-    false
+    cfg!(windows)
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(unix))]
 fn identity(_meta: &Metadata) -> Option<Identity> {
     None
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(unix))]
 fn fingerprint(_meta: &Metadata) -> Option<Fingerprint> {
     None
 }
@@ -1167,73 +1208,62 @@ mod tests {
         for end in 1..entry.len() {
             assert_eq!(judge_fragment(&entry[..end]), Tail::Remove, "{end}");
         }
-        for (fragment, want) in [
-            (&b" \t\x0b\x0c\r"[..], Tail::Remove),
-            (b"\xff\xfe", Tail::Remove),
-            (b"-", Tail::Remove),
-            (br#"{"seq": 0, "n": -"#, Tail::Remove),
-            (br#"{"seq": 0, "n": 1e"#, Tail::Remove),
-            (br#"{"seq": 0, "n": 1e+"#, Tail::Remove),
-            (br#"{"seq": 0, "n": 1."#, Tail::Remove),
-            (br#"{"seq": 0, "n": [1, 2."#, Tail::Remove),
-            (br#"{"seq": 0, "n": "\ud83d"#, Tail::Remove),
-            (br#"{"seq": 0, "n": "\ud83d\ude"#, Tail::Remove),
-            (br#"{"seq": 0, "n": 1e, "m": 2"#, Tail::Unsure),
-            (br#"{"seq": 0, "n": 1e400}"#, Tail::Unsure),
+        // `E` is the start of an entry with the fields it must have.
+        let cases: &[(&str, Tail)] = &[
+            (" \t\x0b\x0c\r", Tail::Remove),
+            ("-", Tail::Remove),
+            ("5", Tail::Remove),
+            ("[]", Tail::Remove),
+            ("\0\0\0\0", Tail::Remove),
+            ("E, \"n\": \0\0\0", Tail::Remove),
+            ("E, \"n\": -", Tail::Remove),
+            ("E, \"n\": 1e", Tail::Remove),
+            ("E, \"n\": 1e+", Tail::Remove),
+            ("E, \"n\": 1.", Tail::Remove),
+            ("E, \"n\": [1, 2.", Tail::Remove),
+            ("E, \"n\": \"\\ud83d", Tail::Remove),
+            ("E, \"n\": \"\\ud83d\\ude", Tail::Remove),
+            ("E} x", Tail::Remove),
+            ("E}}", Tail::Remove),
+            ("E \"n\" 1}", Tail::Remove),
+            ("{'seq': 0}", Tail::Remove),
+            ("\u{feff}E}", Tail::Remove),
             (
-                br#"{"seq": 0, "timestamp": "t", "action": "\ud800"}"#,
-                Tail::Unsure,
-            ),
-            (b"5", Tail::Remove),
-            (b"[]", Tail::Remove),
-            (
-                br#"{"seq": true, "timestamp": "t", "action": "a"}"#,
+                "{\"seq\": true, \"timestamp\": \"t\", \"action\": \"a\"}",
                 Tail::Remove,
             ),
             (
-                br#"{"seq": 0, "timestamp": "t", "action": "a", "prev_hash": null}"#,
+                "{\"seq\": 1.5, \"timestamp\": \"t\", \"action\": \"a\"}",
                 Tail::Remove,
             ),
+            ("E, \"prev_hash\": null}", Tail::Remove),
+            ("E, \"metadata\": []}", Tail::Remove),
+            ("E, \"actor\": 5}", Tail::Remove),
+            ("E, \"actor\": null}", Tail::Keep),
+            ("E}", Tail::Keep),
             (
-                br#"{"seq": 0, "timestamp": "t", "action": "a", "metadata": []}"#,
-                Tail::Remove,
-            ),
-            (
-                br#"{"seq": 0, "timestamp": "t", "action": "a", "actor": null}"#,
-                Tail::Keep,
-            ),
-            (
-                br#"{"seq": 1.5, "timestamp": "t", "action": "a"}"#,
+                "{\"seq\": -0, \"timestamp\": \"t\", \"action\": \"a\"}",
                 Tail::Unsure,
             ),
-            (
-                br#"{"seq": -0, "timestamp": "t", "action": "a"}"#,
-                Tail::Unsure,
-            ),
-            (
-                br#"{"seq": 0, "seq": 0, "timestamp": "t", "action": "a"}"#,
-                Tail::Unsure,
-            ),
-            (
-                br#"{"seq": 0, "timestamp": "t", "action": NaN}"#,
-                Tail::Unsure,
-            ),
-            (
-                br#"{"seq": 0, "timestamp": "t", "action": "a"} x"#,
-                Tail::Unsure,
-            ),
-            (
-                br#"{"seq": 100000000000000000000, "timestamp": "t", "action": "a"}"#,
-                Tail::Unsure,
-            ),
-        ] {
-            assert_eq!(
-                judge_fragment(fragment),
-                want,
-                "{}",
-                String::from_utf8_lossy(fragment)
-            );
+            ("E, \"seq\": 0}", Tail::Unsure),
+            ("E, \"n\": NaN}", Tail::Unsure),
+            ("E, \"n\": -Infinity}", Tail::Unsure),
+            ("E, \"n\": 1e400}", Tail::Unsure),
+            ("E, \"n\": 1e, \"m\": 2", Tail::Unsure),
+            ("E, \"n\": \"\\ud800\"}", Tail::Unsure),
+            ("E, \"n\": 100000000000000000000}", Tail::Unsure),
+        ];
+        let start = r#"{"seq": 0, "timestamp": "t", "action": "a""#;
+        for (fragment, want) in cases {
+            let fragment = fragment.replacen('E', start, 1);
+            assert_eq!(judge_fragment(fragment.as_bytes()), *want, "{fragment}");
         }
+        assert_eq!(judge_fragment(b"\xff\xfe"), Tail::Remove);
+        let deep = format!("E, \"n\": {}{}}}", "[".repeat(150), "]".repeat(150));
+        assert_eq!(
+            judge_fragment(deep.replacen('E', start, 1).as_bytes()),
+            Tail::Unsure
+        );
     }
 
     #[test]

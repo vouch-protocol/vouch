@@ -678,11 +678,11 @@ fn torn_tails_of_every_length() {
         assert_eq!(removed, json!({"removed": end}), "{}", &line[..end]);
         assert_eq!(fs::read_to_string(&path).unwrap(), whole);
     }
-    // A last line that is whole text and not an entry: a person looks.
+    // Whole text that the Python reader may take as an entry: a person looks.
     for odd in [
-        "{\"seq\": 0} x",
         "NaN",
         "{\"seq\": -0, \"timestamp\": \"t\", \"action\": \"a\"}",
+        "{\"seq\": 0, \"timestamp\": \"t\", \"action\": \"a\", \"n\": 1e400}",
     ] {
         fs::write(&path, format!("{whole}{odd}")).unwrap();
         assert!(
@@ -691,10 +691,19 @@ fn torn_tails_of_every_length() {
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), format!("{whole}{odd}"));
     }
-    // Plain text that is no entry goes, as in the reference.
-    fs::write(&path, format!("{whole}[1, 2]")).unwrap();
-    let removed = call(json!({"fn": "truncateTornTail", "path": text(&path)})).unwrap();
-    assert_eq!(removed, json!({"removed": 6}));
+    // Text that is surely no entry goes, as in the reference: a value, a
+    // value with more after it, and the zero bytes a crash can leave.
+    for plain in [
+        "[1, 2]",
+        "{\"seq\": 0} x",
+        "\0\0\0\0\0\0",
+        "{\"seq\": 2, \"ti\0\0\0",
+    ] {
+        fs::write(&path, format!("{whole}{plain}")).unwrap();
+        let removed = call(json!({"fn": "truncateTornTail", "path": text(&path)})).unwrap();
+        assert_eq!(removed, json!({"removed": plain.len()}), "{plain:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), whole);
+    }
     // A long last line, longer than one block read from the end.
     let long = format!("{{\"seq\": 1, \"timestamp\": \"{}", "x".repeat(200_000));
     fs::write(&path, format!("{whole}{long}")).unwrap();
@@ -919,4 +928,59 @@ fn two_programs_share_one_file() {
     let all = fs::read_to_string(&path).unwrap();
     assert_eq!(all.matches("child-a").count(), 100);
     assert_eq!(all.matches("child-b").count(), 100);
+}
+
+const FULL_PATH: &str = "TRAIL_FILE_TEST_FULL_PATH";
+
+/// Run by [`a_full_disk_records_nothing`] in a second program whose files may
+/// not grow past a few kilobytes. It does nothing when run alone.
+#[test]
+#[ignore]
+fn child_full_disk() {
+    let Ok(path) = std::env::var(FULL_PATH) else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let mut file = file_of(&open(&path).unwrap());
+    for written in 0..1000 {
+        match append(&file, &entry(written)) {
+            Ok(answer) => file = file_of(&answer),
+            Err(refusal) => {
+                assert!(refusal.contains("not recorded"), "{refusal}");
+                assert!(refusal.contains("as it was"), "{refusal}");
+                assert_eq!(count(&open(&path).unwrap()), written as u64);
+                assert!(fs::read(&path).unwrap().ends_with(b"\n"));
+                return;
+            }
+        }
+    }
+    panic!("the file never filled up");
+}
+
+#[test]
+fn a_full_disk_records_nothing() {
+    let folder = Folder::new("full");
+    let path = folder.join("trail.jsonl");
+    let me = std::env::current_exe().unwrap();
+    // A file size limit stands in for a full disk. The shell ignores the
+    // signal for it, so a write that goes past the limit fails instead.
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 8 && exec \"$0\" --exact child_full_disk --ignored --test-threads=1")
+        .arg(&me)
+        .env(FULL_PATH, &path)
+        .stdout(std::process::Stdio::null())
+        .status();
+    let Ok(status) = status else {
+        eprintln!("there is no shell here to limit the file size; the full disk case is skipped");
+        return;
+    };
+    assert!(
+        status.success(),
+        "the writer with a full disk failed its checks"
+    );
+    let opened = open(&path).unwrap();
+    assert!(count(&opened) > 0);
+    // With room again, the trail goes on.
+    assert!(append(&file_of(&opened), &entry(999)).is_ok());
 }
