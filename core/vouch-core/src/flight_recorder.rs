@@ -14,7 +14,13 @@ use crate::error::{CoreError, Result};
 use crate::rule_request::object;
 
 /// The kinds of event a recorder writes.
-pub const EVENTS: [&str; 5] = ["ALLOWED", "BLOCKED", "ERROR", "SESSION_START", "SESSION_END"];
+pub const EVENTS: [&str; 5] = [
+    "ALLOWED",
+    "BLOCKED",
+    "ERROR",
+    "SESSION_START",
+    "SESSION_END",
+];
 
 /// The deepest a line may nest, the same limit the reference keeps for the
 /// records it reads.
@@ -47,10 +53,7 @@ pub fn line(event: &Event) -> Result<String> {
     let mut entry = Map::new();
     entry.insert("timestamp".into(), json!(iso_timestamp(&event.timestamp)?));
     entry.insert("event".into(), json!(event.event));
-    let texts = [
-        ("did", &event.did),
-        ("tool", &event.tool),
-    ];
+    let texts = [("did", &event.did), ("tool", &event.tool)];
     for (name, value) in texts {
         if let Some(v) = value {
             entry.insert(name.into(), json!(v));

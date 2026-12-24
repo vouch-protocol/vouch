@@ -166,7 +166,8 @@ fn same_in_order(a: &Value, b: &Value) -> bool {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_in_order(p, q))
         }
         (Value::Number(x), Value::Number(y)) => {
-            x == y || (x.as_f64().is_some() && x.as_f64() == y.as_f64() && (x.is_f64() == y.is_f64()))
+            x == y
+                || (x.as_f64().is_some() && x.as_f64() == y.as_f64() && (x.is_f64() == y.is_f64()))
         }
         _ => a == b,
     }
@@ -206,10 +207,12 @@ fn the_core_writes_the_reference_commitment_byte_for_byte() {
 
 #[test]
 fn the_core_writes_the_reference_attestation_byte_for_byte() {
-    let answer = yes(&json!({"fn": "attestOutcome", "signer": signer_b(), "commitment": PY_COMMIT,
+    let answer = yes(
+        &json!({"fn": "attestOutcome", "signer": signer_b(), "commitment": PY_COMMIT,
         "outcome": {"result": "up"}, "secret": PY_SECRET, "matches": true,
         "settlementVenue": "feed", "validFrom": "2026-07-01T00:00:00Z",
-        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002"}));
+        "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002"}),
+    );
     let ours = parsed(&document(&answer));
     assert!(same_in_order(&ours, &parsed(PY_ATTEST)), "{ours}");
 }
@@ -224,7 +227,10 @@ fn the_reference_records_verify_in_the_core() {
     assert_eq!(answer["checked"], json!(["settler", "committer"]));
     let subject = parsed(answer["subject"].as_str().unwrap());
     // The subject comes back as text, so the big number is exact.
-    assert_eq!(subject["reveal"]["claim"]["big"], json!(18446744073709551615u64));
+    assert_eq!(
+        subject["reveal"]["claim"]["big"],
+        json!(18446744073709551615u64)
+    );
     let answer = verify_attestation(PY_ATTEST, B_PUB, None);
     assert_eq!(answer["checked"], json!(["settler"]));
 }
@@ -380,8 +386,10 @@ fn a_signer_must_be_whole_and_its_own() {
     bad.push(json!("did:key:x"));
     bad.push(json!(null));
     for signer in bad {
-        refused(&json!({"fn": "commitOutcome", "signer": signer, "claim": {},
-                        "settlement": settlement()}));
+        refused(
+            &json!({"fn": "commitOutcome", "signer": signer, "claim": {},
+                        "settlement": settlement()}),
+        );
     }
 }
 
@@ -396,16 +404,23 @@ fn settling_refuses_a_claim_or_salt_that_does_not_open_the_commitment() {
         merge(&mut request, extra);
         ask(&request)
     };
-    assert!(attest(json!({})).unwrap_err().contains("revealed claim is required"));
+    assert!(attest(json!({}))
+        .unwrap_err()
+        .contains("revealed claim is required"));
     assert!(attest(json!({"claim": secret["claim"]}))
         .unwrap_err()
         .contains("salt is required"));
-    assert!(attest(json!({"claim": {"asset": "XYZ", "direction": "down"},
+    assert!(
+        attest(json!({"claim": {"asset": "XYZ", "direction": "down"},
                           "salt": secret["salt"]}))
-    .is_err());
+        .is_err()
+    );
     assert!(attest(json!({"claim": secret["claim"], "salt": "u"})).is_err());
     assert!(attest(json!({"claim": secret["claim"], "salt": secret["salt"]})).is_ok());
-    assert!(attest(json!({"secret": secret})).is_err(), "a secret is text");
+    assert!(
+        attest(json!({"secret": secret})).is_err(),
+        "a secret is text"
+    );
     let mut no_salt = secret.clone();
     no_salt["salt"] = json!("u");
     assert!(attest(json!({"secret": no_salt.to_string()})).is_err());
@@ -448,11 +463,15 @@ fn settling_refuses_a_claim_or_salt_that_does_not_open_the_commitment() {
     );
     let request = json!({"fn": "attestOutcome", "signer": signer_b(),
         "commitment": deep_commitment, "outcome": {}});
-    assert!(ask(&request).unwrap_err().contains("commitment is nested too deeply"));
+    assert!(ask(&request)
+        .unwrap_err()
+        .contains("commitment is nested too deeply"));
     let request = json!({"fn": "attestOutcome", "signer": signer_b(),
         "commitment": document(&private), "outcome": {},
         "secret": format!("{{\"claim\":{{}},\"salt\":\"uAQI\",\"d\":{}}}", deep(300))});
-    assert!(ask(&request).unwrap_err().contains("secret is nested too deeply"));
+    assert!(ask(&request)
+        .unwrap_err()
+        .contains("secret is nested too deeply"));
 }
 
 // ---------------------------------------------------------------------------
@@ -475,11 +494,17 @@ fn a_changed_signature_or_record_is_refused() {
 
     let mut record = parsed(&text);
     record["credentialSubject"]["claim"]["direction"] = json!("down");
-    assert_no(&verify_commitment(&record.to_string(), A_PUB), "proof_invalid");
+    assert_no(
+        &verify_commitment(&record.to_string(), A_PUB),
+        "proof_invalid",
+    );
 
     let mut record = parsed(&text);
     record["validFrom"] = json!("2020-01-01T00:00:00Z");
-    assert_no(&verify_commitment(&record.to_string(), A_PUB), "proof_invalid");
+    assert_no(
+        &verify_commitment(&record.to_string(), A_PUB),
+        "proof_invalid",
+    );
 }
 
 #[test]
@@ -487,8 +512,14 @@ fn the_wrong_key_is_refused() {
     let text = document(&commit(json!({})));
     assert_no(&verify_commitment(&text, B_PUB), "proof_invalid");
     assert_no(&verify_commitment(&text, WEAK_KEY), "public_key_unusable");
-    assert_no(&verify_commitment(&text, "not base64"), "public_key_unusable");
-    assert_no(&verify_commitment(&text, &STANDARD.encode([7u8; 31])), "public_key_unusable");
+    assert_no(
+        &verify_commitment(&text, "not base64"),
+        "public_key_unusable",
+    );
+    assert_no(
+        &verify_commitment(&text, &STANDARD.encode([7u8; 31])),
+        "public_key_unusable",
+    );
 }
 
 #[test]
@@ -507,14 +538,23 @@ fn a_record_signed_by_someone_else_is_not_the_named_issuers() {
         "signer": web_signer("did:web:alice.example", 5), "claim": {}, "settlement": settlement()})));
     let mut record = parsed(&web);
     let forged = resign(&mut record, 5, "did:web:mallory.example#key-1");
-    assert_no(&verify_commitment(&forged, &public(5)), "proof_not_by_issuer");
+    assert_no(
+        &verify_commitment(&forged, &public(5)),
+        "proof_not_by_issuer",
+    );
     let mut record = parsed(&web);
     record["proof"]["proofPurpose"] = json!("authentication");
-    assert_no(&verify_commitment(&record.to_string(), &public(5)), "proof_not_by_issuer");
+    assert_no(
+        &verify_commitment(&record.to_string(), &public(5)),
+        "proof_not_by_issuer",
+    );
     for issuer in [json!(""), json!(null), json!(5), json!({"id": ""})] {
         let mut record = parsed(&web);
         record["issuer"] = issuer;
-        assert_no(&verify_commitment(&record.to_string(), &public(5)), "proof_not_by_issuer");
+        assert_no(
+            &verify_commitment(&record.to_string(), &public(5)),
+            "proof_not_by_issuer",
+        );
     }
 }
 
@@ -527,8 +567,15 @@ fn another_kind_of_record_is_not_a_commitment() {
         &verify_attestation(commitment, A_PUB, None),
         "not_an_attestation",
     );
-    for odd in ["", "null", "[]", "5", "\"x\"", "{", "{\"type\":\"OutcomeCommitmentCredential\"}"]
-    {
+    for odd in [
+        "",
+        "null",
+        "[]",
+        "5",
+        "\"x\"",
+        "{",
+        "{\"type\":\"OutcomeCommitmentCredential\"}",
+    ] {
         let answer = verify_commitment(odd, A_PUB);
         let why = reasons(&answer);
         assert!(
@@ -586,7 +633,10 @@ fn the_claim_must_be_the_one_the_digest_fixes() {
     let mut record = parsed(&text);
     record["credentialSubject"]["commitment"]["digest"] = json!("");
     let forged = resign(&mut record, 1, &format!("{A_DID}#{}", &A_DID[8..]));
-    assert_no(&verify_commitment(&forged, A_PUB), "commitment_digest_missing");
+    assert_no(
+        &verify_commitment(&forged, A_PUB),
+        "commitment_digest_missing",
+    );
 
     let mut record = parsed(&text);
     record["credentialSubject"] = json!([]);
@@ -647,10 +697,17 @@ fn b_method() -> String {
 #[test]
 fn an_attestation_must_fit_its_commitment() {
     let (commitment, attestation) = settled_pair(json!({}));
-    assert!(reasons(&verify_attestation(&attestation, B_PUB, Some((&commitment, A_PUB)))).is_empty());
+    assert!(reasons(&verify_attestation(
+        &attestation,
+        B_PUB,
+        Some((&commitment, A_PUB))
+    ))
+    .is_empty());
 
     // Settled against another commitment of the same committer.
-    let other = document(&commit(json!({"private": true, "credentialId": "urn:uuid:c-2"})));
+    let other = document(&commit(
+        json!({"private": true, "credentialId": "urn:uuid:c-2"}),
+    ));
     let answer = verify_attestation(&attestation, B_PUB, Some((&other, A_PUB)));
     assert_eq!(
         reasons(&answer),
@@ -662,7 +719,11 @@ fn an_attestation_must_fit_its_commitment() {
     let edits: [(&str, Value, &str); 4] = [
         ("credentialId", json!("urn:other"), "credential_id_mismatch"),
         ("issuer", json!(B_DID), "committer_mismatch"),
-        ("committedAt", json!("2026-05-01T12:00:00.000Z"), "committed_at_mismatch"),
+        (
+            "committedAt",
+            json!("2026-05-01T12:00:00.000Z"),
+            "committed_at_mismatch",
+        ),
         ("committedAt", Value::Null, "committed_at_mismatch"),
     ];
     for (name, value, reason) in edits {
@@ -696,8 +757,7 @@ fn an_attestation_must_fit_its_commitment() {
 
 #[test]
 fn settling_before_committing_is_refused() {
-    let (commitment, attestation) =
-        settled_pair(json!({"validFrom": "2026-05-01T11:59:59Z"}));
+    let (commitment, attestation) = settled_pair(json!({"validFrom": "2026-05-01T11:59:59Z"}));
     assert_no(
         &verify_attestation(&attestation, B_PUB, Some((&commitment, A_PUB))),
         "settled_before_committed",
@@ -738,22 +798,34 @@ fn the_revealed_claim_must_open_the_digest() {
     let mut record = parsed(&attestation);
     record["credentialSubject"]["reveal"]["claim"]["direction"] = json!("down");
     let forged = resign(&mut record, 2, &b_method());
-    assert_no(&verify_attestation(&forged, B_PUB, None), "reveal_digest_mismatch");
+    assert_no(
+        &verify_attestation(&forged, B_PUB, None),
+        "reveal_digest_mismatch",
+    );
     let mut record = parsed(&attestation);
     record["credentialSubject"]["reveal"]["claim"] = json!([1]);
     let forged = resign(&mut record, 2, &b_method());
-    assert_no(&verify_attestation(&forged, B_PUB, None), "reveal_malformed");
+    assert_no(
+        &verify_attestation(&forged, B_PUB, None),
+        "reveal_malformed",
+    );
     let mut record = parsed(&attestation);
     record["credentialSubject"]["reveal"]["claim"] = Value::Null;
     let forged = resign(&mut record, 2, &b_method());
-    assert_no(&verify_attestation(&forged, B_PUB, None), "reveal_or_commitment_missing");
+    assert_no(
+        &verify_attestation(&forged, B_PUB, None),
+        "reveal_or_commitment_missing",
+    );
     let mut record = parsed(&attestation);
     record["credentialSubject"]
         .as_object_mut()
         .unwrap()
         .remove("commitment");
     let forged = resign(&mut record, 2, &b_method());
-    assert_no(&verify_attestation(&forged, B_PUB, None), "reveal_or_commitment_missing");
+    assert_no(
+        &verify_attestation(&forged, B_PUB, None),
+        "reveal_or_commitment_missing",
+    );
     let _ = commitment;
 }
 
@@ -828,8 +900,14 @@ fn a_replayed_attestation_for_another_settler_is_refused() {
     // The same attestation, presented as the work of settler C.
     let mut record = parsed(&attestation);
     record["issuer"] = json!(did_key(3));
-    assert_no(&verify_attestation(&record.to_string(), &public(3), None), "proof_not_by_issuer");
-    assert_no(&verify_attestation(&record.to_string(), B_PUB, None), "proof_not_by_issuer");
+    assert_no(
+        &verify_attestation(&record.to_string(), &public(3), None),
+        "proof_not_by_issuer",
+    );
+    assert_no(
+        &verify_attestation(&record.to_string(), B_PUB, None),
+        "proof_not_by_issuer",
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -854,8 +932,10 @@ fn anchors_and_pointers_are_the_reference_shapes() {
     ] {
         refused(&bad);
     }
-    let pointer = yes(&json!({"fn": "accountabilityPointer", "ledger": "https://l.example",
-        "verifyEndpoint": "", "publishesLosses": false, "reputationModel": "recomputable"}));
+    let pointer = yes(
+        &json!({"fn": "accountabilityPointer", "ledger": "https://l.example",
+        "verifyEndpoint": "", "publishesLosses": false, "reputationModel": "recomputable"}),
+    );
     assert!(same_in_order(
         &pointer,
         &json!({"pointer": {"type": "AccountabilityRecord", "ledger": "https://l.example",
@@ -886,24 +966,32 @@ fn the_recorder_writes_the_reference_line() {
         "args":{"path":"/data","n":1e16,"m":0.00001,"z":-0.0,"big":18446744073709551615,
         "u":"😀\u007f\u0000\b\f","l":[1,2.0,null,true]},"reason":"no","metadata":null}"#;
     assert_eq!(ask_text(request).unwrap()["line"], json!(PY_LINE));
-    let answer = yes(&json!({"fn": "recorderLine", "timestamp": "2026-05-01T12:00:00Z",
-                             "event": "SESSION_START", "metadata": {}}));
+    let answer = yes(
+        &json!({"fn": "recorderLine", "timestamp": "2026-05-01T12:00:00Z",
+                             "event": "SESSION_START", "metadata": {}}),
+    );
     assert_eq!(
         answer["line"],
         json!(r#"{"timestamp": "2026-05-01T12:00:00Z", "event": "SESSION_START", "metadata": {}}"#)
     );
     // Digits past the microsecond are dropped, as Python's datetime drops them.
-    let answer = yes(&json!({"fn": "recorderLine", "timestamp": "1970-01-01T00:00:00.0000009Z",
-                             "event": "ALLOWED"}));
+    let answer = yes(
+        &json!({"fn": "recorderLine", "timestamp": "1970-01-01T00:00:00.0000009Z",
+                             "event": "ALLOWED"}),
+    );
     assert_eq!(
         answer["line"],
         json!(r#"{"timestamp": "1970-01-01T00:00:00Z", "event": "ALLOWED"}"#)
     );
-    let answer = yes(&json!({"fn": "recorderLine", "timestamp": "1969-12-31T23:59:59.5Z",
-                             "event": "ERROR", "reason": "\u{2028}\u{10000}"}));
+    let answer = yes(
+        &json!({"fn": "recorderLine", "timestamp": "1969-12-31T23:59:59.5Z",
+                             "event": "ERROR", "reason": "\u{2028}\u{10000}"}),
+    );
     assert_eq!(
         answer["line"],
-        json!(r#"{"timestamp": "1969-12-31T23:59:59.500000Z", "event": "ERROR", "reason": "\u2028\ud800\udc00"}"#)
+        json!(
+            r#"{"timestamp": "1969-12-31T23:59:59.500000Z", "event": "ERROR", "reason": "\u2028\ud800\udc00"}"#
+        )
     );
 }
 
@@ -980,7 +1068,15 @@ fn says_yes(value: &Value) -> bool {
 
 #[test]
 fn odd_requests_never_say_yes() {
-    let odd = [json!(null), json!(true), json!(1), json!([]), json!({}), json!(""), json!("{}")];
+    let odd = [
+        json!(null),
+        json!(true),
+        json!(1),
+        json!([]),
+        json!({}),
+        json!(""),
+        json!("{}"),
+    ];
     for name in ["verifyCommitment", "verifyAttestation"] {
         for a in &odd {
             for k in &odd {
@@ -1028,7 +1124,12 @@ fn python_reference_cases() {
     for f in failures.iter().take(30) {
         eprintln!("{f}");
     }
-    assert!(failures.is_empty(), "{} of {} differ", failures.len(), cases.len());
+    assert!(
+        failures.is_empty(),
+        "{} of {} differ",
+        failures.len(),
+        cases.len()
+    );
 }
 
 fn without(mut v: Value, path: &[&str]) -> Value {
@@ -1049,17 +1150,22 @@ fn compare(kind: &str, expect: &Value, answer: &Result<Value, String>) -> Option
     match kind {
         "commit" | "attest" => {
             if expect.get("error").is_some() {
-                return answer
-                    .as_ref()
-                    .ok()
-                    .map(|a| format!("the reference refused ({}), the core said {a}", expect["error"]));
+                return answer.as_ref().ok().map(|a| {
+                    format!(
+                        "the reference refused ({}), the core said {a}",
+                        expect["error"]
+                    )
+                });
             }
             let answer = match answer {
                 Err(e) => return Some(format!("the core refused: {e}")),
                 Ok(a) => a,
             };
             if answer["signed"] != expect["signed"] {
-                return Some(format!("signed {} against {}", answer["signed"], expect["signed"]));
+                return Some(format!(
+                    "signed {} against {}",
+                    answer["signed"], expect["signed"]
+                ));
             }
             let mut ours = parsed(answer["document"].as_str().unwrap());
             let mut theirs = expect["document"].clone();
@@ -1100,11 +1206,16 @@ fn compare(kind: &str, expect: &Value, answer: &Result<Value, String>) -> Option
             if answer["ok"] != json!(ok) {
                 return Some("ok does not follow the reasons".into());
             }
-            let subject = answer["subject"].as_str().map(parsed).unwrap_or(Value::Null);
+            let subject = answer["subject"]
+                .as_str()
+                .map(parsed)
+                .unwrap_or(Value::Null);
             if !same_in_order(&subject, &expect["subject"]) {
                 return Some(format!("subject core {subject} py {}", expect["subject"]));
             }
-            if kind == "verifyCommitment" && answer["claimsPrecedence"] != expect["claimsPrecedence"] {
+            if kind == "verifyCommitment"
+                && answer["claimsPrecedence"] != expect["claimsPrecedence"]
+            {
                 return Some("claimsPrecedence differs".into());
             }
             if kind == "verifyAttestation" {

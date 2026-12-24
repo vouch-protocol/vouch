@@ -226,11 +226,12 @@ fn signer_member(request: &Map<String, Value>) -> Result<Signer> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let given =
         member(request, "signer").ok_or_else(|| CoreError::Json("signer is required".into()))?;
-    let signer = object(given, &["did", "verificationMethod", "created", "seed"]).map_err(|_| {
-        CoreError::Json(
-            "signer must be {\"did\", \"verificationMethod\", \"created\", \"seed\"}".into(),
-        )
-    })?;
+    let signer =
+        object(given, &["did", "verificationMethod", "created", "seed"]).map_err(|_| {
+            CoreError::Json(
+                "signer must be {\"did\", \"verificationMethod\", \"created\", \"seed\"}".into(),
+            )
+        })?;
     let did = text(signer, "did")?;
     if did.is_empty() {
         return refuse("signer.did must not be empty");
@@ -727,7 +728,10 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
     if let Some(s) = secret.as_mut() {
         s.values_mut().for_each(crate::jcs::wipe_strings);
     }
-    Ok(Value::Object(signed_answer(Value::Object(settled?), &signer)?))
+    Ok(Value::Object(signed_answer(
+        Value::Object(settled?),
+        &signer,
+    )?))
 }
 
 /// The unsigned attestation, once the claim shown gives the commitment's
