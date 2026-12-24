@@ -266,7 +266,7 @@ class SignEachCall:
         self._valid_seconds = valid_seconds
         self._amount = amount
         self._on_signed = plain_on_signed(on_signed)
-        # How each call is signed: the one signing path Agent.call shares.
+        # How each call is signed: the one signing path AgentIdentity.call shares.
         self._signing = CallSigning(
             signer=signer,
             parent=parent,

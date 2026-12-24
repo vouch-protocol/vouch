@@ -5,7 +5,7 @@ signed the same way whichever one sends it:
 
 * :class:`vouch.integrations.langchain.mcp.SignEachCall`, a LangChain tool
   interceptor, for agents that load MCP tools with langchain-mcp-adapters;
-* :meth:`vouch.Agent.call`, one line from plain Python.
+* :meth:`vouch.AgentIdentity.call`, one line from plain Python.
 
 For one call to tool ``name`` with arguments ``args``, :meth:`CallSigning.meta_for`:
 
@@ -24,7 +24,7 @@ template the server publishes for the tool in its listing
 (``_meta["com.vouch-protocol/intent"]``). Else the JCS form of the arguments,
 which is what a guarded tool checks by default.
 
-``strict=True`` is how :meth:`vouch.Agent.call` signs: only what the server
+``strict=True`` is how :meth:`vouch.AgentIdentity.call` signs: only what the server
 publishes, and never unsigned. The listing is read in full, and checked (see
 :func:`read_listing`). A tool whose entry is missing or unclear is refused, and
 so is a call that does not fit it. A call that cannot be signed is refused
@@ -33,7 +33,7 @@ unsigned (``vouch unsigned``). SignEachCall keeps the defaults.
 
 A refused call raises :class:`NotSent`, whose text is the whole message
 ("<name> was not sent: <why>"). SignEachCall hands that text to the model as
-the tool's error; ``Agent.call`` raises it as
+the tool's error; ``AgentIdentity.call`` raises it as
 :class:`vouch.exceptions.CallNotSent`.
 """
 
@@ -95,7 +95,7 @@ MAX_TEMPLATE = 4096
 #: each signed with a credential of its own: the call, and two more rounds that
 #: answer the server's questions. At most one of the later rounds may carry no
 #: answers (the server sent only a request state). A server that asks for more
-#: gets no more credentials. ``Agent.call`` and ``vouch connect`` both keep to it.
+#: gets no more credentials. ``AgentIdentity.call`` and ``vouch connect`` both keep to it.
 MAX_ROUNDS = 3
 MAX_STATE_ONLY_ROUNDS = 1
 
@@ -399,7 +399,7 @@ def resource_value(given: IntentField, args: Dict[str, Any]) -> str:
 class CallSigning:
     """How the calls to one MCP server are signed: the shared core of
     :class:`~vouch.integrations.langchain.mcp.SignEachCall` and
-    :meth:`vouch.Agent.call`.
+    :meth:`vouch.AgentIdentity.call`.
 
     Args:
       signer: who signs. Default: the identity of this process.

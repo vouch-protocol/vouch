@@ -61,7 +61,7 @@ class Refused(VouchError, PermissionError):
 class CallNotSent(VouchError, PermissionError):
     """A call to a guarded MCP server was not sent, so the server never saw it.
 
-    :meth:`vouch.Agent.call` raises it when it cannot sign the call for exactly
+    :meth:`vouch.AgentIdentity.call` raises it when it cannot sign the call for exactly
     what the call does: the server says nothing clear about what to sign for
     the tool, the arguments do not fit what it says, or the call is outside the
     grant the agent holds. The message says why, and what to do.
