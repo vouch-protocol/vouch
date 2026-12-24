@@ -46,8 +46,8 @@ import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } 
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { encodeMLDSA44Public } from './multikey';
 import { grantFor, signChecked } from './operator-grant';
-import { Signer, generateIdentity, postQuantumKeysOf } from './signer';
-import type { CredentialVerificationResult, SignerConfig, SignOptions } from './types';
+import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
+import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
 
@@ -114,22 +114,11 @@ export class Agent {
   ) {
     this.identity = identity;
     // It signs with the keys the identity holds, and makes none of its own.
-    this.signerInstance = Signer.fromKeypair(identity, {
-      defaultExpirySeconds,
-      keyOfIdentity: () => this.ownMldsa44Key(),
+    this.signerInstance = Signer.fromKeypair(identity, { defaultExpirySeconds });
+    makesNoKeyOfItsOwn(this.signerInstance, () => {
+      throw new IdentityError(noPostQuantumKey(this.did, this.store));
     });
     this.allowKeyExport = allowKeyExport;
-  }
-
-  /**
-   * The identity's ML-DSA-44 key, asked for by its signer.
-   *
-   * @throws IdentityError the identity holds none.
-   */
-  private ownMldsa44Key(): NonNullable<SignerConfig['mldsa44Key']> {
-    const held = postQuantumKeysOf(this.identity.additionalKeys).mldsa44Key;
-    if (held) return held;
-    throw new IdentityError(noPostQuantumKey(this.did, this.store));
   }
 
   /**

@@ -41,6 +41,38 @@ class KeyringEntryTooLargeError(ValueError):
     """The OS keyring has no room for an identity's keys in one entry."""
 
 
+def _entry_limit() -> Optional[int]:
+    """The most bytes one keyring entry holds, or None when there is no known limit.
+
+    The Windows Credential Manager has one, and keyring does not split an
+    entry across several.
+    """
+    if not _ON_WINDOWS:
+        return None
+    import keyring
+
+    backend = keyring.get_keyring()
+    held = getattr(backend, "backends", None) or [backend]
+    if any(type(one).__name__ == "WinVaultKeyring" for one in held):
+        return WINDOWS_ENTRY_BYTES
+    return None
+
+
+def _check_entry_fits(did: str, entry: str, instead: str) -> None:
+    """Make sure the OS keyring has room for ``entry``, the keys of ``did``.
+
+    Raises:
+      KeyringEntryTooLargeError: it has none. The message ends with ``instead``.
+    """
+    limit = _entry_limit()
+    size = len(entry.encode("utf-16-le"))
+    if limit is not None and size > limit:
+        raise KeyringEntryTooLargeError(
+            f"the Windows Credential Manager holds at most {limit} bytes in one entry, "
+            f"and the keys of {did} need {size}: {instead}"
+        )
+
+
 @runtime_checkable
 class KeyStore(Protocol):
     """A place identities can be saved to and loaded from.
@@ -174,32 +206,16 @@ class KeyringKeyStore:
         # The entry is a Multikey key file, the one key format: the sidecar
         # reads it with --key keyring:<did>.
         entry = keyfile.dumps(keyfile.from_key_pair(identity))
-        limit = self._entry_limit()
-        if limit is not None and len(entry.encode("utf-16-le")) > limit:
-            raise KeyringEntryTooLargeError(
-                f"the Windows Credential Manager holds at most {limit} bytes in one entry, "
-                f"and the keys of {identity.did} need {len(entry.encode('utf-16-le'))}: save "
-                "them in an encrypted key file instead (set VOUCH_KEY_PASSPHRASE)"
-            )
+        _check_entry_fits(
+            identity.did,
+            entry,
+            "save them in an encrypted key file instead (set VOUCH_KEY_PASSPHRASE)",
+        )
         kr.set_password(self._service, identity.did, entry)
         index = set(self.list())
         index.add(identity.did)
         kr.set_password(self._service, self._INDEX, json.dumps(sorted(index)))
         return f"OS keyring (service {self._service!r})"
-
-    def _entry_limit(self) -> Optional[int]:
-        """The most bytes one entry holds, or None when there is no known limit.
-
-        The Windows Credential Manager has one, and keyring does not split an
-        entry across several.
-        """
-        if not _ON_WINDOWS:
-            return None
-        backend = self._keyring().get_keyring()
-        held = getattr(backend, "backends", None) or [backend]
-        if any(type(one).__name__ == "WinVaultKeyring" for one in held):
-            return WINDOWS_ENTRY_BYTES
-        return None
 
     def load(self, did: str) -> KeyPair:
         from vouch.keys import keyfile
@@ -268,6 +284,7 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
 
 
 __all__ = [
+    "KeyringEntryTooLargeError",
     "KeyStore",
     "MemoryKeyStore",
     "EncryptedFileKeyStore",

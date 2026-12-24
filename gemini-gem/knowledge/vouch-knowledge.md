@@ -2393,8 +2393,14 @@ when the sidecar saved one.
 
 How both clients call the sidecar:
 
-- They follow no redirect. The Python client uses no proxy, also when
-  `http_proxy` is set.
+- They follow no redirect. They use no proxy from the environment, such as
+  `http_proxy`. In Node.js the TypeScript client also skips a proxy the app
+  set for Node's global agents or for `fetch`. In a browser, the browser's
+  own settings apply.
+- The timeout counts for the whole call, from looking up the sidecar's name
+  to the end of the answer. For no time limit, pass `timeout=None` in Python
+  or `timeout: Infinity` in TypeScript.
+- An answer that stops before its end is not used.
 - Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
   `localhost`). To send a token to a sidecar on another machine, give that
   sidecar an https address.

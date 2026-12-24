@@ -7,11 +7,12 @@
 import { spawn, type ChildProcess } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { SidecarClient, SidecarError, Signer, delegationLinks, encodeEd25519Public, resolveSidecarToken } from '../src';
 import { findSidecarBinary } from '../src/sidecar/launcher';
@@ -60,24 +61,33 @@ describe('delegationLinks', () => {
 
 describe('SidecarClient requests', () => {
   it('sends the grant as parentCredential and the token as a bearer header', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":"urn:x"}', { status: 200 }));
-    const original = globalThis.fetch;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const seen: { url?: string; token?: string; body: string }[] = [];
+    const answers = [[200, '{"id":"urn:x"}'], [403, 'signature request denied by user\n']] as const;
+    const server = http.createServer((request, response) => {
+      let body = '';
+      request.on('data', (piece) => (body += piece));
+      request.on('end', () => {
+        seen.push({ url: request.url, token: request.headers.authorization, body });
+        const [status, text] = answers[seen.length - 1];
+        response.writeHead(status).end(text);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     try {
-      const client = new SidecarClient({ url: 'http://127.0.0.1:9/', token: 'tok' });
+      const port = (server.address() as net.AddressInfo).port;
+      const client = new SidecarClient({ url: `http://127.0.0.1:${port}/`, token: 'tok' });
       await client.sign({ action: 'read' }, { parentCredential: [{ a: 1 }], validSeconds: 60, hybrid: true });
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Obj }];
-      expect(url).toBe('http://127.0.0.1:9/sign/hybrid');
-      expect(init.headers.Authorization).toBe('Bearer tok');
-      expect(JSON.parse(init.body as string)).toEqual({
+      expect(seen[0].url).toBe('/sign/hybrid');
+      expect(seen[0].token).toBe('Bearer tok');
+      expect(JSON.parse(seen[0].body)).toEqual({
         intent: { action: 'read' },
         validSeconds: 60,
         parentCredential: [{ a: 1 }],
       });
-      fetchMock.mockResolvedValueOnce(new Response('signature request denied by user\n', { status: 403 }));
       await expect(client.signContent('x')).rejects.toMatchObject({ status: 403, reason: 'signature request denied by user' });
     } finally {
-      globalThis.fetch = original;
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 

@@ -8,6 +8,7 @@ import os
 import socket
 import ssl
 import threading
+import time
 
 import pytest
 
@@ -425,6 +426,11 @@ def test_the_shared_address_cases(url, here):
         "localhost:8877",
         "http://",
         "http:///sign",
+        "http:///127.0.0.1:8877",
+        "http:/127.0.0.1:8877",
+        "http:127.0.0.1:8877",
+        "https:///sidecar.example",
+        "http:\\\\127.0.0.1:8877",
         "http://127.0.0.1:port",
         "http://127.0.0.1:99999",
         "http://[::1",
@@ -432,9 +438,10 @@ def test_the_shared_address_cases(url, here):
     ],
 )
 def test_an_address_that_is_not_http_is_refused(names, url):
-    with pytest.raises(SidecarError, match="address") as refused:
-        SidecarClient(url, TOKEN).health()
-    assert refused.value.status == 0 and names == []
+    for token in (TOKEN, ""):
+        with pytest.raises(SidecarError, match="is not the address of a sidecar") as refused:
+            SidecarClient(url, token).health()
+        assert refused.value.status == 0 and names == []
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8877", "sidecar.example:8877", "127.0.0.1:port", ""])
@@ -514,6 +521,30 @@ def test_a_sidecar_that_does_not_answer_in_time_cannot_be_reached(serve):
         done.set()
 
 
+def _trickle(request, headers_too=False):
+    """Bytes one at a time, more slowly than any client should wait for."""
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+    if not headers_too:
+        request.wfile.write(head)
+        head = b""
+    try:
+        for byte in head + b"x" * 100:
+            request.wfile.write(bytes([byte]))
+            request.wfile.flush()
+            time.sleep(0.1)
+    except OSError:
+        pass  # the client hung up, as it should
+
+
+@pytest.mark.parametrize("headers_too", [False, True])
+def test_a_sidecar_that_answers_bit_by_bit_is_held_to_the_timeout(serve, headers_too):
+    client = SidecarClient(serve(lambda r: _trickle(r, headers_too)).url, TOKEN, timeout=0.5)
+    started = time.monotonic()
+    with pytest.raises(SidecarError, match="cannot reach the sidecar.*within 0.5 seconds"):
+        client.health()
+    assert time.monotonic() - started < 2
+
+
 def test_a_host_name_that_cannot_be_looked_up_cannot_be_reached():
     with pytest.raises(SidecarError, match="cannot reach the sidecar"):
         SidecarClient(f"http://{'a' * 70}.example:8877").health()
@@ -525,3 +556,97 @@ def test_nobody_listening_cannot_be_reached():
         port = free.getsockname()[1]
     with pytest.raises(SidecarError, match="cannot reach the sidecar at http://127.0.0.1"):
         SidecarClient(f"http://127.0.0.1:{port}", TOKEN, timeout=2).health()
+
+
+# ---------------------------------------------------------------------------
+# An answer cut short, and the time limit
+# ---------------------------------------------------------------------------
+
+
+def _cut_short(status):
+    def answer(request):
+        request.send_response(status)
+        request.send_header("Content-Length", "100")
+        request.end_headers()
+        request.wfile.write(b'{"did":"did:web:a.example","ok":true}')
+        request.wfile.flush()
+        request.connection.shutdown(socket.SHUT_RDWR)
+
+    return answer
+
+
+@pytest.mark.parametrize("status", [200, 403])
+def test_an_answer_cut_before_its_stated_length_is_refused(serve, status):
+    sidecar = serve(_cut_short(status))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).health()
+    assert refused.value.status == 0
+    assert refused.value.reason == (
+        f"cannot reach the sidecar at {sidecar.url}: the answer stopped before its end"
+    )
+
+
+@pytest.mark.parametrize("no_limit", [None, float("inf")])
+def test_no_time_limit_waits_for_the_answer(serve, no_limit):
+    def slow(request):
+        time.sleep(0.2)
+        json_answer(request)
+
+    assert SidecarClient(serve(slow).url, TOKEN, timeout=no_limit).health() == {"ready": True}
+
+
+@pytest.mark.parametrize("bad", [-1, float("nan"), float("-inf")])
+def test_a_timeout_that_is_no_number_of_seconds_is_refused(bad):
+    with pytest.raises(ValueError, match="timeout is a number of seconds"):
+        SidecarClient("http://127.0.0.1:8877", TOKEN, timeout=bad)
+
+
+@pytest.fixture
+def no_accept():
+    """A port whose accept queue is full, so a new connection hangs."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(0)
+    port = listener.getsockname()[1]
+    filling = []
+    for _ in range(4):
+        one = socket.socket()
+        one.setblocking(False)
+        try:
+            one.connect(("127.0.0.1", port))
+        except BlockingIOError:
+            pass
+        filling.append(one)
+    time.sleep(0.2)
+    yield port
+    for one in filling:
+        one.close()
+    listener.close()
+
+
+def test_each_address_tried_shares_the_one_timeout(no_accept, monkeypatch):
+    real = socket.getaddrinfo
+
+    def three(host, *args, **kwargs):  # a name with three addresses
+        return [real("127.0.0.1", *args, **kwargs)[0]] * 3
+
+    monkeypatch.setattr(socket, "getaddrinfo", three)
+    started = time.monotonic()
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(f"http://sidecar.test:{no_accept}", "", timeout=0.6).health()
+    assert time.monotonic() - started < 1.2
+    assert "did not answer within 0.6 seconds" in refused.value.reason
+
+
+def test_a_slow_name_lookup_is_held_to_the_timeout(monkeypatch):
+    real = socket.getaddrinfo
+
+    def slow(host, *args, **kwargs):
+        time.sleep(2)
+        return real("127.0.0.1", *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    started = time.monotonic()
+    with pytest.raises(SidecarError, match="did not answer within 0.4 seconds"):
+        SidecarClient("http://sidecar.test:8877", "", timeout=0.4).health()
+    assert time.monotonic() - started < 1.5

@@ -1038,19 +1038,22 @@ def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
 
 
 def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_quantum(w):
-    """An Agent's identity holds an ML-DSA-44 key. The governor takes its
-    signer every time, and each governed call carries the Ed25519 proof alone.
-    A signer handed the key itself is still refused."""
+    """An Agent's identity holds post-quantum keys: ML-DSA-44, and maybe
+    SLH-DSA too. The governor takes its signer every time, and each governed
+    call carries the Ed25519 proof alone. A signer handed the keys itself is
+    still refused."""
     pytest.importorskip("pqcrypto")
     from vouch import Agent
-    from vouch.keys import new_post_quantum_key
+    from vouch.keys import new_post_quantum_key, new_slhdsa128_key
     from vouch.profiles.governor._common import ed25519_key
 
     keys = generate_identity()
     keys.additional_keys.append(new_post_quantum_key())
+    both = generate_identity()
+    both.additional_keys += [new_post_quantum_key(), new_slhdsa128_key()]
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
-    for agent in (Agent(persist=False), Agent.from_keypair(keys)):
+    for agent in (Agent(persist=False), Agent.from_keypair(keys), Agent.from_keypair(both)):
         assert agent.signer.has_saved_mldsa44_key()
         grant = gv.issue_task_grant(
             w.gov, w.standing, worker_did=agent.did, tools=RULES, target=TARGET
@@ -1066,8 +1069,9 @@ def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_qu
             )
             assert call.credential["proof"]["cryptosuite"] == "eddsa-jcs-2022"
             agent.signer.sign_hybrid(intent)
-    with pytest.raises(ValueError, match="hybrid signers are not supported"):
-        ed25519_key(Signer.from_keypair(keys))
+    for held in (keys, both):
+        with pytest.raises(ValueError, match="hybrid signers are not supported"):
+            ed25519_key(Signer.from_keypair(held))
 
 
 def test_end_to_end_a_task_is_allowed_recorded_and_reasoned(w, tmp_path):

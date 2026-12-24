@@ -268,28 +268,20 @@ class Agent:
 
     def _signer_of(self, keypair: KeyPair, default_expiry_seconds: int) -> Signer:
         """The signer of this identity. It signs with the keys the identity
-        holds, and makes none of its own. It asks for the ML-DSA-44 key only
-        when it signs post-quantum."""
-        return Signer(
-            private_key=keypair.private_key_jwk,
-            did=keypair.did,
-            default_expiry_seconds=default_expiry_seconds,
-            slhdsa128_keypair=keypair.slhdsa128_keypair(),
-            _identity_mldsa44=self._own_mldsa44_keypair,
-            _identity_holds_mldsa44=keypair.mldsa44_keypair() is not None,
-        )
+        holds, and makes none of its own."""
+        signer = Signer.from_keypair(keypair, default_expiry_seconds=default_expiry_seconds)
+        signer._no_key_of_its_own = self._no_mldsa44_key
+        return signer
 
-    def _own_mldsa44_keypair(self) -> Tuple[bytes, bytes]:
-        """The identity's ML-DSA-44 key, asked for by its signer.
+    def _no_mldsa44_key(self) -> None:
+        """Called by its signer when it would sign post-quantum, and the
+        identity holds no ML-DSA-44 key.
 
         Raises:
-          IdentityError: the identity holds none.
+          IdentityError: always, saying how to add one.
         """
-        held = self._keypair.mldsa44_keypair()
-        if held is None:
-            no_room = getattr(self, "_keyring_has_no_room", False)
-            raise IdentityError(_no_post_quantum_key(self.did, self._store, no_room))
-        return held
+        no_room = getattr(self, "_keyring_has_no_room", False)
+        raise IdentityError(_no_post_quantum_key(self.did, self._store, no_room))
 
     def _save_without_post_quantum_keys(
         self, store: KeyStore, default_expiry_seconds: int
