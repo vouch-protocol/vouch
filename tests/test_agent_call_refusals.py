@@ -122,9 +122,13 @@ def test_the_amount_the_server_names_is_signed():
 
 def test_a_tool_without_intent_is_refused_and_nothing_is_sent():
     stand = Stand([tool("read", None, ["id"])])
-    with pytest.raises(CallNotSent, match="publishes nothing about what to sign"):
+    with pytest.raises(CallNotSent, match="publishes nothing about what to sign") as refused:
         call(stand, "read", id=1)
     assert stand.sent == []
+    # It never suggests sending the call some other way, which would send it unsigned.
+    said = str(refused.value)
+    assert "call_tool" not in said and "yourself" not in said
+    assert "its owner" in said and "update" in said
 
 
 def test_a_tool_the_server_does_not_list_is_refused():
@@ -141,6 +145,7 @@ UNCLEAR = [
     ("version 2", {"version": 2, "arguments": "all"}, "version 2"),
     ("version as text", {"version": "1", "arguments": "all"}, 'version "1"'),
     ("version true", {"version": True, "arguments": "all"}, "version true"),
+    ("version 1.5", {"version": 1.5, "arguments": "all"}, "version 1.5"),
     ("both forms", {"resource": "r/{id}", "arguments": "all"}, "both"),
     ("neither form", {"amount": "id"}, "neither"),
     ("nothing", {}, "neither"),
@@ -166,6 +171,25 @@ def test_an_unclear_intent_is_refused_and_nothing_is_sent(said, why):
         call(stand, "read", id="1")
     assert why in str(refused.value)
     assert stand.sent == []
+
+
+def test_version_1_written_as_1_0_is_version_1():
+    """JSON has one kind of number: 1.0 is 1, as every language reads it."""
+    stand = Stand([tool("read", {"version": 1.0, "arguments": "all"}, ["id"])])
+    call(stand, "read", id="1")
+    assert len(stand.sent) == 1
+
+
+def test_an_unclear_template_is_said_plainly():
+    stand = Stand([tool("read", {"resource": "r/{account}"}, ["id"])])
+    with pytest.raises(CallNotSent) as refused:
+        call(stand, "read", id="1")
+    said = str(refused.value)
+    assert "'the tool'" not in said and ": '" not in said
+    assert said.endswith(
+        "the server's resource template is unclear: the template 'r/{account}' names {account}, "
+        "which is not one of its arguments"
+    )
 
 
 def test_a_fixed_template_is_refused_when_the_call_has_arguments():
@@ -261,6 +285,24 @@ def test_path_and_unicode_tricks_in_a_template_value_are_refused(value):
     with pytest.raises(CallNotSent):
         call(stand, "read", path=value)
     assert stand.sent == []
+
+
+@pytest.mark.parametrize(
+    "value, why",
+    [
+        ("re\u0301sume\u0301", "a letter and its accent written as two characters"),
+        ("\uff0e\uff0e\uff0fpayroll", "full-width"),
+        ("\ufb01le", "ligature"),
+    ],
+    ids=["decomposed letters", "full-width", "a ligature"],
+)
+def test_each_unicode_refusal_says_what_it_found(value, why):
+    stand = Stand([tool("read", {"resource": "reports/{path}"}, ["path"])])
+    with pytest.raises(CallNotSent) as refused:
+        call(stand, "read", path=value)
+    assert why in str(refused.value)
+    if value.startswith("re"):
+        assert "full-width" not in str(refused.value)
 
 
 def test_plain_text_in_other_scripts_is_fine():
@@ -409,3 +451,20 @@ def test_a_tool_argument_named_target_goes_in_the_dict():
     call(stand, "ping", {"target": "example.com"})
     assert stand.sent[0][1] == {"target": "example.com"}
     assert signed(stand)["target"] == TARGET
+
+
+def test_no_credential_from_before_stands_for_a_call_that_was_not_sent():
+    """Like SignEachCall, call() clears the credential of the call now
+    running before it starts, so a refused call never shows an older one."""
+    from vouch.autosign import _current_credential
+
+    stand = Stand([tool("read", None, ["id"])])
+
+    async def go() -> Any:
+        _current_credential.set({"id": "urn:uuid:an-older-call"})
+        with pytest.raises(CallNotSent):
+            await new_agent().call(stand, "read", id=1, target=TARGET)
+        return _current_credential.get()
+
+    assert run(go()) is None
+    assert stand.sent == []

@@ -408,6 +408,48 @@ def test_a_value_the_file_cannot_hold_is_refused(top):
         Rules(target="crm").allow("read", resource="**", **{"x": top})
 
 
+@pytest.mark.parametrize(
+    "rules",
+    [
+        lambda: Rules(target="crm\ud800"),
+        lambda: Rules(target="crm").allow("read\udfff", resource="**"),
+        lambda: Rules(target="crm").allow("read", resource="customers/\ud83d"),
+    ],
+    ids=["target", "action", "resource"],
+)
+def test_half_of_a_unicode_character_is_refused_as_the_file_refuses_it(rules, tmp_path):
+    """A lone surrogate cannot be written in a file as UTF-8, and the loader
+    refuses one written as an escape. So Rules refuses it too."""
+    with pytest.raises(PolicyError, match="^<rules>: .*half of a Unicode character"):
+        rules()
+    file = tmp_path / "vouch-policy.json"
+    file.write_text('{"version": 1, "target": "crm\\ud800", "rules": []}', encoding="utf-8")
+    with pytest.raises(PolicyError):
+        _load(file)
+
+
+def _load(file: Any) -> Policy:
+    from vouch.policy import load_policy
+
+    return load_policy(str(file), env={})
+
+
+def test_text_in_any_script_is_read_as_the_file_reads_it(tmp_path):
+    rules = Rules(target="crm").allow("lire", resource="clients/café/**")
+    file = tmp_path / "vouch-policy.json"
+    file.write_text(json.dumps(rules.to_dict(), ensure_ascii=False), encoding="utf-8")
+    check = rules.policy(env={}).rules.check
+    assert check(DID, "lire", "crm", "clients/café/1").allow
+    assert _load(file).rules == rules.policy(env={}).rules
+
+
+def test_rules_are_always_true_even_with_no_rule():
+    """``if rules:`` is True for any Rules, so it never reads as "no policy"."""
+    assert bool(Rules()) is True
+    assert bool(Rules(target="crm")) is True
+    assert len(Rules()) == 0
+
+
 def test_a_policy_given_as_a_dict_refuses_nan_as_the_file_does():
     document = {
         "version": 1,

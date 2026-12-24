@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from vouch.exceptions import PolicyError
 from vouch.policy import ANY, Policy
+from vouch.policy._file import parse_policy_text
 
 __all__ = ["Rules"]
 
@@ -172,6 +173,11 @@ class Rules:
     def __len__(self) -> int:
         return len(self._entries)
 
+    def __bool__(self) -> bool:
+        """Always True, even with no rule: ``Rules()`` is a policy that allows
+        nothing, never "no policy"."""
+        return True
+
     def __repr__(self) -> str:
         target = self._top.get("target")
         named = f"target={target!r}, " if target is not None else ""
@@ -183,14 +189,26 @@ class Rules:
 
 
 def _as_file(document: Dict[str, Any]) -> Dict[str, Any]:
-    """``document`` as a policy file holding it reads back: through JSON text.
-    A value JSON cannot hold (``NaN``, infinity, a set, an object) or a key
-    that is not text is refused, as it could not be written in the file."""
+    """``document`` as a policy file holding it reads back: written as JSON
+    text and read by the file's own parser. A value JSON cannot hold
+    (``NaN``, infinity, a set, an object), half of a Unicode character (a lone
+    surrogate) or a key that is not text is refused, as the file could not
+    hold it."""
     try:
         text = json.dumps(document, allow_nan=False, ensure_ascii=False)
     except (TypeError, ValueError) as e:
         raise PolicyError(f"{SOURCE}: holds a value a policy file cannot hold ({e})") from e
-    read: Dict[str, Any] = json.loads(text)
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PolicyError(
+            f"{SOURCE}: holds half of a Unicode character (a lone surrogate), which a policy "
+            "file cannot hold"
+        ) from None
+    read, problems = parse_policy_text(raw, SOURCE)
+    if problems:
+        pointer, message = problems[0]
+        raise PolicyError(f"{SOURCE}: {pointer or '/'}: {message}")
     if read != document:
         raise PolicyError(
             f"{SOURCE}: holds a key that is not text, which a policy file cannot hold. "

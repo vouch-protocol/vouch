@@ -1205,11 +1205,16 @@ def _to_publish(
     """What a tool's listing says to sign: for programs, and for an agent
     that reads. For programs, a template is ``{"resource": "reports/{path}"}``,
     and a tool that signs all of its arguments (the default) says
-    ``{"arguments": "all"}``. A function says nothing: only the server knows it."""
-    given = {"resource": resource, "amount": amount}
-    spec = {name: value for name, value in given.items() if isinstance(value, str)}
-    if resource is None:
-        spec = {"arguments": "all", **spec}
+    ``{"arguments": "all"}``. A tool whose resource or amount is a function
+    says nothing for programs: only the server knows the function, and half
+    of what to sign would make a client sign the wrong thing."""
+    if callable(resource) or callable(amount):
+        spec: Dict[str, str] = {}
+    else:
+        given = {"resource": resource, "amount": amount}
+        spec = {name: value for name, value in given.items() if isinstance(value, str)}
+        if resource is None:
+            spec = {"arguments": "all", **spec}
     notes = [] if resource is None else [_resource_note(resource)]
     if amount is not None:
         named = isinstance(amount, str)

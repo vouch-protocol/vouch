@@ -611,7 +611,9 @@ func (r *reader) number(s obj, key, p string, fallback, lo, hi float64, aboveLo 
 		return fallback
 	}
 	f, isNum := asNumber(v)
-	if !isNum {
+	// NaN is no number, and compares false with every bound: a document
+	// built in code can hold it, where a file cannot.
+	if !isNum || math.IsNaN(f) {
 		r.err(p+"/"+key, "must be a number")
 		return fallback
 	}

@@ -12,7 +12,9 @@ A template says what a call acts on, so a filled one keeps two promises:
 - One text stands for one call. The value of a field that another field follows
   cannot hold the character between the two.
 
-A value is text, a number, or true or false.
+A value is text, a number, or true or false. A whole number must fit 64 bits
+(from -2**63 up to 2**64 - 1): JSON readers in most languages hold a larger one
+as the nearest double, so 2**64 and 2**64 + 1 would give one text.
 """
 
 from __future__ import annotations
@@ -25,6 +27,19 @@ FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 #: What ``resource=`` takes on a guarded function or tool.
 Resource = Union[str, Callable[[Dict[str, Any]], str]]
+
+#: Why a whole number outside 64 bits is refused in a resource.
+WIDE_NUMBER = (
+    "is a whole number outside the range every language reads exactly (-2**63 to 2**64 - 1), "
+    "so it could stand for another number"
+)
+
+
+def wide_number(value: Any) -> bool:
+    """True when a whole number outside 64 bits sits anywhere in ``value``."""
+    from vouch._corecall import _wide_int
+
+    return _wide_int(value)
 
 
 def field_names(template: str) -> List[str]:
@@ -63,7 +78,8 @@ def field_text(value: Any, name: str = "value") -> str:
     false as JSON writes them.
 
     Raises:
-      TemplateError: a list, an object, or a number JSON cannot hold.
+      TemplateError: a list, an object, or a number JSON cannot hold, or a
+        whole number outside 64 bits.
     """
     from vouch.crypto import jcs
 
@@ -74,6 +90,8 @@ def field_text(value: Any, name: str = "value") -> str:
         plain = json_ready(value)
     if isinstance(plain, str):
         return str.__str__(plain)
+    if wide_number(plain):
+        raise TemplateError(f"{{{name}}} {WIDE_NUMBER}")
     if isinstance(plain, (list, tuple, set, frozenset, dict)):
         raise TemplateError(
             f"{{{name}}} is {'an object' if isinstance(plain, dict) else 'a list'}, and a template "
@@ -192,9 +210,11 @@ __all__ = [
     "FIELD",
     "Resource",
     "TemplateError",
+    "WIDE_NUMBER",
     "check_resource",
     "field_names",
     "field_text",
     "fill_template",
     "plain_number",
+    "wide_number",
 ]

@@ -61,13 +61,15 @@ from vouch.autosign import (
     signing_grant,
     tell_signed,
 )
-from vouch.crypto import jcs
-from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, args_text
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "MAX_ROUNDS",
+    "MAX_STATE_ONLY_ROUNDS",
+    "TOO_MANY_ROUNDS",
     "CallSigning",
     "NotSent",
     "call_tool",
@@ -88,6 +90,21 @@ MAX_TOOLS = 10_000
 
 #: The longest resource template a strict listing signs for.
 MAX_TEMPLATE = 4096
+
+#: The most rounds one call may take on MCP 2.x (the 2026-07-28 revision),
+#: each signed with a credential of its own: the call, and two more rounds that
+#: answer the server's questions. At most one of the later rounds may carry no
+#: answers (the server sent only a request state). A server that asks for more
+#: gets no more credentials. ``Agent.call`` and ``vouch connect`` both keep to it.
+MAX_ROUNDS = 3
+MAX_STATE_ONLY_ROUNDS = 1
+
+#: Why a later round is not sent (``.format(tool=...)``).
+TOO_MANY_ROUNDS = (
+    "the next round of {tool} was not sent: the server asked for more rounds than one call "
+    f"may take ({MAX_ROUNDS} in all, and at most {MAX_STATE_ONLY_ROUNDS} with nothing to "
+    "answer), so it gets no more credentials. The rounds before were sent"
+)
 
 #: The keys a published intent may hold. ``target`` is an older form some
 #: example servers publish; it is compared, never used.
@@ -248,9 +265,11 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
     :class:`_Unclear` with the reason."""
     if said is None:
         return _Unclear(
-            "the server publishes nothing about what to sign for this tool. A server guarded "
-            "by this release of Vouch Protocol publishes it for every guarded tool. For a "
-            "server that takes calls without a credential, call session.call_tool yourself"
+            "the server publishes nothing about what to sign for this tool, so it cannot be "
+            "signed. Ask its owner to update the server's guard to the current Vouch Protocol, "
+            "which publishes it for each guarded tool, and to give the tool's resource and "
+            "amount as a template and an argument name, which a client can read, in place of "
+            "a function"
         )
     if not isinstance(said, dict):
         return _Unclear("what the server publishes for this tool is not a JSON object")
@@ -261,10 +280,11 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
             "release does not know. Update vouch-protocol"
         )
     version = said.get("version", 1)
-    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
+    # JSON has one kind of number, so 1.0 is version 1, as every language reads it.
+    if isinstance(version, bool) or not isinstance(version, (int, float)) or version != 1:
         return _Unclear(
             f"the server publishes version {json.dumps(version)} of what to sign, and this "
-            "release reads version 1. Update vouch-protocol"
+            "release reads only version 1. If the server is newer, update vouch-protocol"
         )
     schema = listed.get("inputSchema")
     properties = schema.get("properties") if isinstance(schema, dict) else None
@@ -294,7 +314,14 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
         try:
             check_resource(template, sorted(names), "the tool")
         except (TypeError, ValueError) as e:
-            return _Unclear(f"the server's resource template is unclear: {e}")
+            # check_resource starts with the tool's name ("'the tool': the
+            # resource template ..."), which says nothing here.
+            why = (
+                str(e)
+                .replace("'the tool': ", "", 1)
+                .replace("the resource template ", "the template ", 1)
+            )
+            return _Unclear(f"the server's resource template is unclear: {why}")
     amount = said.get("amount")
     if "amount" in said and (not isinstance(amount, str) or amount not in names):
         return _Unclear(
@@ -532,7 +559,7 @@ class CallSigning:
                 )
             # The server fills an argument the call leaves out with its default.
             return fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
-        return jcs.canonicalize_str(args)
+        return args_text(args)
 
     def amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
         """Which argument holds what a call spends: ``amount=``, else the one
@@ -631,6 +658,13 @@ def check_strictly(name: str, listed: Listed, sent: Dict[str, Any], parent: Any)
                     f"{not_sent}: {{{field}}} holds a character that cannot be seen (a control "
                     "character, a line break or an invisible mark), so it may not be read as it "
                     "looks"
+                )
+            if unicodedata.normalize("NFC", text) != text:
+                raise NotSent(
+                    f"{not_sent}: {{{field}}} holds a letter and its accent written as two "
+                    "characters (such as e and a separate accent mark), which Unicode also "
+                    "writes as one, so the same word could be two different texts. Write each "
+                    "accented letter as one character (Unicode NFC)"
                 )
             if unicodedata.normalize("NFKC", text) != text:
                 raise NotSent(

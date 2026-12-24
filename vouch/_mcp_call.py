@@ -40,8 +40,17 @@ import json
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from vouch.exceptions import CallNotSent
+from vouch._template import WIDE_NUMBER, wide_number
 from vouch.guard._resource import CREDENTIAL_ARG, json_ready
-from vouch._mcp_sign import CallSigning, NotSent, check_strictly, read_listing
+from vouch._mcp_sign import (
+    MAX_ROUNDS,
+    MAX_STATE_ONLY_ROUNDS,
+    TOO_MANY_ROUNDS,
+    CallSigning,
+    NotSent,
+    check_strictly,
+    read_listing,
+)
 
 __all__ = ["call_tool", "VALID_SECONDS"]
 
@@ -81,8 +90,15 @@ async def call_tool(
       CallNotSent: the call was not sent (see the module documentation).
       ValueError: ``tool``, ``arguments`` or ``target`` is not of a usable kind.
     """
-    from vouch.autosign import SigningRefusedError, _parent_intent, signing_grant
+    from vouch.autosign import (
+        SigningRefusedError,
+        _current_credential,
+        _parent_intent,
+        signing_grant,
+    )
 
+    # Nothing signed yet for this call: no earlier credential may stand in for it.
+    _current_credential.set(None)
     if not isinstance(tool, str) or not tool:
         raise ValueError('call() takes the tool\'s name as text, such as "read_customer"')
     given = _arguments(arguments, more)
@@ -182,6 +198,8 @@ def _as_sent(given: Dict[str, Any], not_sent: str) -> Dict[str, Any]:
             "which cannot be sent"
         ) from e
     sent: Dict[str, Any] = json.loads(text)
+    if wide_number(sent):
+        raise CallNotSent(f"{not_sent}: an argument {WIDE_NUMBER}")
     return sent
 
 
@@ -217,9 +235,20 @@ def _sides(session: Any, not_sent: str) -> Tuple[Any, Any]:
 
 async def _rounds(session: Any, low: Any, tool: str, sent: Dict[str, Any], sign: Any) -> Any:
     """MCP 2.x: send the call, and each round a tool asks for, each with a
-    credential of its own."""
+    credential of its own.
+
+    A later round is signed only while the call stays within
+    :data:`MAX_ROUNDS` rounds, and at most :data:`MAX_STATE_ONLY_ROUNDS` of
+    them carry no answers (the server sent only a request state). Past that,
+    :class:`CallNotSent` says the server asked for too many rounds."""
+    counted = {"rounds": 0, "state_only": 0}
 
     async def send(responses: Any, state: Optional[str]) -> Any:
+        counted["rounds"] += 1
+        if counted["rounds"] > 1 and not responses:
+            counted["state_only"] += 1
+        if counted["rounds"] > MAX_ROUNDS or counted["state_only"] > MAX_STATE_ONLY_ROUNDS:
+            raise CallNotSent(TOO_MANY_ROUNDS.format(tool=tool))
         return await low.call_tool(
             tool,
             sent,
@@ -229,8 +258,7 @@ async def _rounds(session: Any, low: Any, tool: str, sent: Dict[str, Any], sign:
             allow_input_required=True,
         )
 
-    first = await send(None, None)
-    try:
+    try:  # before anything is sent, so that no call is left half done
         from mcp.client._input_required import (
             DEFAULT_INPUT_REQUIRED_MAX_ROUNDS,
             run_input_required_driver,
@@ -238,12 +266,12 @@ async def _rounds(session: Any, low: Any, tool: str, sent: Dict[str, Any], sign:
         from mcp.client.session import ClientRequestContext
         from mcp.types import InputRequiredResult
     except ImportError as e:
-        if type(first).__name__ != "InputRequiredResult":
-            return first
         raise CallNotSent(
-            f"{tool}: the server asks for more input before it goes on, and this MCP release "
-            "gives no way to answer it here. Nothing more was sent"
+            f"{tool} was not sent: on this MCP release a tool may ask for more input during a "
+            "call, and vouch-protocol cannot sign the rounds that answer it with this release. "
+            "Update vouch-protocol, or use the 1.x line of mcp"
         ) from e
+    first = await send(None, None)
     if not isinstance(first, InputRequiredResult):
         return first
 
@@ -254,5 +282,7 @@ async def _rounds(session: Any, low: Any, tool: str, sent: Dict[str, Any], sign:
         )
         return await low.dispatch_input_request(context, request)
 
+    # The client's own limit still applies when it is lower; ours is checked
+    # in send(), before a round is signed.
     rounds = getattr(session, "input_required_max_rounds", DEFAULT_INPUT_REQUIRED_MAX_ROUNDS)
     return await run_input_required_driver(first, dispatch=dispatch, retry=send, max_rounds=rounds)

@@ -1189,6 +1189,61 @@ def test_no_call_goes_out_unsigned(signer):
     assert all(m["result"]["isError"] for m in wire.to_client)
 
 
+def _round(number, *, state=None, answers=None, path="a"):
+    params = {"name": "read", "arguments": {"path": path}}
+    if state is not None:
+        params["requestState"] = state
+    if answers is not None:
+        params["inputResponses"] = answers
+    return {"method": "tools/call", "id": number, "params": params}
+
+
+ANSWERED = {"ok": {"action": "accept", "content": {}}}
+
+
+@pytest.mark.parametrize(
+    "rounds, sent",
+    [
+        # The call, and one retry with nothing to answer: both signed.
+        ([{}, {"state": "s1"}], 2),
+        # A second retry with nothing to answer: not sent.
+        ([{}, {"state": "s1"}, {"state": "s2"}], 2),
+        # The call, and two rounds that answer the server's questions.
+        ([{}, {"answers": ANSWERED, "state": "s1"}, {"answers": ANSWERED, "state": "s2"}], 3),
+        # A fourth round: not sent, whatever it carries.
+        ([{}, {"answers": ANSWERED}, {"answers": ANSWERED}, {"answers": ANSWERED}], 3),
+        ([{}, {"answers": ANSWERED}, {"state": "s2"}, {"state": "s3"}], 3),
+        # An empty set of answers answers nothing.
+        ([{}, {"answers": {}, "state": "s1"}, {"answers": {}, "state": "s2"}], 2),
+    ],
+)
+def test_a_server_cannot_make_one_call_collect_many_credentials(signer, rounds, sent):
+    wire = Wire(signer, {"tools/list": {"tools": [tool()]}})
+    wire.send(*[_round(n, **r) for n, r in enumerate(rounds, start=1)])
+    out = calls(wire)
+    assert [m["id"] for m in out] == list(range(1, sent + 1))
+    ids = {m["params"]["_meta"][CREDENTIAL_META_KEY]["id"] for m in out}
+    assert len(ids) == sent
+    refused = [m for m in wire.to_client if m.get("result", {}).get("isError")]
+    assert [m["id"] for m in refused] == list(range(sent + 1, len(rounds) + 1))
+    for m in refused:
+        said = m["result"]["content"][0]["text"]
+        assert said.startswith("the next round of read was not sent: the server asked for more")
+
+
+def test_a_new_call_starts_its_rounds_afresh(signer):
+    wire = Wire(signer, {"tools/list": {"tools": [tool()]}})
+    wire.send(
+        _round(1),
+        _round(2, state="s1"),
+        _round(3, state="s2"),  # refused
+        _round(4),  # the same call made again
+        _round(5, state="t1"),
+        _round(6, path="b", state="u1"),  # another call's round: counted on its own
+    )
+    assert [m["id"] for m in calls(wire)] == [1, 2, 4, 5, 6]
+
+
 def test_ours_is_the_only_credential_and_the_rest_goes_as_it_is(signer):
     own = tool("keep")
     own["inputSchema"]["properties"] = {"credential": {"type": "object"}}

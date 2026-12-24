@@ -70,8 +70,8 @@ from vouch.autosign import (
     reset_default_signer,
     resolve_signer,
 )
-from vouch.crypto import jcs
-from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, args_text
+from vouch._mcp_sign import MAX_ROUNDS, MAX_STATE_ONLY_ROUNDS, TOO_MANY_ROUNDS
 from vouch._mcp_sign import guard_credential as _is_ours
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
@@ -371,7 +371,7 @@ class CallSigner:
         spec = self.tools.get(name, {})
         template = spec.get("resource")
         if template is None:
-            resource = jcs.canonicalize_str(given)
+            resource = args_text(given)
         else:
             filled = {**spec.get("defaults", {}), **given}
             for needed in field_names(template):
@@ -590,6 +590,9 @@ class Relay:
         self._cancelled: set = set()
         self._calls: set = set()  # tool calls not yet sent on
         self._tools: Dict[str, Dict[str, Any]] = {}  # listed name -> what it says to sign
+        # The rounds of each call (by tool and arguments): [signed, signed
+        # with nothing answered]. See _count_round.
+        self._rounds: Dict[str, List[int]] = {}
         self._keeps_argument: set = set()  # tools with a `credential` of their own
         self._listing = anyio.Lock()
         # The protocol version, client and capabilities the client's requests
@@ -738,6 +741,37 @@ class Relay:
         else:
             await self._to_client({"jsonrpc": "2.0", "id": message["id"], "result": answer})
 
+    def _count_round(self, name: str, given: Dict[str, Any], params: Dict[str, Any]) -> None:
+        """Count one round of a call, before it is signed.
+
+        In the 2026-07-28 revision a tool may answer with questions, or with
+        only a request state, and the client sends the same call again. Each
+        such round is signed afresh, up to ``MAX_ROUNDS`` rounds in all, and
+        at most ``MAX_STATE_ONLY_ROUNDS`` of them with no answers in them. A
+        round carries ``requestState`` or ``inputResponses``; a call without
+        either starts afresh.
+
+        Raises:
+          NotSentError: the server asked for more rounds than one call may take.
+        """
+        try:
+            key = name + "\0" + json.dumps(given, sort_keys=True, ensure_ascii=False)
+        except (TypeError, ValueError):
+            key = name
+        if "requestState" not in params and "inputResponses" not in params:
+            self._rounds.pop(key, None)
+            self._rounds[key] = [1, 0]
+            while len(self._rounds) > MAX_TOOLS:
+                del self._rounds[next(iter(self._rounds))]
+            return
+        signed, state_only = self._rounds.get(key, [1, 0])
+        answers = params.get("inputResponses")
+        if not (isinstance(answers, dict) and answers):
+            state_only += 1
+        if signed + 1 > MAX_ROUNDS or state_only > MAX_STATE_ONLY_ROUNDS:
+            raise NotSentError(TOO_MANY_ROUNDS.format(tool=name))
+        self._rounds[key] = [signed + 1, state_only]
+
     async def _signed(self, message: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
         """The call with its credential, and what to do if it is refused."""
         params = message.get("params")
@@ -756,6 +790,7 @@ class Relay:
         given = dict(arguments or {})
         if name not in self._keeps_argument:
             given.pop(CREDENTIAL_ARG, None)
+        self._count_round(name, given, params)
         credential = self._signer.sign(name, given, self._tools.get(name))
         meta = params.get("_meta")
         meta = {**(meta if isinstance(meta, dict) else {}), CREDENTIAL_META_KEY: credential}

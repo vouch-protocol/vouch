@@ -232,6 +232,14 @@ def test_a_guarded_server_publishes_what_to_sign_for_every_guarded_tool():
     def by_function(id: int) -> str:  # noqa: A002
         return "x"
 
+    @server.tool(resource="pay/{to}", amount=lambda args: args["cents"] / 100)
+    def pay_cents(to: str, cents: int) -> str:
+        return "paid"
+
+    @server.tool(amount=lambda args: args["cents"] / 100)
+    def tip(cents: int) -> str:
+        return "tipped"
+
     @server.tool(unprotected=True)
     def health() -> str:
         return "ok"
@@ -246,7 +254,38 @@ def test_a_guarded_server_publishes_what_to_sign_for_every_guarded_tool():
     assert said["update_customer"] == {"resource": "customers/{id}"}
     assert said["pay"] == {"resource": "pay/{to}", "amount": "amount"}
     assert said["by_function"] is None  # only the server knows a function
+    # A function for what a call spends: half of what to sign would be wrong.
+    assert said["pay_cents"] is None
+    assert said["tip"] is None
     assert said["health"] is None  # unprotected
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"resource": lambda args: f"pay/{args['to']}"},
+        {"resource": "pay/{to}", "amount": lambda args: args["cents"] / 100},
+        {"amount": lambda args: args["cents"] / 100},
+    ],
+    ids=["resource", "amount", "amount with all the arguments"],
+)
+def test_a_tool_that_works_out_what_to_sign_with_a_function_gets_no_call(settings):
+    agent_id = new_agent()
+    server = FastMCP(TARGET, guard=guard_for({"issuers": [agent_id.did]}))
+    ran: List[Any] = []
+
+    @server.tool(**settings)
+    def pay(to: str, cents: int) -> str:
+        ran.append(to)
+        return "paid"
+
+    async def go():
+        async with connect(server) as session:
+            with pytest.raises(CallNotSent, match="publishes nothing about what to sign"):
+                await agent_id.call(session, "pay", to="acme", cents=500, target=TARGET)
+
+    run(go())
+    assert ran == []
 
 
 def test_guard_server_publishes_what_to_sign_too():
@@ -337,3 +376,127 @@ class _Spy:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._session, name)
+
+
+# -- MCP 2.x: how many rounds one call may take ------------------------------------
+
+
+def _rounds_server(answers: List[str]):
+    """A low-level server with one tool, ``t``, that answers each call with the
+    next of ``answers``: "ask" (a question, answered by the client), "wait"
+    (only a request state, nothing to answer) or "done". It notes the
+    credential of every call it gets."""
+    from mcp.server.lowlevel import Server
+
+    got: List[Any] = []
+
+    async def list_tools(ctx, params):
+        tool = types.Tool(
+            name="t",
+            input_schema={"type": "object", "properties": {"x": {"type": "string"}}},
+            _meta={INTENT: {"arguments": "all"}},
+        )
+        return types.ListToolsResult(tools=[tool])
+
+    async def call_tool(ctx, params):
+        meta = params.meta
+        said = meta.model_dump(by_alias=True) if hasattr(meta, "model_dump") else dict(meta or {})
+        got.append(said.get(META))
+        step = answers[min(len(got), len(answers)) - 1]
+        if step == "ask":
+            ask = types.ElicitRequestFormParams(
+                message="Go on?", requested_schema={"type": "object", "properties": {}}
+            )
+            return types.InputRequiredResult(
+                input_requests={f"q{len(got)}": types.ElicitRequest(params=ask)},
+                request_state=f"s{len(got)}",
+            )
+        if step == "wait":
+            return types.InputRequiredResult(request_state=f"s{len(got)}")
+        return types.CallToolResult(content=[types.TextContent(type="text", text="done")])
+
+    return Server(TARGET, on_list_tools=list_tools, on_call_tool=call_tool), got
+
+
+def _rounds_call(answers: List[str], max_rounds: Any = None):
+    agent_id = new_agent()
+    server, got = _rounds_server(answers)
+
+    async def yes(context, params):
+        return types.ElicitResult(action="accept", content={})
+
+    async def go():
+        async with connect(server, elicitation_callback=yes) as client:
+            if max_rounds is not None:
+                client.input_required_max_rounds = max_rounds
+            try:
+                return await agent_id.call(client, "t", x="1", target=TARGET)
+            except CallNotSent as e:  # caught here: past the client it is in a group
+                return e
+
+    return go, got
+
+
+@only_v2
+@pytest.mark.parametrize(
+    "answers, rounds",
+    [
+        (["done"], 1),
+        (["wait", "done"], 2),
+        (["ask", "done"], 2),
+        (["ask", "ask", "done"], 3),
+        (["ask", "wait", "done"], 3),
+        (["wait", "ask", "done"], 3),
+    ],
+)
+def test_a_call_takes_the_rounds_it_needs(answers, rounds):
+    go, got = _rounds_call(answers)
+    result = run(go())
+    assert not is_error(result) and text(result) == "done"
+    assert len(got) == rounds
+    assert len({credential["id"] for credential in got}) == rounds
+
+
+@only_v2
+@pytest.mark.parametrize(
+    "answers, sent",
+    [
+        # Only a request state, again and again: one retry, then no more.
+        (["wait"], 2),
+        (["wait", "wait", "done"], 2),
+        (["ask", "wait", "wait", "done"], 3),
+        # Questions every time: three rounds in all, then no more.
+        (["ask"], 3),
+        (["ask", "ask", "ask", "done"], 3),
+    ],
+)
+def test_a_server_cannot_make_one_call_collect_many_credentials(answers, sent):
+    go, got = _rounds_call(answers)
+    refused = run(go())
+    assert isinstance(refused, CallNotSent)
+    assert str(refused).startswith("the next round of t was not sent: the server asked for more")
+    assert "more rounds than one call may take" in str(refused)
+    assert len(got) == sent
+    assert all(credential is not None for credential in got)
+
+
+@only_v2
+def test_the_round_limit_holds_whatever_the_client_allows():
+    go, got = _rounds_call(["ask"], max_rounds=50)
+    refused = run(go())
+    assert isinstance(refused, CallNotSent) and "more rounds than one call may take" in str(refused)
+    assert len(got) == 3
+
+
+@only_v2
+def test_without_the_sdks_round_driver_nothing_is_sent(monkeypatch):
+    """call() needs the SDK's own driver to sign each round. Without it, it
+    says so before it sends anything, so no call is left half done."""
+    import sys
+
+    go, got = _rounds_call(["wait", "done"])
+    monkeypatch.setitem(sys.modules, "mcp.client._input_required", None)
+    refused = run(go())
+    assert isinstance(refused, CallNotSent)
+    assert str(refused).startswith("t was not sent: ")
+    assert got == []
