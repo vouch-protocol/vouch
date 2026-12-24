@@ -432,6 +432,32 @@ int main() {
           "a credential from AgentIdentity checks with Agent's key");
   }
 
+  // Two identities, one under each name, verify each other once trusted, and
+  // the usual refusals still hold.
+  {
+    vouch::AgentIdentity new_name = vouch::AgentIdentity::create("new.example");
+    vouch::Agent old_name = vouch::Agent::create("old.example");
+    std::string from_new = new_name.sign("read", "t", "https://x/new");
+    std::string from_old = old_name.sign("read", "t", "https://x/old");
+    check(!old_name.verify(from_new), "Agent refuses an AgentIdentity it does not trust");
+    check(!new_name.verify(from_old), "AgentIdentity refuses an Agent it does not trust");
+    old_name.trust(new_name.did(), new_name.public_key_b64());
+    new_name.trust(old_name.did(), old_name.public_key_b64());
+    check(old_name.verify(from_new), "Agent verifies a trusted AgentIdentity");
+    check(new_name.verify(from_old), "AgentIdentity verifies a trusted Agent");
+    check(!old_name.verify(from_new), "a short-lived AgentIdentity credential is accepted once");
+    check(!new_name.verify(from_old), "a short-lived Agent credential is accepted once");
+    std::string again = new_name.sign("read", "t", "https://x/a");
+    std::string tampered = again;
+    tampered.replace(tampered.find("https://x/a"), 11, "https://x/b");
+    check(!old_name.verify(tampered), "a changed AgentIdentity credential is refused");
+    vouch::AgentIdentity impostor = vouch::AgentIdentity::create("new.example");
+    check(!old_name.verify(impostor.sign("read", "t", "https://x/c")),
+          "the same DID under another key is refused");
+    check(!vouch::AgentIdentity::verify_with(again, old_name.public_key_b64()),
+          "an AgentIdentity credential fails under another key");
+  }
+
   if (failures == 0) {
     std::printf("ALL C++ AGENT TESTS PASSED\n");
     return 0;

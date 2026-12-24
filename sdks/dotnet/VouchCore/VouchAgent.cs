@@ -14,10 +14,13 @@ namespace VouchProtocol.Core;
 /// JSON or pass seeds and public keys around by hand. The credential body is
 /// built in-language, the same way the Python, TypeScript, and Go SDKs build it,
 /// and the crypto goes through the core. The wire format is unchanged.
+///
+/// <see cref="AgentIdentity"/> is the clearer name for this class. It is a
+/// VouchAgent, so it works everywhere a VouchAgent is taken.
 /// </summary>
-public sealed class VouchAgent
+public class VouchAgent
 {
-    private const int DefaultExpirySeconds = 300;
+    private protected const int DefaultExpirySeconds = 300;
 
     private readonly string _did;
     private readonly string _seedB64;
@@ -30,7 +33,8 @@ public sealed class VouchAgent
     private readonly Dictionary<string, double> _seen = new(StringComparer.Ordinal);
     private readonly object _lock = new();
 
-    private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
+    // Only AgentIdentity, in this assembly, derives from this class.
+    private protected VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
     {
         _did = did;
         _seedB64 = seedB64;

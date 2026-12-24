@@ -172,10 +172,11 @@ public struct VouchAgent {
 }
 
 /// Another name for ``VouchAgent``, and the clearer one: it holds an identity
-/// and signs with it. It is the same type (a type alias), so code that uses
-/// `VouchAgent` keeps working unchanged. The Python and TypeScript SDKs call it
-/// `AgentIdentity`.
-public typealias VouchAgentIdentity = VouchAgent
+/// and signs with it. It is the same type (a type alias), so it works everywhere
+/// a `VouchAgent` is taken, such as ``VouchFleet``, and code that uses
+/// `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift,
+/// .NET and Java SDKs all use this name.
+public typealias AgentIdentity = VouchAgent
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
