@@ -917,27 +917,12 @@ class Guard {
       if (call.amount && !std::isfinite(*call.amount)) {
         return Decision::refused(REASON_MISMATCH, DETAIL_CALL_AMOUNT, "the amount is not a number");
       }
-      Json asked = Json::object();
-      const std::pair<const char*, const std::string&> texts[] = {
-          {"action", call.action},
-          {"resource", call.resource},
-          {"target", call.target},
-          {"tier", call.tier},
-          {"resourceAsSent", call.resource_as_sent},
-          {"resourceError", call.resource_error},
-          {"peerSpiffeId", call.peer_spiffe_id},
-          {"logResource", call.log_resource},
-      };
-      for (const auto& [name, text] : texts) {
-        if (!guard_detail::is_utf8(text)) {
-          return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
-        }
-        const bool needed = &text == &call.action || &text == &call.resource;
-        if (needed || !text.empty()) asked.set(name, Json::text(text));
+      Json asked;
+      try {
+        asked = json_of(call);
+      } catch (const JsonError&) {
+        return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
       }
-      if (call.amount) asked.set("amount", Json::number(*call.amount));
-      asked.set("consume", Json::boolean(call.consume));
-      if (!call.session_voucher.empty()) asked.set("sessionVoucher", voucher(call.session_voucher));
       return ask(Json::text_or_null(credential), asked, call.consume);
     });
   }
@@ -975,7 +960,7 @@ class Guard {
                   schema_defaults.empty() ? Json::object() : Json::parse(schema_defaults));
       const Json read = guard_detail::ask_core(vouch_guard_rules, "toolCall", std::move(request));
       const Json& credential = read.at("credential");
-      if (!credential.is_null()) credential.as_text();
+      if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
       Decision out = ask(credential, read.at("call"), true);
@@ -1017,6 +1002,25 @@ class Guard {
   }
   static Decision failed(const char* note) {
     return Decision::refused(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note);
+  }
+
+  static Json json_of(const Call& call) {
+    Json out = Json::object();
+    out.set("action", Json::text(call.action));
+    out.set("resource", Json::text(call.resource));
+    out.set("consume", Json::boolean(call.consume));
+    if (call.amount) out.set("amount", Json::number(*call.amount));
+    if (!call.session_voucher.empty()) out.set("sessionVoucher", voucher(call.session_voucher));
+    const auto optional = [&](const char* name, const std::string& text) {
+      if (!text.empty()) out.set(name, Json::text(text));
+    };
+    optional("target", call.target);
+    optional("tier", call.tier);
+    optional("resourceAsSent", call.resource_as_sent);
+    optional("resourceError", call.resource_error);
+    optional("peerSpiffeId", call.peer_spiffe_id);
+    optional("logResource", call.log_resource);
+    return out;
   }
 
   // The voucher as JSON. Text that is not JSON goes to the core as it is, and

@@ -1314,6 +1314,59 @@ static void test_decisions(const Json& vector) {
   }
 }
 
+// What the core makes of a tools/call goes through this guard unchanged.
+static void test_tool_calls(const Json& vector) {
+  Json asked;
+  policy_script = [](const Json&) { return loaded(); };
+  guard_script = core_with([&](const Json& request) -> std::string {
+    if (fn_of(request) != "toolCall") return asked = request, mark();
+    const Script none;
+    char* err = nullptr;
+    char* answer = play(none, "vouch_guard_rules", request.dump().c_str(), &err);
+    return vouch::detail::take(answer, err);
+  });
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<Store>([] { return true; });
+  const vouch::Guard gate(vouch::Policy::from_json("{}"), options);
+  for (const Json& given : vector.at("cases").as_list()) {
+    const std::string name = "tool call: " + given.at("name").as_text();
+    if (!for_cpp(given)) {
+      skip(name, text_member(given, "why"));
+      continue;
+    }
+    asked = Json();
+    const vouch::Decision d = gate.check_tool_call(given.at("params").as_text(), text_member(given, "resource"),
+                                                   text_member(given, "amount"), given.at("schemaDefaults").dump());
+    const Json& want = given.at("expect");
+    const Json* refused = want.find("refused");
+    if (refused != nullptr) {
+      // Either the core reads no call from it, or the call says why it is refused.
+      const Json* why = asked.is_null() ? nullptr : asked.at("call").find("resourceError");
+      check(asked.is_null() ? !d : why != nullptr && !why->is_null(), name + ": refused");
+      continue;
+    }
+    check(canonical(asked.at("credential").dump()) == canonical(want.at("credential").dump()), name + ": credential");
+    check(canonical(asked.at("call").dump()) == canonical(want.at("call").dump()), name + ": call, got: " + asked.at("call").dump());
+    check(canonical(d.arguments_json()) == canonical(want.at("arguments").dump()), name + ": arguments, got: " + d.arguments_json());
+  }
+}
+
+static void test_effective(const Json& vector) {
+  policy_script = guard_script = nullptr;
+  for (const Json& given : vector.at("cases").as_list()) {
+    const std::string name = "effective: " + given.at("name").as_text();
+    const std::string store = text_member(given, "replayStoreEnv");
+    if (!store.empty()) setenv("VOUCH_REPLAY_STORE", store.c_str(), 1);
+    try {
+      const std::string got = vouch::Policy::from_json(given.at("policy").as_text()).to_json();
+      check(canonical(got) == canonical(given.at("effective").dump()), name + ", got: " + got);
+    } catch (const std::exception& e) {
+      check(false, name + ": " + e.what());
+    }
+    unsetenv("VOUCH_REPLAY_STORE");
+  }
+}
+
 static void test_real_guard() {
   policy_script = guard_script = nullptr;
   char* err = nullptr;
@@ -1344,6 +1397,20 @@ static void test_real_guard() {
   check(!gate.check(agent.sign("delete", "crm", "customers/7"), vouch::Call("delete", "customers/7")), "with no rule for it");
   const std::string once = agent.sign("read_customer", "crm", "customers/7");
   check(count_yes(100, [&](int) { return gate.check(once, call).allowed(); }) == 1, "100 threads and the real core, one yes");
+
+  // This server's own revoked list, by the name the policy gives it.
+  const Folder folder;
+  const std::string text = "{\"version\":1,\"target\":\"crm\",\"trust\":{\"issuers\":[\"" + agent.did() +
+                           "\"]},\"checks\":{\"revokedList\":\"mine.json\"},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":"
+                           "\"read_customer\",\"resource\":\"customers/**\"}]}]}";
+  const std::string file = folder.write("vouch-policy.json", text);
+  check(!thrown<vouch::PolicyError>([&] { vouch::Guard none(vouch::Policy::load(file)); }).empty(), "a named list must be there");
+  folder.write("mine.json", "{\"version\":1,\"revoked\":[]}");
+  const vouch::Guard listed(vouch::Policy::load(file));
+  const vouch::Decision free = listed.check(agent.sign("read_customer", "crm", "customers/7"), call);
+  check(free.allowed(), "nobody is on the list: " + free.reason() + " " + free.note());
+  folder.write("mine.json", "{\"version\":1,\"revoked\":[{\"did\":\"" + agent.did() + "\"}]}");
+  check(listed.check(agent.sign("read_customer", "crm", "customers/7"), call).reason() == vouch::REASON_REVOKED, "now it is");
 
   // An MCP tools/call.
   Json params = Json::object();
@@ -1413,6 +1480,17 @@ int main(int argc, char** argv) {
       test_decisions(vector);
     } else {
       skip("the decisions of guard-decision", "the vectors are not in " + folder);
+    }
+    Json tools, effective;
+    if (load_vector(vectors + "/resource-template/tool-call.json", tools)) {
+      test_tool_calls(tools);
+    } else {
+      skip("the tool call vectors", "they are not in " + vectors);
+    }
+    if (load_vector(vectors + "/policy-rules/effective.json", effective)) {
+      test_effective(effective);
+    } else {
+      skip("the vectors of a policy with its defaults", "they are not in " + vectors);
     }
   }
 

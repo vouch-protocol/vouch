@@ -78,7 +78,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - To get the answer without running anything, call `gate.check(credential, call)`. Read `allowed()`. On a no, `help()` says what the caller can do next.
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
-- To accept a `did:web` caller, or to check a status list, give the guard your own `fetch_document` and `fetch_status_list` functions. The C++ package has no HTTP client.
+- To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
 
 ## Help for errors
 
