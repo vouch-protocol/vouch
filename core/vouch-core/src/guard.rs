@@ -1940,14 +1940,13 @@ fn host_listed(host: &str, hosts: &[String]) -> bool {
 /// URL that `fetchUrl` refuses: such a list counts as one that could not be
 /// fetched.
 fn url_problem(url: &str, hosts: &[String]) -> Option<&'static str> {
-    let rest = match url.get(..8) {
-        Some(scheme) if scheme.eq_ignore_ascii_case("https://") => &url[8..],
-        _ => "",
+    let host = match crate::fetch_rules::list_authority(url) {
+        Ok(host) => host,
+        Err(why) => return Some(why),
     };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if host.is_empty() || host.contains(|c| c == '@' || c == '\\' || py_space(c)) {
-        return Some("a status list URL is https with no user name or password");
-    }
+    // fetchHosts is judged the way the reference's `check_list_url` reads
+    // the port (any digits, so 0443 is 443), and before the rules of what
+    // is fetched, as the reference does.
     if !hosts.is_empty() {
         let (name, port) = host.split_once(':').unwrap_or((host, ""));
         let named = match port.parse::<u16>() {

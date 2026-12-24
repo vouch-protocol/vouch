@@ -314,21 +314,31 @@ fn did_target(kind: Kind, did: &str) -> core::result::Result<Target, String> {
     })
 }
 
-/// Where a status list is. The address is `https://`, then a host that is a
-/// plain name or a public IP address, an optional port, and a path of
-/// visible ASCII characters. A fragment is not sent.
-pub(crate) fn list_target(url: &str) -> core::result::Result<Target, String> {
-    const NOT_PLAIN: &str = "a status list URL is https with no user name or password";
-    const NOT_USABLE: &str = "the status list URL is not one that is fetched";
+/// The refusal for a status list URL that is not https, or names a user.
+pub(crate) const NOT_PLAIN_HTTPS: &str = "a status list URL is https with no user name or password";
+
+/// The host and port part of a status list URL, as the reference's
+/// `check_plain_https` reads it: `https://` in any case, then a host with no
+/// user name, no backslash and no blank in it.
+pub(crate) fn list_authority(url: &str) -> core::result::Result<&str, &'static str> {
     let rest = match url.get(..8) {
         Some(scheme) if scheme.eq_ignore_ascii_case("https://") => &url[8..],
-        _ => return Err(NOT_PLAIN.into()),
+        _ => return Err(NOT_PLAIN_HTTPS),
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let bad = |c: char| c == '@' || c == '\\' || crate::did_web::py_space(c);
     if authority.is_empty() || authority.contains(bad) {
-        return Err(NOT_PLAIN.into());
+        return Err(NOT_PLAIN_HTTPS);
     }
+    Ok(authority)
+}
+
+/// Where a status list is. The address is `https://`, then a host that is a
+/// plain name or a public IP address, an optional port, and a path of
+/// visible ASCII characters. A fragment is not sent.
+pub(crate) fn list_target(url: &str) -> core::result::Result<Target, String> {
+    const NOT_USABLE: &str = "the status list URL is not one that is fetched";
+    let authority = list_authority(url)?;
     if !url.starts_with("https://") {
         return Err("status list URL must be https://".into());
     }
@@ -348,7 +358,8 @@ pub(crate) fn list_target(url: &str) -> core::result::Result<Target, String> {
     }
     // The path and the query as Python's http.client sends them: no
     // fragment, and no "?" when the query is empty.
-    let after = &rest[authority.len()..];
+    // The authority starts right after the 8 bytes of "https://".
+    let after = &url[8 + authority.len()..];
     let before_fragment = after.split('#').next().unwrap_or_default();
     let (path, query) = before_fragment
         .split_once('?')
