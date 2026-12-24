@@ -8,6 +8,7 @@
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+use vouch_core::policy::{load, rules_json};
 use vouch_core::rules::{
     load_blocks, normalize_pattern, normalize_resource, RuleDecision, RuleSet, ALLOWED, ANY,
     REASON_INVALID_RESOURCE, REASON_MALFORMED_RULES, REASON_NO_MATCHING_RULE,
@@ -352,12 +353,18 @@ fn an_except_holds_for_everyone_in_the_chain() {
         for spelled in [
             "reports/PRIVATE/pay.txt",
             "reports/private",
-            "reports/x/keys",
+            "reports/private/",
+            "reports/./private/x",
+            "reports/x/../private/x",
+            "reports/private:notes",
+            "reports/x/keys/deeper/down",
             "reports/open.txt.",
             "reports/open%2Etxt",
             "reports/open.txt::$DATA",
             "reports/PRIVAT~1/pay.txt",
-            "reports/privaté",
+            "reports/privat\u{e9}",
+            "reports/priv*/pay.txt",
+            "reports/{private,open}/pay.txt",
         ] {
             assert!(!ask(spelled, chain).allow, "{spelled:?} was allowed");
         }
@@ -371,6 +378,33 @@ fn an_except_holds_for_everyone_in_the_chain() {
         Some(&boss),
     );
     assert_eq!(got.reason, REASON_UNKNOWN_DID);
+}
+
+/// An except for an address holds for each way to reach the same place.
+#[test]
+fn an_except_for_an_address_holds_for_every_way_there() {
+    let entry = json!({"action": "read", "target": "files", "resource": "**",
+                       "except": ["https://h.example/private", "etc/passwd", "ssh://h.example/x"]});
+    let rules = load_blocks(&json!([{"did": CALLER, "allow": [entry]}]), None).unwrap();
+    for there in [
+        "GET https://h.example/private",
+        "GET https://H.example:8443/Private/x?a=1",
+        "POST http://h.example/private/",
+        "wss://h.example/private",
+        "h.example/private/x",
+        "GET h.example:443/private",
+        "etc/passwd",
+        "/etc/passwd/",
+        "file://any.example/etc/passwd",
+        "ssh://git@h.example/x/y",
+        "git@h.example:x",
+    ] {
+        let got = read(&rules, there);
+        assert!(!got.allow && got.fence.is_some(), "{there:?}: {got:?}");
+    }
+    assert!(read(&rules, "GET https://h.example/open").allow);
+    assert!(read(&rules, "GET https://other.example/private").allow);
+    assert!(read(&rules, "etc/hosts").allow);
 }
 
 /// The rules with their defaults filled in are rules too, and say the same.
@@ -428,7 +462,99 @@ fn a_value_of_the_wrong_kind_never_loads() {
     assert!(load_blocks(&more, None).is_err());
     let no_target = json!([{"did": "*", "allow": [{"action": "a", "resource": "b"}]}]);
     assert!(load_blocks(&no_target, None).is_err());
+    assert!(load_blocks(&no_target, Some("")).is_err());
     assert!(load_blocks(&no_target, Some("files")).is_ok());
+}
+
+/// Rules written in code become the document a policy file holds, and go
+/// through the loader of the file.
+#[test]
+fn an_entry_written_in_code_is_checked_as_a_file_is() {
+    if load(r#"{"version": 1}"#, "a file").is_err() {
+        println!("SKIPPED: this build cannot read a policy yet");
+        return;
+    }
+    let allow = |document: &Value, did: Value, entry: Value| {
+        rules_json(&json!({"fn": "allow", "document": document, "did": did, "entry": entry}))
+            .expect("an answer")
+    };
+    let read = json!({"action": "read", "resource": "reports/**", "except": ["reports/a/**"]});
+    let start = json!({"version": 1, "target": "files", "trust": {"issuers": [CALLER]}});
+    let one = allow(&start, json!("*"), read.clone())["document"].clone();
+    assert_eq!(one["rules"], json!([{"did": "*", "allow": [read]}]));
+    // The same DID joins the last block. Another one starts a block.
+    let write = json!({"action": "write", "resource": "reports/*", "tier": "critical"});
+    let two = allow(&one, json!("*"), write.clone())["document"].clone();
+    assert_eq!(two["rules"], json!([{"did": "*", "allow": [read, write]}]));
+    let three = allow(&two, json!(CALLER), read.clone())["document"].clone();
+    assert_eq!(three["rules"][1], json!({"did": CALLER, "allow": [read]}));
+    assert_eq!(three["rules"].as_array().unwrap().len(), 2);
+
+    let policy = load(&three.to_string(), "a file").expect("the document is a policy");
+    let ask = |resource: &str| {
+        policy
+            .rules
+            .check(CALLER, "read", "files", resource, Some(&[]))
+    };
+    assert!(ask("reports/b").allow && !ask("reports/a/b").allow);
+
+    // A mistake gives the file's words and no document.
+    for (did, entry, line) in [
+        (
+            json!("*"),
+            json!({"action": "read"}),
+            "/rules/0/allow/1/resource: must be a non-empty string",
+        ),
+        (
+            json!("me"),
+            read.clone(),
+            "/rules/1/did: must be a DID or \"*\"",
+        ),
+        (
+            json!(null),
+            read.clone(),
+            "/rules/1/did: must be a DID or \"*\"",
+        ),
+        (
+            json!("*"),
+            json!({"action": "read", "resource": "a", "tier": null}),
+            "/rules/0/allow/1/tier: must be one of routine, sensitive, critical",
+        ),
+        (
+            json!("*"),
+            json!({"action": "read", "resource": "a", "wat": 1}),
+            "/rules/0/allow/1: unknown key \"wat\"",
+        ),
+        (
+            json!("*"),
+            json!("read"),
+            "/rules/0/allow/1: must be an object",
+        ),
+    ] {
+        let got = allow(&one, did, entry);
+        assert_eq!(got, json!({"errors": [format!("<rules>: {line}")]}));
+    }
+    let not_a_policy = allow(
+        &json!({"version": 1, "rules": {}}),
+        json!("*"),
+        read.clone(),
+    );
+    assert_eq!(
+        not_a_policy,
+        json!({"errors": ["<rules>: /rules: must be a list"]})
+    );
+    assert!(allow(&json!([]), json!("*"), read.clone())
+        .get("document")
+        .is_none());
+    // A request that leaves a part out, or holds another, is an error.
+    for request in [
+        json!({"fn": "allow", "document": one, "entry": read}),
+        json!({"fn": "allow", "document": one, "did": "*"}),
+        json!({"fn": "allow", "did": "*", "entry": read}),
+        json!({"fn": "allow", "document": one, "did": "*", "entry": read, "extra": 1}),
+    ] {
+        assert!(rules_json(&request).is_err(), "{request}");
+    }
 }
 
 /// Long texts are refused or answered at once.

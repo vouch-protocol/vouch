@@ -68,7 +68,7 @@ const ESCAPED_DOT_OR_SLASH: [&str; 3] = ["%2e", "%2f", "%5c"];
 const TWICE_ESCAPED: [&str; 3] = ["%252e", "%252f", "%255c"];
 
 /// The port each scheme uses when an address names none.
-fn own_port(scheme: &str) -> Option<&'static str> {
+pub(crate) fn own_port(scheme: &str) -> Option<&'static str> {
     match scheme {
         "http" | "ws" => Some("80"),
         "https" | "wss" => Some("443"),
@@ -82,7 +82,7 @@ fn own_port(scheme: &str) -> Option<&'static str> {
 // ---------------------------------------------------------------------------
 
 /// The length of the mark that stands at `at`, its letters in either case.
-fn mark_at(text: &str, at: usize, marks: &[&str]) -> Option<usize> {
+pub(crate) fn mark_at(text: &str, at: usize, marks: &[&str]) -> Option<usize> {
     let rest = &text.as_bytes()[at..];
     marks
         .iter()
@@ -773,7 +773,7 @@ fn is_octet(label: &str) -> bool {
 /// address, as its last label is a number, or `None`. It must be one written
 /// as four numbers from 0 to 255 with no leading zeros; a rule may write `*`
 /// for whole numbers, as in `10.0.0.*`.
-fn number_host_problem(name: &str, pattern: bool) -> Option<String> {
+pub(crate) fn number_host_problem(name: &str, pattern: bool) -> Option<String> {
     let labels: Vec<&str> = name.split('.').collect();
     let last = match labels[..] {
         [.., before, ""] => before,
@@ -808,7 +808,7 @@ fn number_host_problem(name: &str, pattern: bool) -> Option<String> {
 /// or `None` when it takes none (the WHATWG URL rules: a label is a decimal
 /// number, an octal one after a "0", or a hex one after "0x"; the last stands
 /// for the bytes the others leave).
-fn ipv4(labels: &[&str]) -> Option<String> {
+pub(crate) fn ipv4(labels: &[&str]) -> Option<String> {
     let labels = match labels {
         [first @ .., ""] if !first.is_empty() => first,
         all => all,
@@ -953,8 +953,9 @@ fn names_the_body(tail: &str) -> bool {
 /// What is wrong with a rule's query or fragment, or `None`: a `;` in its
 /// query, which a server reads as part of a value. For a rule with a method
 /// word, which is written for what a web guard signs, also an empty query, a
-/// fragment after GET or HEAD, and after POST, PUT or PATCH a query that says
-/// a key or a value without the hash of the one body it allows.
+/// fragment after GET or HEAD, and after POST, PUT or PATCH, or with a
+/// fragment, a query that says a key or a value without the hash of the one
+/// body it allows.
 pub(crate) fn tail_problem(url_method: &str, tail: &str) -> Option<String> {
     let method = url_method.to_ascii_uppercase();
     let (query, fragment) = query_and_fragment(tail);
@@ -978,9 +979,15 @@ pub(crate) fn tail_problem(url_method: &str, tail: &str) -> Option<String> {
                 .into(),
         );
     }
-    if BODY_METHODS.contains(&&*method) && says_a_value(tail) && !names_the_body(tail) {
+    let has_a_body = BODY_METHODS.contains(&&*method) || (!method.is_empty() && fragment.is_some());
+    if has_a_body && says_a_value(tail) && !names_the_body(tail) {
+        let said = if method.contains('*') {
+            "request"
+        } else {
+            &method
+        };
         return Some(format!(
-            "the body of a {method} may hold the same keys as its query, and some servers read \
+            "the body of a {said} may hold the same keys as its query, and some servers read \
              the body's; write \"?**\" for any query, or end the rule with \"#sha256:\" and the hash \
              of the one body it allows"
         ));
@@ -993,7 +1000,7 @@ pub(crate) fn tail_problem(url_method: &str, tail: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 
 /// Whether a pattern, where `*` stands for any text, covers the text.
-fn piece_matches(pattern: &str, text: &str) -> bool {
+pub(crate) fn piece_matches(pattern: &str, text: &str) -> bool {
     let mut pieces: Vec<&str> = pattern.split('*').collect();
     if pieces.len() == 1 {
         return text == pattern;
@@ -1013,7 +1020,7 @@ fn piece_matches(pattern: &str, text: &str) -> bool {
 
 /// Whether one label of a pattern's host covers one label of a host, where
 /// each `*` stands for one or more characters.
-fn label_fits(pattern: &str, text: &str) -> bool {
+pub(crate) fn label_fits(pattern: &str, text: &str) -> bool {
     let mut pieces: Vec<&str> = pattern.split('*').collect();
     if pieces.len() == 1 {
         return text == pattern;
@@ -1037,7 +1044,7 @@ fn label_fits(pattern: &str, text: &str) -> bool {
 }
 
 /// A host as its name and its port; the port is `None` when there is none.
-fn host_and_port(host: &str) -> (&str, Option<&str>) {
+pub(crate) fn host_and_port(host: &str) -> (&str, Option<&str>) {
     if host.starts_with('[') {
         let end = host.find(']').map_or(0, |at| at + 1);
         return (
@@ -1099,47 +1106,50 @@ fn host_fits(pattern: &str, host: &str) -> bool {
     }
 }
 
-/// Whether one pattern segment matches one resource segment, the one at
-/// `place`. In a web address the host is segment 1, and the empty segment
-/// after a `/` at the end of the path matches only an empty one.
-fn fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
-    if url && place == 1 {
+/// Whether one pattern segment matches one segment of a web address, the one
+/// at `place`. The host is segment 1, and the empty segment after a `/` at the
+/// end of the path matches only an empty one.
+fn fits(pattern: &str, segment: &str, place: usize) -> bool {
+    if place == 1 {
         return host_fits(pattern, segment);
     }
-    if url && segment.is_empty() {
+    if segment.is_empty() {
         return pattern.is_empty();
     }
-    if url && place > 1 && segment.contains([';', '%']) {
-        // A "*" in a path part stops at ";" and its escape, as in a query.
-        let mine = split_at_marks(pattern, &IN_A_PART);
-        let theirs = split_at_marks(segment, &IN_A_PART);
-        return mine.len() == theirs.len()
-            && mine.iter().zip(theirs).enumerate().all(|(at, (m, t))| {
-                if at % 2 == 1 {
-                    *m == t
-                } else {
-                    piece_matches(m, t)
-                }
-            });
+    if place == 0 || !segment.contains([';', '%']) {
+        return piece_matches(pattern, segment);
     }
-    piece_matches(pattern, segment)
+    // A "*" in a path part stops at ";" and its escape, as in a query.
+    let mine = split_at_marks(pattern, &IN_A_PART);
+    let theirs = split_at_marks(segment, &IN_A_PART);
+    mine.len() == theirs.len()
+        && mine.iter().zip(theirs).enumerate().all(|(at, (m, t))| {
+            if at % 2 == 1 {
+                *m == t
+            } else {
+                piece_matches(m, t)
+            }
+        })
 }
 
-/// Whether a pattern's segments cover a resource's. A `**` takes as few
-/// segments as it can. When what follows it does not fit, only the last `**`
-/// takes one more: an earlier one would gain nothing.
-pub(crate) fn match_segments(pattern: &[&str], resource: &[&str], url: bool) -> bool {
+/// Whether a pattern's segments cover a resource's, where `fits` says whether
+/// one covers another at its place. A `**` takes as few segments as it can.
+/// When what follows it does not fit, only the last `**` takes one more: an
+/// earlier one would gain nothing.
+pub(crate) fn match_segments(
+    pattern: &[&str],
+    resource: &[&str],
+    fits: impl Fn(&str, &str, usize) -> bool,
+) -> bool {
     let (mut at, mut place) = (0, 0);
     // The last "**", and where what follows it was tried.
     let mut last: Option<(usize, usize)> = None;
     while place < resource.len() {
-        if pattern.get(at) == Some(&"**") {
+        let next = pattern.get(at);
+        if next == Some(&"**") {
             last = Some((at, place));
             at += 1;
-        } else if pattern
-            .get(at)
-            .is_some_and(|p| fits(p, resource[place], url, place))
-        {
+        } else if next.is_some_and(|next| fits(next, resource[place], place)) {
             at += 1;
             place += 1;
         } else if let Some((star, took)) = last {
@@ -1367,7 +1377,7 @@ fn method_fits(pattern: &str, segments: &[&str], address: &str, theirs: &[&str])
     let start = format!("{method} {scheme}");
     let mut other = theirs.to_vec();
     other[0] = &start;
-    match_segments(segments, &other, true)
+    match_segments(segments, &other, fits)
 }
 
 /// Whether what a rule's query says holds for a request that may carry a
@@ -1387,7 +1397,7 @@ fn body_fits(tail: &str, start: &str, their_tail: &str) -> bool {
 pub(crate) fn covers(pattern: &str, address: &str) -> bool {
     let (segments, tail) = view(pattern);
     let (theirs, their_tail) = view(address);
-    if !match_segments(&segments, &theirs, true) {
+    if !match_segments(&segments, &theirs, fits) {
         return false;
     }
     let tail_fits = if tail == "?**" && !their_tail.starts_with('?') {

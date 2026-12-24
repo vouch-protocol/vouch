@@ -17,8 +17,9 @@ use crate::error::{CoreError, Result};
 use crate::py_printable::is_printable;
 use crate::rule_request::object;
 use crate::web_address::{
-    covers, decoded, find_mark, has_a_dot_part, has_control_chars, hides_a_climb, is_dot, is_space,
-    is_url_like, match_segments, odd_host_in_name, schemes_in, shown, starred_start_problem,
+    covers, decoded, find_mark, has_a_dot_part, has_control_chars, hides_a_climb, host_and_port,
+    ipv4, is_dot, is_space, is_url_like, label_fits, mark_at, match_segments, number_host_problem,
+    odd_host_in_name, own_port, piece_matches, schemes_in, shown, starred_start_problem,
     start_problem, tail_has_a_dot_part, tail_problem, url_problem, url_start, Url,
 };
 
@@ -344,49 +345,250 @@ pub fn resource_matches(pattern: &str, resource: &str) -> bool {
     }
     let mine: Vec<&str> = pattern.split('/').collect();
     let theirs: Vec<&str> = resource.split('/').collect();
-    url_start(pattern) == 0 && match_segments(&mine, &theirs, false)
+    url_start(pattern) == 0
+        && match_segments(&mine, &theirs, |pattern, part, _| {
+            piece_matches(pattern, part)
+        })
 }
 
 // ---------------------------------------------------------------------------
 // Except lists
 // ---------------------------------------------------------------------------
 
-/// Whether a resource is written plain, as an `except` needs a call to be:
-/// printable ASCII with no `%`, backslash or `;`, no `::` or `:$`, no `~` right
-/// before a digit, and no part (between `/`, `?` and `#`) that ends in a dot or
-/// a space. A server may read any other name in several ways. A plain name it
-/// reads in one.
-fn is_plain(resource: &str) -> bool {
-    let raw = resource.as_bytes();
-    raw.iter().enumerate().all(|(at, byte)| {
-        let next = raw.get(at + 1);
-        match byte {
-            b'%' | b'\\' | b';' => false,
-            b':' => !matches!(next, Some(b':' | b'$')),
-            b'~' => !next.is_some_and(u8::is_ascii_digit),
-            b'.' | b' ' => !matches!(next, None | Some(b'/' | b'?' | b'#')),
-            _ => (0x20..=0x7e).contains(byte),
-        }
+/// Whether a resource is written plain, as an `except` needs a call to be. A
+/// server or the tool behind it may read any other name in several ways (an
+/// escape, a stream name, a short name, a trailing dot, a wildcard, a quoted
+/// name). A plain name it reads in one. A plain name is printable ASCII with:
+///
+/// - no `%`, backslash, `;`, quote, backtick, `<`, `>`, `|`, `^`, `[`, `]`, `{`
+///   or `}`, so no IPv6 address either;
+/// - no `*` (a web address may hold one in its query), no `:$`, no `~` right
+///   before a digit, and no `(` right after `$`, `+`, `@`, `!` or `:`;
+/// - no part, between `/` and `:`, that starts with a space, starts with a `:`
+///   or ends in a dot or a space;
+/// - outside a web address, no `?`, a `#` only at the start of a part, and no
+///   web scheme, as in `https:host/path`;
+/// - in a web address, no host with an empty label, and none that is a number
+///   written another way than an IPv4 address is.
+///
+/// With `pattern` it is an `except`, which may also hold `*`.
+fn is_plain(resource: &str, pattern: bool) -> bool {
+    let text = if pattern {
+        resource.replace('*', "x")
+    } else {
+        resource.to_string()
+    };
+    if !has_only_plain_text(&text) {
+        return false;
+    }
+    let Some(url) = Url::read(resource) else {
+        return is_plain_name(&text);
+    };
+    let query = text.find(['?', '#']).unwrap_or(text.len());
+    if text[..query].contains('*') {
+        return false;
+    }
+    let (name, _port) = host_and_port(without_user(url.host));
+    !name.starts_with('.') && !name.contains("..") && number_host_problem(name, pattern).is_none()
+}
+
+/// The part of [`is_plain`] that is the same for a name and a web address.
+fn has_only_plain_text(text: &str) -> bool {
+    let raw = text.as_bytes();
+    raw.iter().enumerate().all(|(at, &byte)| {
+        let before = at.checked_sub(1).map(|at| raw[at]);
+        let after = raw.get(at + 1).copied();
+        let starts = matches!(before, None | Some(b'/' | b':'));
+        let ends = matches!(after, None | Some(b'/' | b':' | b'?' | b'#'));
+        (0x20..=0x7e).contains(&byte)
+            && !b"%\\;<>|^\"'`[]{}".contains(&byte)
+            && !(byte == b':' && after == Some(b'$'))
+            && !(byte == b'~' && after.is_some_and(|next| next.is_ascii_digit()))
+            && !(b"$+@!:".contains(&byte) && after == Some(b'('))
+            && !(starts && matches!(byte, b' ' | b':'))
+            && !(ends && matches!(byte, b'.' | b' '))
     })
 }
 
-/// A normalised resource or `except` as a fence compares them: ASCII letters
-/// in lower case, and a web address without its query or fragment and without
-/// a `/` at the end of its path.
-fn fence_form(normalised: &str) -> String {
-    let folded = normalised.to_ascii_lowercase();
-    let Some(mut url) = Url::read(&folded) else {
-        return folded;
-    };
-    if url.segments.last() == Some(&"") {
-        url.segments.pop();
-    }
-    url.tail = "";
-    url.joined()
+/// The part of [`is_plain`] for a name that is not a web address, where a `?`
+/// or `#` starts no query of its own, and some read `https:host` as an
+/// address.
+fn is_plain_name(text: &str) -> bool {
+    let inner_hash = text
+        .match_indices('#')
+        .any(|(at, _)| at > 0 && !text[..at].ends_with('/'));
+    let schemes = ["http:", "https:", "ws:", "wss:", "ftp:", "file:"];
+    let web_scheme = (0..text.len()).any(|at| {
+        let starts = at == 0 || matches!(text.as_bytes()[at - 1], b'/' | b':' | b' ');
+        starts && mark_at(text, at, &schemes).is_some()
+    });
+    !text.contains(['*', '?']) && !inner_hash && !web_scheme
 }
 
-/// One `except` pattern, normalised, or what is wrong with it. `resource` is
-/// the entry's own pattern, normalised, or `None` when it does not load.
+/// A host without the user name before it.
+fn without_user(host: &str) -> &str {
+    host.rsplit('@').next().unwrap_or(host)
+}
+
+/// The start of an address that names no scheme (see [`readings`]).
+const NO_SCHEME: &str = " ://";
+
+/// Whether these parts, from [`fence_parts`], are a web address.
+fn is_address(parts: &[String]) -> bool {
+    parts[0].ends_with("://")
+}
+
+/// A normalised resource (or, with `pattern`, an `except`) as a fence
+/// compares them: its parts, with ASCII letters in lower case. A web address
+/// is `method scheme://`, its host and its path parts, with nothing that
+/// leaves the server or the path the same: no user name, query, fragment or `/`
+/// at the end, `https` for http, ws and wss, and no host for file. A call with
+/// no port gets its scheme's own.
+fn fence_parts(normalised: &str, pattern: bool) -> Vec<String> {
+    let folded = normalised.to_ascii_lowercase();
+    let Some(url) = Url::read(&folded) else {
+        return folded.split('/').map(Into::into).collect();
+    };
+    let (method, scheme) = url.method_and_scheme();
+    let mut host = match scheme.as_str() {
+        "file" => String::new(),
+        _ => without_user(url.host).to_string(),
+    };
+    let has_no_port = !host.is_empty() && host_and_port(&host).1.is_none();
+    if let Some(port) = own_port(&scheme).filter(|_| has_no_port && !pattern) {
+        host = format!("{host}:{port}");
+    }
+    let scheme = match scheme.as_str() {
+        "http" | "ws" | "wss" => "https",
+        scheme => scheme,
+    };
+    let mut parts = vec![format!("{method} {scheme}://")];
+    match host.as_str() {
+        "**" => parts.extend(["*".into(), "**".into()]),
+        _ => parts.push(host),
+    }
+    parts.extend(url.segments.iter().map(|part| part.to_string()));
+    if parts.len() > 2 && parts.last().is_some_and(String::is_empty) {
+        parts.pop();
+    }
+    parts
+}
+
+/// A call, from [`fence_parts`], and what else a tool may read it as. A name
+/// may be a path on this computer, as `/etc/x` is `file:///etc/x`, or an
+/// address without its scheme, as curl reads `api.example/x` and git reads
+/// `git@h.example:x`. A `file:` address may be the name of its path.
+fn readings(call: Vec<String>) -> Vec<Vec<String>> {
+    if is_address(&call) {
+        let path = call[0].ends_with(" file://") && call.len() > 2;
+        let name = path.then(|| call[2..].to_vec());
+        return [call].into_iter().chain(name).collect();
+    }
+    let first = call[0].rsplit(' ').next().unwrap_or_default();
+    let first = without_user(first);
+    let (host, after) = first.split_once(':').unwrap_or((first, ""));
+    let labels: Vec<&str> = host.split('.').collect();
+    let host = ipv4(&labels).unwrap_or_else(|| host.into());
+    let mut address = vec![NO_SCHEME.to_string()];
+    if after.is_empty() {
+        address.push(host);
+    } else if after.bytes().all(|b| b.is_ascii_digit()) {
+        address.push(format!("{host}:{after}"));
+    } else {
+        address.extend([host, after.into()]);
+    }
+    address.extend_from_slice(&call[1..]);
+    let mut file = vec![" file://".to_string(), String::new()];
+    file.extend_from_slice(&call);
+    vec![call, file, address]
+}
+
+/// Whether one part of a fence covers one part of a call, both from
+/// [`fence_parts`], where the call is a web address. Where the two leave
+/// something open, it does:
+///
+/// - a method word that only one of them has does not count;
+/// - an `except` with no port covers every port, and one with a port also a
+///   call with none, when the scheme's own port is not known;
+/// - a `*` that is a host name's first label covers one label or more.
+fn fence_fits(pattern: &str, segment: &str, place: usize) -> bool {
+    if place == 0 && pattern.ends_with("://") {
+        let (method, scheme) = pattern.split_once(' ').unwrap_or(("", pattern));
+        let (theirs, their_scheme) = segment.split_once(' ').unwrap_or(("", segment));
+        let same = scheme == their_scheme || segment == NO_SCHEME;
+        return same
+            && (matches!(method, "" | "*" | "**") || method == theirs || theirs.is_empty());
+    }
+    if place != 1 {
+        return fence_part_fits(pattern, segment);
+    }
+    let (name, port) = host_and_port(pattern);
+    let (host, their_port) = host_and_port(segment);
+    if let (Some(port), Some(their_port)) = (port, their_port) {
+        if port != "*" && !label_fits(port, their_port) {
+            return false;
+        }
+    }
+    let mine: Vec<&str> = name.split('.').collect();
+    let mut labels: Vec<&str> = host.split('.').collect();
+    if mine[0] == "*" {
+        labels.drain(..labels.len().saturating_sub(mine.len()));
+    }
+    name == "*"
+        || mine.len() == labels.len() && mine.iter().zip(labels).all(|(m, t)| label_fits(m, t))
+}
+
+/// The same for a part of a name or a path. It counts whole and up to each `:`
+/// in it, so `reports/a.txt` covers `reports/a.txt:notes`.
+fn fence_part_fits(pattern: &str, segment: &str) -> bool {
+    piece_matches(pattern, segment)
+        || segment.contains(':') && piece_matches(&format!("{pattern}:*"), segment)
+}
+
+/// Whether an `except` covers a call: a name the `except` matches, or
+/// anything under one. `fence` is from [`fence_parts`] and `call` from
+/// [`readings`].
+fn fence_covers(fence: &[String], call: &[String]) -> bool {
+    let names_no_host = |host: &String| matches!(host_and_port(host).0, "" | "*");
+    if call[0] == NO_SCHEME && fence.get(1).is_some_and(names_no_host) {
+        return false; // Nothing says that the name is a host.
+    }
+    let mut mine: Vec<&str> = fence.iter().map(String::as_str).collect();
+    mine.push("**");
+    let theirs: Vec<&str> = call.iter().map(String::as_str).collect();
+    if is_address(call) {
+        match_segments(&mine, &theirs, fence_fits)
+    } else {
+        match_segments(&mine, &theirs, |pattern, part, _| {
+            fence_part_fits(pattern, part)
+        })
+    }
+}
+
+/// Why an `except` that is not plain does not load.
+const NOT_WRITTEN_PLAIN: &str =
+    "must be written plain, as a call it covers must be: printable ASCII with none of \
+     % \\ ; ? ' \" ` < > | ^ [ ] { }, no :$, no ~ before a digit, no ( after $ + @ ! or :, no # \
+     inside a part, and no part that starts with a space or : or ends in a dot or space. Write a \
+     web address in full, as in https://host/path, and leave out an IPv6 address, as no call to \
+     one is allowed where an except holds";
+
+/// A normalised pattern without the `**` parts at its end: what is left names
+/// all of what the pattern covers, as an `except` reads it.
+fn without_rest(mut pattern: &str) -> &str {
+    while let Some(rest) = pattern.strip_suffix("/**") {
+        pattern = rest;
+    }
+    if pattern == "**" {
+        ""
+    } else {
+        pattern
+    }
+}
+
+/// One `except` pattern, normalised, or what is wrong with it. It covers every
+/// name it matches and everything under each of them. `resource` is the
+/// entry's own pattern, normalised, or `None` when it does not load.
 fn normalize_except(value: &Value, resource: Option<&str>) -> core::result::Result<String, String> {
     let Some(value) = value.as_str().filter(|text| !text.is_empty()) else {
         return Err("must be a non-empty string".into());
@@ -403,16 +605,11 @@ fn normalize_except(value: &Value, resource: Option<&str>) -> core::result::Resu
     }
     // Also in its one form: a policy written back out holds that form, and
     // must load again.
-    if !is_plain(value) || !is_plain(&normalised) {
-        return Err(
-            "must be written plain, as a call it covers must be: printable ASCII with no %, \
-             backslash or ;, no :: or :$, no ~ before a digit, and no part that ends in a dot \
-             or a space"
-                .into(),
-        );
+    if !is_plain(value, true) || !is_plain(&normalised, true) {
+        return Err(NOT_WRITTEN_PLAIN.into());
     }
     if let Some(resource) = resource {
-        if normalised == resource {
+        if without_rest(&normalised) == without_rest(resource) {
             return Err(
                 "is the whole of the entry's resource, so the entry would allow nothing".into(),
             );
@@ -425,11 +622,14 @@ fn normalize_except(value: &Value, resource: Option<&str>) -> core::result::Resu
 }
 
 impl RuleSet {
-    /// The id of the entry whose `except` covers the call, or `None`. The
-    /// entries that hold are the ones for the call's own action and target, in
-    /// the caller's block, the `"*"` block and the block of every DID in the
-    /// chain. With no chain known, they are the ones in every block.
-    fn fence(
+    /// The id of an entry whose `except` covers the call, or `None`.
+    ///
+    /// An `except` holds in the caller's block, the `"*"` block and the block
+    /// of every DID in the chain, and with no chain known in every block, for
+    /// a call the entry's own action and target cover. Where one holds, the
+    /// resource as sent and in its one form must be plain. One that is not
+    /// counts as fenced.
+    fn fenced(
         &self,
         did: &str,
         action: &str,
@@ -438,28 +638,37 @@ impl RuleSet {
         normalised: &str,
         chain: Option<&[String]>,
     ) -> Option<&str> {
-        let everyone = self.blocks.iter().filter(|_| chain.is_none());
-        let linked = chain
-            .unwrap_or_default()
-            .iter()
-            .map(|did| self.entries(did));
-        let mut entries = [self.entries(did), self.entries(ANY)]
+        let blocks: Vec<&[Rule]> = match chain {
+            None => self
+                .blocks
+                .iter()
+                .map(|(_, entries)| &entries[..])
+                .collect(),
+            Some(chain) => [did, ANY]
+                .into_iter()
+                .chain(chain.iter().map(String::as_str))
+                .map(|did| self.entries(did))
+                .collect(),
+        };
+        let mut entries = blocks
             .into_iter()
-            .chain(linked)
-            .chain(everyone.map(|(_, entries)| entries.as_slice()))
             .flatten()
             .filter(|rule| !rule.excepts.is_empty() && rule.matches_act(action, target))
             .peekable();
         let first = *entries.peek()?;
-        if !is_plain(resource) {
+        if !is_plain(resource, false) || !is_plain(normalised, false) {
             return Some(&first.id);
         }
-        let form = fence_form(normalised);
-        let fence = entries.find(|rule| {
-            let mut excepts = rule.excepts.iter();
-            excepts.any(|pattern| resource_matches(&fence_form(pattern), &form))
-        })?;
-        Some(&fence.id)
+        let readings = readings(fence_parts(normalised, false));
+        let covered = |pattern: &String| {
+            let fence = fence_parts(pattern, true);
+            // A name's other readings are addresses, and an address's a name.
+            readings.iter().enumerate().any(|(at, call)| {
+                (at == 0 || is_address(call) == is_address(&fence)) && fence_covers(&fence, call)
+            })
+        };
+        let entry = entries.find(|rule| rule.excepts.iter().any(covered))?;
+        Some(&entry.id)
     }
 }
 
@@ -542,7 +751,7 @@ impl RuleSet {
         let Some(rule) = acts.find(|rule| resource_matches(&rule.resource, &normalised)) else {
             return RuleDecision::refused(REASON_RESOURCE_OUTSIDE_SCOPE);
         };
-        if let Some(fence) = self.fence(did, action, target, resource, &normalised, chain) {
+        if let Some(fence) = self.fenced(did, action, target, resource, &normalised, chain) {
             return RuleDecision {
                 fence: Some(fence.into()),
                 ..RuleDecision::refused(REASON_RESOURCE_OUTSIDE_SCOPE)
@@ -637,6 +846,8 @@ pub fn load_blocks(
     blocks: &Value,
     default_target: Option<&str>,
 ) -> core::result::Result<RuleSet, Vec<(String, String)>> {
+    // A target of nothing is no target.
+    let default_target = default_target.filter(|target| !target.is_empty());
     let mut problems = Problems::default();
     let mut rules = RuleSet {
         written: true,
