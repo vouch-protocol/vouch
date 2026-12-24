@@ -145,9 +145,9 @@ def test_a_redirect_is_not_followed(serve, status, call):
     other = serve()
     sidecar = serve(lambda r: json_answer(r, status, b"", Location=f"{other.url}/sign"))
     client = SidecarClient(sidecar.url, TOKEN)
-    with pytest.raises(SidecarError, match="redirect") as refused:
+    with pytest.raises(SidecarError, match="cannot reach the sidecar.*redirect") as refused:
         client.sign(INTENT) if call == "sign" else client.health()
-    assert refused.value.status == status
+    assert refused.value.status == 0  # as in TypeScript, where a browser cannot see the status
     assert TOKEN not in str(refused.value)
     assert other.requests == [] and len(sidecar.requests) == 1
 
@@ -296,7 +296,9 @@ def test_a_sidecar_elsewhere_that_wants_the_saved_token_says_why_it_got_none(
 ):
     _save_token(tmp_path)
     there = serve(lambda r: json_answer(r, 401, b"missing bearer token"))
-    with pytest.raises(SidecarError, match="missing bearer token.*sidecar-token.*https") as refused:
+    with pytest.raises(
+        SidecarError, match="missing bearer token.*sidecar-token.*only to a sidecar on this machine"
+    ) as refused:
         SidecarClient(f"http://sidecar.example:{there.port}").sign(INTENT)
     assert refused.value.status == 401 and there.tokens() == [None]
 
@@ -353,6 +355,61 @@ def test_the_token_goes_to_another_host_over_https(serve, names, monkeypatch, tm
     assert sidecar.tokens() == [f"Bearer {TOKEN}"] and proxy.requests == []
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_the_saved_token_does_not_go_to_another_host_over_https(serve, names, tmp_path):
+    _save_token(tmp_path)
+    path = _certificate(tmp_path, "sidecar.example")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(path)
+    sidecar = serve(context=context)
+    client = SidecarClient(f"https://sidecar.example:{sidecar.port}")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            ssl,
+            "_create_default_https_context",
+            lambda: ssl.create_default_context(cafile=str(path)),
+        )
+        assert client.sign(INTENT) == {"ready": True}
+    assert sidecar.tokens() == [None]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_a_token_given_in_code_wins_over_the_saved_one(serve, tmp_path, monkeypatch):
+    _save_token(tmp_path, "saved-token")
+    monkeypatch.setenv("VOUCH_SIDECAR_TOKEN", "  from-environment  ")
+    sidecar = serve()
+    SidecarClient(sidecar.url).health()
+    SidecarClient(sidecar.url, " given ").health()
+    SidecarClient(sidecar.url, "").health()
+    SidecarClient(sidecar.url, "   ").health()
+    assert sidecar.tokens() == ["Bearer from-environment", "Bearer given", None, None]
+
+
+def _host_cases():
+    folder = os.path.join(os.path.dirname(__file__), "..", "test-vectors", "sidecar-token-hosts")
+    with open(os.path.join(folder, "vector.json"), encoding="utf-8") as file:
+        return [(case["url"], case["thisMachine"]) for case in json.load(file)["cases"]]
+
+
+@pytest.mark.parametrize("url,here", _host_cases())
+def test_the_shared_address_cases(url, here):
+    """The same cases run in the TypeScript suite."""
+    from urllib.parse import urlsplit
+
+    plain = SidecarClient(url, TOKEN)
+    if here:
+        assert plain._token_for(urlsplit(url)) == TOKEN
+    else:
+        with pytest.raises(SidecarError, match="plain http"):
+            plain._token_for(urlsplit(url))
+    secure = "https" + url[len("http") :]
+    assert SidecarClient(secure, TOKEN)._token_for(urlsplit(secure)) == TOKEN
+    for address in (url, secure):
+        saved = SidecarClient(address, TOKEN)
+        saved._from_file = True
+        assert saved._token_for(urlsplit(address)) == (TOKEN if here else None)
+
+
 # ---------------------------------------------------------------------------
 # Addresses and tokens that cannot be used
 # ---------------------------------------------------------------------------
@@ -389,7 +446,7 @@ def test_an_address_with_a_password_in_it_is_refused_without_showing_it(names, s
 
 
 @pytest.mark.parametrize(
-    "token", ["bad\r\nX-Extra: 1", "bad\nline", "caf\u00e9", "\u2028", "a\x00b"]
+    "token", ["bad\r\nX-Extra: 1", "bad\nline", "caf\u00e9", "a\u2028b", "a\x00b"]
 )
 def test_a_token_no_header_can_hold_is_refused_without_showing_it(serve, token):
     sidecar = serve()

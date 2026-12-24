@@ -2398,8 +2398,8 @@ How both clients call the sidecar:
 - Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
   `localhost`). To send a token to a sidecar on another machine, give that
   sidecar an https address.
-- The saved token file is for the sidecar on this machine. Over plain http to
-  another machine, calls go out without it.
+- The saved token file is for the sidecar on this machine, so it goes to this
+  machine only. Calls to another machine go out without it.
 - An answer larger than 4 MiB is not used.
 
 The browser extension talks to the same sidecar. It sends its origin, which must
@@ -7858,7 +7858,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch sidecar
 
 - `-did string`: Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off.
-- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it.
+- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0. Set VOUCH_SIDECAR_TOKEN first. The SDK clients send that token to another host over https only, so put an https address in front of the sidecar and name it in VOUCH_SIDECAR_URL. Leave the default when only programs on this machine call it, or when your app shares the sidecar's network (a pod, or network_mode: service:).
 - `-port int`: Use it when the default port is taken, or when you run several sidecars on one machine.
 - `-key file`: Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run.
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.
@@ -12179,8 +12179,12 @@ ok, passport = vouch.verify(
 
 An `Agent` signs with the post-quantum key its identity holds, so every run signs
 with the same key: `agent.signer.sign_hybrid(...)`. `agent.verify(...)` checks what
-the agent signed itself. When the identity has no post-quantum key, the error names
-the command that adds one: `vouch init --did <did> --add-post-quantum-key`.
+the agent signed itself. A new `Agent` holds its post-quantum key from the start, and
+saves it with the identity. An identity loaded without one says how to get one and
+keep its DID. In the Windows Credential Manager a new `Agent` is saved with its
+Ed25519 key alone, since one entry there holds about 2.5 KB; set
+`VOUCH_KEY_PASSPHRASE` to save it in an encrypted key file with both keys. A governed
+worker can be an `Agent`: its governed calls carry the Ed25519 signature.
 
 ### Verification
 

@@ -134,13 +134,36 @@ WITHOUT_A_KEY = {
     "load": lambda tmp_path: AgentIdentity.load(keys().private_key_jwk, "did:web:agent.example"),
     "from_keypair": lambda tmp_path: AgentIdentity.from_keypair(keys()),
     "from_store": _saved_file,
-    "a new one saved": lambda tmp_path: AgentIdentity(
-        "agent.example", store=EncryptedFileKeyStore(str(tmp_path / "keys"))
-    ),
-    # The ones a lazy signer would give a key of its own: not here.
-    "a new one in memory": lambda tmp_path: AgentIdentity(persist=False),
-    "a new one in a memory store": _memory_store_identity,
 }
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda tmp_path: AgentIdentity(
+            "agent.example", store=EncryptedFileKeyStore(str(tmp_path / "keys"))
+        ),
+        lambda tmp_path: AgentIdentity(persist=False),
+        _memory_store_identity,
+    ],
+    ids=["saved", "in memory", "in a memory store"],
+)
+def test_a_new_identity_signs_post_quantum_with_the_key_it_was_born_with(tmp_path, make):
+    agent = make(tmp_path)
+    held = agent._keypair.key_for("ML-DSA-44")
+    assert held is not None
+    signed = agent.sign_post_quantum(INTENT)
+    assert suites_of(signed) == [ED, ML]
+    assert vouch.verify(
+        signed, public_key=agent.public_key_jwk, mldsa44_public_key=held.public_key
+    )[0]
+    assert agent.signer.public_key_mldsa44_multikey() == held.public_key
+    # signer.sign_hybrid takes the same key: one path.
+    assert vouch.verify(
+        agent.signer.sign_hybrid(INTENT),
+        public_key=agent.public_key_jwk,
+        mldsa44_public_key=held.public_key,
+    )[0]
 
 
 @pytest.mark.parametrize("which", sorted(WITHOUT_A_KEY))
@@ -408,7 +431,7 @@ def test_one_credential_shown_to_many_threads_is_accepted_once():
 
 
 def test_it_adds_a_key_and_signs_with_it(caplog):
-    agent = AgentIdentity(persist=False)
+    agent = AgentIdentity.from_keypair(generate_identity())
     with caplog.at_level(logging.WARNING, logger="vouch.agent"):
         public = agent.add_post_quantum_key()
     assert multikey.decode(public)[0] == "ML-DSA-44"
@@ -480,17 +503,20 @@ def test_the_key_is_saved_where_the_identity_is(tmp_path, password):
 def test_a_new_identity_saved_at_birth_keeps_the_key(tmp_path):
     folder = str(tmp_path / "keys")
     agent = AgentIdentity("agent.example", store=EncryptedFileKeyStore(folder))
-    public = agent.add_post_quantum_key()
+    with pytest.raises(ValueError, match="never replaced"):
+        agent.add_post_quantum_key()
+    public = agent.add_post_quantum_key(SLH)
     again = AgentIdentity.from_store(agent.did, EncryptedFileKeyStore(folder))
-    assert again._keypair.key_for("ML-DSA-44").public_key == public
+    assert again._keypair.key_for("SLH-DSA-SHA2-128s").public_key == public
+    assert again._keypair.key_for("ML-DSA-44") == agent._keypair.key_for("ML-DSA-44")
 
 
 def test_a_memory_store_keeps_the_key():
     store = MemoryKeyStore()
     agent = AgentIdentity("agent.example", store=store)
-    public = agent.add_post_quantum_key()
+    public = agent.add_post_quantum_key(SLH)
     assert (
-        AgentIdentity.from_store(agent.did, store)._keypair.key_for("ML-DSA-44").public_key
+        AgentIdentity.from_store(agent.did, store)._keypair.key_for("SLH-DSA-SHA2-128s").public_key
         == public
     )
 

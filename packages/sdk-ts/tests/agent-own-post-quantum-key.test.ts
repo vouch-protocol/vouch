@@ -1,7 +1,7 @@
 /**
- * An Agent and its post-quantum keys: it signs with the keys its identity
- * holds, checks its own post-quantum credentials with them, and says how to
- * add a key when it has none.
+ * An Agent and its post-quantum keys: a new identity holds one from the start,
+ * it signs with the keys its identity holds, checks its own post-quantum
+ * credentials with them, and says how to get a key when it has none.
  */
 
 import * as fs from 'fs';
@@ -31,6 +31,8 @@ const SLH = 'slhdsa128-jcs-2024';
 /** No DID document is fetched here. */
 const OFFLINE = { allowDidResolution: false };
 const HOW = /vouch init --did .* --add-post-quantum-key/;
+const NONE = /holds no post-quantum key, so it cannot sign with one/;
+const NEW = /A new identity made with Agent\.create\(\) holds one from the start/;
 const PYTHON = path.join(__dirname, 'fixtures', 'keystore', 'python-unlocked.json');
 
 type Obj = Record<string, unknown>;
@@ -144,22 +146,42 @@ describe('an Agent signs post-quantum only with a key its identity holds', () =>
       await files().save(held);
       return Agent.fromStore(held.did, files());
     },
-    'create, and saved': () => Agent.create('agent.example', { store: files() }),
-    'create, saved on an earlier run': async () => {
-      await Agent.create('agent.example', { store: files() });
-      return Agent.create('agent.example', { store: files() });
-    },
+    'fromStore, in memory': () => agentWith(),
   };
 
-  it.each(Object.keys(ways))('and says how to add one when it has none (%s)', async (way) => {
+  it.each(Object.keys(ways))('and says how to get one when it has none (%s)', async (way) => {
     const agent = await ways[way]();
     const { signer } = agent;
-    await expect(signer.signHybrid({ intent: INTENT })).rejects.toThrow(HOW);
-    await expect(signer.signHybrid({ intent: INTENT })).rejects.toThrow(agent.did);
+    const said = await signer.signHybrid({ intent: INTENT }).then(
+      () => '',
+      (e: Error) => e.message,
+    );
+    expect(said).toMatch(NONE);
+    expect(said).toMatch(NEW);
+    expect(said).toContain(agent.did);
+    // Each way it names keeps the DID. The command works on key files, so an
+    // identity kept anywhere else is saved to one first.
+    expect(said).toMatch(HOW);
+    expect(said.includes('To keep this DID, save it to a key file with agent.save()')).toBe(way !== 'fromStore');
     const plain = await agent.sign({ intent: INTENT });
-    await expect(signer.attachProofHybrid(plain as unknown as Obj)).rejects.toThrow(HOW);
-    expect(() => signer.publicKeyMLDSA44()).toThrow(HOW);
+    await expect(signer.attachProofHybrid(plain as unknown as Obj)).rejects.toThrow(NONE);
+    expect(() => signer.publicKeyMLDSA44()).toThrow(NONE);
     expect((await agent.verify(plain, OFFLINE)).isValid).toBe(true);
+  });
+
+  it('a new identity holds its key from the start, and is saved with it', async () => {
+    for (const password of [undefined, 'correct horse']) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      const agent = await Agent.create('agent.example', { store: files(password) });
+      const first = agent.signer.publicKeyMLDSA44Multikey();
+      const signed = await agent.signer.signHybrid({ intent: INTENT });
+      // The same program run again opens the saved identity, with that key.
+      const again = await Agent.create('agent.example', { store: files(password) });
+      expect(again.signer.publicKeyMLDSA44Multikey()).toBe(first);
+      expect((await again.verify(signed, OFFLINE)).isValid).toBe(true);
+      const opened = await Agent.fromStore(agent.did, files(password));
+      expect((await opened.verify(await opened.signer.signHybrid({ intent: INTENT }), OFFLINE)).isValid).toBe(true);
+    }
   });
 
   it('uses the key `vouch init` saved, on every run', async () => {
@@ -194,10 +216,22 @@ describe('an Agent signs post-quantum only with a key its identity holds', () =>
     expect((await again.verify(await again.signer.signHybrid({ intent: INTENT }))).isValid).toBe(true);
   });
 
-  it('a new identity saved without one makes none afterwards', async () => {
+  it('a new identity saved later keeps its key', async () => {
     const agent = await Agent.create('agent.example', { persist: false });
+    const first = agent.signer.publicKeyMLDSA44Multikey();
     await agent.save(files());
-    await expect(agent.signer.signHybrid({ intent: INTENT })).rejects.toThrow(HOW);
+    expect((await agent.verify(await agent.signer.signHybrid({ intent: INTENT }), OFFLINE)).isValid).toBe(true);
+    expect((await Agent.fromStore(agent.did, files())).signer.publicKeyMLDSA44Multikey()).toBe(first);
+  });
+
+  it('a post-quantum credential checked with a key given is not valid, and does not throw', async () => {
+    const one = await Agent.create(undefined, { persist: false });
+    const two = await Agent.create(undefined, { persist: false });
+    for (const issuer of [one, two]) {
+      const signed = await issuer.signer.signHybrid({ intent: INTENT });
+      const result = await one.verify(signed, { publicKey: issuer.publicKeyJwk, ...OFFLINE });
+      expect(result.isValid).toBe(false);
+    }
   });
 
   it('a Signer on its own still makes a key, as the guides show', async () => {

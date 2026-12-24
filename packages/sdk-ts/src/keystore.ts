@@ -1110,10 +1110,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     };
   }
 
-  /**
-   * The file saved for `did`, which has to name this exact DID: different DIDs
-   * can share a file name, and a file can be put in the place of another.
-   */
+  /** The file saved for `did`. It has to name this exact DID. */
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.locate(did);
     if (!pathExists(file)) throw this.missing(did);

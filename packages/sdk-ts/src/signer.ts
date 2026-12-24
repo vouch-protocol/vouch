@@ -30,7 +30,7 @@ import {
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
-import type { StoredKey } from './keystore';
+import { MLDSA44, SLHDSA128, type StoredKey } from './keystore';
 import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
@@ -101,27 +101,15 @@ function plainParent(parent: unknown): unknown {
 /** An ML-DSA-44 key as raw bytes, as `mldsa44Key` takes it. */
 type MLDSA44Key = NonNullable<SignerConfig['mldsa44Key']>;
 
-/** Asked for the ML-DSA-44 key of a signer that was given none. */
-const keyOfIdentity = new WeakMap<Signer, () => MLDSA44Key>();
-
-/**
- * Have `signer` ask `held` for its ML-DSA-44 key, and make none of its own. An
- * Agent does this, so that its signer uses the keys of its identity. Not part
- * of the public API.
- */
-export function signWithKeysOf(signer: Signer, held: () => MLDSA44Key): void {
-  keyOfIdentity.set(signer, held);
-}
-
 /** The post-quantum keys among an identity's further keys, as a Signer takes them. */
 export function postQuantumKeysOf(
   rows: readonly StoredKey[] | undefined,
 ): Pick<SignerConfig, 'mldsa44Key' | 'slhdsa128SecretKey'> {
   const held = (alg: string) => rows?.find((row) => row.alg === alg && row.privateKey instanceof Uint8Array);
-  const mlDsa = held('ML-DSA-44');
+  const mlDsa = held(MLDSA44);
   return {
     mldsa44Key: mlDsa && { publicKey: decodeMultikey(mlDsa.publicKey).rawKey, secretKey: mlDsa.privateKey },
-    slhdsa128SecretKey: held('SLH-DSA-SHA2-128s')?.privateKey,
+    slhdsa128SecretKey: held(SLHDSA128)?.privateKey,
   };
 }
 
@@ -160,6 +148,9 @@ export class Signer {
   // have configured for legacy paths.
   private mldsa44SecretKey?: Uint8Array;
   private mldsa44PublicKey?: Uint8Array;
+  // For an Agent's signer: asked for the key its identity holds, so the signer
+  // makes none of its own. It throws when the identity holds none.
+  private keyOfIdentity?: () => MLDSA44Key;
 
   // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
   private slhdsa128SecretKey?: Uint8Array;
@@ -238,7 +229,15 @@ export class Signer {
    */
   static fromKeypair(
     keypair: { privateKeyJwk: string; did: string | null; additionalKeys?: StoredKey[] },
-    opts?: { defaultExpirySeconds?: number }
+    opts?: {
+      defaultExpirySeconds?: number;
+      /**
+       * @internal For an Agent's signer: called when it signs post-quantum and
+       * the identity holds no ML-DSA-44 key, so that it says how to get one
+       * rather than make one up.
+       */
+      keyOfIdentity?: () => MLDSA44Key;
+    }
   ): Signer {
     if (!keypair.did) {
       throw new Error(
@@ -246,12 +245,14 @@ export class Signer {
         "domain, e.g. generateIdentity('agent.example')"
       );
     }
-    return new Signer({
+    const signer = new Signer({
       privateKey: keypair.privateKeyJwk,
       did: keypair.did,
       defaultExpirySeconds: opts?.defaultExpirySeconds,
       ...postQuantumKeysOf(keypair.additionalKeys),
     });
+    signer.keyOfIdentity = opts?.keyOfIdentity;
+    return signer;
   }
 
   /**
@@ -632,7 +633,7 @@ export class Signer {
 
   private ensureMldsa44KeyPair(): void {
     if (this.mldsa44SecretKey && this.mldsa44PublicKey) return;
-    const kp = (keyOfIdentity.get(this) ?? generateMLDSA44KeyPair)();
+    const kp = (this.keyOfIdentity ?? generateMLDSA44KeyPair)();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
   }

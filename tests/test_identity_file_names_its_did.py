@@ -149,6 +149,24 @@ def test_nothing_is_signed_with_an_identity_nobody_asked_for(keystore, monkeypat
         common.resolve_identity(did=MINE, key_path=None, dev=False, ask_passphrase=None)
 
 
+def test_a_server_refuses_a_file_that_changes_while_it_starts(keystore, monkeypatch):
+    """A server reads the file twice when it starts. A file that names another
+    DID at the second reading is a setup error too, in the same words."""
+    keystore.save_identity(generate_identity("mine.example"))
+    as_it_was = keystore._read_file(MINE)
+    swapped(keystore)
+    real, readings = KeyManager._read_file, []
+
+    def read(self, did):
+        readings.append(did)
+        return as_it_was if len(readings) == 1 else real(self, did)
+
+    monkeypatch.setattr(KeyManager, "_read_file", read)
+    with pytest.raises(common.SetupError, match=WORDS) as refused:
+        common.resolve_identity(did=MINE, key_path=None, dev=False, ask_passphrase=None)
+    assert MINE in str(refused.value) and readings == [MINE, MINE]
+
+
 def test_the_attribution_signer_is_the_one_git_names(keystore, monkeypatch):
     from vouch.profiles.media import attribution_cli
 
