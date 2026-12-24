@@ -152,7 +152,9 @@ class TestAgentCard:
         assert ok(ported, "https://agents.acme.com/billing") is False
         assert ok(explicit_443, "https://agents.acme.com/billing") is False
         assert ok(upper, "https://agents.acme.com/billing") is False
-        assert ok(plain, "http://agents.acme.com/billing") is False
+        # http never names a did:web's own address, and such a card is not signed.
+        with pytest.raises(ValueError, match="its url is"):
+            ok(plain, "http://agents.acme.com/billing")
 
     def test_a_card_is_a_published_document_unless_single_use(self):
         from vouch.guard.a2a import check_agent_card

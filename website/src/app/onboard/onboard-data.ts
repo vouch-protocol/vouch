@@ -243,9 +243,12 @@ MAX_TOKEN_BYTES = 256 * 1024
 
 async def require_vouch(request: Request):
     """Verify the Vouch-Credential header, then check the policy allows its action."""
-    token = request.headers.get("Vouch-Credential")
-    if not token:
+    tokens = request.headers.getlist("Vouch-Credential")
+    if not any(tokens):
         raise HTTPException(401, "Missing Vouch-Credential")
+    if len(tokens) > 1:
+        raise HTTPException(401, "Send the Vouch-Credential header once")
+    token = tokens[0]
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)

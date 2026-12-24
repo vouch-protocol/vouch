@@ -4,7 +4,9 @@
  *   const decision = await checkRequest(guard, request, { action: 'charge' });
  *   if (!decision.allowed) return refusalResponse(decision, 'charge');
  *
- * The credential comes in the `Vouch-Credential` header only. The call binds
+ * The credential comes in the `Vouch-Credential` header only. A `Request` joins
+ * the lines of a header into one text, and two credentials joined are not a
+ * credential, so a request that sends two credentials is refused. The call binds
  * to the action and, by default, the method and the request URL
  * (`METHOD <url>`); for POST, PUT and PATCH, and DELETE with a body, the body
  * too (`METHOD <url>#sha256:<hex>`, see `httpResource`). `bindBody: false` leaves
