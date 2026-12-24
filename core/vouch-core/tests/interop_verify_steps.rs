@@ -1,0 +1,447 @@
+//! verifyStep: verifying a credential in rounds, the host fetching what it is
+//! asked for. The tests attack the rounds: a stranger that would make us
+//! fetch, a failed fetch, an answer nobody asked for, a request that names
+//! secrets. With `VOUCH_VERIFY_CASES` set to a file of cases the Python
+//! reference answered, no case is valid here that Python refused.
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use vouch_core::identity::rules_json;
+use vouch_core::keys::Ed25519KeyPair;
+
+const NOW: &str = "2026-12-24T12:00:00.123456Z";
+const WEB: &str = "did:web:agent.example";
+
+fn call(request: &Value) -> Result<Value, String> {
+    rules_json(request).map_err(|e| e.to_string())
+}
+
+fn keys(seed: u8, did: Option<&str>) -> Value {
+    let pair = Ed25519KeyPair::from_seed(&[seed; 32]);
+    json!({
+        "did": did.map_or_else(|| pair.did_key(), String::from),
+        "ed25519Seed": STANDARD.encode([seed; 32]),
+        "ed25519PublicKey": STANDARD.encode(pair.public_key()),
+    })
+}
+
+fn public(k: &Value) -> Value {
+    json!({"did": k["did"], "ed25519PublicKey": k["ed25519PublicKey"]})
+}
+
+fn sign(k: &Value, s: Value) -> String {
+    let answer = call(&json!({"fn": "sign", "keys": k, "now": NOW, "sign": s})).unwrap();
+    answer["credential"].to_string()
+}
+
+/// The DID document of a did:web identity, as `vouch init` writes it.
+fn document(k: &Value) -> Value {
+    let did = k["did"].as_str().unwrap();
+    let raw = STANDARD
+        .decode(k["ed25519PublicKey"].as_str().unwrap())
+        .unwrap();
+    let x = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+    json!({
+        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/suites/jws-2020/v1"],
+        "id": did,
+        "verificationMethod": [{"id": format!("{did}#key-1"), "type": "JsonWebKey2020", "controller": did,
+                                "publicKeyJwk": {"kty": "OKP", "crv": "Ed25519", "x": x}}],
+        "authentication": [format!("{did}#key-1")],
+        "assertionMethod": [format!("{did}#key-1")],
+    })
+}
+
+fn step(credential: &str, more: Value) -> Value {
+    let mut request = json!({"fn": "verifyStep", "credential": credential, "now": NOW, "own": null,
+                             "trusted": {}, "checkStatus": false, "can": ["documents", "logs", "statusLists"],
+                             "answers": {}});
+    for (name, value) in more.as_object().unwrap() {
+        request[name] = value.clone();
+    }
+    request
+}
+
+/// Runs the rounds; `host` answers each fetch and `store` the mark. Returns
+/// the outcome and how many rounds fetched.
+fn run(mut request: Value, host: &Value, store: &str) -> (Value, usize) {
+    let mut fetches = 0;
+    for _ in 0..=64 {
+        let answer = call(&request).unwrap();
+        match answer["next"].as_str().unwrap() {
+            "fetch" => {
+                fetches += 1;
+                for (kind, names) in answer["fetch"].as_object().unwrap() {
+                    for name in names.as_array().unwrap() {
+                        let name = name.as_str().unwrap();
+                        assert!(
+                            request["answers"]
+                                .get(kind)
+                                .and_then(|k| k.get(name))
+                                .is_none(),
+                            "asked twice"
+                        );
+                        request["answers"][kind][name] =
+                            host[kind].get(name).cloned().unwrap_or(Value::Null);
+                    }
+                }
+            }
+            "mark" => {
+                assert!(answer["seen"].is_object());
+                let pick = match store {
+                    "used" => "ifUsed",
+                    "fails" => "ifFailed",
+                    _ => "ifFirst",
+                };
+                return (answer[pick].clone(), fetches);
+            }
+            "done" => {
+                assert!(answer["seen"].is_object());
+                return (answer["outcome"].clone(), fetches);
+            }
+            other => panic!("next is {other}"),
+        }
+    }
+    panic!("more than 64 rounds")
+}
+
+/// A root, a grant from it to a did:web agent, and a credential the agent
+/// signed under the grant.
+fn chained() -> (Value, Value, String) {
+    let root = keys(3, None);
+    let agent = keys(2, Some(WEB));
+    let grant = sign(
+        &root,
+        json!({"action": "read", "target": "files", "resource": "reports", "delegatee": WEB}),
+    );
+    let grant: Value = serde_json::from_str(&grant).unwrap();
+    let s = json!({"action": "read", "target": "files", "resource": "reports/q3", "parentCredential": grant});
+    (root, agent.clone(), sign(&agent, s))
+}
+
+#[test]
+fn a_stranger_is_refused_before_anything_is_fetched() {
+    let stranger = keys(4, Some("did:web:stranger.example"));
+    let credential = sign(
+        &stranger,
+        json!({"action": "read", "target": "files", "resource": "x"}),
+    );
+    let me = keys(1, None);
+    let (outcome, fetches) = run(
+        step(&credential, json!({"own": public(&me)})),
+        &json!({}),
+        "fresh",
+    );
+    assert_eq!(fetches, 0);
+    assert_eq!(
+        outcome["reason"],
+        "the issuer is not one of the trusted keys"
+    );
+    assert_eq!(
+        (outcome["issuer"].clone(), outcome["passport"].clone()),
+        (Value::Null, Value::Null)
+    );
+}
+
+#[test]
+fn a_chain_is_followed_one_document_at_a_time() {
+    let (root, agent, credential) = chained();
+    let host = json!({"documents": {WEB: document(&agent)}});
+    let request = step(
+        &credential,
+        json!({"own": public(&root), "trustedRoot": root["did"]}),
+    );
+    let (outcome, fetches) = run(request.clone(), &host, "fresh");
+    assert_eq!(outcome["valid"], true, "{outcome}");
+    assert_eq!(fetches, 1);
+    assert_eq!(outcome["passport"]["iss"], WEB);
+
+    // A failed fetch, or the wrong key in the document, is a refusal.
+    let (failed, _) = run(request.clone(), &json!({"documents": {WEB: null}}), "fresh");
+    assert_eq!(failed["valid"], false);
+    let wrong = json!({"documents": {WEB: document(&keys(5, Some(WEB)))}});
+    assert_eq!(run(request.clone(), &wrong, "fresh").0["valid"], false);
+    for junk in [json!("{not json"), json!(5), json!([])] {
+        assert_eq!(
+            run(request.clone(), &json!({"documents": {WEB: junk}}), "fresh").0["valid"],
+            false
+        );
+    }
+    // An answer nobody asked for is not taken.
+    let mut extra = request.clone();
+    extra["answers"] =
+        json!({"documents": {WEB: document(&agent), "did:web:other.example": document(&agent)}});
+    let refused = call(&extra);
+    assert!(refused.is_err() || refused.unwrap()["outcome"]["valid"] == false);
+    // A root nobody trusts: the chain does not start anywhere.
+    let me = keys(1, None);
+    let (untrusted, _) = run(
+        step(
+            &credential,
+            json!({"own": public(&me), "trustedRoot": me["did"]}),
+        ),
+        &host,
+        "fresh",
+    );
+    assert_eq!(untrusted["valid"], false);
+}
+
+#[test]
+fn a_trusted_issuer_is_checked_with_the_key_it_was_given() {
+    let agent = keys(2, Some(WEB));
+    let credential = sign(
+        &agent,
+        json!({"action": "read", "target": "files", "resource": "x"}),
+    );
+    let trusted = |k: &Value| json!({WEB: {"ed25519": k["ed25519PublicKey"]}});
+    // Its document is read too, and it still verifies when the fetch fails.
+    let (ok, fetches) = run(
+        step(&credential, json!({"trusted": trusted(&agent)})),
+        &json!({}),
+        "fresh",
+    );
+    assert_eq!((ok["valid"].clone(), fetches), (json!(true), 1), "{ok}");
+    // The trusted key is the only key: a document that names the signer's key
+    // does not help when the trusted key is another.
+    let other = keys(6, Some(WEB));
+    let host = json!({"documents": {WEB: document(&agent)}});
+    let (refused, _) = run(
+        step(&credential, json!({"trusted": trusted(&other)})),
+        &host,
+        "fresh",
+    );
+    assert_eq!(refused["valid"], false);
+    // Its post-quantum key, when given, is required.
+    let ml = call(&json!({"fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]})).unwrap()
+        ["keys"]
+        .clone();
+    let with_ml =
+        json!({WEB: {"ed25519": agent["ed25519PublicKey"], "mldsa44": ml["mldsa44PublicKey"]}});
+    assert_eq!(
+        run(
+            step(&credential, json!({"trusted": with_ml})),
+            &json!({}),
+            "fresh"
+        )
+        .0["valid"],
+        false
+    );
+}
+
+#[test]
+fn settings_are_checked_before_the_credential() {
+    let me = keys(1, None);
+    let credential = sign(
+        &me,
+        json!({"action": "read", "target": "files", "resource": "x"}),
+    );
+    let base = json!({"own": public(&me)});
+    let wrong = |more: Value| {
+        let mut request = step(&credential, base.clone());
+        for (name, value) in more.as_object().unwrap() {
+            request[name] = value.clone();
+        }
+        call(&request).expect_err(&more.to_string())
+    };
+    wrong(json!({"own": me}));
+    wrong(json!({"trusted": {me["did"].as_str().unwrap(): {"ed25519": me["ed25519PublicKey"]}}}));
+    wrong(json!({"trustedRoot": me["did"], "trustedRoots": [me["did"]]}));
+    wrong(json!({"trustedRoot": null}));
+    wrong(json!({"checkStatus": "yes"}));
+    wrong(json!({"can": ["documents", "everything"]}));
+    wrong(json!({"requirePostQuantum": 1}));
+    wrong(json!({"requireSuites": ["rsa"]}));
+    wrong(json!({"expectedResource": 5}));
+    wrong(json!({"fetchHosts": ["a.example/path"]}));
+    wrong(json!({"colour": "red"}));
+    wrong(json!({"credential": {"a": 1}}));
+    wrong(json!({"now": "soon"}));
+    wrong(json!({"trusted": {"did:web:x.example": {"ed25519": "AAAA"}}}));
+    let mut request = step(&credential, base);
+    request.as_object_mut().unwrap().remove("answers");
+    assert!(call(&request).is_err());
+}
+
+#[test]
+fn what_the_credential_says_decides_the_outcome() {
+    let me = keys(1, None);
+    let own = json!({"own": public(&me)});
+    let s =
+        json!({"action": "read", "target": "files", "resource": "reports/q3", "validSeconds": 60});
+    let credential = sign(&me, s);
+    let check = |text: &str, more: Value| {
+        let mut request = step(text, own.clone());
+        for (name, value) in more.as_object().unwrap() {
+            request[name] = value.clone();
+        }
+        run(request, &json!({}), "fresh").0
+    };
+    assert_eq!(check(&credential, json!({}))["valid"], true);
+    assert_eq!(
+        check(&credential, json!({"now": "2026-12-24T12:05:00Z"}))["reason"],
+        "the credential expired"
+    );
+    assert_eq!(
+        check(&credential, json!({"expectedResource": "reports/q3"}))["valid"],
+        true
+    );
+    assert_eq!(
+        check(&credential, json!({"expectedResource": "reports/q4"}))["valid"],
+        false
+    );
+    assert_eq!(
+        check(&credential, json!({"requirePostQuantum": true}))["valid"],
+        false
+    );
+    let deep = format!("{}{}", "[".repeat(70), "]".repeat(70));
+    assert_eq!(
+        check(&deep, json!({}))["reason"],
+        "the credential is not a JSON object"
+    );
+    // A credential that lives for days is shown many times, so it is not marked.
+    let long = sign(
+        &me,
+        json!({"action": "read", "target": "files", "resource": "x", "validSeconds": 172800}),
+    );
+    let answer = call(&step(&long, own.clone())).unwrap();
+    assert_eq!(answer["next"], "done");
+    assert_eq!(answer["outcome"]["valid"], true);
+}
+
+#[test]
+fn every_python_verify_case_comes_out_no_looser() {
+    let Ok(path) = std::env::var("VOUCH_VERIFY_CASES") else {
+        eprintln!("VOUCH_VERIFY_CASES is not set: the Python cases are not run");
+        return;
+    };
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let (mut same, mut same_reason) = (0, 0);
+    let (mut looser, mut stricter, mut other_words) = (Vec::new(), Vec::new(), Vec::new());
+    for case in file["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut request = case["request"].clone();
+        request["answers"] = json!({});
+        let (outcome, _) = run(request, &case["host"], case["store"].as_str().unwrap());
+        let python = &case["python"];
+        match (
+            python["valid"].as_bool().unwrap(),
+            outcome["valid"].as_bool().unwrap(),
+        ) {
+            (false, true) => looser.push(format!("{name}: Python said {python}")),
+            (true, false) => stricter.push(format!("{name}: {}", outcome["reason"])),
+            (theirs, _) => {
+                same += 1;
+                if !theirs && python["reason"] != outcome["reason"] {
+                    other_words.push(format!(
+                        "{name}: Python {} / here {}",
+                        python["reason"], outcome["reason"]
+                    ));
+                } else {
+                    same_reason += 1;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "{same} the same ({same_reason} in the same words), {} refused here only",
+        stricter.len()
+    );
+    for s in stricter.iter().chain(&other_words) {
+        eprintln!("  {s}");
+    }
+    assert!(
+        looser.is_empty(),
+        "valid here, refused by Python:\n{}",
+        looser.join("\n")
+    );
+}
+
+fn shared(file: &str) -> Value {
+    let path = format!(
+        "{}/../../test-vectors/verify-steps/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The request of one round of a shared case.
+fn shared_request(case: &Value, answers: &Value) -> Value {
+    let mut request = json!({"fn": "verifyStep", "answers": answers});
+    for name in [
+        "credential",
+        "now",
+        "own",
+        "trusted",
+        "trustedRoot",
+        "checkStatus",
+        "requirePostQuantum",
+        "requireSuites",
+        "expectedResource",
+        "clockSkewSeconds",
+        "fetchHosts",
+        "can",
+    ] {
+        if let Some(v) = case.get(name) {
+            request[name] = v.clone();
+        }
+    }
+    request
+}
+
+#[test]
+fn every_shared_round_gets_the_same_reply() {
+    let cases = shared("vector.json");
+    let by_name = |name: &str| {
+        cases["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    let steps = shared("steps.json");
+    let (mut rounds, mut wrong) = (0, Vec::new());
+    for steps in steps["cases"].as_array().unwrap() {
+        let case = by_name(steps["case"].as_str().unwrap());
+        for (i, round) in steps["rounds"].as_array().unwrap().iter().enumerate() {
+            let reply = call(&shared_request(&case, &round["answers"]));
+            if reply.as_ref() != Ok(&round["reply"]) {
+                wrong.push(format!(
+                    "{} (round {i}): {reply:?}\n  want {}",
+                    case["name"], round["reply"]
+                ));
+            }
+            rounds += 1;
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {rounds} rounds differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    assert!(rounds >= 94, "only {rounds} rounds");
+}
+
+#[test]
+fn every_shared_case_ends_as_written() {
+    let cases = shared("vector.json");
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().unwrap() {
+        let store = match case["store"].as_str().unwrap() {
+            "used" => "used",
+            "error" => "fails",
+            _ => "fresh",
+        };
+        let (outcome, _) = run(shared_request(case, &json!({})), &case["answers"], store);
+        if outcome != case["expect"] {
+            wrong.push(format!("{}: {}", case["name"], outcome["reason"]));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} cases differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
