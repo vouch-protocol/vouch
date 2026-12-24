@@ -927,6 +927,47 @@ fn a_stranger_does_not_get_a_did_onto_a_span() {
     }
 }
 
+/// An agent under a grant picks its own DID, and it can be very long.
+#[test]
+fn a_label_that_is_not_plain_text_gets_a_stand_in() {
+    let ask = |text: &str| {
+        let decision = json!({
+            "allowed": true, "ruleId": text, "passport": {"iss": text, "credentialId": text},
+        });
+        let call = json!({"action": text, "tier": text});
+        let request = json!({
+            "fn": "span", "kind": "guard", "decision": decision, "call": call, "transport": text,
+        });
+        let mut attributes = span(request)["attributes"].take();
+        attributes
+            .as_object_mut()
+            .unwrap()
+            .remove("vouch.operation");
+        attributes.as_object_mut().unwrap().remove("vouch.decision");
+        attributes
+    };
+    for text in [
+        "a\nb".to_string(),
+        "caf\u{e9}".into(),
+        format!("did:web:a.example:{}", "a".repeat(160)),
+    ] {
+        assert_eq!(
+            ask(&text),
+            json!({
+                "vouch.intent.action": "<action>", "vouch.guard.transport": "<transport>",
+                "vouch.guard.tier": "<tier>", "vouch.guard.rule_id": "<rule>",
+                "vouch.did": "<did>", "vouch.credential.id": "<credential>",
+            }),
+            "{text:?}"
+        );
+    }
+    // Nothing to show is left off.
+    assert_eq!(
+        ask(""),
+        json!({"vouch.intent.action": "<action>", "vouch.credential.id": "<credential>"})
+    );
+}
+
 /// The detail of a refusal can hold the resource, an argument's name or a
 /// DID. So can a reason that no guard gives.
 #[test]
