@@ -359,6 +359,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(RustCallStatus *_
 RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_digest(RustBuffer grant_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_guard_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR
 RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for(RustBuffer reason, RustBuffer detail, RustCallStatus *_Nonnull out_status
@@ -387,6 +392,11 @@ int8_t uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(RustBuffer public_key, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PARSE_DID_WEBVH
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PARSE_DID_WEBVH
 RustBuffer uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(RustBuffer did, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_POLICY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_POLICY_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_policy_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PRESENTED_CHAIN_PROBLEM
@@ -2032,6 +2042,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_digest(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_guard_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR
 uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for(void
@@ -2065,6 +2081,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PARSE_DID_WEBVH
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PARSE_DID_WEBVH
 uint16_t uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_POLICY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_POLICY_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_policy_rules(void
     
 );
 #endif

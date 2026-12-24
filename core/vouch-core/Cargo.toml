@@ -39,6 +39,10 @@ std = [
     "dep:getrandom",
     "dep:frost-ed25519",
 ]
+# The Rust SDK (src/sdk): an identity, a guard, a policy file and a replay
+# store. Off by default. It reads files, so the language bindings never turn it
+# on.
+sdk = ["std"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

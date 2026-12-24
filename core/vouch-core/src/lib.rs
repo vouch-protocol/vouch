@@ -47,6 +47,8 @@ pub mod collections {
 
 pub mod attenuation;
 pub mod authority_state;
+#[cfg(feature = "std")]
+pub mod call_text;
 pub mod credentials;
 pub mod data_integrity;
 pub mod decision;
@@ -58,8 +60,12 @@ pub mod error;
 pub mod fleet;
 mod float;
 pub mod grant_chain;
+#[cfg(feature = "std")]
+pub mod guard;
 pub mod help;
 mod help_data;
+#[cfg(feature = "std")]
+mod host_letters;
 pub mod hybrid;
 pub mod issuance;
 pub mod jcs;
@@ -68,6 +74,10 @@ pub mod lineage;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
+#[cfg(feature = "std")]
+pub mod policy;
+#[cfg(feature = "std")]
+mod policy_text;
 pub mod pq;
 pub mod proof_json;
 mod py_printable;
@@ -88,6 +98,12 @@ pub mod robotics_prepare;
 pub mod robotics_segment;
 pub mod robotics_verify;
 pub mod root_of_trust;
+#[cfg(feature = "std")]
+mod rule_request;
+#[cfg(feature = "std")]
+pub mod rules;
+#[cfg(feature = "sdk")]
+pub mod sdk;
 pub mod session_voucher;
 pub mod slh;
 pub mod status_list;
@@ -98,6 +114,8 @@ pub mod threshold_json;
 pub mod time;
 pub mod time_json;
 pub mod verification_method;
+#[cfg(feature = "std")]
+mod web_address;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

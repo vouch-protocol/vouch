@@ -444,6 +444,13 @@ mod tests {
             "recovery_json.rs",
             "threshold.rs",
             "threshold_json.rs",
+            "call_text.rs",
+            "guard.rs",
+            "policy.rs",
+            "policy_text.rs",
+            "rule_request.rs",
+            "rules.rs",
+            "web_address.rs",
         ];
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {

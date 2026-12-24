@@ -699,3 +699,15 @@ func ParseDidWebvh(did string) ([]byte, error) {
 	out := C.vouch_parse_did_webvh(a, &cerr)
 	return take(out, cerr)
 }
+
+// PolicyRules runs one policy rule (vouch_policy_rules): {"fn": "load" |
+// "allow" | "check", ...}. An error means refuse.
+func PolicyRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_policy_rules), request)
+}
+
+// GuardRules runs one guard rule (vouch_guard_rules): {"fn": "start" |
+// "reasons" | "toolCall" | "step", ...}. An error means refuse.
+func GuardRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_guard_rules), request)
+}

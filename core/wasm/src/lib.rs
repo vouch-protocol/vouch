@@ -3438,3 +3438,21 @@ pub fn recovery_split_identity_keys(
 pub fn recovery_recover_identity(shares_json: &str, did: &str) -> Result<String, JsError> {
     vouch_core::recovery_json::recover_identity(shares_json, did).map_err(jerr)
 }
+
+/// The policy rules as one entry (see `vouch_core::policy::rules_json`):
+/// `{fn: "load" | "allow" | "check", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = policyRules)]
+pub fn policy_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::policy::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The guard rules as one entry (see `vouch_core::guard::rules_json`): `{fn:
+/// "start" | "reasons" | "toolCall" | "step", ...}`. An error means refuse.
+#[wasm_bindgen(js_name = guardRules)]
+pub fn guard_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::guard::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}

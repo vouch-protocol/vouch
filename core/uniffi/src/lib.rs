@@ -2630,4 +2630,14 @@ pub fn status_list_rules(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::status_list::rules_json(&parse(&request_json)?)?.to_string())
 }
 
+/// The policy rules (see `vouch_policy_rules`).
+pub fn policy_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::policy::rules_json(&parse(&request_json)?)?.to_string())
+}
+
+/// The guard rules (see `vouch_guard_rules`).
+pub fn guard_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::guard::rules_json(&parse(&request_json)?)?.to_string())
+}
+
 uniffi::include_scaffolding!("vouch_core");

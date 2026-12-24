@@ -1535,6 +1535,13 @@ public func grantDigest(grantJson: String)throws  -> String {
     )
 })
 }
+public func guardRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_guard_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func helpFor(reason: String, detail: String?) -> String? {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_help_for(
@@ -1580,6 +1587,13 @@ public func parseDidWebvh(did: String) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(
         FfiConverterString.lower(did),$0
+    )
+})
+}
+public func policyRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_policy_rules(
+        FfiConverterString.lower(requestJson),$0
     )
 })
 }
@@ -3641,6 +3655,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_rules() != 54632) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_help_for() != 36786) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3657,6 +3674,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh() != 54647) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_policy_rules() != 24213) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456) {

@@ -686,6 +686,13 @@ namespace vouch_core {
     string robotics_controller_at(string params_json);
     [Throws=CoreError]
     string robotics_check_control_continuity(string params_json);
+
+    // The policy and the guard, each one JSON rule entry ({"fn": ...}). An
+    // error means refuse.
+    [Throws=CoreError]
+    string policy_rules(string request_json);
+    [Throws=CoreError]
+    string guard_rules(string request_json);
 };
 
 dictionary Ed25519KeyPair {

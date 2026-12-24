@@ -6060,6 +6060,49 @@ pub extern "C" fn vouch_robotics_call_limited(
     })
 }
 
+/// The policy rules (vouch_core::policy::rules_json), one JSON request with
+/// the rule's name in "fn":
+///
+/// - "load" {"textB64" (the file's bytes) | "document", "source",
+///   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
+/// - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
+/// - "check" {"policy" (its text), "did", "action", "target", "resource",
+///   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats that
+/// as a refusal.
+#[no_mangle]
+pub extern "C" fn vouch_policy_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::policy::rules_json)
+}
+
+/// The guard rules (vouch_core::guard::rules_json), one JSON request with the
+/// rule's name in "fn":
+///
+/// - "start" {"policy" (its text), "revokedList"} to {"errors"}: run once,
+///   when a guard is made;
+/// - "reasons" {} to {"reasons", "details"}: every fixed text a refusal uses;
+/// - "toolCall" {"params", "resource"?, "amount"?, "schemaDefaults"?} to
+///   {"credential", "call", "arguments"}: an MCP tools/call, read;
+/// - "step" {"policy", "credential", "call", "now", "revokedList", "can",
+///   "answers"} to one round of a decision: {"next": "fetch", "fetch"},
+///   {"next": "mark", "replay", "ifFirst", "ifUsed", "ifFailed"} or
+///   {"next": "done", "decision"}.
+///
+/// The call may run only when a decision says "allowed": true. NULL (with
+/// *err_out set) on a request it cannot read. A caller treats that as a
+/// refusal.
+#[no_mangle]
+pub extern "C" fn vouch_guard_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::guard::rules_json)
+}
+
 #[cfg(test)]
 mod decision_abi_tests {
     use super::*;

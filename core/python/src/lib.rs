@@ -194,6 +194,8 @@ fn entry(name: &str) -> Option<Entry> {
         "check_attached_authority_state" => check_attached_authority_state,
         "status_list_rules" => vouch_core::status_list::rules_json,
         "time_rules" => vouch_core::time_json::rules_json,
+        "policy_rules" => vouch_core::policy::rules_json,
+        "guard_rules" => vouch_core::guard::rules_json,
         "verify_did_webvh_log" => vouch_core::did_webvh::verify_log_json,
         "parse_did_webvh" => parse_did_webvh,
         _ => return None,
