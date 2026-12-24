@@ -192,7 +192,7 @@ fn a_canary_value_has_one_spelling() {
         json!({"value": good.clone()}),
     ];
     for value in bad {
-        let problem = canary::value_problem(&value, "v");
+        let problem = canary::value_problem(&value, "value");
         assert!(problem.is_some(), "{value}");
         let got = canary_rule(json!({"op": "check", "value": value})).unwrap();
         assert_eq!(got["ok"], json!(false));

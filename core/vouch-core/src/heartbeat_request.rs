@@ -66,7 +66,8 @@ impl ShapeProblem {
     }
 
     fn of(why: String) -> Self {
-        if why.starts_with("canary") {
+        // A canary value of the wrong form. A missing one is a schema problem.
+        if why.starts_with("canary") && why.contains("canary value") {
             ShapeProblem::Canary(why)
         } else {
             ShapeProblem::Schema(why)
@@ -695,6 +696,21 @@ mod tests {
             .unwrap()
             .reason()
             .starts_with("canary_chain_error:"));
+        // A missing canary value is a schema problem, as any missing member.
+        let mut d = body();
+        d.remove("canaryCommitment");
+        assert_eq!(
+            shape_problem(&Value::Object(d)).unwrap().reason(),
+            "schema_invalid:canaryCommitment is required"
+        );
+        // A missing time comes early; only a time that does not read comes last.
+        let mut d = body();
+        d.remove("issued_at");
+        d.insert("authorityState".into(), json!("x"));
+        assert_eq!(
+            shape_problem(&Value::Object(d)).unwrap().reason(),
+            "schema_invalid:issued_at is required"
+        );
     }
 
     #[test]
@@ -1394,6 +1410,19 @@ for line in sys.stdin:
         stricter: u64,
         words: u64,
         different: u64,
+        /// For each stricter answer: the reference's verdict, then the core's.
+        kinds: BTreeMap<String, u64>,
+    }
+
+    /// The first refusal of a heartbeat answer, or "accepted".
+    fn verdict(a: &Value) -> String {
+        for k in ["read", "shape", "first", "signature", "root"] {
+            if let Some(why) = a.get(k).and_then(Value::as_str) {
+                let short: String = why.chars().take(48).collect();
+                return format!("{k} {short}");
+            }
+        }
+        "accepted".into()
     }
 
     /// Compares one answer pair: `Some(true)` when the core refused where the
@@ -1418,6 +1447,9 @@ for line in sys.stdin:
         let refused = |a: &Value| !a["read"].is_null() || !a["shape"].is_null();
         if want["read"] != got["read"] {
             let stricter = want["read"].is_null() && !got["read"].is_null();
+            if stricter {
+                *tally.kinds.entry(format!("{} -> {}", verdict(want), verdict(got))).or_default() += 1;
+            }
             return note(tally, "request", case, want, got, stricter, false);
         }
         if !want["read"].is_null() {
@@ -1427,7 +1459,9 @@ for line in sys.stdin:
             return note(tally, "request (evidence)", case, want, got, false, false);
         }
         if want["shape"] != got["shape"] {
-            let prefix = |a: &Value| a["shape"].as_str().map(|s| s.split(':').next().unwrap_or("").to_string());
+            // The reason and the member it names, such as
+            // "schema_invalid:audience": the rest is wording.
+            let prefix = |a: &Value| a["shape"].as_str().map(|s| s.split(' ').next().unwrap_or("").to_string());
             if prefix(want).is_some() && prefix(want) == prefix(got) {
                 tally.words += 1;
                 if tally.words <= 5 {
@@ -1436,6 +1470,9 @@ for line in sys.stdin:
                 return note(tally, "request", case, want, got, false, true);
             }
             let stricter = !refused(want) && refused(got);
+            if stricter {
+                *tally.kinds.entry(format!("{} -> {}", verdict(want), verdict(got))).or_default() += 1;
+            }
             return note(tally, "request", case, want, got, stricter, false);
         }
         let same = ["content", "chain", "first", "signature", "root"]
@@ -1450,6 +1487,9 @@ for line in sys.stdin:
             // reference reads a loose one and finds another root, the core
             // finds the leaf hash unreadable.
             && (want["root"] == got["root"] || !got["root"].is_null());
+        if stricter && !same {
+            *tally.kinds.entry(format!("{} -> {}", verdict(want), verdict(got))).or_default() += 1;
+        }
         note(tally, "request", case, want, got, stricter, same)
     }
 
@@ -1875,6 +1915,9 @@ for line in sys.stdin:
                 t.same, t.stricter, t.words, t.different
             );
             different += t.different;
+            for (kind, n) in &t.kinds {
+                println!("{:>15} stricter: {kind}", n);
+            }
         }
         assert_eq!(different, 0);
         assert!(tallies["request"].same > 0);

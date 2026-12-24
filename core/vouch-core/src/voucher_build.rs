@@ -22,7 +22,9 @@ use crate::error::{CoreError, Result};
 
 const NS_PER_SECOND: i128 = 1_000_000_000;
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
-/// 9999-12-31T23:59:59Z, the last second a protocol time can name.
+/// 0001-01-01T00:00:00Z and 9999-12-31T23:59:59Z, the first and the last
+/// second a protocol time can name.
+const FIRST_SECOND: i128 = -62_135_596_800;
 const LAST_SECOND: i128 = 253_402_300_799;
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 pub const VOUCH_CONTEXT_V1: &str = "https://vouch-protocol.com/contexts/v1";
@@ -68,10 +70,11 @@ pub struct VoucherParts<'a> {
     pub session_id: Option<&'a str>,
 }
 
-/// A time in whole seconds, as the voucher writes it. None past the year 9999.
+/// A time in whole seconds, as the voucher writes it. None before the year 1
+/// or past the year 9999.
 fn written(ns: i128) -> Option<String> {
     let seconds = ns.div_euclid(NS_PER_SECOND);
-    if seconds > LAST_SECOND {
+    if !(FIRST_SECOND..=LAST_SECOND).contains(&seconds) {
         return None;
     }
     let seconds = i64::try_from(seconds).ok()?;
@@ -95,6 +98,11 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
     }
     let issued = parts.issued_at_ns;
     let mut expires = issued + i128::from(parts.valid_seconds) * NS_PER_SECOND;
+    // As in the reference, the full lifetime must end by the year 9999, even
+    // when the authority state ends the voucher sooner.
+    if written(issued).is_none() || written(expires).is_none() {
+        return Err(refuse("the voucher would start or end outside the years 1 to 9999"));
+    }
     if let Some(authority) = parts.authority {
         if parts.authority_epoch.is_some() {
             return Err(refuse(
@@ -144,7 +152,7 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
         subject.insert("sessionId".into(), session.into());
     }
     let (Some(valid_from), Some(valid_until)) = (written(issued), written(expires)) else {
-        return Err(refuse("the voucher would start or end past the year 9999"));
+        return Err(refuse("the voucher would start or end outside the years 1 to 9999"));
     };
     let id = match parts.voucher_id {
         Some(id) => id.to_string(),
@@ -222,7 +230,6 @@ const LONGEST_MICROSECONDS: i128 = 86_399_999_999_999_999_999;
 
 /// Seconds as Python's `timedelta(seconds=...)` keeps them: whole
 /// microseconds, the last one rounded half to even. For seconds from 0 up.
-#[cfg(feature = "std")]
 fn to_microseconds(seconds: f64) -> i128 {
     let whole = seconds.trunc();
     let mut micros = whole as i128 * 1_000_000;
@@ -262,38 +269,28 @@ pub fn time_until_threshold(voucher: &Value, threshold: f64, from_ns: i128) -> R
     if inputs.decay_lambda == 0.0 {
         return Ok(None);
     }
-    #[cfg(not(feature = "std"))]
-    {
-        let _ = from_ns;
-        Err(refuse(
-            "the time until a threshold needs the std feature of vouch-core (a logarithm)",
-        ))
+    let to_threshold = (inputs.initial_trust / threshold).ln() / inputs.decay_lambda;
+    // Python holds times to the microsecond, digits past it dropped.
+    let from_us = from_ns.div_euclid(1000);
+    let elapsed = ((from_us - inputs.issued_at_us) as f64 / 1e6).max(0.0);
+    let remaining = to_threshold - elapsed;
+    if remaining.is_nan() {
+        return Err(refuse("the time until the threshold is not a number"));
     }
-    #[cfg(feature = "std")]
-    {
-        let to_threshold = (inputs.initial_trust / threshold).ln() / inputs.decay_lambda;
-        // Python holds times to the microsecond, digits past it dropped.
-        let from_us = from_ns.div_euclid(1000);
-        let elapsed = ((from_us - inputs.issued_at_us) as f64 / 1e6).max(0.0);
-        let remaining = to_threshold - elapsed;
-        if remaining.is_nan() {
-            return Err(refuse("the time until the threshold is not a number"));
-        }
-        if remaining <= 0.0 {
-            return Ok(Some(0.0));
-        }
-        let too_long = || refuse("the time until the threshold is too long to write");
-        // 1e15 seconds is past the longest time; checked first so the
-        // microseconds below never overflow.
-        if remaining >= 1e15 {
-            return Err(too_long());
-        }
-        let micros = to_microseconds(remaining);
-        if micros > LONGEST_MICROSECONDS {
-            return Err(too_long());
-        }
-        Ok(Some(micros as f64 / 1e6))
+    if remaining <= 0.0 {
+        return Ok(Some(0.0));
     }
+    let too_long = || refuse("the time until the threshold is too long to write");
+    // 1e15 seconds is past the longest time; checked first so the
+    // microseconds below never overflow.
+    if remaining >= 1e15 {
+        return Err(too_long());
+    }
+    let micros = to_microseconds(remaining);
+    if micros > LONGEST_MICROSECONDS {
+        return Err(too_long());
+    }
+    Ok(Some(micros as f64 / 1e6))
 }
 
 #[cfg(test)]
@@ -382,6 +379,30 @@ mod tests {
         assert!(build_session_voucher(&p).is_err());
         let mut p = parts(&v, &[]);
         p.authority_epoch = Some(1 << 53);
+        assert!(build_session_voucher(&p).is_err());
+        // Before the year 1, or a lifetime past the year 9999 that an
+        // authority state would cut short: refused, as in the reference.
+        let mut p = parts(&v, &[]);
+        p.issued_at_ns = (FIRST_SECOND - 1) * NS_PER_SECOND;
+        assert!(build_session_voucher(&p).is_err());
+        let early = VoucherAuthority {
+            digest: "uEiX".into(),
+            epoch: 1,
+            status: "active".into(),
+            issuer: "did:web:boss".into(),
+            valid_until_ns: (FIRST_SECOND - 100) * NS_PER_SECOND,
+        };
+        let mut p = parts(&v, &[]);
+        p.issued_at_ns = FIRST_SECOND * NS_PER_SECOND;
+        p.authority = Some(&early);
+        assert!(build_session_voucher(&p).is_err());
+        let soon = VoucherAuthority {
+            valid_until_ns: T0 + NS_PER_SECOND,
+            ..early.clone()
+        };
+        let mut p = parts(&v, &[]);
+        p.valid_seconds = 300_000_000_000;
+        p.authority = Some(&soon);
         assert!(build_session_voucher(&p).is_err());
         let mut p = parts(&v, &[]);
         p.voucher_id = None;
