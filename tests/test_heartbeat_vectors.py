@@ -6,7 +6,9 @@ on a second store, written here from the rules in
 test-vectors/heartbeat-store/README.md, apart from the generator's.
 
 The files follow the Python code they were made from. To check them against
-another checkout of that code, run this file with PYTHONPATH set to it.
+another checkout of that code, copy this file, scripts/gen_heartbeat_vectors.py
+and test-vectors/ into an empty folder (inside this checkout, pytest loads this
+checkout's vouch first) and run it there with PYTHONPATH set to the other one.
 """
 
 from __future__ import annotations
