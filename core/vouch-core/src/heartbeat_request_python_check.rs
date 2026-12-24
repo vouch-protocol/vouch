@@ -1038,14 +1038,29 @@ fn bare(e: crate::error::CoreError) -> String {
     }
 }
 
-/// A folder for the Python's HOME, removed when the test ends.
+/// A folder for the Python's HOME, removed when the test ends. It is new:
+/// its name holds 16 random bytes, and it is made only if nothing is there
+/// yet, readable by its owner alone. A folder someone left at that name is
+/// never used.
 struct Scratch(std::path::PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("heartbeat-check-{}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Scratch(path)
+        for _ in 0..8 {
+            let mut name = [0u8; 16];
+            crate::random::fill(&mut name).expect("random bytes");
+            let hex: String = name.iter().map(|b| format!("{b:02x}")).collect();
+            let path = std::env::temp_dir().join(format!("heartbeat-check-{hex}"));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            match builder.create(&path) {
+                Ok(()) => return Scratch(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("cannot make a folder for the Python's HOME: {e}"),
+            }
+        }
+        panic!("no new folder name for the Python's HOME after 8 tries");
     }
 }
 
@@ -1069,11 +1084,12 @@ fn the_same_answers_as_the_reference() {
     );
     let home = Scratch::new();
     let mut child = Command::new(python)
-        .args(["-B", "-c", PYTHON])
+        .args(["-B", "-s", "-c", PYTHON])
         .env("PYTHONPATH", &repo)
         .env("HEARTBEAT_REPO", &repo)
         .env("HOME", &home.0)
         .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONNOUSERSITE", "1")
         .env_remove("VOUCH_DIR")
         .env_remove("VOUCH_KEY")
         .env_remove("VOUCH_DID")

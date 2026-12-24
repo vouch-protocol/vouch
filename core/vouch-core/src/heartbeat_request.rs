@@ -17,7 +17,8 @@
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::error::{CoreError, Result};
+use crate::behavioral::refuse;
+use crate::error::Result;
 use crate::lineage::{self, strip_sidecars};
 use crate::{merkle, proof_json};
 
@@ -84,10 +85,6 @@ impl ShapeProblem {
 
 /// The members that carry canary values.
 const CANARY_MEMBERS: [&str; 3] = ["canaryCommitment", "canaryReveal", "canaryEarlierReveals"];
-
-fn refuse(message: impl Into<String>) -> CoreError {
-    CoreError::Json(message.into())
-}
 
 /// A heartbeat as received: at most [`MAX_HEARTBEAT_BYTES`], JSON, and an
 /// object. NaN and Infinity are not JSON. A name given twice in one object
@@ -301,11 +298,6 @@ pub fn shape_problem(request: &Value) -> Option<ShapeProblem> {
     found.map(|why| ShapeProblem::of(why, d))
 }
 
-/// A whole number of a well formed heartbeat.
-fn whole(value: Option<&Value>) -> Option<u64> {
-    value.and_then(crate::behavioral::whole_number)
-}
-
 /// Why a well formed heartbeat does not fit its place in its session, or
 /// None: a session's first heartbeat has nothing to reveal, and only that
 /// one names the session it follows. The validator asks this after
@@ -314,7 +306,7 @@ fn whole(value: Option<&Value>) -> Option<u64> {
 #[allow(dead_code)]
 pub fn first_heartbeat_problem(d: &Map<String, Value>) -> Option<&'static str> {
     crate::nesting::deep_guard!(None; d);
-    if whole(d.get("interval_index")) == Some(0) {
+    if d.get("interval_index").and_then(Value::as_u64) == Some(0) {
         if d.contains_key("canaryReveal") || d.contains_key("canaryEarlierReveals") {
             return Some("a session's first heartbeat has no canary reveal");
         }
@@ -376,7 +368,9 @@ fn content_members(d: &Map<String, Value>, include_audience: bool) -> Map<String
     }
     out.insert(
         "interval_index".into(),
-        whole(d.get("interval_index")).map_or(Value::Null, Value::from),
+        d.get("interval_index")
+            .and_then(Value::as_u64)
+            .map_or(Value::Null, Value::from),
     );
     for name in ["actionMerkleRoot", "canaryCommitment", "behavioralDigest"] {
         out.insert(name.into(), d.get(name).cloned().unwrap_or(Value::Null));
@@ -389,7 +383,9 @@ fn content_members(d: &Map<String, Value>, include_audience: bool) -> Map<String
     if d.contains_key("authorityEpoch") {
         out.insert(
             "authorityEpoch".into(),
-            whole(d.get("authorityEpoch")).map_or(Value::Null, Value::from),
+            d.get("authorityEpoch")
+                .and_then(Value::as_u64)
+                .map_or(Value::Null, Value::from),
         );
     }
     for name in [
@@ -511,7 +507,9 @@ pub fn signature_verifies(d: &Map<String, Value>, public_key: &[u8]) -> bool {
 /// Why a heartbeat's signature does not show that its agent sent it, or
 /// None. `key` is the agent's key, None when it could not be found. The
 /// order is the reference's: [`signature_precheck`], then the key, then the
-/// signature itself.
+/// signature itself. A did:key agent has one key, the one its DID carries:
+/// any other key given for it is refused, and so is a did:key that carries
+/// no key the strict rules take.
 #[allow(dead_code)]
 pub fn signature_problem(
     d: &Map<String, Value>,
@@ -525,6 +523,13 @@ pub fn signature_problem(
     let Some(key) = key else {
         return Some(SIGNATURE_KEY_UNRESOLVED);
     };
+    if subject_did.starts_with("did:key:") {
+        match did_key_public_key(subject_did) {
+            None => return Some(SIGNATURE_KEY_UNRESOLVED),
+            Some(own) if own.as_slice() != key => return Some(SIGNATURE_INVALID),
+            Some(_) => {}
+        }
+    }
     (!signature_verifies(d, key)).then_some(SIGNATURE_INVALID)
 }
 
@@ -717,6 +722,25 @@ mod tests {
         changed.insert("interval_index".into(), json!(1));
         assert_eq!(
             signature_problem(&changed, &did(), Some(&k)),
+            Some(SIGNATURE_INVALID)
+        );
+        // Another key handed over for a did:key agent is refused, even when
+        // the heartbeat verifies under it: the DID carries the one key.
+        let other = crate::keys::Ed25519KeyPair::from_seed_slice(&[8; 32]).unwrap();
+        let b = body();
+        let method = crate::verification_method::ed25519_method(&did());
+        let to_sign = prepare_signature(&b, &method).unwrap();
+        let proof =
+            proof_json::attach(&to_sign.proof, &other.sign(&to_sign.signing_input)).unwrap();
+        let mut by_other = b.clone();
+        by_other.insert("proof".into(), proof);
+        assert!(signature_verifies(&by_other, &other.public_key()));
+        assert_eq!(
+            signature_problem(&by_other, &did(), Some(&other.public_key())),
+            Some(SIGNATURE_INVALID)
+        );
+        assert_eq!(
+            signature_problem(&s, &did(), Some(&other.public_key())),
             Some(SIGNATURE_INVALID)
         );
     }

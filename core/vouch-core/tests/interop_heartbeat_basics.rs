@@ -331,6 +331,11 @@ fn the_kept_state_is_read_strictly() {
         json!({"lastCommitment": c0, "expectingReveal": true}),
         json!({"expectingReveal": true, "broken": true}),
         json!({"lastCommitment": c0, "broken": true}),
+        // States observe never writes: a kept commitment or a broken chain
+        // that waits for no reveal.
+        json!({"lastCommitment": c0, "expectingReveal": false, "broken": false}),
+        json!({"lastCommitment": c0, "expectingReveal": false, "broken": true}),
+        json!({"lastCommitment": null, "expectingReveal": false, "broken": true}),
     ] {
         assert!(observe(&state, json!(c0), json!(s1)).is_err(), "{state}");
     }

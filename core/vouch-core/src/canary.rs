@@ -25,6 +25,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::behavioral::refuse;
 use crate::error::{CoreError, Result};
 use crate::merkle::{decode_hash, same_hash};
 use crate::rule_request::object;
@@ -36,10 +37,6 @@ pub const SECRET_BYTES: usize = 32;
 pub const VALUE_LENGTH: usize = 44;
 const BODY_LENGTH: usize = VALUE_LENGTH - 1;
 const OPS: &str = "\"op\" must be one of: check, verifyReveal, observe";
-
-fn refuse(message: impl Into<String>) -> CoreError {
-    CoreError::Json(message.into())
-}
 
 /// Base64url that also takes a last character whose unused bits are not
 /// zero. It is used only to pick the words of a refusal.
@@ -170,7 +167,9 @@ impl VerifierState {
     /// The state from the form [`Self::to_json`] writes. Null is a new
     /// chain. Any other value must hold all three members, as `to_json`
     /// writes them: a record that lost one is refused, never read as a new
-    /// chain. A state that waits for a reveal must name the commitment.
+    /// chain. Only the three states [`observe`] writes are read: a new chain
+    /// (no commitment, false, false), and a chain that waits for a reveal
+    /// (a commitment, true, and broken or not). Any other mix is refused.
     pub fn from_json(value: &Value) -> Result<Self> {
         crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         if value.is_null() {
@@ -195,15 +194,21 @@ impl VerifierState {
             }
         };
         let expecting_reveal = flag("expectingReveal")?;
+        let broken = flag("broken")?;
         if expecting_reveal && last_commitment.is_none() {
             return Err(refuse(
                 "verifier.lastCommitment is required while a reveal is expected",
             ));
         }
+        if !expecting_reveal && (last_commitment.is_some() || broken) {
+            return Err(refuse(
+                "verifier.expectingReveal must be true once a commitment is kept",
+            ));
+        }
         Ok(Self {
             last_commitment,
             expecting_reveal,
-            broken: flag("broken")?,
+            broken,
         })
     }
 }
@@ -398,11 +403,6 @@ mod tests {
                 expecting_reveal: true,
                 broken: true,
             },
-            VerifierState {
-                last_commitment: None,
-                expecting_reveal: false,
-                broken: true,
-            },
         ] {
             assert_eq!(VerifierState::from_json(&state.to_json()).unwrap(), state);
         }
@@ -515,6 +515,11 @@ mod tests {
             whole(json!(ITS_COMMITMENT), json!(null), json!(false)),
             // Waiting for a reveal with no commitment to open.
             whole(json!(null), json!(true), json!(false)),
+            // A kept commitment that waits for nothing, and a broken chain
+            // that waits for nothing: observe writes neither.
+            whole(json!(ITS_COMMITMENT), json!(false), json!(false)),
+            whole(json!(ITS_COMMITMENT), json!(false), json!(true)),
+            whole(json!(null), json!(false), json!(true)),
         ] {
             assert!(r(json!({"fn": "canary", "op": "observe", "verifier": bad,
                 "commitment": ITS_COMMITMENT}))

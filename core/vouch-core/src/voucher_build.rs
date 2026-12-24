@@ -18,9 +18,9 @@
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::behavioral::MAX_SAFE_INTEGER;
+use crate::behavioral::{refuse, MAX_SAFE_INTEGER};
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
-use crate::error::{CoreError, Result};
+use crate::error::Result;
 use crate::session_voucher::SESSION_VOUCHER_TYPE;
 
 const NS_PER_SECOND: i128 = 1_000_000_000;
@@ -28,10 +28,6 @@ const NS_PER_SECOND: i128 = 1_000_000_000;
 /// second a protocol time can name.
 const FIRST_SECOND: i128 = -62_135_596_800;
 const LAST_SECOND: i128 = 253_402_300_799;
-
-fn refuse(message: impl Into<String>) -> CoreError {
-    CoreError::Json(message.into())
-}
 
 /// An AuthorityState the validator verified itself, as the voucher records
 /// it. Never filled from what an agent says.
@@ -97,6 +93,23 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
         if !value.is_finite() {
             return Err(refuse(format!("{name} must be a finite number")));
         }
+        // A voucher with either below zero says nothing true: trust would
+        // grow with time, or start below nothing. The voucher check refuses
+        // both, so they are never made.
+        if value < 0.0 {
+            return Err(refuse(format!("{name} must be zero or more")));
+        }
+    }
+    if parts.subject_did.is_empty() {
+        return Err(refuse("subject_did must be a non-empty string"));
+    }
+    if parts.validator_dids.is_empty() || parts.validator_dids.iter().any(String::is_empty) {
+        return Err(refuse(
+            "validator_dids must name at least one validator DID",
+        ));
+    }
+    if parts.validator_dids.iter().any(|d| d == parts.subject_did) {
+        return Err(refuse("an agent never vouches for itself"));
     }
     let issued = parts.issued_at_ns;
     let mut expires = issued + i128::from(parts.valid_seconds) * NS_PER_SECOND;
@@ -160,6 +173,13 @@ pub fn build_session_voucher(parts: &VoucherParts) -> Result<Map<String, Value>>
             "the voucher would start or end outside the years 1 to 9999",
         ));
     };
+    // Written in whole seconds, it must end after it starts. An authority
+    // state that ended by then leaves nothing to vouch for.
+    if expires.div_euclid(NS_PER_SECOND) <= issued.div_euclid(NS_PER_SECOND) {
+        return Err(refuse(
+            "the voucher would end before it starts: the authority state has ended",
+        ));
+    }
     let id = match parts.voucher_id {
         Some(id) => id.to_string(),
         None => crate::issuance::new_credential_id()?,
@@ -412,6 +432,53 @@ mod tests {
         let mut p = parts(&v, &[]);
         p.valid_seconds = 300_000_000_000;
         p.authority = Some(&soon);
+        assert!(build_session_voucher(&p).is_err());
+        // An authority state that ended at or before the start, even inside
+        // the first second, leaves a voucher that ends before it starts.
+        for until in [T0 - 10 * NS_PER_SECOND, T0, T0 + 900_000_000] {
+            let ended = VoucherAuthority {
+                valid_until_ns: until,
+                ..early.clone()
+            };
+            let mut p = parts(&v, &[]);
+            p.authority = Some(&ended);
+            assert!(build_session_voucher(&p).is_err(), "{until}");
+        }
+        let one_more = VoucherAuthority {
+            valid_until_ns: T0 + NS_PER_SECOND,
+            ..early.clone()
+        };
+        let mut p = parts(&v, &[]);
+        p.authority = Some(&one_more);
+        assert_eq!(
+            build_session_voucher(&p).unwrap()["validUntil"],
+            json!("2026-01-01T00:00:01Z")
+        );
+        // Trust numbers below zero, no issuer, an empty issuer, and an
+        // agent among its own issuers.
+        for bad in [-1.0, -1e-300, f64::NEG_INFINITY] {
+            let mut p = parts(&v, &[]);
+            p.decay_lambda = bad;
+            assert!(build_session_voucher(&p).is_err());
+            let mut p = parts(&v, &[]);
+            p.initial_trust = bad;
+            assert!(build_session_voucher(&p).is_err());
+        }
+        let mut p = parts(&v, &[]);
+        p.decay_lambda = 0.0;
+        p.initial_trust = 0.0;
+        assert!(build_session_voucher(&p).is_ok());
+        let none: [String; 0] = [];
+        assert!(build_session_voucher(&parts(&none, &[])).is_err());
+        let empty = ["did:web:v".to_string(), String::new()];
+        assert!(build_session_voucher(&parts(&empty, &[])).is_err());
+        let itself = [
+            "did:web:v".to_string(),
+            "did:web:agent.example.com".to_string(),
+        ];
+        assert!(build_session_voucher(&parts(&itself, &[])).is_err());
+        let mut p = parts(&v, &[]);
+        p.subject_did = "";
         assert!(build_session_voucher(&p).is_err());
         let mut p = parts(&v, &[]);
         p.voucher_id = None;

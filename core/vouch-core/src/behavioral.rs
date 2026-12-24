@@ -17,19 +17,18 @@ use crate::rule_request::object;
 /// How many resources a digest names. More are counted, not named.
 pub const DEFAULT_MAX_RESOURCES: usize = 64;
 /// The largest whole number every JSON reader holds exactly.
-pub(crate) const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+pub(crate) const MAX_SAFE_INTEGER: u64 = crate::attenuation::MAX_SAFE_INTEGER as u64;
 const OPS: &str = "\"op\" must be one of: build, score, check";
 
-fn refuse(message: impl Into<String>) -> CoreError {
+/// The refusal every heartbeat part gives for input it cannot take.
+pub(crate) fn refuse(message: impl Into<String>) -> CoreError {
     CoreError::Json(message.into())
 }
 
-/// A JSON whole number that is not negative. A number read as a float is
-/// none, `-0` too: once read it cannot be told from `-0.0`, which the
-/// reference refuses, and no writer sends `-0` for a count.
-pub(crate) fn whole_number(value: &Value) -> Option<u64> {
-    value.as_u64()
-}
+// Counts are read with `Value::as_u64`: a JSON whole number that is not
+// negative. A number read as a float is none, `-0` too: once read it cannot
+// be told from `-0.0`, which the reference refuses, and no writer sends `-0`
+// for a count.
 
 /// A JSON number that is not true or false.
 fn number(value: &Value) -> Option<f64> {
@@ -187,7 +186,7 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
         let Some(value) = digest.get(name) else {
             return Some(format!("digest.{name} is required"));
         };
-        if whole_number(value).is_none() {
+        if value.as_u64().is_none() {
             return Some(format!("digest.{name} must be a non-negative integer"));
         }
     }
@@ -210,7 +209,7 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
     let truncated = present("resourcesTruncated");
     let total = match total {
         None => None,
-        Some(v) => match whole_number(v).filter(|t| *t >= resources.len() as u64) {
+        Some(v) => match v.as_u64().filter(|t| *t >= resources.len() as u64) {
             Some(t) => Some(t),
             None => {
                 return Some(
@@ -248,7 +247,8 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
 fn count_member(members: &Map<String, Value>, name: &str) -> Result<u64> {
     match members.get(name) {
         None => Err(refuse(format!("{name} is required"))),
-        Some(v) => whole_number(v)
+        Some(v) => v
+            .as_u64()
             .filter(|n| *n <= MAX_SAFE_INTEGER)
             .ok_or_else(|| refuse(format!("{name} must be a whole number from 0 to 2^53 - 1"))),
     }
@@ -353,7 +353,8 @@ pub(crate) fn digest_json(request: &Value) -> Result<Value> {
             let members = object(request, &["fn", "op", "digest", "maxResources"])?;
             let limit = match members.get("maxResources") {
                 None | Some(Value::Null) => DEFAULT_MAX_RESOURCES,
-                Some(v) => whole_number(v)
+                Some(v) => v
+                    .as_u64()
                     .and_then(|n| usize::try_from(n).ok())
                     .ok_or_else(|| refuse("maxResources must be a whole number"))?,
             };
