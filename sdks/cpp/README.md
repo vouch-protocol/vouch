@@ -33,7 +33,9 @@ post-quantum), mints and verifies identity, checks regulatory conformance, verif
 a passport, and checks a physical action. The black-box head, perception segment and
 robot credential checks take the moment to check at (`now_iso`, empty or NULL for the host
 clock). Every value crossing the ABI is a NUL-terminated
-UTF-8 C string: JSON for credentials and proofs, base64 for binary. Returned
+UTF-8 C string: JSON for credentials and proofs, base64 for binary. So
+`vouch.hpp` refuses a `std::string` that holds a zero character with a
+`VouchError`, and the core always reads the whole text you pass. Returned
 strings are heap allocated and must be freed with `vouch_string_free`. On error a
 function returns NULL and writes a message to the `err_out` argument (also freed
 with `vouch_string_free`).
