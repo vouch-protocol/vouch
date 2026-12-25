@@ -226,7 +226,7 @@ def _change(value: str, file: str, personal: bool, add: bool, confirmed: bool) -
     return RootChange(root, file, True, affected, anyone)
 
 
-def allow_signing(file: str, did: str, entries: List[Dict[str, str]]) -> List[Dict[str, str]]:
+def allow_signing(file: str, did: str, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Let ``did`` sign what ``entries`` say, in the policy in ``file``, and
     return the entries that were not there yet. The file is as it was when
     there are none. Call it inside :func:`one_at_a_time`.

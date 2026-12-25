@@ -765,7 +765,1297 @@
     ]
    },
    "errors": [
-    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern"
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule web address user name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://user@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" takes no user name before the host; write https://host/path"
+   ]
+  },
+  {
+   "name": "rule web address bad port",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example:80x/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number; write it as digits, as in :8443"
+   ]
+  },
+  {
+   "name": "rule file address with a drive after two slashes",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "file://C:/data/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has a drive where the host goes; write three slashes before the drive, as in file:///C:/data"
+   ]
+  },
+  {
+   "name": "rule web address with several hosts and ports",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "kafka://b1:9092,b2:9092/topic"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names more than one host; a rule names one host, so write one rule for each"
+   ]
+  },
+  {
+   "name": "rule web address with several hosts",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "mongodb://db1,db2/app"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names more than one host; a rule names one host, so write one rule for each"
+   ]
+  },
+  {
+   "name": "rule web address with a password that holds a percent",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "mysql://user:p%40ss@db/app"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name or password holds \"%\"; leave the password out of the rule, and write the user name as plain text"
+   ]
+  },
+  {
+   "name": "rule web address with a double star and then any query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com/**?*"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because \"**\" already covers any query and fragment, so drop \"?*\""
+   ]
+  },
+  {
+   "name": "rule web address with a dot host before a port",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://..:8443/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its host or user name reads as \".\" or \"..\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule web address with a dot user name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://..@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its host or user name reads as \".\" or \"..\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule name with an encoded slash in a host after a scheme",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "proxy/https://a%2f.b.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because the host after \"https://\" holds \"%2f\" before the next \"/\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule name with a look-alike at sign in a host after a scheme",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "proxy/https://a＠b.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because the host after \"https://\" holds \"＠\" before the next \"/\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule part with an encoded space after its dots",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/..%20/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+   ]
+  },
+  {
+   "name": "rule web address with an upper-case host loads in one form",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://API.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule web address with an upper-case IPv6 address loads in one form",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://[::A]/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule web address that writes the https port loads in one form",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://api.example.com:443/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule web address that writes the http port loads in one form",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET http://api.example.com:80/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule web address that writes the ftp port loads in one form",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ftp://files.example.com:21/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule web address with an upper-case letter outside ASCII in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://Äpi.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"Ä\"; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address with a title-case letter in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://ǅ.example.com/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"ǅ\"; write the host in lower case"
+   ]
+  },
+  {
+   "name": "rule web address with port 0",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://api.example.com:0/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
+   ]
+  },
+  {
+   "name": "rule web address with an escaped newline after dots",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/files/..%0a/secret"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its escapes spell a control character, such as %0A or %00; take it out"
+   ]
+  },
+  {
+   "name": "rule web address with an escaped control character in its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/s?q=a%09b"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its escapes spell a control character, such as %0A or %00; take it out"
+   ]
+  },
+  {
+   "name": "rule web address with a twice-escaped dot",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/docs/%252e%252e/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds %252e, %252f or %255c, which a server that decodes twice reads as \".\", \"/\" or \"\\\"; no rule can allow that"
+   ]
+  },
+  {
+   "name": "rule web address with a short IPv4 address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://127.1/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 127.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+   ]
+  },
+  {
+   "name": "rule web address with a hex IPv4 address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://0x7f.0.0.1/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 0x7f.0.0.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+   ]
+  },
+  {
+   "name": "rule web address with five numbers in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://1.2.3.4.5/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host ends in a number, so it is read as an IP address, but it is not four numbers from 0 to 255; write the address that way, as in 127.0.0.1"
+   ]
+  },
+  {
+   "name": "rule web address with a query value of ..",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/list?dir=.."
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule name with an escaped newline after dots",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "files/..%0a/secret"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+   ]
+  },
+  {
+   "name": "rule web address with a port above 65535",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com:70000/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
+   ]
+  },
+  {
+   "name": "rule web address with an escape that is not UTF-8",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com/files/%FF"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+   ]
+  },
+  {
+   "name": "rule name with an escape that is not UTF-8",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "files/%C3x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+   ]
+  },
+  {
+   "name": "rule web address with a dot part in its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example.com/d?f=../x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule that quotes the segment limit and has a dot part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "too many segments/../x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule web address that quotes the segment limit and has a backslash",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h/too many segments\\x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
+   ]
+  },
+  {
+   "name": "rule web address with a space at its end",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/x "
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it ends with a space; take it out"
+   ]
+  },
+  {
+   "name": "rule web address with a percent in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "http+unix://%2Fvar%2Frun%2Fdocker.sock/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"%\"; write the host as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
+   ]
+  },
+  {
+   "name": "rule web address with a second at sign",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://a@b@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a second \"@\" before its path, so no rule can allow it"
+   ]
+  },
+  {
+   "name": "rule web address with a star in its user name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://*@h.example/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name before the host holds \"*\"; write it exactly, with letters, digits, \".\", \"-\", \"_\", \"~\" and at most one \":\""
+   ]
+  },
+  {
+   "name": "rule web address with no host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https:///x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" needs a host; write https://host/path"
+   ]
+  },
+  {
+   "name": "rule web address with a closing bracket missing",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://[::1/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its IPv6 address needs its closing \"]\""
+   ]
+  },
+  {
+   "name": "rule web address with a host letter outside the shared list",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://ᲊ.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"ᲊ\"; write a host of letters and marks from Unicode 15.0, digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
+   ]
+  },
+  {
+   "name": "rule web address with an encoded slash",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/a%2fb"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds an encoded \"/\", \"\\\", \"?\" or \"#\"; no rule can allow that, so ask for the address with its path decoded"
+   ]
+  },
+  {
+   "name": "rule web address with two spaces after the method",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET  https://h.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has more than one space, or another kind of space, after the method word; write one plain space"
+   ]
+  },
+  {
+   "name": "rule web address with one slash after the scheme",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https:/h.example/x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has one \"/\" after \"https:\"; write two"
+   ]
+  },
+  {
+   "name": "rule web address with a double star inside its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/s?a=**&b=1"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" inside its query or fragment; \"**\" may only end it"
+   ]
+  },
+  {
+   "name": "rule web address with a double star before its query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example/**?a=1"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there, or end the rule with \"**\", which covers any query"
+   ]
+  },
+  {
+   "name": "rule part that reads as a dot part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/.. /x"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+   ]
+  },
+  {
+   "name": "rule name that no call can match",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "jdbc:postgresql://db?x/app"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because the host after \"postgresql://\" holds \"?\" before the next \"/\", so no call can match it"
+   ]
+  },
+  {
+   "name": "rule double star inside a part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/a**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \"**\" inside a part; write \"*\" there, or \"**\" alone between \"/\""
+   ]
+  },
+  {
+   "name": "rule web address double slash",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "https://h.example//a/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\"; write one \"/\", as no rule can allow a path with \"//\""
    ]
   },
   {
@@ -2758,6 +4048,2259 @@
    },
    "errors": [
     "vouch-policy.json: /trust/keys/did:web:agents.acme.com:nightly: is not an Ed25519 Multikey"
+   ]
+  },
+  {
+   "name": "rule except inside its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/private/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except web address inside its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "GET https://api.example/private/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except listed twice",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/a/**",
+         "reports/a/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except not a list",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": "reports/private/**"
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except: must be a list of 1 to 64 resource patterns"
+   ]
+  },
+  {
+   "name": "rule except null",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": null
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except: must be a list of 1 to 64 resource patterns"
+   ]
+  },
+  {
+   "name": "rule except empty list",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": []
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except: must be a list of 1 to 64 resource patterns"
+   ]
+  },
+  {
+   "name": "rule except 65 patterns",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/p0/**",
+         "reports/p1/**",
+         "reports/p2/**",
+         "reports/p3/**",
+         "reports/p4/**",
+         "reports/p5/**",
+         "reports/p6/**",
+         "reports/p7/**",
+         "reports/p8/**",
+         "reports/p9/**",
+         "reports/p10/**",
+         "reports/p11/**",
+         "reports/p12/**",
+         "reports/p13/**",
+         "reports/p14/**",
+         "reports/p15/**",
+         "reports/p16/**",
+         "reports/p17/**",
+         "reports/p18/**",
+         "reports/p19/**",
+         "reports/p20/**",
+         "reports/p21/**",
+         "reports/p22/**",
+         "reports/p23/**",
+         "reports/p24/**",
+         "reports/p25/**",
+         "reports/p26/**",
+         "reports/p27/**",
+         "reports/p28/**",
+         "reports/p29/**",
+         "reports/p30/**",
+         "reports/p31/**",
+         "reports/p32/**",
+         "reports/p33/**",
+         "reports/p34/**",
+         "reports/p35/**",
+         "reports/p36/**",
+         "reports/p37/**",
+         "reports/p38/**",
+         "reports/p39/**",
+         "reports/p40/**",
+         "reports/p41/**",
+         "reports/p42/**",
+         "reports/p43/**",
+         "reports/p44/**",
+         "reports/p45/**",
+         "reports/p46/**",
+         "reports/p47/**",
+         "reports/p48/**",
+         "reports/p49/**",
+         "reports/p50/**",
+         "reports/p51/**",
+         "reports/p52/**",
+         "reports/p53/**",
+         "reports/p54/**",
+         "reports/p55/**",
+         "reports/p56/**",
+         "reports/p57/**",
+         "reports/p58/**",
+         "reports/p59/**",
+         "reports/p60/**",
+         "reports/p61/**",
+         "reports/p62/**",
+         "reports/p63/**",
+         "reports/p64/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except: must be a list of 1 to 64 resource patterns"
+   ]
+  },
+  {
+   "name": "rule except empty string",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         ""
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "rule except not a string",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         3
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "rule except too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be at most 4096 characters"
+   ]
+  },
+  {
+   "name": "rule except dotdot",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/private/../hr/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule except 65 segments",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: pattern has more than 64 segments"
+   ]
+  },
+  {
+   "name": "rule except outside its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "logs/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must lie inside the entry's resource"
+   ]
+  },
+  {
+   "name": "rule except with a percent",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/my%20file"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a letter outside ASCII",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/café/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a part ending in a dot",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/private./**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except web address with a space",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "GET https://api.example/my files/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except beside a one-level entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/*/q3",
+        "except": [
+         "reports/eu/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must lie inside the entry's resource"
+   ]
+  },
+  {
+   "name": "rule except equal to its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except with a query",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "GET https://api.example/private?x=1"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must have no query or fragment, as an except covers a path whatever query a call adds"
+   ]
+  },
+  {
+   "name": "rule except second pattern bad",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports/a/**",
+         5
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be a non-empty string"
+   ]
+  },
+  {
+   "name": "rule except beside a bad resource",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "a/../b",
+        "except": [
+         "reports/private/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+   ]
+  },
+  {
+   "name": "rule except that is its entry without the rest",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/**",
+        "except": [
+         "reports"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except that is its whole web address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "GET https://API.example:443/"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except with characters that tools read their own way",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "a?b",
+         "a[b]",
+         "a{b}",
+         "a'b",
+         "a|b",
+         "a#b",
+         "a/ b",
+         "a.:b",
+         "@(a)",
+         "$(a)",
+         ":a",
+         "a`b",
+         "https:a.example/x"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/2: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/3: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/4: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/5: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/6: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/7: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/8: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/9: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/10: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/11: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/12: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except of an IPv6 address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET http://*/**",
+        "except": [
+         "GET http://[0:0:0:0:0:0:0:1]/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except of a host with a dot at its end",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://*:*/**",
+        "except": [
+         "GET https://api.example.:8443/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except of a host with an empty label",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://**/**",
+        "except": [
+         "GET https://a..example/**",
+         "GET https://.example/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except of a number host written another way",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "ssh://*/**",
+        "except": [
+         "ssh://127.1/**",
+         "ssh://127.0.0.1/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a # at the start of a part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "slack/**",
+        "except": [
+         "slack/#private",
+         "slack/pri*"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except wider than its entry",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "reports/*",
+        "except": [
+         "reports/**"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except of every name",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "*"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except of every method on an entry for one",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "GET https://api.example/**",
+        "except": [
+         "* https://api.example"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: covers all of the entry's resource, so the entry would allow nothing"
+   ]
+  },
+  {
+   "name": "rule except with shell signs",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "reports/$x",
+         "reports/a&b",
+         "reports/$1"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/1: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly",
+    "vouch-policy.json: /rules/0/allow/0/except/2: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:Corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh has an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:Corp.example%3A8443:a",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:corp.example%3A8443:a"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escape in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3A8443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except that names a drive and a name with no / after it",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "C:secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a port of 0 after a host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "169.254.169.254:0"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a port above 65535 after a host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "169.254.169.254:99999"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except that starts with a ~",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "~/secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except whose scheme holds a +",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "git+https://api.example/private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except with a part that starts with a space after a #",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "slack/# private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except written as one number loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "2852039166"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except whose block DID holds a #",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example#key-1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID holds a ?",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example?x=1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"?\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID ends in a :",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: ends in \":\", so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a dot at the end of its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example.",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has a dot at the end of its domain, so no caller's DID matches it; write did:web:corp.example"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a lower-case port escape loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3a8443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except that holds an address after its start",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "--url=https://api.example/private"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except whose first part holds two or more :",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "0:0:0:0:0:ffff:a9fe:a9fe"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except that is a file address with a ~ in its host",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "**",
+        "except": [
+         "file://~/secret"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/allow/0/except/0: must be a path whose parts hold only letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, an IPv4 address or \"*\", as the calls it covers must be written strictly"
+   ]
+  },
+  {
+   "name": "rule except whose block DID is not a did:web DID a caller can present",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp..example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as its domain has an empty part, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a port with a leading zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example%3A0443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as its port is not a number from 1 to 65535 with no 0 in front, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escaped dot in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp%2Eexample",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as its domain holds an escape such as %2E, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an escape in its path",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:%2E%2E",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as a part of its path holds \"%\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh DID has no SCID",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:corp.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:webvh DID a caller can present, as it needs both a 46-character SCID and a domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a path loads",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:corp.example:team:nightly",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "name": "rule except whose block DID has upper case and an empty part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:ME..EXAMPLE",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has upper case and a _ in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:a_b.EXAMPLE",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has upper case and an escaped dot",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:Me%2Eexample",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has upper case and a port with a leading zero",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:EXAMPLE.com%3A0443",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh has upper case and no SCID",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:abc:A.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID URL has an empty part in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:me..example#x",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"#\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID ends in two colons after an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:ME.example::",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: ends in \":\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a _ in its domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:a_b.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as its domain holds \"_\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has a label that ends in -",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:me-.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as a part of its domain starts or ends with \"-\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID has an empty path part",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:me.example::team",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as it has an empty part between two \":\", so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID is an IP address",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:127.0.0.1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:web DID a caller can present, as its domain is an IP address or ends in a number, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh ends in localhost",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:foo.localhost",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:webvh DID a caller can present, as its domain ends in localhost, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh has one label",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is not a did:webvh DID a caller can present, as its domain has one part only, so no caller's DID matches it"
+   ]
+  },
+  {
+   "name": "rule except whose block DID URL can be written plain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:web:me.example#key-1",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:me.example"
+   ]
+  },
+  {
+   "name": "rule except whose block did:webvh with a SCID has an upper-case domain",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:ME.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:me.example"
+   ]
+  },
+  {
+   "name": "rule except whose block name is not a DID gives one error",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "alice",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: must be a DID or \"*\""
+   ]
+  },
+  {
+   "name": "rule except whose block DID starts with a space gives one error",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": " did:web:me.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: must be a DID or \"*\""
    ]
   }
  ]

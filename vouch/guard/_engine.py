@@ -686,13 +686,21 @@ class Guard:
         # decided on one reading of it.
         listed = self._revoked.text() if self._revoked is not None else None
 
-        # 5. The rules, on the claimed values (D4).
-        rules = p.rules.check(claimed, call.action, target or "", call.resource)
+        # 5. The rules, on the claimed values (D4). The excepts of the DIDs in
+        # its chain wait for step 7, once the chain is verified.
+        # A web guard reads the host from the Host header, which the caller
+        # picks, so an except holds on every host there.
+        any_host = call.transport == "http"
+        rules = p.rules.check(
+            claimed, call.action, target or "", call.resource, (), any_host=any_host
+        )
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
             refusal, passport, _key = self._verified(credential, claimed, tier, text, listed)
             if refusal is None:
-                return _deny(rules.reason, passport=passport, issuer=printable)
+                return _deny(
+                    rules.reason, passport=passport, issuer=printable, note=_fence_note(rules)
+                )
             return _with(
                 refusal, issuer=printable, note=f"rules before verification: {rules.reason}"
             )
@@ -720,9 +728,13 @@ class Guard:
                 refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
-        rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
+        links = passport.delegation_chain or []
+        chain = [d for link in links for d in (link.issuer, link.subject)]
+        rules = p.rules.check(
+            passport.iss, call.action, target or "", call.resource, chain, any_host=any_host
+        )
         if not rules.allow:
-            return _deny(rules.reason, passport=passport, issuer=printable)
+            return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
         tier = call.tier or rules.tier or p.freshness.default_tier
 
         # 8. Freshness for the tier.
@@ -1075,7 +1087,7 @@ class Guard:
             if decision.detail:
                 detail += f" ({_loggable(_cut(decision.detail))})"
             if decision.note:
-                detail += f" [{_loggable(_cut(decision.note))}]"
+                detail += f" [{_loggable(_cut(decision.note, 400), 400)}]"
         shown = call.log_resource
         if shown is None:
             r = call.resource
@@ -1092,6 +1104,22 @@ class Guard:
             _loggable(_cut(shown, 300), 300),
             detail,
         )
+
+
+def _fence_note(rules: Any) -> Optional[str]:
+    """For the server's log: the entry whose ``except`` refused the call, and
+    whether it covers the call or the resource is not in a strict form,
+    which that ``except`` needs. The caller's refusal never names it."""
+    if not rules.fence:
+        return None
+    if getattr(rules, "not_plain", False):
+        from vouch.policy.rules import STRICT_FORM
+
+        return (
+            f"the resource is not in a strict form, which the except in rule {rules.fence} "
+            f"needs: {STRICT_FORM}"
+        )
+    return f"an except in rule {rules.fence}"
 
 
 def _cut(value: str, limit: int = 160) -> str:

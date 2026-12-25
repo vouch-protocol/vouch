@@ -3614,8 +3614,101 @@ def _policy_option(path: str) -> str:
 
 def _rule_resource(value: str) -> str:
     """A resource as a rule writes it. Plain text covers itself and anything
-    under it at a /, as it does in a grant. A pattern stays as it is."""
-    return value if "*" in value else value.rstrip("/") + "/**"
+    under it at a /, as it does in a grant. A pattern stays as it is, and so
+    does a web address with a query or fragment (from a ? or #), which a rule
+    reads as one piece with nothing under it. A web address is written in
+    its one form, the form the rule is read in."""
+    from vouch.policy.rules import _url_tail
+
+    written = value if "*" in value or _url_tail(value) else value.rstrip("/") + "/**"
+    return _shown_resource(written)
+
+
+def _plain_example(resource: str, excepts: List[str]) -> Optional[str]:
+    """A call in a strict form that the rule for a ``--resource`` allows and no
+    ``--except`` leaves out, to show what a call under an except looks like:
+    ``reports`` gives ``reports/q3.txt``, ``reports/q3.txt`` gives itself and
+    ``https://api.example/**`` gives ``https://api.example/x``. None when no
+    such call is found, as for ``data/*.csv``."""
+    from vouch.policy.rules import (
+        RuleError,
+        _url_start,
+        load_rules,
+        normalize_except,
+        normalize_pattern,
+        strict_problem,
+    )
+
+    shown = _rule_resource(resource.strip())
+    base = re.sub(r"(?:/?\*\*?)+$", "", shown)
+    if "*" in base:
+        return None
+    url = bool(_url_start(shown))
+    if base == shown or (not url and "." in base.rpartition("/")[2]):
+        tried = [base]
+    elif url:
+        tried = [base.rstrip("/") + "/x", base]
+    else:
+        tried = (
+            [f"{base}/q3.txt", f"{base}/notes.txt", base]
+            if base
+            else ["reports/q3.txt", "notes.txt"]
+        )
+    try:
+        outer = normalize_pattern(shown)
+    except RuleError:
+        return None  # the policy check names what is wrong with it
+    held = []
+    for given in excepts:
+        try:
+            held.append(normalize_except(_shown_resource(given), outer))
+        except RuleError:
+            continue  # not inside this rule, so it holds nowhere here
+    entry: Dict[str, Any] = {"action": "x", "target": "x", "resource": shown}
+    if held:
+        entry["except"] = held
+    rules = load_rules({"version": 2, "rules": [{"did": "*", "allow": [entry]}]})
+    for example in tried:
+        if example and strict_problem(example) is None:
+            if rules.check("did:web:x.example", "x", "x", example).allow:
+                return example
+    return None
+
+
+def _except_note(args: argparse.Namespace) -> Optional[str]:
+    """The line ``vouch policy init --except`` prints about how a call must be
+    written where an except holds, or None without an except."""
+    excepts = [e.strip() for e in getattr(args, "excepts", None) or []]
+    if not excepts:
+        return None
+    example = _plain_example((args.resource or ["**"])[0], excepts)
+    such_as = "" if example is None else f", such as {example}"
+    note = (
+        "   Where an except holds, each call must name its resource as a plain path or an https"
+        f" address with a host name{such_as}. A tool that passes only its arguments is refused"
+        " there."
+    )
+    if not args.action:
+        # With no --action the entry's action is *, so its except holds for
+        # every call of every tool, also outside --resource.
+        note += (
+            "\n   With no --action, that holds for every tool here. Add one, as in "
+            "--action read_file, to keep it to one tool."
+        )
+    return note
+
+
+def _shown_resource(value: str) -> str:
+    """A web address in a rule in its one form, the form the rule is read
+    in; anything else, or a rule that does not load, as it is."""
+    from vouch.policy.rules import RuleError, _url_start, normalize_pattern
+
+    if not _url_start(value):
+        return value
+    try:
+        return normalize_pattern(value)
+    except RuleError:
+        return value
 
 
 def _under_pattern(resource: str) -> str:
@@ -3638,10 +3731,12 @@ def _starter_policy(
     """
     actions = [a.strip() for given in args.action or [] for a in given.split(",")]
     resources = [r.strip() for r in args.resource or []]
+    excepts = [e.strip() for e in getattr(args, "excepts", None) or []]
     target = args.target.strip() if args.target is not None else None
     for option, empty, without in (
         ("--action", "" in actions, "to allow whatever a grant allows"),
         ("--resource", "" in resources, "to allow whatever a grant allows"),
+        ("--except", "" in excepts, "to leave nothing out"),
         ("--target", target == "", "for an MCP server, which uses its own name"),
     ):
         if empty:
@@ -3666,6 +3761,7 @@ def _starter_policy(
         for action in actions or ["*"]
         for resource in map(_rule_resource, resources or ["**"])
     ]
+    _add_excepts(allow, excepts)
     if not target:
         # An MCP server fills in its own name as the target.
         allow = [{**entry, "target": "*"} for entry in allow]
@@ -3673,7 +3769,12 @@ def _starter_policy(
         # A signer signs for many services, so each entry names its own.
         policy.pop("target", None)
         allow = [
-            {"action": e["action"], "target": target or "*", "resource": e["resource"]}
+            {
+                "action": e["action"],
+                "target": target or "*",
+                "resource": e["resource"],
+                **({"except": e["except"]} if "except" in e else {}),
+            }
             for e in allow
         ]
         policy["description"] = (
@@ -3686,6 +3787,77 @@ def _starter_policy(
     policy["credential"] = {"maxLifetime": "1h"}
     policy["rules"] = [{"did": "*", "allow": allow}]
     return policy
+
+
+def _add_excepts(allow: List[Dict[str, Any]], excepts: List[str]) -> None:
+    """Put each ``--except`` on every entry whose resource holds it, as it is
+    given (a web address in its one form): an except covers what it names
+    and everything under it.
+
+    Raises:
+      PolicyError: an ``--except`` is not one a policy takes, is inside no
+        entry's resource, or is all of each one it is inside.
+    """
+    from vouch.policy.rules import RuleError, normalize_except, normalize_pattern
+
+    def fit(given: str, pattern: str, resource: str) -> Optional[bool]:
+        """None when the except is not inside the entry's resource, True when
+        it is all of it, else False. The policy loader's own check says so.
+
+        Raises:
+          PolicyError: the except is not one the loader takes, whatever the
+            entry.
+        """
+        try:
+            outer = normalize_pattern(resource)
+        except RuleError:
+            return None  # the policy check names what is wrong with it
+        try:
+            normalize_except(pattern, outer)
+        except RuleError as exc:
+            if str(exc).startswith("covers all of"):
+                return True
+            if str(exc).startswith("must lie inside"):
+                return None
+            raise PolicyError(f"--except {given} {exc}") from exc
+        return False
+
+    for given in excepts:
+        pattern = _shown_resource(given)
+        fits = [(entry, fit(given, pattern, entry["resource"])) for entry in allow]
+        holders = [entry for entry, whole in fits if whole is False]
+        if not holders:
+            all_of = next((entry["resource"] for entry, whole in fits if whole), None)
+            if all_of is not None:
+                raise PolicyError(
+                    f"--except {given} is all of what --resource allows ({all_of}), so nothing "
+                    "would be allowed. Name a part of it"
+                )
+            raise PolicyError(
+                f"--except {given} is not inside any --resource, so it would leave nothing "
+                "out. Name a part of what --resource allows"
+            )
+        for entry in holders:
+            entry.setdefault("except", []).append(pattern)
+
+
+def _fences_kept(path: str, own: str, starter: Dict[str, Any], target: Optional[str]) -> List[str]:
+    """For ``vouch policy init --signer`` adding to a file: the ``except``
+    lists already in it that still hold for what was added, one line each."""
+    from vouch.policy import load_policy
+
+    rules = load_policy(path, env={}).rules
+    added = starter["rules"][0]["allow"]
+    lines = []
+    for did in dict.fromkeys((own, "*")):
+        for rule in rules.fence_map().get(did, ()):
+            if any(
+                rule.action in ("*", entry["action"])
+                and (rule.target == "*" or target is None or rule.target == target)
+                for entry in added
+            ):
+                lines.append(f"rule {rule.id}: {', '.join(rule.excepts)}")
+    return lines
 
 
 class _SignerHere(NamedTuple):
@@ -3904,6 +4076,7 @@ def _policy_init(args: argparse.Namespace) -> int:
             print(f"   Kept from before: checks.revokedList, the list of who is stopped ({kept})")
     else:
         print(f"Added to {path}" if added else f"{path} says so already")
+    note = _except_note(args)
     if there and there != path:
         order = [DEFAULT_POLICY_FILES.index(os.path.basename(n)) for n in (path, there)]
         if order[0] < order[1]:
@@ -3914,11 +4087,15 @@ def _policy_init(args: argparse.Namespace) -> int:
         acts = ", ".join(dict.fromkeys(rule["action"] for rule in starter["rules"][0]["allow"]))
         print(f"   {own} may sign: {acts}")
         targets = f"target {_plain(args.target.strip())}" if args.target else "any target"
-        kept = [_plain(r.strip()) for r in args.resource or []]
+        kept = [_plain(_shown_resource(r.strip())) for r in args.resource or []]
         under = "" if all("*" in r for r in kept) else " and anything under it"
         resources = f"resource {' or '.join(kept)}{under}" if kept else "any resource"
         print(f"   On: {targets}, {resources}")
+        if note:
+            print(note)
         if added is not None:
+            for fence in _fences_kept(path, own, starter, args.target and args.target.strip()):
+                print(f"   An except still leaves out part of it ({fence})")
             print("   A server that is running reads it when it starts again.")
         found = is_personal(path) and not os.environ.get("VOUCH_POLICY")
         mcp = "" if found else f" --policy {shlex.quote(os.path.abspath(path))}"
@@ -3980,6 +4157,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         print(
             "   Callers sign for: your MCP server's own name (for an HTTP API, add --target NAME)"
         )
+    if note:
+        print(note)
     option = _policy_option(path)
     if not roots:
         print(f"   Next, say whose grants count: vouch trust yourcompany.com{option}")
@@ -3999,6 +4178,11 @@ def _policy_init(args: argparse.Namespace) -> int:
             f"   vouch delegate --to AGENT_DID --action {shlex.quote(action)}{target} "
             f"--resource {shlex.quote(resource)} --out grant.json"
         )
+        if getattr(args, "excepts", None):
+            print(
+                "   The grant may cover what --except leaves out: the guard still refuses "
+                "each call into it."
+            )
     return 0
 
 
@@ -6710,6 +6894,16 @@ def main(argv: "list[str] | None" = None) -> int:
         action="append",
         help="Allow only this resource and anything under it at a / (reports covers "
         "reports/q3), or a pattern with * and **; repeatable",
+    )
+    p_policy_init.add_argument(
+        "--except",
+        dest="excepts",
+        action="append",
+        metavar="PATTERN",
+        help="Leave this part out of the --resource that holds it, for the actions --action "
+        "names (every action without --action), whatever any other rule allows for them. "
+        "It covers what it names and everything under it (reports/private covers "
+        "reports/private/q3); repeatable",
     )
     p_policy_init.add_argument(
         "--signer",

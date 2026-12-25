@@ -258,7 +258,8 @@ describe('the document', () => {
     [{ heartbeat: { validator: { interval: '60s', voucherValidity: '30s' } } }, '/heartbeat/validator/voucherValidity: a voucher must last at least one interval'],
     [{ heartbeat: { validator: { quorumMembers: ['did:web:v.example'] } } }, '/heartbeat/validator/quorumMembers: must name no validators, or 2 to 16'],
     [{ signing: { defaultValidity: '2h', maxValidity: '1h' } }, '/signing/defaultValidity: default validity is longer than the maximum'],
-    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'a/../b' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because it has a "." or ".." part'],
+    [{ rules: [{ did: '*', allow: [{ action: 'a', resource: 'https://h:x/**' }] }] }, '/rules/0/allow/0/resource: pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number'],
     [{ rules: [{ did: '*', allow: [{ action: 'a', resource: Array(65).fill('x').join('/') }] }] }, '/rules/0/allow/0/resource: pattern has more than 64 segments'],
     [{ trust: { keys: { [AGENT]: '{"kty": "OKP"}' } } }, `/trust/keys/${AGENT}: is not an Ed25519 Multikey`],
   ])('enforces each rule (%#)', (sections, expected) => {

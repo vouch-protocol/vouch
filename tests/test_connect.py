@@ -3117,6 +3117,34 @@ def test_a_note_is_true_of_a_call_that_can_be_made(place, template, granted, all
     assert by.outside("read") == note
 
 
+def test_a_note_says_when_an_except_leaves_some_calls_out(place):
+    """A tool whose every call the rules allow, but for what an except fences
+    off, is not shown as one whose every call can be signed."""
+    place.env.delenv("VOUCH_GRANT")
+    allow = {"action": "read", "target": "files", "resource": "**"}
+    file = place.folder / "mine.json"
+    place.write(
+        file,
+        {
+            "version": 1,
+            "rules": [
+                {"did": place.me.did, "allow": [{**allow, "except": ["reports/private/**"]}]}
+            ],
+        },
+    )
+    by = connect.CallSigner(
+        "files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file))
+    )
+    assert by.outside("read") == "all but what an except in your policy leaves out"
+    # Another tool's except changes nothing here.
+    other = {**allow, "action": "write", "except": ["reports/private/**"]}
+    place.write(file, {"version": 1, "rules": [{"did": place.me.did, "allow": [allow, other]}]})
+    by = connect.CallSigner(
+        "files", {"read": {"resource": "reports/{path}"}}, policy=load_policy(str(file))
+    )
+    assert by.outside("read") == ""
+
+
 def test_what_two_patterns_have_in_common_is_found_in_a_moment():
     both, since = connect._in_both, time.monotonic()
     many, others = ("**", "a") * 30, ("**", "b") * 30
