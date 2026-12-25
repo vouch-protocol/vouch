@@ -210,90 +210,6 @@ fn has_ink(text: &Text) -> bool {
 // Base64 and base58 the way the Python reference reads them.
 // --------------------------------------------------------------------------
 
-fn base64_value(c: u8) -> Option<u8> {
-    match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
-}
-
-/// Python's `binascii.a2b_base64`. Without `strict` it skips letters outside
-/// the alphabet and stops at the first full padding; with it (the
-/// `validate=True` of `base64.b64decode`) both are refused.
-fn a2b_base64(data: &[u8], strict: bool) -> Option<Zeroizing<Vec<u8>>> {
-    let mut out = Zeroizing::new(Vec::with_capacity(data.len() / 4 * 3 + 3));
-    if strict && data.first() == Some(&b'=') {
-        return None;
-    }
-    let mut quad = 0u8;
-    let mut left = 0u8;
-    let mut pads = 0u8;
-    let mut padding = false;
-    for (i, &c) in data.iter().enumerate() {
-        if c == b'=' {
-            padding = true;
-            if strict && quad == 0 {
-                return None;
-            }
-            if quad >= 2 {
-                pads += 1;
-                if quad + pads >= 4 {
-                    if strict && i + 1 < data.len() {
-                        return None;
-                    }
-                    return Some(out);
-                }
-            }
-            continue;
-        }
-        let Some(v) = base64_value(c) else {
-            if strict {
-                return None;
-            }
-            continue;
-        };
-        if strict && padding {
-            return None;
-        }
-        pads = 0;
-        match quad {
-            0 => {
-                quad = 1;
-                left = v;
-            }
-            1 => {
-                quad = 2;
-                out.push((left << 2) | (v >> 4));
-                left = v & 0x0f;
-            }
-            2 => {
-                quad = 3;
-                out.push((left << 4) | (v >> 2));
-                left = v & 0x03;
-            }
-            _ => {
-                quad = 0;
-                out.push((left << 6) | v);
-                left = 0;
-            }
-        }
-    }
-    (quad == 0).then_some(out)
-}
-
-/// Python's `base64.b64decode(text, validate=strict)`: `None` where Python
-/// raises.
-fn b64decode(text: &str, strict: bool) -> Option<Zeroizing<Vec<u8>>> {
-    if !text.is_ascii() {
-        return None;
-    }
-    a2b_base64(text.as_bytes(), strict)
-}
-
 /// The reference's `_b64u_bytes`: base64url with or without its padding.
 fn b64u_bytes(text: &str) -> Option<Zeroizing<Vec<u8>>> {
     let text = text.trim_end_matches('=');
@@ -311,7 +227,7 @@ fn b64u_bytes(text: &str) -> Option<Zeroizing<Vec<u8>>> {
     );
     let pad = (4 - data.len() % 4) % 4;
     data.extend(core::iter::repeat_n(b'=', pad));
-    a2b_base64(&data, false)
+    crate::rule_text::a2b_base64(&data, false)
 }
 
 fn b58_bytes(text: &str) -> Option<Zeroizing<Vec<u8>>> {
@@ -1144,7 +1060,7 @@ fn find_post_quantum_keys(text: &Text) -> Vec<Found> {
         let value = &text[start..end];
         // A value whose padding is one letter short cannot be read. It is
         // still reported, without a hash.
-        let raw = b64decode(&string_of(value), true);
+        let raw = crate::rule_text::py_b64decode(&string_of(value), true);
         out.push(
             Found::new(m.start, m.end, format!("\"private_key\": {HIDDEN}"))
                 .with_secret((start, end))
@@ -1177,7 +1093,7 @@ fn pem_seed(body: &Text) -> Option<Zeroizing<Vec<u8>>> {
         at = m.end;
     }
     kept.extend_from_slice(&body[at..]);
-    let raw = b64decode(&string_of(&kept), true)?;
+    let raw = crate::rule_text::py_b64decode(&string_of(&kept), true)?;
     if raw.len() >= 48 && raw.starts_with(&PKCS8_ED25519) {
         return Some(Zeroizing::new(raw[16..48].to_vec()));
     }
@@ -1288,7 +1204,7 @@ fn share_bytes(value: &Text) -> (Share, usize) {
                 .flat_map(|&(a, b)| value[a..b].iter())
                 .collect(),
         );
-        let Some(raw) = b64decode(&joined, true) else {
+        let Some(raw) = crate::rule_text::py_b64decode(&joined, true) else {
             continue;
         };
         decoded = true;
@@ -2383,21 +2299,7 @@ mod pyre {
 
     /// Python's `\s`: `str.isspace()`.
     pub(super) fn is_space(c: char) -> bool {
-        matches!(
-            c,
-            '\t'..='\r'
-                | '\x1c'..='\x1f'
-                | ' '
-                | '\u{85}'
-                | '\u{a0}'
-                | '\u{1680}'
-                | '\u{2000}'..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-        )
+        crate::rule_text::py_isspace(c)
     }
 
     /// Python's `\w`: a letter, a digit or a number of any script, or `_`
@@ -3051,20 +2953,6 @@ mod tests {
         assert!(scan_text_json(&json!({"fn": "scanText", "text": big})).is_err());
         let answer = scan_text_json(&json!({"fn": "scanText", "text": "nothing here"})).unwrap();
         assert_eq!(answer, json!({"findings": []}));
-    }
-
-    #[test]
-    fn base64_reads_as_python_reads() {
-        assert_eq!(b64decode("QR==", true).unwrap().as_slice(), b"A");
-        for bad in [
-            "QQ==QQ==", "=QQ==", "QQ=", "QUJD=", "QQ===", "Q===", "QUI=x", "QQ",
-        ] {
-            assert!(b64decode(bad, true).is_none(), "{bad}");
-        }
-        assert_eq!(b64decode("QQ==QUJD", false).unwrap().as_slice(), b"A");
-        assert_eq!(b64decode("Q!Q==", false).unwrap().as_slice(), b"A");
-        assert!(b64decode("QUI=", false).is_some());
-        assert!(b64decode("QUI", false).is_none());
     }
 
     #[test]

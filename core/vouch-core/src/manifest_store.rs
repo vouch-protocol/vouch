@@ -800,7 +800,7 @@ fn jpeg_store(data: &[u8]) -> core::result::Result<Vec<u8>, Why> {
 /// a reader says.
 const MANIFEST_MARKERS: [&[u8]; 3] = [
     b"c2pa\x00\x11\x00\x10\x80\x00\x00\xaa\x00\x38\x9b\x71",
-    b"vouch.covenant",
+    crate::covenant::COVENANT_LABEL.as_bytes(),
     b"dcterms:provenance",
 ];
 

@@ -5,7 +5,8 @@
 //!
 //! `python_cases_from_file` reads many random cases the reference answered,
 //! one JSON object per line, from the file named in
-//! `VOUCH_MEDIA_RECORD_CASES`. Without it, that test does nothing. The core
+//! `VOUCH_MEDIA_RECORD_CASES`. It is ignored by default: run it with
+//! `--ignored` and the file named; without the file it fails. The core
 //! may refuse where the reference allows, and such cases are counted. The
 //! core may never allow where the reference refuses. Records the core signs
 //! for `signCore` cases go to `VOUCH_MEDIA_RECORD_SIGNED`, for the reference
@@ -225,11 +226,36 @@ fn a_replayed_record_on_another_file_is_refused() {
 fn a_wrong_pinned_key_is_refused() {
     let digests = json!({"4": file_digest(FILE)});
     let other = vouch_core::keys::Ed25519KeyPair::from_seed(&[9u8; 32]);
-    let pinned = json!({"publicKeyB64": STANDARD.encode(other.public_key())});
-    assert_eq!(
-        check(RECORD_32, pinned, &digests, &json!({}))["valid"],
-        false
-    );
+    // The pinned key takes the forms every rule takes: a did:key, a
+    // Multikey or a JWK.
+    let multikey = vouch_core::multikey::encode_ed25519_public(&other.public_key()).unwrap();
+    let did = vouch_core::keys::ed25519_to_did_key(&other.public_key()).unwrap();
+    for pinned in [multikey, did] {
+        assert_eq!(
+            check(
+                RECORD_32,
+                json!({"publicKey": pinned}),
+                &digests,
+                &json!({})
+            )["valid"],
+            false
+        );
+    }
+    // Raw base64 is the signing side's form only, and a key that is no key
+    // is refused.
+    for pinned in [
+        json!({"publicKeyB64": STANDARD.encode(other.public_key())}),
+        json!({"publicKey": STANDARD.encode(other.public_key())}),
+    ] {
+        let mut request = json!({
+            "fn": "recordStep", "record": RECORD_32, "canFetch": false, "now": NOW,
+            "answers": {"digests": {}, "documents": {}},
+        });
+        for (k, v) in pinned.as_object().unwrap() {
+            request[k] = v.clone();
+        }
+        assert!(rules_json(&request).is_err(), "{pinned}");
+    }
 }
 
 #[test]
@@ -348,9 +374,10 @@ fn a_covenant_that_names_another_context_is_a_no() {
     let built = rules_json(&json!({"fn": "covenant", "preset": "permissive"})).unwrap();
     let mut data: Value = serde_json::from_str(built["covenant"].as_str().unwrap()).unwrap();
     let ask = |data: &Value| {
-        rules_json(&json!({"fn": "covenantCheck", "covenant": data.to_string(),
-            "earlierCovenants": [], "covenantReason": null, "verified": true, "operation": "ai_training",
-            "whenNone": true, "now": NOW}))
+        rules_json(
+            &json!({"fn": "covenantCheck", "result": done(json!(data.to_string()), true),
+            "operation": "ai_training", "whenNone": true, "now": NOW}),
+        )
         .unwrap()["allowed"]
             .clone()
     };
@@ -479,12 +506,29 @@ fn sign_case(case: &Value, out: &mut Vec<String>) {
     out.push(json!({"record": record, "fileB64": case["fileB64"]}).to_string());
 }
 
+/// The answer `c2paStep` gives when it is done, with this covenant.
+fn done(covenant: Value, verified: bool) -> Value {
+    json!({
+        "next": "done", "valid": verified, "identityVerified": verified,
+        "covenant": covenant, "earlierCovenants": [], "covenantReason": null,
+    })
+}
+
 fn covenant_check_case(case: &Value, counts: &mut Counts) {
-    // Cases written before the earlier covenants were a member say none.
-    let mut request = case["request"].clone();
-    if request.get("earlierCovenants").is_none() {
-        request["earlierCovenants"] = json!([]);
+    // The reference's cases give the covenant members one by one; the core
+    // reads them from c2paStep's done answer. Cases written before the
+    // earlier covenants were a member say none.
+    let given = &case["request"];
+    let verified = given["verified"].as_bool().unwrap();
+    let mut result = done(given["covenant"].clone(), verified);
+    result["covenantReason"] = given["covenantReason"].clone();
+    if let Some(earlier) = given.get("earlierCovenants") {
+        result["earlierCovenants"] = earlier.clone();
     }
+    let request = json!({
+        "fn": "covenantCheck", "result": result, "operation": given["operation"],
+        "whenNone": given["whenNone"], "now": given["now"],
+    });
     let answer = rules_json(&request).unwrap();
     let core = answer["allowed"].as_bool().unwrap();
     let python = case["allowed"].as_bool().unwrap();

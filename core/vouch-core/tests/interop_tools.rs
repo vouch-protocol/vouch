@@ -482,17 +482,20 @@ fn an_answer_verifies_once_for_its_question() {
     );
     assert_eq!(out["valid"], json!(false));
     assert_eq!(out["details"]["artifactMatch"], json!(false));
-    // The wrong key, a key that is no key, a did:key given as the key.
+    // The wrong key in each form, and a key that is no key.
     for key in [
         json!(multikey(&MALLORY)),
+        json!(did_key(&MALLORY)),
         json!("nope"),
-        json!(did.clone()),
         Value::Null,
     ] {
         let out = verify(&response, &question, key.clone(), Value::Null);
         assert_eq!(out["valid"], json!(false), "{key}");
         assert_eq!(out["details"], json!({}), "{key}");
     }
+    // The right key as a did:key reads as the other rules read it.
+    let out = verify(&response, &question, json!(did.clone()), Value::Null);
+    assert_eq!(out["valid"], json!(true), "{out}");
 }
 
 #[test]

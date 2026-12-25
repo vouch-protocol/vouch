@@ -778,10 +778,7 @@ fn with_earlier(mut report: Value, earlier: Vec<Value>) -> Value {
 fn check_covenant(done: &Value, operation: &str, when_none: bool) -> Value {
     rule(json!({
         "fn": "covenantCheck",
-        "covenant": done["covenant"],
-        "earlierCovenants": done["earlierCovenants"],
-        "covenantReason": done["covenantReason"],
-        "verified": done["identityVerified"],
+        "result": done,
         "operation": operation,
         "whenNone": when_none,
         "now": LATER,
@@ -954,7 +951,7 @@ fn the_host_answers_only_what_was_asked() {
     request["media"] = json!("video");
     assert!(rule(request)
         .unwrap_err()
-        .contains("unknown media kind: video"));
+        .contains("\"media\" must be \"image\" or \"audio\""));
     // A pixel digest that is not a digest, and a signature answer that is not
     // true, false or null.
     let k = key(1);
@@ -1119,9 +1116,11 @@ fn identity_bind_refuses_what_python_refuses() {
     assert!(with("content", json!(null))
         .unwrap_err()
         .contains("needs the image's content digest"));
-    assert!(with("media", json!("video"))
-        .unwrap_err()
-        .contains("unknown media kind"));
+    // A wrong media value is never echoed, since the request holds a seed.
+    let seed = STANDARD.encode(k.seed());
+    let error = with("media", json!(seed)).unwrap_err();
+    assert!(error.contains("\"media\" must be \"image\" or \"audio\""));
+    assert!(!error.contains(&seed), "{error}");
     assert!(with("claimSigner", json!("sha256:XYZ")).is_err());
     assert!(with("certificateChainPem", json!("x")).is_err());
     assert!(with("validSeconds", json!(0)).is_err());

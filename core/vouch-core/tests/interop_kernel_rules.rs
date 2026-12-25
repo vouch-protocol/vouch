@@ -6,8 +6,9 @@
 //! the same scopes, and answer the same on narrower rule sets.
 //!
 //! Two more tests compare this core with Python over many random inputs.
-//! They read a file of cases Python wrote and are skipped unless one is
-//! named: `VOUCH_KERNEL_RULES_CASES` (one JSON object per line: `scope` or
+//! They are ignored by default. Run them with `--ignored` and name a file
+//! of cases Python wrote; without the file they fail. The files are
+//! `VOUCH_KERNEL_RULES_CASES` (one JSON object per line: `scope` or
 //! `grant` text and Python's `answer`, or `child`, `parent` and Python's
 //! `answer`) and
 //! `VOUCH_KEY_SCAN_CASES` (one per line: `text`, the planted `keys`, and

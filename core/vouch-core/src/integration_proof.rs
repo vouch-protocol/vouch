@@ -175,8 +175,7 @@ pub fn verify_response(
             Map::new(),
         );
     }
-    let crate::decision::KeyEntry::Ed25519(key) = crate::decision::key_entry_from_json(public_key)
-    else {
+    let Some(key) = crate::rule_text::public_key(public_key) else {
         return IntegrationCheck::no("the public key is not a usable Ed25519 key", Map::new());
     };
     if !crate::proof_json::verify_eddsa(response, &key).unwrap_or(false) {
@@ -245,7 +244,7 @@ pub fn verify_response(
         );
     }
     if did.starts_with("did:key:")
-        && crate::keys::did_key_to_ed25519(did).ok().as_ref() != Some(&key)
+        && crate::keys::did_key_to_ed25519(did).ok().as_deref() != Some(&key[..])
     {
         return IntegrationCheck::no(
             "the public key is not the key of the responder's did:key",
@@ -322,8 +321,9 @@ fn artifact_member(obj: &Map<String, Value>) -> Result<Option<&Map<String, Value
 }
 
 fn public_key_member(obj: &Map<String, Value>) -> Result<&Value> {
-    obj.get("publicKey")
-        .ok_or_else(|| CoreError::Json("\"publicKey\" is required".into()))
+    obj.get("publicKey").ok_or_else(|| {
+        CoreError::Json("\"publicKey\" must be given: a did:key, a Multikey or a JWK".into())
+    })
 }
 
 /// The answer as text, read strictly. Text that does not parse is held as

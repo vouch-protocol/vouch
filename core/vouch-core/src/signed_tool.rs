@@ -17,7 +17,6 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::data_integrity::{self, BuildProofOptions};
-use crate::decision::{key_entry_from_json, KeyEntry};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::rule_request::object;
@@ -69,20 +68,12 @@ pub fn tool_digest(tool: &Map<String, Value>) -> String {
     hex(&Sha256::digest(crate::jcs::canonicalize(&view)))
 }
 
-/// A publisher's Ed25519 key, from any form a caller writes it in: a Multikey
-/// (`z6Mk...`), a `did:key`, or a JWK (an object or its JSON text). None when
-/// it is none of these, or a key the strict Ed25519 rules refuse.
+/// A publisher's Ed25519 key, from any form a caller writes it in: a
+/// Multikey (`z6Mk...`), a `did:key`, or a JWK (an object or its JSON text).
+/// None when it is none of these, or a key the strict Ed25519 rules refuse.
+/// It reads keys as every other rule does.
 pub fn publisher_key(key: &Value) -> Option<Vec<u8>> {
-    crate::nesting::deep_guard!(None; key);
-    if let Value::String(text) = key {
-        if text.starts_with("did:") {
-            return crate::keys::did_key_to_ed25519(text).ok();
-        }
-    }
-    match key_entry_from_json(key) {
-        KeyEntry::Ed25519(raw) => Some(raw),
-        KeyEntry::Unusable => None,
-    }
+    crate::rule_text::public_key(key).map(|raw| raw.to_vec())
 }
 
 /// Whether a signed tool's proof verifies over its [`signable_view`] with the

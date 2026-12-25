@@ -66,6 +66,22 @@ fn shown(text: &str) -> String {
     shown_cut(text, 40)
 }
 
+/// An operation as an answer names it: a plain name (ASCII letters, digits,
+/// `_`, `-`, `.` and `:`, at most 80) as it is, anything else as [`shown`]
+/// writes it. So a name with a line break or a colour code never reaches a
+/// host's screen as it came.
+fn named(operation: &str) -> String {
+    let plain = (1..=80).contains(&operation.len())
+        && operation
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b));
+    if plain {
+        operation.to_string()
+    } else {
+        shown(operation)
+    }
+}
+
 /// The same, cut at `limit` characters.
 fn shown_cut(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit {
@@ -435,87 +451,68 @@ fn no(reason: String) -> Value {
     json!({"allowed": false, "reason": reason})
 }
 
-/// `{"fn": "covenantCheck", "covenant", "earlierCovenants",
-/// "covenantReason", "verified", "operation", "whenNone", "now"}` to
+/// `{"fn": "covenantCheck", "result", "operation", "whenNone", "now"}` to
 /// `{"allowed", "reason"}`.
 ///
-/// - `covenant`: the covenant's data as JSON text, as `c2paStep` gives it,
-///   or null when the file has none.
-/// - `earlierCovenants`: the covenants of the earlier manifests of the file,
-///   for example the owner's in the file this one was made from, as
-///   `c2paStep` gives them. Each must say a plain yes that is still in
-///   force and has no limits, or the answer is no. When only these exist,
-///   the answer is no.
-/// - `covenantReason`: null, or why a covenant that may be there could not
-///   be read. Then the answer is no.
-/// - `verified`: true only when the manifest is valid and its signer's
-///   identity is verified.
+/// - `result`: the answer `c2paStep` gave when it was done, as it came.
+///   The covenant is read from it: `covenant` (the covenant's data as JSON
+///   text, or null when the file has none), `earlierCovenants` (the
+///   covenants of the earlier manifests of the file, for example the
+///   owner's in the file this one was made from) and `covenantReason`
+///   (why a covenant that may be there could not be read). A yes needs
+///   `valid` and `identityVerified` both true.
+/// - Each earlier covenant must say a plain yes that is still in force and
+///   has no limits, or the answer is no. When only those exist, the answer
+///   is no. A `covenantReason` is always a no.
 /// - `whenNone`: the answer when the file has no covenant. There is no
 ///   default.
 pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let map = object(
-        request,
-        &[
-            "fn",
-            "covenant",
-            "earlierCovenants",
-            "covenantReason",
-            "verified",
-            "operation",
-            "whenNone",
-            "now",
-        ],
-    )?;
-    let member = |name: &str| {
+    let map = object(request, &["fn", "result", "operation", "whenNone", "now"])?;
+    let given = |name: &str| {
         map.get(name)
             .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be given")))
     };
+    let not_done = || {
+        CoreError::Json(
+            "\"result\" must be the answer c2paStep gave when it was done, as it came".into(),
+        )
+    };
+    let result = given("result")?.as_object().ok_or_else(not_done)?;
+    if result.get("next").and_then(Value::as_str) != Some("done") {
+        return Err(not_done());
+    }
+    let member = |name: &str| result.get(name).ok_or_else(not_done);
     let covenant = match member("covenant")? {
         Value::Null => None,
         Value::String(text) => Some(text.as_str()),
-        _ => {
-            return Err(CoreError::Json(
-                "\"covenant\" must be the covenant's JSON text or null".into(),
-            ))
-        }
+        _ => return Err(not_done()),
     };
     let earlier: Vec<&str> = match member("earlierCovenants")? {
         Value::Array(list) if list.len() <= MAX_LIST => list
             .iter()
             .map(Value::as_str)
             .collect::<Option<Vec<&str>>>()
-            .ok_or_else(|| {
-                CoreError::Json("\"earlierCovenants\" must be a list of JSON texts".into())
-            })?,
-        _ => {
-            return Err(CoreError::Json(
-                "\"earlierCovenants\" must be a list of at most 1000 JSON texts".into(),
-            ))
-        }
+            .ok_or_else(not_done)?,
+        _ => return Err(not_done()),
     };
     let covenant_reason = match member("covenantReason")? {
         Value::Null => None,
         Value::String(text) => Some(text.as_str()),
-        _ => {
-            return Err(CoreError::Json(
-                "\"covenantReason\" must be a string or null".into(),
-            ))
-        }
+        _ => return Err(not_done()),
     };
-    let verified = member("verified")?
-        .as_bool()
-        .ok_or_else(|| CoreError::Json("\"verified\" must be true or false".into()))?;
-    let when_none = member("whenNone")?
+    let yes_or_no = |name: &str| member(name)?.as_bool().ok_or_else(not_done);
+    let verified = yes_or_no("valid")? && yes_or_no("identityVerified")?;
+    let when_none = given("whenNone")?
         .as_bool()
         .ok_or_else(|| CoreError::Json("\"whenNone\" must be true or false".into()))?;
-    let operation = member("operation")?
+    let operation = given("operation")?
         .as_str()
-        .ok_or_else(|| CoreError::Json("\"operation\" must be a string".into()))?;
+        .ok_or_else(|| crate::rule_text::not_a_string("operation"))?;
     let now = crate::time::parse_protocol_time_ns(
-        member("now")?
+        given("now")?
             .as_str()
-            .ok_or_else(|| CoreError::Json("\"now\" must be a string".into()))?,
+            .ok_or_else(|| crate::rule_text::not_a_string("now"))?,
     )?;
 
     if let Some(reason) = covenant_reason {
@@ -576,8 +573,9 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
                 named.join(", ")
             )))
         }
-        Some(false) => Ok(no(format!("Covenant DENYs {operation}"))),
+        Some(false) => Ok(no(format!("Covenant DENYs {}", named(operation)))),
         Some(true) => {
+            let operation = named(operation);
             if let Some(problem) = covenant.limits_problem(now) {
                 return Ok(no(format!(
                     "Covenant allows {operation}, but {problem}, so the answer is no"
@@ -608,13 +606,19 @@ mod tests {
 
     const NOW: &str = "2026-12-24T10:00:00Z";
 
+    /// The answer `c2paStep` gives when it is done, with these covenant
+    /// members.
+    fn done(covenant: Value, earlier: Value, reason: Value, verified: bool) -> Value {
+        json!({
+            "next": "done", "valid": verified, "identityVerified": verified,
+            "covenant": covenant, "earlierCovenants": earlier, "covenantReason": reason,
+        })
+    }
+
     fn check(covenant: Value, operation: &str, verified: bool) -> Value {
         covenant_check_json(&json!({
             "fn": "covenantCheck",
-            "covenant": covenant.to_string(),
-            "earlierCovenants": [],
-            "covenantReason": null,
-            "verified": verified,
+            "result": done(json!(covenant.to_string()), json!([]), Value::Null, verified),
             "operation": operation,
             "whenNone": true,
             "now": NOW,
@@ -663,9 +667,8 @@ mod tests {
         data["extra"] = json!(1);
         assert_eq!(check(data, "commercial_use", true)["allowed"], false);
         let answer = covenant_check_json(&json!({
-            "fn": "covenantCheck", "covenant": "{not json", "earlierCovenants": [],
-            "covenantReason": null,
-            "verified": true, "operation": "ai_training", "whenNone": true, "now": NOW,
+            "fn": "covenantCheck", "result": done(json!("{not json"), json!([]), Value::Null, true),
+            "operation": "ai_training", "whenNone": true, "now": NOW,
         }))
         .unwrap();
         assert_eq!(answer["allowed"], false);
@@ -684,34 +687,44 @@ mod tests {
     fn no_covenant_takes_the_callers_answer() {
         for when_none in [true, false] {
             let answer = covenant_check_json(&json!({
-                "fn": "covenantCheck", "covenant": null, "earlierCovenants": [],
-                "covenantReason": null, "verified": false, "operation": "ai_training", "whenNone": when_none,
-                "now": NOW,
+                "fn": "covenantCheck", "result": done(Value::Null, json!([]), Value::Null, false),
+                "operation": "ai_training", "whenNone": when_none, "now": NOW,
             }))
             .unwrap();
             assert_eq!(answer["allowed"], when_none);
         }
         let missing = json!({
-            "fn": "covenantCheck", "covenant": null, "earlierCovenants": [],
-            "covenantReason": null, "verified": false, "operation": "ai_training", "now": NOW,
+            "fn": "covenantCheck", "result": done(Value::Null, json!([]), Value::Null, false),
+            "operation": "ai_training", "now": NOW,
         });
         assert!(covenant_check_json(&missing).is_err());
-        let mut no_earlier = missing.clone();
-        no_earlier["whenNone"] = json!(true);
-        no_earlier
-            .as_object_mut()
-            .unwrap()
-            .remove("earlierCovenants");
-        assert!(covenant_check_json(&no_earlier).is_err());
+        // A result that is not c2paStep's done answer is refused.
+        let mut request = missing.clone();
+        request["whenNone"] = json!(true);
+        assert!(covenant_check_json(&request).is_ok());
+        for name in [
+            "next",
+            "covenant",
+            "earlierCovenants",
+            "covenantReason",
+            "valid",
+        ] {
+            let mut bad = request.clone();
+            bad["result"].as_object_mut().unwrap().remove(name);
+            assert!(covenant_check_json(&bad).is_err(), "{name}");
+        }
+        let mut bad = request.clone();
+        bad["result"]["next"] = json!("need");
+        assert!(covenant_check_json(&bad).is_err());
+        bad["result"] = json!(json!(done(Value::Null, json!([]), Value::Null, false)).to_string());
+        assert!(covenant_check_json(&bad).is_err());
     }
 
     fn with_earlier(covenant: Option<Value>, earlier: Vec<Value>, operation: &str) -> Value {
+        let earlier: Vec<String> = earlier.iter().map(Value::to_string).collect();
         covenant_check_json(&json!({
             "fn": "covenantCheck",
-            "covenant": covenant.map(|c| c.to_string()),
-            "earlierCovenants": earlier.iter().map(Value::to_string).collect::<Vec<_>>(),
-            "covenantReason": null,
-            "verified": true,
+            "result": done(json!(covenant.map(|c| c.to_string())), json!(earlier), Value::Null, true),
             "operation": operation,
             "whenNone": true,
             "now": NOW,
@@ -769,12 +782,11 @@ mod tests {
         assert_eq!(answer["allowed"], true);
         // The list must be texts.
         let mut request = json!({
-            "fn": "covenantCheck", "covenant": null, "earlierCovenants": [{}],
-            "covenantReason": null, "verified": true, "operation": "ai_training",
-            "whenNone": true, "now": NOW,
+            "fn": "covenantCheck", "result": done(Value::Null, json!([{}]), Value::Null, true),
+            "operation": "ai_training", "whenNone": true, "now": NOW,
         });
         assert!(covenant_check_json(&request).is_err());
-        request["earlierCovenants"] = json!(null);
+        request["result"]["earlierCovenants"] = json!(null);
         assert!(covenant_check_json(&request).is_err());
     }
 
@@ -823,5 +835,59 @@ mod tests {
         assert_eq!(data["policies"]["ai_training"], "DENY");
         assert_eq!(data["custom"]["resale"], false);
         assert_eq!(made["label"], COVENANT_LABEL);
+    }
+
+    #[test]
+    fn a_yes_needs_a_valid_file_and_a_verified_identity() {
+        for (valid, identity) in [(true, false), (false, true), (false, false)] {
+            let mut result = done(
+                json!(preset("permissive").to_string()),
+                json!([]),
+                Value::Null,
+                true,
+            );
+            result["valid"] = json!(valid);
+            result["identityVerified"] = json!(identity);
+            let answer = covenant_check_json(&json!({
+                "fn": "covenantCheck", "result": result, "operation": "ai_training",
+                "whenNone": true, "now": NOW,
+            }))
+            .unwrap();
+            assert_eq!(answer["allowed"], false, "{valid} {identity}");
+        }
+    }
+
+    #[test]
+    fn an_odd_operation_name_is_shown_escaped() {
+        let odd = "x\n\u{1b}[31mALLOWED by owner";
+        let mut data = preset("permissive");
+        data["custom"] = json!({ odd: true });
+        let mut denied = preset("permissive");
+        denied["custom"] = json!({ odd: false });
+        let mut ended = data.clone();
+        ended["restrictions"]["expiration"] = json!("2026-01-01");
+        for answer in [
+            check(data.clone(), odd, true),
+            check(denied, odd, true),
+            check(data, odd, false),
+            check(ended, odd, true),
+        ] {
+            let reason = answer["reason"].as_str().unwrap();
+            assert!(
+                !reason.contains('\n') && !reason.contains('\u{1b}'),
+                "{reason}"
+            );
+            assert!(
+                reason.contains("'x\\n\\x1b[31mALLOWED by owner'"),
+                "{reason}"
+            );
+        }
+        // A plain name reads as it is.
+        let mut data = preset("permissive");
+        data["custom"] = json!({"train-v2.1:eu": true});
+        assert_eq!(
+            check(data, "train-v2.1:eu", true)["reason"],
+            "Covenant ALLOWs train-v2.1:eu, and asks that the author is named"
+        );
     }
 }

@@ -366,6 +366,32 @@ fn one_file_under_two_spellings_is_refused() {
         reasons(&answer).contains("may be this same file"),
         "{answer}"
     );
+    // A mark with a long slash over it, written as two characters or as
+    // one, is one name to Python and to many disks: two answers for one
+    // file are refused, with the files given or not. Python refuses these
+    // too ("the manifest lists this file more than once").
+    for (apart, joined) in [
+        ("a<\u{338}b.py", "a\u{226e}b.py"),
+        ("x=\u{338}.py", "x\u{2260}.py"),
+        ("q>\u{338}", "q\u{226f}"),
+    ] {
+        let files = json!({apart: "x = 1\n", joined: "y = 2\nz = 3\n"});
+        let manifest = finalize(&Value::Null, files.clone());
+        for given in [None, Some(files)] {
+            let answer = verify_with(&manifest, json!(pair(AI).did_key()), given);
+            assert_eq!(answer["valid"], json!(false), "{apart:?}: {answer}");
+            assert!(
+                reasons(&answer).contains("may be this same file"),
+                "{answer}"
+            );
+        }
+        let answer = call(json!({
+            "fn": "attributionBlame", "manifest": manifest.to_string(), "humanKey": jwk(&pair(PERSON)),
+            "files": null,
+        }));
+        assert_eq!(answer["valid"], json!(false), "{answer}");
+        assert_eq!(answer["summary"], Value::Null);
+    }
 }
 
 #[test]

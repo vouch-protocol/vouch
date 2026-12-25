@@ -212,13 +212,6 @@ fn optional_whole(map: &Map<String, Value>, name: &str, min: i64) -> Result<Opti
     }
 }
 
-fn is_lower_hex(text: &str) -> bool {
-    text.len() % 2 == 0
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 /// The display settings of a request, and how many bytes of colour profile
 /// come first in the data.
 fn read_display(value: &Value) -> Result<(Display<'static>, usize)> {
@@ -261,7 +254,9 @@ fn read_display(value: &Value) -> Result<(Display<'static>, usize)> {
     };
     let transparency = match map.get("transparency") {
         None | Some(Value::Null) => None,
-        Some(Value::String(text)) if is_lower_hex(text) => Some(Value::String(text.clone())),
+        Some(Value::String(text)) if crate::rule_text::is_lower_hex(text) => {
+            Some(Value::String(text.clone()))
+        }
         Some(Value::Array(values)) if values.len() <= 4096 => Some(Value::Array(
             values
                 .iter()

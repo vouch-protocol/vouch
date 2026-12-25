@@ -12,15 +12,19 @@
 //! attributionObserve  {"seedB64", "state": text | null, "path", "content", "now"}  -> {"changed", "state": text}
 //! attributionRecord   {"seedB64", "state": text | null, "path", "before"?, "after",
 //!                      "model"?, "now"}                                            -> {"attestation": text, "state": text}
-//! attributionFinalize {"state": text | null, "aiKey"?, "files": {path: text}, "commit"?,
+//! attributionFinalize {"state": text | null, "aiKey", "files": {path: text}, "commit"?,
 //!                      "humanDid"?, "humanSeedB64", "model"?, "now"}             -> {"manifest": text}
-//! attributionVerify   {"manifest": text, "humanKey", "aiKey"?, "files"?,
-//!                      "trustManifestAiKey"?}                                    -> {"valid", "reasons"}
-//! attributionBlame    the same as attributionVerify, and "path"?                  -> {"valid", "reasons", "lines", "summary"}
+//! attributionVerify   {"manifest": text, "humanKey", "aiKey"?, "files": {path: text} | null,
+//!                      "trustManifestAiKey"?}                    -> {"valid", "reasons", "filesCompared"}
+//! attributionBlame    the same as attributionVerify, and "path"?  -> {"valid", "reasons", "filesCompared", "lines", "summary"}
 //! ```
 //!
 //! `seedB64` is the AI session's seed. Only the edit hook holds it: the
-//! person's `attributionFinalize` never asks for it. The state is text the
+//! person's `attributionFinalize` never asks for it. It asks for the AI
+//! session's public key, `aiKey`, which the host reads from its key store
+//! outside the repository, even when the state is null. `files` must always
+//! be given to a check: the files to compare, or null to check the
+//! signatures and the shape only. The state is text the
 //! host keeps and hands back. It is signed with the AI session's key and
 //! checked every time, so a state changed by hand is refused. Keys to check
 //! with (`humanKey`, `aiKey`) are a did:key, a Multikey or a JWK.
@@ -36,10 +40,10 @@ use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::line_diff::{opcodes, Op};
 use crate::provenance::{
-    document, document_text, key_pair, optional_bool, optional_text, public_key, refuse, text,
-    whole_second,
+    document, document_text, key_pair, optional_bool, optional_text, refuse, whole_second,
 };
 use crate::rule_request::object;
+use crate::rule_text::{public_key, public_key_member, text_member};
 
 const CONTEXT: &str = "https://vouch-protocol.com/attribution/v1";
 const MANIFEST_TYPE: &str = "VouchAttributionManifest";
@@ -316,7 +320,7 @@ fn hook_session(request: &Map<String, Value>) -> Result<(Ed25519KeyPair, String,
 }
 
 fn file_path<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    match text(request, name)? {
+    match text_member(request, name)? {
         "" => refuse(format!("\"{name}\" must not be empty")),
         path => Ok(path),
     }
@@ -333,7 +337,7 @@ pub(crate) fn attribution_observe_json(request: &Value) -> Result<Value> {
     )?;
     let now = whole_second(request, "now")?;
     let path = file_path(request, "path")?;
-    let content = text(request, "content")?;
+    let content = text_member(request, "content")?;
     let (pair, session, mut files) = hook_session(request)?;
     match file_mut(&mut files, path) {
         None => files.push((
@@ -369,7 +373,7 @@ pub(crate) fn attribution_record_json(request: &Value) -> Result<Value> {
     )?;
     let now = whole_second(request, "now")?;
     let path = file_path(request, "path")?;
-    let after = text(request, "after")?;
+    let after = text_member(request, "after")?;
     let before = optional_text(request, "before")?;
     let model = optional_text(request, "model")?
         .filter(|m| !m.is_empty())
@@ -1054,6 +1058,28 @@ fn folded(c: char) -> Option<String> {
     })
 }
 
+/// A character the way [`name_parts`] reads it, so that both ways of
+/// writing a name give the same marks.
+///
+/// Composing turns two characters into ASCII marks: U+037E into `;` and
+/// U+1FEF into `` ` ``. It also joins three ASCII marks with a following
+/// U+0338 (a long slash drawn over them) into one character: `<` into
+/// U+226E, `=` into U+2260 and `>` into U+226F. So each of those three is
+/// read as its ASCII mark and a U+0338, the way the other spelling writes
+/// it. U+0338 is a letter the core cannot fold, so the letters after the
+/// mark compare only as unsure.
+fn spelled_out(c: char) -> impl Iterator<Item = char> {
+    let (first, second) = match c {
+        '\u{37e}' => (';', None),
+        '\u{1fef}' => ('`', None),
+        '\u{226e}' => ('<', Some('\u{338}')),
+        '\u{2260}' => ('=', Some('\u{338}')),
+        '\u{226f}' => ('>', Some('\u{338}')),
+        c => (c, None),
+    };
+    core::iter::once(first).chain(second)
+}
+
 /// The parts of a file name: one name for every way of writing a path to
 /// the same file (`./a.py` and `a.py`, `\\` and `/`, other letter case,
 /// two ways of encoding a letter such as "e" with an accent).
@@ -1073,14 +1099,7 @@ fn name_parts(path: &str) -> Vec<NamePart> {
         run.clear();
         *unsure = false;
     };
-    for c in name.chars() {
-        // The two characters outside ASCII that composing turns into ASCII
-        // marks.
-        let c = match c {
-            '\u{37e}' => ';',
-            '\u{1fef}' => '`',
-            c => c,
-        };
+    for c in name.chars().flat_map(spelled_out) {
         if c.is_ascii() && !c.is_ascii_alphabetic() {
             end_run(&mut parts, &mut run, &mut unsure);
             parts.push(NamePart::Mark(c));
@@ -1190,10 +1209,7 @@ struct Check<'r> {
 }
 
 fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
-    let human_key = request
-        .get("humanKey")
-        .filter(|v| !v.is_null())
-        .ok_or_else(|| CoreError::Json("\"humanKey\" is missing".into()))?;
+    let human_key = public_key_member(request, "humanKey")?;
     let files = match request.get("files") {
         None => {
             return refuse(
@@ -1206,7 +1222,7 @@ fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
         Some(_) => return refuse("\"files\" must be an object of path and text"),
     };
     Ok(Check {
-        human_key: public_key(human_key),
+        human_key,
         ai_key: request.get("aiKey").filter(|v| !v.is_null()),
         trust_manifest_ai_key: optional_bool(request, "trustManifestAiKey")?.unwrap_or(false),
         files,
@@ -1482,7 +1498,7 @@ const CHECK_MEMBERS: &[&str] = &[
 fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<String>, bool)> {
     let check = check_request(request)?;
     let compared = check.files.is_some();
-    let manifest = match document(text(request, "manifest")?) {
+    let manifest = match document(text_member(request, "manifest")?) {
         Ok(manifest) => manifest,
         Err(e) => {
             return Ok((
@@ -1666,6 +1682,25 @@ mod tests {
         // Names that differ outside the letters are surely other files.
         assert_eq!(names.add("caf\u{e9}2.py"), Seen::New);
         assert_eq!(names.add("caf\u{e9}.md"), Seen::New);
+        // A mark and a long slash over it compose into one character.
+        for (apart, joined) in [
+            ("a<\u{338}b.py", "a\u{226e}b.py"),
+            ("x=\u{338}.py", "x\u{2260}.py"),
+            ("q>\u{338}", "q\u{226f}"),
+            // Another mark between them is put after the slash first.
+            ("m<\u{301}\u{338}.py", "m\u{226e}\u{301}.py"),
+        ] {
+            let mut names = FileNames::default();
+            assert_eq!(names.add(apart), Seen::New);
+            assert_eq!(names.add(joined), Seen::Maybe, "{joined:?}");
+            let mut names = FileNames::default();
+            assert_eq!(names.add(joined), Seen::New);
+            assert_eq!(names.add(apart), Seen::Maybe, "{apart:?}");
+        }
+        // A slash between the mark and the long slash keeps them apart.
+        let mut names = FileNames::default();
+        assert_eq!(names.add("a</\u{338}b"), Seen::New);
+        assert_eq!(names.add("a\u{226e}/b"), Seen::New);
     }
 
     #[test]

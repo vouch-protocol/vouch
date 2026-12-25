@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::media_pixels::FILE_DIGEST_VERSION;
 use crate::rule_request::object;
-use crate::rule_text::hex;
+use crate::rule_text::{hex, is_sha256, optional_text, text_member};
 
 /// The record format this module writes.
 pub(crate) const RECORD_VERSION: &str = "3.2";
@@ -282,20 +282,6 @@ fn refuse(text: impl Into<String>) -> CoreError {
     CoreError::Json(text.into())
 }
 
-fn string<'a>(map: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    map.get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| refuse(format!("\"{name}\" must be a string")))
-}
-
-fn optional_string<'a>(map: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
-    match map.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(refuse(format!("\"{name}\" must be a string or null"))),
-    }
-}
-
 fn boolean(map: &Map<String, Value>, name: &str) -> Result<bool> {
     map.get(name)
         .and_then(Value::as_bool)
@@ -303,14 +289,7 @@ fn boolean(map: &Map<String, Value>, name: &str) -> Result<bool> {
 }
 
 fn now_ns(map: &Map<String, Value>) -> Result<i128> {
-    crate::time::parse_protocol_time_ns(string(map, "now")?)
-}
-
-fn is_digest(text: &str) -> bool {
-    text.len() == 64
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    crate::time::parse_protocol_time_ns(text_member(map, "now")?)
 }
 
 /// A strict Ed25519 public key from standard base64.
@@ -377,7 +356,7 @@ fn read_exif(value: Option<&Value>) -> Result<Exif> {
         )));
     }
     let given = |name: &str| -> Result<Option<String>> {
-        Ok(optional_string(map, name)?
+        Ok(optional_text(map, name)?
             .filter(|s| !s.is_empty())
             .map(str::to_string))
     };
@@ -527,16 +506,16 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
     };
     let public_key = match &signing_key {
         Some(key) => key.verifying_key().to_bytes().to_vec(),
-        None => public_key_from_b64(string(map, "publicKeyB64")?)
+        None => public_key_from_b64(text_member(map, "publicKeyB64")?)
             .ok_or_else(|| refuse("\"publicKeyB64\" is not a usable Ed25519 key"))?,
     };
-    let did = string(map, "did")?;
+    let did = text_member(map, "did")?;
     check_signer(did, &public_key)?;
-    let display_name = string(map, "displayName")?;
-    let email = optional_string(map, "email")?;
-    let credential_type = optional_string(map, "credentialType")?.unwrap_or("FREE");
-    let file_digest = string(map, "fileDigest")?;
-    if !is_digest(file_digest) {
+    let display_name = text_member(map, "displayName")?;
+    let email = optional_text(map, "email")?;
+    let credential_type = optional_text(map, "credentialType")?.unwrap_or("FREE");
+    let file_digest = text_member(map, "fileDigest")?;
+    if !is_sha256(file_digest) {
         return Err(refuse(
             "\"fileDigest\" must be the file's digest: 64 lower-case hex letters",
         ));
@@ -559,7 +538,7 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
     let exif = read_exif(map.get("exif"))?;
     let (score, _) = exif_score(&exif, now);
     let mut warning = None;
-    let mut claim = match optional_string(map, "claim")? {
+    let mut claim = match optional_text(map, "claim")? {
         None => suggested(score),
         Some(c) => CLAIMS
             .iter()
@@ -574,7 +553,7 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
         ));
         claim = "signed";
     }
-    let parent = optional_string(map, "parent")?;
+    let parent = optional_text(map, "parent")?;
     let (chain_id, chain_depth, parent_hash) = match (claim, parent) {
         ("shared", Some(text)) => {
             let parent = parse_record(text)
@@ -646,21 +625,21 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
 pub(crate) fn record_finish_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let map = object(request, &["fn", "unsigned", "signatureB64"])?;
-    let mut record = parse_record(string(map, "unsigned")?)
+    let mut record = parse_record(text_member(map, "unsigned")?)
         .map_err(|why| refuse(format!("the unsigned record could not be read: {why}")))?;
     if record.version != RECORD_VERSION || !record.signature.is_empty() {
         return Err(refuse(
             "\"unsigned\" must be a record that recordSign made for a key held elsewhere",
         ));
     }
-    if !CLAIMS.contains(&record.claim_type.as_str()) || !is_digest(&record.image_hash) {
+    if !CLAIMS.contains(&record.claim_type.as_str()) || !is_sha256(&record.image_hash) {
         return Err(refuse("the unsigned record is not one recordSign makes"));
     }
     let public_key = public_key_from_b64(&record.public_key)
         .ok_or_else(|| refuse("the record's public key is not a usable Ed25519 key"))?;
     check_signer(&record.did, &public_key)?;
     let signature = STANDARD
-        .decode(string(map, "signatureB64")?)
+        .decode(text_member(map, "signatureB64")?)
         .map_err(|_| refuse("\"signatureB64\" must be standard base64"))?;
     if !crate::keys::verify(&public_key, &record.payload(), &signature).unwrap_or(false) {
         return Err(refuse("the signature does not verify for this record"));
@@ -761,7 +740,7 @@ const STEP_MEMBERS: &[&str] = &[
     "fn",
     "record",
     "minVersion",
-    "publicKeyB64",
+    "publicKey",
     "canFetch",
     "now",
     "answers",
@@ -796,7 +775,7 @@ fn read_answers(value: Option<&Value>) -> Result<Answers<'_>> {
             if !["2", "3", "4"].contains(&version.as_str()) {
                 return Err(refuse("\"answers.digests\" is keyed by 2, 3 or 4"));
             }
-            if !(digest.is_null() || digest.as_str().is_some_and(is_digest)) {
+            if !(digest.is_null() || digest.as_str().is_some_and(is_sha256)) {
                 return Err(refuse(
                     "a digest answer is 64 lower-case hex letters, or null when the file \
                      could not be read",
@@ -810,7 +789,7 @@ fn read_answers(value: Option<&Value>) -> Result<Answers<'_>> {
     })
 }
 
-/// `{"fn": "recordStep", "record", "minVersion"?, "publicKeyB64"?,
+/// `{"fn": "recordStep", "record", "minVersion"?, "publicKey"?,
 /// "canFetch", "now", "answers"?: {"digests": {"4": hex | null},
 /// "documents": {did: text | object | null}}}`.
 ///
@@ -822,27 +801,30 @@ fn read_answers(value: Option<&Value>) -> Result<Answers<'_>> {
 /// does not verify. `did` is set only when the record verifies; until then
 /// everything the record says is in `claimed`.
 ///
-/// `publicKeyB64` pins the signer's key, for a did:web checked offline.
+/// `publicKey` pins the signer's key, for a did:web checked offline. It
+/// takes a key in any form the other rules take: a did:key, a Multikey or
+/// a JWK.
 /// `canFetch` says whether the host may fetch a did:web document.
 /// `minVersion` ("3.0", "3.1" or "3.2") refuses older record formats.
 pub(crate) fn record_step_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let map = object(request, STEP_MEMBERS)?;
-    let min_version = optional_string(map, "minVersion")?;
+    let min_version = optional_text(map, "minVersion")?;
     if min_version.is_some_and(|v| format_of(v).is_none()) {
         return Err(refuse("\"minVersion\" must be 3.0, 3.1 or 3.2"));
     }
-    let pinned = match optional_string(map, "publicKeyB64")? {
-        None => None,
-        Some(text) => Some(
-            public_key_from_b64(text)
-                .ok_or_else(|| refuse("\"publicKeyB64\" is not a usable Ed25519 key"))?,
+    let pinned = match map.get("publicKey") {
+        None | Some(Value::Null) => None,
+        Some(given) => Some(
+            crate::rule_text::public_key(given)
+                .ok_or_else(|| refuse("\"publicKey\" is not a usable Ed25519 key"))?
+                .to_vec(),
         ),
     };
     let can_fetch = boolean(map, "canFetch")?;
     let now = now_ns(map)?;
     let answers = read_answers(map.get("answers"))?;
-    let record = match parse_record(string(map, "record")?) {
+    let record = match parse_record(text_member(map, "record")?) {
         Ok(record) => record,
         Err(why) => {
             return Ok(refused(
@@ -1153,7 +1135,8 @@ mod tests {
         assert!(record_sign_json(&bad).is_err());
         let signed = sign(json!({}));
         let text = signed["record"].as_str().unwrap();
-        let pinned = json!({"publicKeyB64": STANDARD.encode(other.public_key())});
+        let multikey = crate::multikey::encode_ed25519_public(&other.public_key()).unwrap();
+        let pinned = json!({"publicKey": multikey});
         assert_eq!(step(text, pinned)["valid"], false);
     }
 

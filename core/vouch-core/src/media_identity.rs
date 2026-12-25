@@ -29,6 +29,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::authority_state::parse_json_no_duplicates;
+use crate::covenant::COVENANT_LABEL;
 use crate::decision::{self, DecisionInput, FetchPhase, KeyEntry};
 use crate::der;
 use crate::error::{CoreError, Result};
@@ -51,7 +52,6 @@ pub const DEFAULT_IDENTITY_VALID_SECONDS: i64 = 365 * 24 * 60 * 60;
 const GOOD_STATES: &[&str] = &["Valid", "Trusted"];
 const UNTRUSTED_CODE: &str = "signingCredential.untrusted";
 const IDENTITY_LABEL: &str = "vouch.identity";
-const COVENANT_LABEL: &str = "vouch.covenant";
 
 /// The claim generator of every manifest `manifest` writes, as a verifier
 /// reads it back.
@@ -113,7 +113,7 @@ fn optional_flag(members: &Map<String, Value>, name: &str, otherwise: bool) -> R
 fn media_member<'a>(members: &'a Map<String, Value>) -> Result<&'a str> {
     match members.get("media") {
         Some(Value::String(m)) if m == "image" || m == "audio" => Ok(m),
-        Some(Value::String(m)) => Err(bad(format!("unknown media kind: {m}"))),
+        // A wrong value is never echoed: the same request may hold a seed.
         _ => Err(bad("\"media\" must be \"image\" or \"audio\"")),
     }
 }

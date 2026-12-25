@@ -303,14 +303,14 @@ fn text_member<'a>(request: &'a Value, name: &str) -> Result<&'a str> {
     request
         .get(name)
         .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be text")))
+        .ok_or_else(|| crate::rule_text::not_a_string(name))
 }
 
 fn optional_text<'a>(request: &'a Value, name: &str, default: &'a str) -> Result<&'a str> {
     match request.get(name) {
         None => Ok(default),
         Some(Value::String(s)) => Ok(s),
-        Some(_) => Err(CoreError::Json(format!("\"{name}\" must be text"))),
+        Some(_) => Err(crate::rule_text::not_a_string(name)),
     }
 }
 
@@ -579,7 +579,7 @@ fn read_held(source: &Value, label: &str) -> Result<Held> {
     let expires = source
         .get("expires")
         .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("\"{label}expires\" must be text")))?;
+        .ok_or_else(|| crate::rule_text::not_a_string(&format!("{label}expires")))?;
     let stored_at = match source.get("storedAt") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_str().and_then(protocol_us).ok_or_else(|| {
@@ -733,7 +733,7 @@ pub(crate) fn address_json(request: &Value) -> Result<Value> {
         None => DEFAULT_FACET,
         Some(Value::Null) => "",
         Some(Value::String(s)) => s,
-        Some(_) => return Err(CoreError::Json("\"facet\" must be text or null".into())),
+        Some(_) => return Err(CoreError::Json("\"facet\" must be a string or null".into())),
     };
     let address = if facet.is_empty() {
         format!("{UDNA_SCHEME}://{did}")

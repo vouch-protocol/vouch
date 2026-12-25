@@ -12,8 +12,8 @@ use crate::error::{CoreError, Result};
 
 /// The most rounds one media check that asks the host for answers
 /// (`c2paStep`) may take. Each round asks for something new, so a real
-/// check needs six at most. It is the guard's limit too.
-pub const MAX_HOST_ROUNDS: usize = 64;
+/// check needs six at most.
+pub(crate) const MAX_HOST_ROUNDS: usize = 64;
 
 /// Bytes as lower-case hex.
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -35,7 +35,13 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
 /// lower-case hex letters. One spelling only, so two hashes of the same
 /// bytes always compare equal.
 pub(crate) fn is_sha256(text: &str) -> bool {
-    text.len() == 64
+    text.len() == 64 && is_lower_hex(text)
+}
+
+/// Whether `text` is whole bytes written as lower-case hex, the one way
+/// the reference writes bytes as hex.
+pub(crate) fn is_lower_hex(text: &str) -> bool {
+    text.len().is_multiple_of(2)
         && text
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -79,7 +85,13 @@ pub(crate) fn py_str(v: Option<&Value>) -> String {
 pub(crate) fn text_member<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     obj.get(name)
         .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a string")))
+        .ok_or_else(|| not_a_string(name))
+}
+
+/// The refusal for a member that must be text and is not, or is missing.
+/// Every rule uses these words.
+pub(crate) fn not_a_string(name: &str) -> CoreError {
+    CoreError::Json(format!("\"{name}\" must be a string"))
 }
 
 /// A member that may be text, null or left out.
@@ -124,10 +136,131 @@ pub(crate) fn seed_member(obj: &Map<String, Value>, name: &str) -> Result<Zeroiz
     Ok(seed)
 }
 
+/// A strict Ed25519 public key in any form a caller writes one: a did:key,
+/// a Multikey (`z6Mk...`), or a JWK as an object or its JSON text. None for
+/// anything else, a weak key included. Every rule that takes a public key
+/// reads it with this, so a key that works in one rule works in all.
+pub(crate) fn public_key(given: &Value) -> Option<[u8; 32]> {
+    crate::nesting::deep_guard!(None; given);
+    let raw = match given {
+        Value::String(s) if s.starts_with("did:key:") => {
+            let value = s["did:key:".len()..].split('#').next().unwrap_or("");
+            let decoded = crate::multikey::decode(value).ok()?;
+            (decoded.algorithm == "Ed25519").then_some(decoded.raw_key)?
+        }
+        other => match crate::decision::key_entry_from_json(other) {
+            crate::decision::KeyEntry::Ed25519(raw) => raw,
+            _ => return None,
+        },
+    };
+    if crate::proof_json::ed25519_public_key_problem(&raw).is_some() {
+        return None;
+    }
+    raw.try_into().ok()
+}
+
+/// The member `name`: a public key in any form [`public_key`] reads. A
+/// member that is missing or null is refused. A key that cannot be used is
+/// `None`, and each rule answers that in its own way.
+pub(crate) fn public_key_member(obj: &Map<String, Value>, name: &str) -> Result<Option<[u8; 32]>> {
+    match obj.get(name) {
+        None | Some(Value::Null) => Err(CoreError::Json(format!(
+            "\"{name}\" must be given: a did:key, a Multikey or a JWK"
+        ))),
+        Some(given) => Ok(public_key(given)),
+    }
+}
+
 /// A protocol time written to the second (`YYYY-MM-DDTHH:MM:SSZ`), the
 /// fraction dropped, as the reference writes a time it signs.
 pub(crate) fn to_second(time: &str) -> Result<String> {
     crate::issuance::format_protocol_time(crate::time::parse_protocol_time_ns(time)?)
+}
+
+fn base64_value(c: u8) -> Option<u8> {
+    match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+/// Python's `binascii.a2b_base64`. Without `strict` it skips letters outside
+/// the alphabet and stops at the first full padding; with it (the
+/// `validate=True` of `base64.b64decode`) both are refused.
+pub(crate) fn a2b_base64(data: &[u8], strict: bool) -> Option<Zeroizing<Vec<u8>>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(data.len() / 4 * 3 + 3));
+    if strict && data.first() == Some(&b'=') {
+        return None;
+    }
+    let mut quad = 0u8;
+    let mut left = 0u8;
+    let mut pads = 0u8;
+    let mut padding = false;
+    for (i, &c) in data.iter().enumerate() {
+        if c == b'=' {
+            padding = true;
+            if strict && quad == 0 {
+                return None;
+            }
+            if quad >= 2 {
+                pads += 1;
+                if quad + pads >= 4 {
+                    if strict && i + 1 < data.len() {
+                        return None;
+                    }
+                    return Some(out);
+                }
+            }
+            continue;
+        }
+        let Some(v) = base64_value(c) else {
+            if strict {
+                return None;
+            }
+            continue;
+        };
+        if strict && padding {
+            return None;
+        }
+        pads = 0;
+        match quad {
+            0 => {
+                quad = 1;
+                left = v;
+            }
+            1 => {
+                quad = 2;
+                out.push((left << 2) | (v >> 4));
+                left = v & 0x0f;
+            }
+            2 => {
+                quad = 3;
+                out.push((left << 4) | (v >> 2));
+                left = v & 0x03;
+            }
+            _ => {
+                quad = 0;
+                out.push((left << 6) | v);
+                left = 0;
+            }
+        }
+    }
+    (quad == 0).then_some(out)
+}
+
+/// Python's `base64.b64decode(text, validate=strict)`. Every rule that
+/// reads base64 the way the reference does uses this one reader.
+///: `None` where Python
+/// raises.
+pub(crate) fn py_b64decode(text: &str, strict: bool) -> Option<Zeroizing<Vec<u8>>> {
+    if !text.is_ascii() {
+        return None;
+    }
+    a2b_base64(text.as_bytes(), strict)
 }
 
 #[cfg(test)]
@@ -191,5 +324,31 @@ mod tests {
             *seed_member(obj.as_object().unwrap(), "seedB64").unwrap(),
             [1u8; 32]
         );
+    }
+
+    #[test]
+    fn base64_reads_as_python_reads() {
+        assert_eq!(py_b64decode("QR==", true).unwrap().as_slice(), b"A");
+        for bad in [
+            "QQ==QQ==", "=QQ==", "QQ=", "QUJD=", "QQ===", "Q===", "QUI=x", "QQ",
+        ] {
+            assert!(py_b64decode(bad, true).is_none(), "{bad}");
+        }
+        assert_eq!(py_b64decode("QQ==QUJD", false).unwrap().as_slice(), b"A");
+        assert_eq!(py_b64decode("Q!Q==", false).unwrap().as_slice(), b"A");
+        assert!(py_b64decode("QUI=", false).is_some());
+        assert!(py_b64decode("QUI", false).is_none());
+    }
+
+    #[test]
+    fn python_base64_rules() {
+        assert_eq!(py_b64decode("AAAA", true).unwrap().to_vec(), vec![0, 0, 0]);
+        assert_eq!(py_b64decode("AB==", true).unwrap().to_vec(), vec![0]);
+        assert!(py_b64decode("", true).unwrap().is_empty());
+        for bad in [
+            "A===", "=AAA", "AA=A", "AAAA====", "AA==AA==", "AA", "AAAAA", "AA=",
+        ] {
+            assert!(py_b64decode(bad, true).is_none(), "{bad}");
+        }
     }
 }

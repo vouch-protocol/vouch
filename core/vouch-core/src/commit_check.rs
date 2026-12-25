@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
-use crate::rule_text::text_member;
+use crate::rule_text::{py_isspace, text_member};
 
 /// The start of the older short trailer.
 pub const LEGACY_TRAILER_PREFIX: &str = "did:vouch:";
@@ -159,14 +159,6 @@ fn universal_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// The characters Python's `str.isspace()` (and so its regular expressions)
-/// count as white space.
-fn py_isspace(c: char) -> bool {
-    matches!(c,
-        '\t'..='\r' | '\u{1c}'..='\u{1f}' | ' ' | '\u{85}' | '\u{a0}' | '\u{1680}'
-        | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
-}
-
 /// The DID of the `Vouch-DID:` trailer: a line of its own, the name, spaces or
 /// tabs, one word with no white space, spaces or tabs. Two trailers that
 /// differ name nobody.
@@ -255,45 +247,6 @@ fn ssh_string(blob: &[u8], at: usize) -> Option<(&[u8], usize)> {
     Some((blob.get(start..end)?, end))
 }
 
-/// Base64 as Python's `b64decode(..., validate=True)` reads it: only the 64
-/// letters, padding only at the end and only as much as needed. The unused
-/// bits of the last letter are not checked.
-fn py_strict_base64(text: &str) -> Option<Vec<u8>> {
-    let bytes = text.as_bytes();
-    let data = bytes.iter().take_while(|b| **b != b'=').count();
-    let pad = bytes.len() - data;
-    let fits = match data % 4 {
-        0 => pad == 0,
-        2 => pad == 2,
-        3 => pad == 1,
-        _ => false,
-    };
-    if !fits || bytes[data..].iter().any(|b| *b != b'=') {
-        return None;
-    }
-    let mut out = Vec::with_capacity(data * 3 / 4);
-    let mut acc: u32 = 0;
-    let mut bits = 0;
-    for b in &bytes[..data] {
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
-
 /// The first reading, the reference's: one armored block whose body is
 /// base64, the `SSHSIG` magic, and an Ed25519 public key. The errors are the
 /// reference's words.
@@ -304,7 +257,8 @@ fn read_signature(armored: &str) -> core::result::Result<ReadSignature, &'static
     let after = armored.split_once(BEGIN).map_or("", |(_, a)| a);
     let body = after.split_once(END).map_or(after, |(b, _)| b);
     let letters: String = body.chars().filter(|c| !py_isspace(*c)).collect();
-    let blob = py_strict_base64(&letters).ok_or("the SSH signature is not base64")?;
+    let blob =
+        crate::rule_text::py_b64decode(&letters, true).ok_or("the SSH signature is not base64")?;
     if !blob.starts_with(MAGIC) {
         return Err("not an SSH signature");
     }
@@ -540,17 +494,5 @@ mod tests {
         );
         assert_eq!(trailer("Vouch-DID: a\u{a0}b"), None);
         assert_eq!(trailer("Vouch-DID:\t a \t").as_deref(), Some("a"));
-    }
-
-    #[test]
-    fn python_base64_rules() {
-        assert_eq!(py_strict_base64("AAAA"), Some(vec![0, 0, 0]));
-        assert_eq!(py_strict_base64("AB=="), Some(vec![0]));
-        assert_eq!(py_strict_base64(""), Some(vec![]));
-        for bad in [
-            "A===", "=AAA", "AA=A", "AAAA====", "AA==AA==", "AA", "AAAAA", "AA=",
-        ] {
-            assert_eq!(py_strict_base64(bad), None, "{bad}");
-        }
     }
 }

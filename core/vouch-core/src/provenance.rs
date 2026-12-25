@@ -54,16 +54,7 @@ pub(crate) fn refuse<T>(message: impl Into<String>) -> Result<T> {
     Err(CoreError::Json(message.into()))
 }
 
-/// A member that must be text.
-pub(crate) fn text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    match request.get(name) {
-        Some(Value::String(s)) => Ok(s.as_str()),
-        Some(_) => refuse(format!("\"{name}\" must be text")),
-        None => refuse(format!("\"{name}\" is missing")),
-    }
-}
-
-pub(crate) use crate::rule_text::optional_text;
+pub(crate) use crate::rule_text::{optional_text, text_member};
 
 /// A member that may be left out or null; else it must be true or false.
 pub(crate) fn optional_bool(request: &Map<String, Value>, name: &str) -> Result<Option<bool>> {
@@ -77,7 +68,7 @@ pub(crate) fn optional_bool(request: &Map<String, Value>, name: &str) -> Result<
 /// `now`, a whole second in UTC written `YYYY-MM-DDTHH:MM:SSZ`, the form the
 /// reference writes its times in.
 pub(crate) fn whole_second(request: &Map<String, Value>, name: &str) -> Result<String> {
-    let given = text(request, name)?;
+    let given = text_member(request, name)?;
     let back = crate::time::iso_to_epoch_seconds(given)
         .ok()
         .map(crate::time::epoch_seconds_to_iso);
@@ -94,27 +85,6 @@ pub(crate) fn whole_second(request: &Map<String, Value>, name: &str) -> Result<S
 pub(crate) fn key_pair(request: &Map<String, Value>, name: &str) -> Result<Ed25519KeyPair> {
     let seed = crate::rule_text::seed_member(request, name)?;
     Ed25519KeyPair::from_seed_slice(&seed[..])
-}
-
-/// A strict Ed25519 public key from a did:key, a Multikey, or a JWK as an
-/// object or its JSON text. None for anything else, a weak key included.
-pub(crate) fn public_key(given: &Value) -> Option<[u8; 32]> {
-    crate::nesting::deep_guard!(None; given);
-    let raw = match given {
-        Value::String(s) if s.starts_with("did:key:") => {
-            let value = s["did:key:".len()..].split('#').next().unwrap_or("");
-            let decoded = crate::multikey::decode(value).ok()?;
-            (decoded.algorithm == "Ed25519").then_some(decoded.raw_key)?
-        }
-        other => match crate::decision::key_entry_from_json(other) {
-            crate::decision::KeyEntry::Ed25519(raw) => raw,
-            _ => return None,
-        },
-    };
-    if crate::proof_json::ed25519_public_key_problem(&raw).is_some() {
-        return None;
-    }
-    raw.try_into().ok()
 }
 
 /// A signed document handed over as JSON text, read strictly (a name twice
@@ -431,11 +401,8 @@ fn verified_subject(credential: &Value, key: &[u8; 32]) -> Option<Map<String, Va
 /// The statement and the key of a check request, and the subject when the
 /// statement verifies.
 fn checked(request: &Map<String, Value>) -> Result<Option<Map<String, Value>>> {
-    let credential = text(request, "credential")?;
-    let key = request
-        .get("publicKey")
-        .ok_or_else(|| CoreError::Json("\"publicKey\" is missing".into()))?;
-    let Some(key) = public_key(key) else {
+    let credential = text_member(request, "credential")?;
+    let Some(key) = crate::rule_text::public_key_member(request, "publicKey")? else {
         return Ok(None);
     };
     let Ok(credential) = document(credential) else {
