@@ -56,7 +56,9 @@ type StatusCheckOptions struct {
 	// Fetch returns each status list credential. Required.
 	Fetch StatusListFetcher
 	// IssuerKey is the credential issuer's Ed25519 key that signed the list.
-	// nil reads it from a did:key issuer; any other issuer then fails.
+	// nil reads it from a did:key issuer; any other issuer then fails. To read
+	// every key from the issuer's DID document, use VerifyWith with
+	// WithDIDDocumentFetcher and WithStatusFetcher.
 	IssuerKey ed25519.PublicKey
 	// IssuerMLDSA44Key is the issuer's ML-DSA-44 key. When set, a list's
 	// mldsa44-jcs-2024 proof is checked with it.

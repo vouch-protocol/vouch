@@ -524,6 +524,63 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	}
 }
 
+// The same for an agent whose DID document lists its post-quantum key: its call
+// carries both proofs, so a binding that came with the call does not count.
+func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
+	const did = "did:web:agent.example"
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := agent{did: did, vm: did + "#key-1", key: key}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed, _ := s.PublicKeyMultikey()
+	ml, err := s.PublicKeyMLDSA44Multikey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	method := func(id, key string) any {
+		return map[string]any{"id": id, "type": "Multikey", "controller": did, "publicKeyMultibase": key}
+	}
+	binding := a.bind(t, peer, time.Now())
+	for name, tc := range map[string]struct {
+		listed []any
+		sign   func(signer.SignOptions) (map[string]any, error)
+		loaded []map[string]any
+		sent   any
+		detail string
+	}{
+		"both keys, a binding with the call": {
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
+		},
+		"both keys, a binding the server has": {
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, []map[string]any{binding}, nil, "",
+		},
+		"one key, a binding with the call": {[]any{s.VerificationMethodID()}, s.Sign, nil, roundTrip(binding), ""},
+	} {
+		held, err := spiffe.NewBindings(tc.loaded, spiffe.BindingsOptions{AcceptPresented: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := guardFor(t, did, signer.WithGuardPeerCheck(held), signer.WithGuardDIDDocumentFetcher(func(string) (map[string]any, error) {
+			return map[string]any{
+				"id": did, "assertionMethod": tc.listed,
+				"verificationMethod": []any{method(s.VerificationMethodID(), ed), method(s.MLDSA44VerificationMethodID(), ml)},
+			}, nil
+		}))
+		cred, err := tc.sign(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := check(g, cred, peer, tc.sent); d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // A fake SPIFFE Workload API (the real gRPC protocol, over a Unix socket)
 // ---------------------------------------------------------------------------

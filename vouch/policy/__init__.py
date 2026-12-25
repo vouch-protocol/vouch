@@ -123,8 +123,11 @@ class TrustPolicy:
 
     Attributes:
       issuers: DIDs whose credentials are accepted.
-      keys: pinned keys by DID. A DID here is trusted and its DID document is
-        never fetched.
+      keys: pinned keys by DID. A DID here is trusted, and its Ed25519
+        signature is checked with the pinned key. Its DID document is still
+        read when lookups are on, so a post-quantum key listed there is asked
+        for too. A Go guard reads it only when it is given a DID document
+        fetcher.
       roots: the trusted starting points of delegation chains. A root may also
         sign a call itself.
       accept_delegates: accept an issuer that is not listed when its

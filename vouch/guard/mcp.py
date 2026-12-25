@@ -1245,16 +1245,24 @@ _PLAIN_TYPES = frozenset({"string", "integer", "number", "boolean"})
 
 
 def _types(schema: Any, whole: Dict[str, Any], depth: int = 0) -> Set[str]:
-    """The JSON types an argument's schema allows. ``whole`` is the tool's."""
+    """The JSON types an argument's schema allows. ``whole`` is the tool's.
+    A schema that is not an object (``true`` or ``false``) gives none, so it
+    never fits a template."""
     if not isinstance(schema, dict) or depth > 8:
         return set()
     own = schema.get("type")
-    found = {own} if isinstance(own, str) else set(own or ())
+    found = {own} if isinstance(own, str) else {t for t in _list(own) if isinstance(t, str)}
     shared = str(schema.get("$ref", "")).replace("#/$defs/", "", 1)  # an Enum, say
-    elsewhere = [(whole.get("$defs") or {}).get(shared)] if shared else []
-    for choice in (*schema.get("anyOf", ()), *schema.get("oneOf", ()), *elsewhere):
+    defs = whole.get("$defs")
+    elsewhere = [defs.get(shared)] if shared and isinstance(defs, dict) else []
+    for choice in (*_list(schema.get("anyOf")), *_list(schema.get("oneOf")), *elsewhere):
         found |= _types(choice, whole, depth + 1)
     return found
+
+
+def _list(value: Any) -> List[Any]:
+    """A schema's list, or nothing when it holds something else."""
+    return list(value) if isinstance(value, (list, tuple)) else []
 
 
 def _fits_a_template(name: str, schema: Any, whole: Dict[str, Any], null: bool = False) -> bool:
@@ -1262,7 +1270,8 @@ def _fits_a_template(name: str, schema: Any, whole: Dict[str, Any], null: bool =
     true or false (or ``null``, when that is fine), and is there in each call or
     has a default."""
     types = _types(schema, whole) - ({"null"} if null else set())
-    there = name in (whole.get("required") or ()) or schema.get("default") is not None
+    default = schema.get("default") if isinstance(schema, dict) else None
+    there = name in _list(whole.get("required")) or default is not None
     return bool(FIELD.fullmatch(f"{{{name}}}") and types and types <= _PLAIN_TYPES and there)
 
 

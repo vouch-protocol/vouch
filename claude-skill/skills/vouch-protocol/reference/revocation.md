@@ -216,7 +216,8 @@ if await registry.is_revoked(agent_did):
 - the registry's own store, and
 - for a did:web DID, the list its domain publishes at
   `/.well-known/did-revocations.json`. This is fetched through the safe fetcher
-  and cached for 300 seconds (`remote_cache_ttl=`).
+  and cached for 300 seconds (`remote_cache_ttl=`). It is JSON that names each
+  member once.
 
 It fails closed, which means "when in doubt, refuse". When the store or the
 published list can't answer, it raises

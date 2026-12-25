@@ -566,7 +566,9 @@ through <a href="../net/ssrf.html">vouch.net.ssrf</a>).</li>
 fall inside the list's validity window, and every proof on the list
 must use <code>proofPurpose: assertionMethod</code> with a verificationMethod of
 the issuer's DID and must verify with the key ``key_resolver(issuer,
-verificationMethod)`<code>returns (by default</code>default_key_resolver()`).</li>
+verificationMethod)`<code>returns (by default</code>default_key_resolver()`).
+With no <code>key_resolver</code>, the list must also carry a proof for each
+post-quantum key the issuer's DID document lists.</li>
 <li>The strict profile of <code><a href="#verify_status">verify_status()</a></code> is applied and the bit read.
 A set <code>revocation</code> bit gives <code>revoked</code>, a set <code>suspension</code> bit
 gives <code>suspended</code>; a <code>message</code> bit does not refuse.</li>
@@ -630,9 +632,11 @@ of range (a caller error, not a status result).</li>
 issuer is a DID (string or <code>{id}</code>), that no validity bound is null, and
 every proof as <code><a href="#check_credential_status">check_credential_status()</a></code> does (assertionMethod, a
 method of the issuer's DID, created and expires, the signature, with the
-key from <code>key_resolver</code>, by default <code><a href="#default_key_resolver">default_key_resolver()</a></code>). It
-does not judge the list's validity window; callers that weigh a snapshot's
-age (<code><a href="#evaluate_freshness">evaluate_freshness()</a></code>) do that themselves.</p>
+key from <code>key_resolver</code>, by default <code><a href="#default_key_resolver">default_key_resolver()</a></code>). With
+no <code>key_resolver</code>, the list must also carry a proof for each post-quantum
+key the issuer's DID document lists. It does not judge the list's validity
+window; callers that weigh a snapshot's age (<code><a href="#evaluate_freshness">evaluate_freshness()</a></code>) do
+that themselves.</p>
 </div>
 
 

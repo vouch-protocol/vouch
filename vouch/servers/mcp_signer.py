@@ -91,7 +91,7 @@ import stat
 import sys
 import threading
 import time
-from typing import Annotated, Any, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Annotated, Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 # The official MCP Python SDK renamed its high-level server class for the
 # 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
@@ -530,13 +530,23 @@ def _claimed_issuer(credential: object) -> Optional[str]:
     return issuer if isinstance(issuer, str) and issuer else None
 
 
-def _load_json(text: str):
+class _NameGivenTwice(json.JSONDecodeError):
+    """A JSON text gives one name twice in an object."""
+
+    def __init__(self, name: Any) -> None:
+        super().__init__("a name is given twice", "", 0)
+        self.name = name
+
+
+def _load_json(text: str, parse_constant: Optional[Callable[[str], Any]] = None):
     """``json.loads`` that refuses deeply nested text before parsing it, and a
     name given twice in one object: another reader could take the other one.
+    ``parse_constant`` is handed to ``json.loads``, for a caller that refuses
+    NaN and Infinity.
 
     Raises:
         json.JSONDecodeError: the text is not JSON, nests too deeply for the
-            verify code to walk, or gives a name twice.
+            verify code to walk, or gives a name twice (``_NameGivenTwice``).
     """
     from vouch.keys import _json_too_deep, _RepeatedMember, _unique_members
     from vouch._limits import MAX_NESTING
@@ -544,9 +554,9 @@ def _load_json(text: str):
     if _json_too_deep(text, MAX_NESTING):
         raise json.JSONDecodeError("nested too deeply", text if isinstance(text, str) else "", 0)
     try:
-        return json.loads(text, object_pairs_hook=_unique_members)
-    except _RepeatedMember:
-        raise json.JSONDecodeError("a name is given twice", "", 0) from None
+        return json.loads(text, object_pairs_hook=_unique_members, parse_constant=parse_constant)
+    except _RepeatedMember as e:
+        raise _NameGivenTwice(e.args[0]) from None
     except RecursionError:
         raise json.JSONDecodeError("nested too deeply", "", 0) from None
 
@@ -3325,7 +3335,9 @@ def robot_check_action(
         return f"DENY: {stopped[1]}"
 
     try:
-        raw = json.loads(action_json, parse_constant=_no_constants)
+        raw = _load_json(action_json, parse_constant=_no_constants)
+    except _NameGivenTwice as e:
+        return f"REJECTED: action_json names {json.dumps(e.name)[:80]} twice"
     except (ValueError, RecursionError) as e:
         return f"REJECTED: action_json is not valid strict JSON ({e})"
     if not isinstance(raw, dict):
