@@ -85,6 +85,15 @@ an a2a-sdk 1.x card, the url of its first <code>supportedInterfaces</code> entry
 when <code>parent_credential</code> is supplied, extends a delegation chain so the
 agent's authority traces back to an accountable principal.</p>
 
+<p>Every address in the card where the agent is called (its <code>url</code>, the url
+of each interface, and the addresses in members A2A does not define) must
+belong to the signer. So when the signer's <code>did:web</code> speaks for the
+<code>url</code> or for an interface, it must speak for all of them, and under a
+grant each address must be in the grant's <code>target</code> (which may list
+several) or the signer's own. A signer whose DID names none of the places
+to call, such as a <code>did:key</code> or your organisation's DID, signs the card
+as it is, and whoever receives it lists that DID in its policy.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
@@ -102,6 +111,14 @@ under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
 <blockquote>
   <p>A new card dict with a <code>vouchCredential</code> field. The input is not mutated.</p>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  an address in the card is not a plain https address, an
+interface's tenant is not one plain name, or an address does not
+belong to the signer. The message says which one, and what to do.</li>
+</ul>
 </div>
 
 

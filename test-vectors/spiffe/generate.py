@@ -4,6 +4,10 @@ binding.json: one VouchSpiffeBinding signed by a fixed test key at a fixed
 time. Ed25519 signatures are deterministic, so every language that issues the
 same binding from the same inputs must produce these exact bytes.
 
+binding-methods.json: which verificationMethod speaks for a binding's agent.
+Every signature in it is a real one by the agent's key; the cases differ in the
+method the proof names.
+
 svid-chains.json: X.509-SVID chains every SDK must accept or refuse alike
 when it checks them against the bundle, at the vector's fixed time. They
 cover who may sign an SVID: a CA, within its path length and name
@@ -62,7 +66,69 @@ def main() -> None:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(vector, f, indent=2)
         f.write("\n")
+    binding_methods(key, did)
     svid_chains()
+
+
+def binding_methods(key, did) -> None:
+    """Write binding-methods.json: bindings signed by the agent's own key, each
+    naming another verificationMethod."""
+    from vouch.crypto import data_integrity
+    from vouch.crypto.multikey import encode_ed25519_public
+
+    raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    web, value = "did:web:agent.example.org", did[len("did:key:") :]
+    other = "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2"
+    cases = []
+
+    def add(name, agent, method, valid):
+        binding = {
+            "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+            ],
+            "type": ["VerifiableCredential", "VouchSpiffeBinding"],
+            "id": CREDENTIAL_ID,
+            "issuer": agent,
+            "validFrom": "2026-12-01T12:00:00Z",
+            "validUntil": "2026-12-02T12:00:00Z",
+            "credentialSubject": {
+                "id": agent,
+                "spiffeId": SPIFFE_ID,
+                "trustDomain": "example.org",
+            },
+        }
+        binding["proof"] = data_integrity.build_proof(binding, key, method, created=NOW)
+        reason = None if valid else "binding_malformed"
+        cases.append({"name": name, "binding": binding, "valid": valid, "reason": reason})
+
+    add("a did:key by its key value", did, f"{did}#{value}", True)
+    add("a did:key by #key-1", did, f"{did}#key-1", True)
+    add("a did:key with another fragment", did, f"{did}#key-2", False)
+    add("a did:key with no fragment", did, did, False)
+    add("a did:key with an empty fragment", did, f"{did}#", False)
+    add("a did:key with another key's value", did, f"{did}#{other[len('did:key:') :]}", False)
+    add("another did:key", did, f"{other}#{value}", False)
+    add("a did:web by #key-1", web, f"{web}#key-1", True)
+    add("a did:web by another name", web, f"{web}#workload", True)
+    add("another did:web", web, "did:web:other.example.org#key-1", False)
+    add("a did:web with a path", web, f"{web}:users#key-1", False)
+    add("a did:web in other letters", web, "did:web:Agent.example.org#key-1", False)
+    vector = {
+        "description": (
+            "Which verificationMethod speaks for a binding's agent. Every binding is signed by "
+            "the agent's own key; verify each at `now` with publicKey, and the answer is `valid` "
+            "and `reason`. A did:key agent names its key by value or as #key-1; any other agent "
+            "names a method of its own DID."
+        ),
+        "now": "2026-12-01T12:00:00Z",
+        "publicKey": encode_ed25519_public(raw),
+        "cases": cases,
+    }
+    path = os.path.join(os.path.dirname(__file__), "binding-methods.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(vector, f, indent=2)
+        f.write("\n")
 
 
 def _cert(

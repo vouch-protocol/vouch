@@ -10,8 +10,11 @@ There are two families of vectors in this directory:
   `jcs/`, `data-integrity-eddsa-jcs-2022/`, `hybrid-eddsa-mldsa44/` (a
   refusal vector: the earlier composite proof, which every verifier refuses
   as of 4.0), `slhdsa128-jcs-2024/` (SLH-DSA-SHA2-128s keys, signatures and
-  credentials, written by the Rust core), `require-suites/` (the verifier's
-  `requireSuites` setting, written by the Rust core),
+  credentials, written by the Rust core), `proof-set/` (post-quantum proof
+  sets; `issuer.json` says who a proof speaks for: the credential's issuer is a
+  DID, and every proof of a set names a key of it), `require-suites/` (the verifier's
+  `requireSuites` setting, written by the Rust core), `spiffe/` (a binding of an
+  agent to its SPIFFE ID, and which methods may sign it),
   `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
@@ -20,7 +23,11 @@ There are two families of vectors in this directory:
   arguments of a tool call), `revoked-list/` (which credentials a server's own
   list of revoked agents and grants refuses, and which lists cannot be used),
   `guard-span/` (what a guard's trace span shows for one decision),
-  `guard-log/` (what a guard's refused log line shows for a note and a detail).
+  `guard-log/` (what a guard's refused log line shows for a note and a detail),
+  `justification/` (a justification is accepted only for the action it names,
+  when signing and when verifying), `deliberation/` (what the check of an
+  announced action must answer: the wait, the witness, vetoes and the caller's
+  own class rule).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.

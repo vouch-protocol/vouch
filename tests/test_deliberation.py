@@ -15,6 +15,7 @@ from vouch.profiles.reasoning.deliberation import (
     REASON_UNAUTHORIZED_EXECUTOR,
     REASON_VETOED,
     REASON_WINDOW_NOT_ELAPSED,
+    REASON_WINDOW_NOT_WITNESSED,
     VETO_TYPE,
     DeliberationError,
     action_digest,
@@ -44,6 +45,16 @@ def _committed(agent, controller_did, opened, min_seconds=900):
         veto_authorities=[controller_did],
         opens_at=opened,
     )
+
+
+def _later(opened):
+    """The checker's clock, well after every wait in these tests."""
+    return opened + timedelta(seconds=3600)
+
+
+def _checked(ex, intent, key, opened, **extra):
+    """The verifier saw the announcement when it opened, and checks later."""
+    return check_execution(ex, intent, key, seen_at=opened, now=_later(opened), **extra)
 
 
 class TestClasses:
@@ -95,9 +106,26 @@ class TestExecution:
         intent = _committed(agent, ctrl.get_did(), opened)
         ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=901))
         assert EXECUTE_TYPE in ex["type"]
-        assert check_execution(ex, intent, akp.public_key_jwk) is None
-        ok, subject = verify_execution(ex, intent, akp.public_key_jwk)
+        assert _checked(ex, intent, akp.public_key_jwk, opened) is None
+        ok, subject = verify_execution(
+            ex, intent, akp.public_key_jwk, seen_at=opened, now=_later(opened)
+        )
         assert ok and subject["intent"] == WIRE
+
+    def test_no_witness_refused_unless_the_caller_takes_the_agents_word(self):
+        akp, agent = _identity()
+        _, ctrl = _identity("controller.example.com")
+        opened = datetime.now(timezone.utc)
+        intent = _committed(agent, ctrl.get_did(), opened)
+        ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=901))
+        key, now = akp.public_key_jwk, _later(opened)
+        # As shipped, a waited action needs a witness for the start of its wait.
+        assert check_execution(ex, intent, key, now=now) == REASON_WINDOW_NOT_WITNESSED
+        assert verify_execution(ex, intent, key, now=now) == (False, None)
+        assert check_execution(ex, intent, key, now=now, seen_at=opened) is None
+        # The 4.4.1 behavior, the agent's own opening time, is one argument away.
+        assert check_execution(ex, intent, key, now=now, require_witness=False) is None
+        assert verify_execution(ex, intent, key, now=now, require_witness=False)[0] is True
 
     def test_execute_too_early_rejected(self):
         akp, agent = _identity()
@@ -105,7 +133,7 @@ class TestExecution:
         opened = datetime.now(timezone.utc)
         intent = _committed(agent, ctrl.get_did(), opened)
         ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=60))
-        assert check_execution(ex, intent, akp.public_key_jwk) == REASON_WINDOW_NOT_ELAPSED
+        assert _checked(ex, intent, akp.public_key_jwk, opened) == REASON_WINDOW_NOT_ELAPSED
 
     def test_veto_blocks_even_after_window(self):
         akp, agent = _identity()
@@ -114,31 +142,43 @@ class TestExecution:
         intent = _committed(agent, ctrl.get_did(), opened)
         veto = veto_intent(ctrl, intent_credential=intent, reason="over threshold")
         ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=1200))
-        reason = check_execution(
+        reason = _checked(
             ex,
             intent,
             akp.public_key_jwk,
+            opened,
             vetoes=[veto],
             veto_public_keys={ctrl.get_did(): ckp.public_key_jwk},
         )
         assert reason == REASON_VETOED
 
-    def test_veto_from_unlisted_authority_ignored(self):
+    def test_veto_from_unlisted_authority_ignored_unless_you_gave_its_key(self):
         akp, agent = _identity()
-        _, ctrl = _identity("controller.example.com")
+        ckp, ctrl = _identity("controller.example.com")
         rkp, rogue = _identity("rogue.example.com")
         opened = datetime.now(timezone.utc)
-        intent = _committed(agent, ctrl.get_did(), opened)  # only ctrl may veto
+        intent = _committed(agent, ctrl.get_did(), opened)  # only ctrl is named
         rogue_veto = veto_intent(rogue, intent_credential=intent, reason="I object")
         ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=1000))
-        reason = check_execution(
+        reason = _checked(
             ex,
             intent,
             akp.public_key_jwk,
+            opened,
+            vetoes=[rogue_veto],
+            veto_public_keys={ctrl.get_did(): ckp.public_key_jwk},
+        )
+        assert reason is None  # rogue is not named and you gave no key for it
+        # A key you give says you count that person's no.
+        reason = _checked(
+            ex,
+            intent,
+            akp.public_key_jwk,
+            opened,
             vetoes=[rogue_veto],
             veto_public_keys={rogue.get_did(): rkp.public_key_jwk},
         )
-        assert reason is None  # rogue is not in vetoAuthorities
+        assert reason == REASON_VETOED
 
     def test_unauthorized_executor_rejected(self):
         akp, agent = _identity()
@@ -148,7 +188,7 @@ class TestExecution:
         intent = _committed(agent, ctrl.get_did(), opened)
         # Bob (not the intent issuer) signs an execute for the same intent.
         ex = execute(bob, intent_credential=intent, closed_at=opened + timedelta(seconds=1000))
-        assert check_execution(ex, intent, bkp.public_key_jwk) == REASON_UNAUTHORIZED_EXECUTOR
+        assert _checked(ex, intent, bkp.public_key_jwk, opened) == REASON_UNAUTHORIZED_EXECUTOR
 
     def test_tampered_action_rejected(self):
         akp, agent = _identity()
@@ -167,7 +207,7 @@ class TestExecution:
         ex["proof"] = data_integrity.build_proof(
             ex, agent._raw_priv, agent.verification_method_id()
         )
-        assert check_execution(ex, intent, akp.public_key_jwk) == REASON_INTENT_MISMATCH
+        assert _checked(ex, intent, akp.public_key_jwk, opened) == REASON_INTENT_MISMATCH
 
     def test_wrong_executor_key_fails_proof(self):
         akp, agent = _identity()
@@ -176,4 +216,4 @@ class TestExecution:
         opened = datetime.now(timezone.utc)
         intent = _committed(agent, ctrl.get_did(), opened)
         ex = execute(agent, intent_credential=intent, closed_at=opened + timedelta(seconds=1000))
-        assert check_execution(ex, intent, okp.public_key_jwk) == REASON_INVALID_PROOF
+        assert _checked(ex, intent, okp.public_key_jwk, opened) == REASON_INVALID_PROOF
