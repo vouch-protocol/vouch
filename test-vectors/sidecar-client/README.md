@@ -36,6 +36,10 @@ The rules:
   `::1` (any way of writing it). Every other spelling of these addresses,
   such as `[::ffff:127.0.0.1]`, `127.1` or `127.0.0.1.`, is another host. The
   cases in `../sidecar-token-hosts/vector.json` pin this rule.
+- `localhost` is reached with no name look-up: at 127.0.0.1, then at ::1,
+  with `Host: localhost` as written. The look-up could answer with another
+  machine, and the token would go there. The core's `sidecarRequest` gives
+  these two addresses as `addresses`.
 - A token the caller gave goes over https to any host, and over plain http
   only to this machine. It is refused for plain http to any other host.
 - A saved token goes only to this machine, over http or https. To any other
