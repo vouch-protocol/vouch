@@ -23,7 +23,10 @@ is one claim with all its cells. Fenced code is left out.
 Each test is named by its declaration: ``path.py::test_name`` or
 ``path.py::Class::test_name`` (the class it sits in), ``path.test.ts::title``
 (the title of an ``it(`` or ``test(``, comments left out),
-``path.rs::fn_name`` (a ``#[test]`` function) or ``go/dir::TestName``.
+``path.rs::fn_name`` (a ``#[test]`` function), ``go/dir::TestName``,
+``path.java::method`` (a JUnit ``@Test`` method), ``path.cs::Method`` (an
+xUnit ``[Fact]`` or ``[Theory]`` method) or ``path.cpp::title`` (the title of
+a ``check(`` in a C++ test program).
 
 tests/claims/claims.json lists each claim with the tests that check it. This
 script fails when a claim has no entry, when an entry names a claim that is
@@ -295,15 +298,68 @@ def _rust_test_exists(text: str, name: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _java_test_exists(text: str, name: str) -> bool:
+    """A JUnit ``@Test`` (or ``@ParameterizedTest``) method named ``name``;
+    other annotations and modifiers may sit between the two."""
+    code = _ts_without_comments(text)
+    pattern = (
+        r"@(?:Test|ParameterizedTest|RepeatedTest)\b(?:\([^)]*\))?\s*"
+        r"(?:@[\w.]+(?:\([^)]*\))?\s*)*"
+        r"(?:(?:public|protected|private|static|final|synchronized)\s+)*"
+        r"[\w<>\[\],.? ]+?\s+" + re.escape(name) + r"\s*\("
+    )
+    return re.search(pattern, code) is not None
+
+
+def _cs_test_exists(text: str, name: str) -> bool:
+    """An xUnit ``[Fact]`` or ``[Theory]`` (or NUnit ``[Test]``) method named
+    ``name``."""
+    code = _ts_without_comments(text)
+    pattern = (
+        r"\[(?:Fact|Theory|Test)\b[^\]]*\]\s*(?:\[[^\]]*\]\s*)*"
+        r"(?:(?:public|protected|private|internal|static|async)\s+)*"
+        r"[\w<>\[\],.? ]+?\s+" + re.escape(name) + r"\s*\("
+    )
+    return re.search(pattern, code) is not None
+
+
+_CPP_STRING = r'"(?:[^"\\\n]|\\.)*"'
+_CPP_LITERAL = re.compile(_CPP_STRING + r"|'(?:[^'\\\n]|\\.)*'")
+
+
+def _cpp_check_titles(text: str) -> List[str]:
+    """The titles of the ``check(condition, "title")`` calls of a C++ test
+    program: the string that ends each call (comments left out)."""
+    code = _ts_without_comments(text)
+    titles: List[str] = []
+    for m in re.finditer(r"\bcheck\s*\(", code):
+        i, depth = m.end(), 1
+        while i < len(code) and depth:
+            c = code[i]
+            if c in "'\"":
+                literal = _CPP_LITERAL.match(code, i)
+                i = literal.end() if literal else i + 1
+                continue
+            depth += {"(": 1, ")": -1}.get(c, 0)
+            i += 1
+        last = re.search("(" + _CPP_STRING + r")\s*\)$", code[m.end() : i])
+        if depth == 0 and last:
+            titles.append(_ts_string_value(last.group(1)))
+    return titles
+
+
 def test_exists(ref: str, root: Path = ROOT) -> bool:
     """``path.py::name`` or ``path.py::Class::method``, ``go/dir::TestName``,
-    ``path.test.ts::title`` (the title of an ``it(`` or ``test(``) or
-    ``path.rs::fn_name`` (a ``#[test]`` function)."""
+    ``path.test.ts::title`` (the title of an ``it(`` or ``test(``),
+    ``path.rs::fn_name`` (a ``#[test]`` function), ``path.java::method`` (a
+    JUnit ``@Test`` method), ``path.cs::Method`` (an xUnit ``[Fact]`` or
+    ``[Theory]`` method) or ``path.cpp::title`` (the title of a C++
+    ``check(``)."""
     if "::" not in ref:
         return False
     path, name = ref.split("::", 1)
     target = root / path
-    if path.endswith((".py", ".ts", ".rs")):
+    if path.endswith((".py", ".ts", ".rs", ".java", ".cs", ".cpp")):
         if not target.is_file():
             return False
         text = target.read_text(encoding="utf-8")
@@ -311,6 +367,12 @@ def test_exists(ref: str, root: Path = ROOT) -> bool:
             return _py_test_exists(text, name)
         if path.endswith(".ts"):
             return name in _ts_test_titles(text)
+        if path.endswith(".java"):
+            return _java_test_exists(text, name)
+        if path.endswith(".cs"):
+            return _cs_test_exists(text, name)
+        if path.endswith(".cpp"):
+            return name in _cpp_check_titles(text)
         return _rust_test_exists(text, name)
     if target.is_dir():
         for f in target.glob("*_test.go"):
