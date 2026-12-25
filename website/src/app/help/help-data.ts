@@ -129,7 +129,7 @@ ok, passport = Verifier.verify(
 
 In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document --post-quantum\` writes that version.
 
-An \`Agent\` signs post-quantum with the key its saved identity holds, so it is the same key on every run: \`agent.signer.sign_hybrid(...)\`. A new \`Agent\` holds one from the start.
+An \`Agent\` signs post-quantum with the key its saved identity holds, so it is the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\`. A new \`Agent\` holds one from the start, and \`agent.add_post_quantum_key()\` gives an older identity one.
 
 ## Step 2 - When you are ready to publish
 
@@ -1234,7 +1234,7 @@ const result = await verify(signed, keys.publicKeyJwk, {
 });
 \`\`\`
 
-To sign with the same post-quantum key on every run, use an \`Agent\`: \`agent.signer.sign_hybrid(...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`vouch init --did <did> --add-post-quantum-key\`.
+To sign with the same post-quantum key on every run, use an \`Agent\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
 
 Go sidecar: set \`"signing": {"hybrid": true}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
 

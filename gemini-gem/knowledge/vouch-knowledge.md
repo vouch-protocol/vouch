@@ -12202,7 +12202,7 @@ ok, passport = vouch.verify(
 ```
 
 An `Agent` signs with the post-quantum key its identity holds, so every run signs
-with the same key: `agent.signer.sign_hybrid(...)`. `agent.verify(...)` checks what
+with the same key: `agent.sign_post_quantum(...)`. `agent.verify(...)` checks what
 the agent signed itself. A new `Agent` holds its post-quantum key from the start, and
 saves it with the identity. An identity loaded without one says how to get one and
 keep its DID. In the Windows Credential Manager a new `Agent` is saved with its
