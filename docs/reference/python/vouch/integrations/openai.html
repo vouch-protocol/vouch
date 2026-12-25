@@ -229,7 +229,8 @@ run it unsigned.</p>
 <ul>
 <li><strong>SigningRefusedError:</strong>  there is no identity to sign the call, so do not
 run it. The message says what to do, for example run <code>vouch init</code>.</li>
-<li><strong>ValueError:</strong>  the call reaches outside the grant <code>VOUCH_GRANT</code> names.</li>
+<li><strong>ValueError:</strong>  the call reaches outside the grant <code>VOUCH_GRANT</code> names, or
+its arguments are not JSON, name one thing twice, or are nested too deeply.</li>
 </ul>
 
 <p>Example::</p>
