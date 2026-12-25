@@ -757,7 +757,7 @@
         "url_text", "plain_problem", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote",
         "IsURL", "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
         "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
-        "RuleSet::fence_hit"
+        "RuleSet::fence_hit", "plain_call_problem", "PlainCallProblem"
       ]
     },
     {
