@@ -41,7 +41,13 @@
                     <a class="variable" href="#CARD_RESOURCE">CARD_RESOURCE</a>
             </li>
             <li>
+                    <a class="variable" href="#DETAIL_CARD_ADDRESS">DETAIL_CARD_ADDRESS</a>
+            </li>
+            <li>
                     <a class="variable" href="#DETAIL_CARD_CHANGED">DETAIL_CARD_CHANGED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DETAIL_CARD_FOREIGN">DETAIL_CARD_FOREIGN</a>
             </li>
     </ul>
 
@@ -74,20 +80,37 @@ if not decision.allowed:
 url of its first <code>supportedInterfaces</code> entry) and <code>a2a:agent-card</code> as its
 resource, and carry the
 digest of the whole card (<code>intent.cardDigest</code>), so a credential lifted onto
-another card, or a card edited after signing, is refused. The issuer must be
+another card, or a card edited after signing, is refused.</p>
+
+<p>Every address in the card must belong to the agent that signed it: its
+<code>url</code>, the url of each entry of <code>supportedInterfaces</code> and
+<code>additionalInterfaces</code>, and the addresses in members A2A does not define.
+There, an address is text that starts as one does (a scheme such as
+<code>https://</code> or <code>wss://</code>, or <code>//</code>), a host and a port such as
+<code>agents.acme.com:443</code>, and any text in a member whose name ends in url, uri
+or endpoint. An issuer listed in <code>trust.issuers</code>, <code>trust.keys</code> or
+<code>trust.roots</code> speaks for all of them. For any other issuer, each address is
 one of these:</p>
 
 <ul>
-<li>listed in <code>trust.issuers</code>, <code>trust.keys</code> or <code>trust.roots</code>;</li>
-<li>an agent whose credential carries a valid delegation chain from one of
-<code>trust.roots</code>, when the policy accepts delegates (<code>trust.acceptDelegates</code>,
-on by default whenever roots are set), the same rule the guard applies to a
-call;</li>
-<li>the <code>did:web</code> of the card url's host (or a did:web path on that host the
-url sits under).</li>
+<li>an address on the host the issuer's <code>did:web</code> names (or under its path on
+that host);</li>
+<li>an address in the <code>target</code> of every grant the credential is signed under,
+when it carries a valid delegation chain from one of <code>trust.roots</code> and the
+policy accepts delegates (<code>trust.acceptDelegates</code>, on by default whenever
+roots are set), the same rule the guard applies to a call. A grant's
+<code>target</code> may list several addresses.</li>
 </ul>
 
-<p>So a self-made did:key card for someone else's url is refused.</p>
+<p>So a self-made did:key card for someone else's url is refused. The addresses of
+others may stand in a card as they are: the provider's website, the documents,
+the icon, the login service and the extensions.</p>
+
+<p>The <code>url</code> and the interfaces must also be plain https addresses, whoever
+signed the card: no user name, space or backslash, and a host written in ASCII.
+A card for this computer may use <code>http://localhost:4000</code> (or <code>127.0.0.1</code> or
+<code>[::1]</code>), and <code>localhost:4001</code> for gRPC. An interface's <code>tenant</code> is one
+plain name, because a client writes it into the path it calls.</p>
 
 <p>A card is a published document many peers check, so it is not marked used
 and its lifetime cap is <code>credential.maxPresentationLifetime</code>.
@@ -142,6 +165,18 @@ Signing stays on the sending side: <code><a href="../integrations/a2a.html#sign_
     
 
                 </section>
+                <section id="DETAIL_CARD_ADDRESS">
+                    <div class="attr variable">
+            <span class="name">DETAIL_CARD_ADDRESS</span>        =
+<span class="default_value">&#39;an address in the card is not a plain https address&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DETAIL_CARD_ADDRESS"></a>
+    
+    
+
+                </section>
                 <section id="DETAIL_CARD_CHANGED">
                     <div class="attr variable">
             <span class="name">DETAIL_CARD_CHANGED</span>        =
@@ -151,6 +186,18 @@ Signing stays on the sending side: <code><a href="../integrations/a2a.html#sign_
         
     </div>
     <a class="headerlink" href="#DETAIL_CARD_CHANGED"></a>
+    
+    
+
+                </section>
+                <section id="DETAIL_CARD_FOREIGN">
+                    <div class="attr variable">
+            <span class="name">DETAIL_CARD_FOREIGN</span>        =
+<span class="default_value">&#39;an address in the card does not belong to the agent that signed it&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DETAIL_CARD_FOREIGN"></a>
     
     
 

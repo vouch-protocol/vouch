@@ -257,6 +257,11 @@ jobs:
             -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
           cd sdks/cpp/examples
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./example
+      - name: Build and run the C++ tests
+        run: |
+          mkdir -p sdks/cpp/lib
+          cp core/uniffi/target/release/libvouch_core_uniffi.so sdks/cpp/lib/
+          make -C sdks/cpp/test run
 
   dotnet:
     name: .NET SDK

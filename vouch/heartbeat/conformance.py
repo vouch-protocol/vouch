@@ -204,10 +204,7 @@ def verify_conformance_receipt(
     issuer = receipt.get("issuer")
     if not isinstance(proof, dict) or not isinstance(issuer, str) or not issuer:
         return False, {}
-    vm = proof.get("verificationMethod")
-    if proof.get("proofPurpose") != "assertionMethod":
-        return False, {}
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+    if not data_integrity._proof_bound_to_issuer(proof, issuer):
         return False, {}
     try:
         if not data_integrity.verify_proof(receipt, resolved):

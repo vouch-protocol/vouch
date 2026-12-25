@@ -1383,10 +1383,11 @@
       "reasons": [
         {
           "reason": "invalid_proof",
-          "meaning": "The reasoned-action credential's proof does not verify.",
-          "fix": "Send the credential unchanged, signed with the agent's key.",
+          "meaning": "A credential's proof does not verify under the key given: a reasoned action, or an announced action or its announcement.",
+          "fix": "Send the credential unchanged, signed with the agent's key, and pass the key that signed it.",
           "sources": [
-            "core/vouch-core/src/reasoning.rs"
+            "core/vouch-core/src/reasoning.rs",
+            "vouch/profiles/reasoning/deliberation.py"
           ]
         },
         {
@@ -1470,6 +1471,14 @@
           ]
         },
         {
+          "reason": "justification_intent_mismatch",
+          "meaning": "The justification is for another action. Its intent is not the intent in the credential.",
+          "fix": "Build the justification with the same intent you sign: the same action, target, resource and other fields.",
+          "sources": [
+            "core/vouch-core/src/reasoning.rs"
+          ]
+        },
+        {
           "reason": "intent_seal_stale",
           "meaning": "The intent was sealed before the last heartbeat, so it may not be current.",
           "fix": "Re-seal the intent after the last heartbeat, before acting.",
@@ -1527,10 +1536,11 @@
         },
         {
           "reason": "malformed_time",
-          "meaning": "A time in the credential, the seal or the receipt cannot be read.",
+          "meaning": "A time cannot be read: in a credential, an announcement, a seal or a receipt.",
           "fix": "Write times as UTC, such as 2026-12-04T09:00:00Z.",
           "sources": [
-            "core/vouch-core/src/reasoning.rs"
+            "core/vouch-core/src/reasoning.rs",
+            "vouch/profiles/reasoning/deliberation.py"
           ]
         },
         {
@@ -1547,6 +1557,117 @@
           "fix": "Check the action now, or check the clocks.",
           "sources": [
             "core/vouch-core/src/reasoning.rs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deliberation",
+      "title": "Announced actions",
+      "description": "The reason an announced action is refused (check_execution in vouch.profiles.reasoning.deliberation). When a witness does not hold up, check_execution can also give the escrow reasons listed under Reasoned actions, or invalid_signed_tree_head or inclusion_failed for a log receipt.",
+      "reasons": [
+        {
+          "reason": "not_execute_credential",
+          "meaning": "The credential is not a VouchExecuteCredential.",
+          "fix": "Send the credential that execute() returns.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "intent_mismatch",
+          "meaning": "The execution is not for this announcement, or not for the action it announced.",
+          "fix": "Pass the announcement the execution was made from, and execute exactly the announced action.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "unauthorized_executor",
+          "meaning": "Another agent signed the execution than the one that announced the action.",
+          "fix": "Let the agent that announced the action execute it.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "challenge_window_not_elapsed",
+          "meaning": "The announced wait is not over yet. It starts at the opening time, or at the witness time when that is later, and it must be over on your clock and in the closing time the agent wrote.",
+          "fix": "Wait for the rest of the window, then execute.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "vetoed",
+          "meaning": "A person who may object said no.",
+          "fix": "Do not run the action. Talk to that person first.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "intent_not_checked",
+          "meaning": "The key you gave did not sign the announcement, so nobody checked it.",
+          "fix": "Pass intent_public_key, the key that signed the announcement, and use the announcement exactly as it was signed.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "window_missing",
+          "meaning": "The action is of a risky class and its announcement sets no wait, or the wait cannot be read.",
+          "fix": "Announce the action again with min_seconds above zero.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "closed_in_future",
+          "meaning": "The closing time in the execution is later than the clock of the one who checks.",
+          "fix": "Wait until the window is over, then call execute(). Check the agent's clock if it runs ahead.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "window_not_witnessed",
+          "meaning": "Nobody other than the agent says when the wait began. Either a witness is needed and none was given (by default, for an action that is risky or sets a wait, unless you pass require_witness=False), or the escrow or log given is the agent itself.",
+          "fix": "Pass seen_at (when you first saw the announcement), or a receipt for it from an escrow or a log run by somebody other than the agent.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "veto_not_checked",
+          "meaning": "A veto names a person who may object as its issuer, and this action, but the key you gave for that person does not verify it. You gave no key, the veto names another key (for example a newer one), or something in the veto was changed after it was signed, its type or its decision too. A veto with a proof set counts when its Ed25519 proof verifies. The reason names the person when that is a plain DID.",
+          "fix": "Fetch that person's current key from a source you trust, such as their DID document, and pass it in veto_public_keys. If the veto still does not verify with their current key, it is not theirs: leave it out of vetoes.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "class_below_minimum",
+          "meaning": "The announcement gives the action a safer class than your own rule for it (min_class).",
+          "fix": "Do not run the action. Ask the agent to announce it again with the class your rule asks for, and wait out that wait.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "intent_weakened",
+          "meaning": "The same agent also announced this action with a riskier class, a longer wait or more people who may object, or with a wait or people that cannot be read.",
+          "fix": "Use the announcement that takes more care.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
+          ]
+        },
+        {
+          "reason": "other_intent_not_checked",
+          "meaning": "An announcement you passed in other_intents takes more care for the same action, or its wait or its people cannot be read, and the agent's key you gave does not verify it, so it was not checked here. For example, the agent signed it before it changed its key.",
+          "fix": "Check that announcement yourself with the key that signed it. If it holds, the action was announced with more care, so do not run it. If it does not, leave it out of other_intents.",
+          "sources": [
+            "vouch/profiles/reasoning/deliberation.py"
           ]
         }
       ]
