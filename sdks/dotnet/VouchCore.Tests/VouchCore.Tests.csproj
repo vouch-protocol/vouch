@@ -79,6 +79,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>intent-recheck-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/justification/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>justification-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/did-webvh/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>did-webvh-vector.json</Link>
