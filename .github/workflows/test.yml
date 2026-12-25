@@ -11,7 +11,9 @@ on:
       - 'website/src/app/help/**'
       - 'website/src/app/onboard/**'
       - 'website/src/app/reference/_data/**'
+      - 'website/src/app/specs/**'
       - '!docs/**'
+      - 'docs/specs/**'
   pull_request:
     branches: [main]
     paths:
@@ -20,7 +22,9 @@ on:
       - 'website/src/app/help/**'
       - 'website/src/app/onboard/**'
       - 'website/src/app/reference/_data/**'
+      - 'website/src/app/specs/**'
       - '!docs/**'
+      - 'docs/specs/**'
 
 # A newer push to the same pull request cancels the older run, so stale
 # checks do not hold runners. Other runs each get their own group, so runs
@@ -40,6 +44,15 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+
+    # Each published dated report page points at the commit that published
+    # it, and tests/test_spec_page_links.py reads the report from there. The
+    # checkout holds one commit only, so fetch those commits too.
+    - name: Fetch the commits of the dated report pages
+      run: |
+        for commit in $(jq -r '.[] | select(.commit) | .commit' website/src/app/specs/dated-versions.json); do
+          git fetch --no-tags --depth=1 origin "$commit"
+        done
     
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v7

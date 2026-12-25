@@ -940,7 +940,7 @@
     {
       "id": "spec-192-must-issue-vouch-credentials-as-w3c-verifiable-c",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 192,
+      "line": 209,
       "text": "MUST issue Vouch Credentials as W3C Verifiable Credentials with a Data Integrity proof using the `eddsa-jcs-2022` cryptosuite [VC-DI-EDDSA].",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -956,7 +956,7 @@
     {
       "id": "spec-193-must-express-verification-methods-using-multikey",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 193,
+      "line": 210,
       "text": "MUST express verification methods using Multikey [W3C Controlled Identifiers].",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -972,7 +972,7 @@
     {
       "id": "spec-200-must-verify-data-integrity-proofs-according-to-v",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 200,
+      "line": 217,
       "text": "MUST verify Data Integrity proofs according to [VC-DI-EDDSA].",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
@@ -987,7 +987,7 @@
     {
       "id": "spec-202-must-reject-credentials-where-validuntil-is-in-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 202,
+      "line": 219,
       "text": "MUST reject credentials where `validUntil` is in the past or `validFrom` is in the future (subject to clock skew tolerance).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_expired_and_not_yet_valid_credentials_are_refused"
@@ -1002,7 +1002,7 @@
     {
       "id": "spec-203-must-resolve-the-agent-s-verification-method-via",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 203,
+      "line": 220,
       "text": "MUST resolve the agent's verification method via DID resolution as specified in Section 8.3.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules"
@@ -1017,7 +1017,7 @@
     {
       "id": "spec-313-type-required-array-must-contain-verifiablecred",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 320,
+      "line": 337,
       "text": "`type` | REQUIRED | Array | MUST contain `\"VerifiableCredential\"` and `\"VouchCredential\"`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_type_must_name_vouch_credential"
@@ -1032,7 +1032,7 @@
     {
       "id": "spec-319-when-present-a-verifier-must-check-it-unless-the",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 326,
+      "line": 343,
       "text": "`credentialStatus` | OPTIONAL | Object or Array | BitstringStatusList reference (Section 11.2). When present, a verifier MUST check it unless the relying party explicitly turns status checking off.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
@@ -1047,7 +1047,7 @@
     {
       "id": "spec-328-a-verifier-must-refuse-a-credential-whose-vouchv",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 335,
+      "line": 354,
       "text": "`vouchVersion` | REQUIRED | String | Protocol version. Current: `\"1.0\"`. A verifier MUST refuse a credential whose `vouchVersion` is missing or is not a version it supports.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_vouch_version_missing_or_unsupported_is_refused"
@@ -1062,7 +1062,7 @@
     {
       "id": "spec-343-a-verifier-must-refuse-a-credential-whose-resour",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 355,
+      "line": 374,
       "text": "A verifier MUST refuse a credential whose `resource` is missing or is not a non-empty string; it does not check URI syntax.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
@@ -1077,7 +1077,7 @@
     {
       "id": "spec-354-the-earlier-composite-identifier-hybrid-eddsa-ml",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 367,
+      "line": 386,
       "text": "`cryptosuite` | REQUIRED | MUST be `\"eddsa-jcs-2022\"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `\"mldsa44-jcs-2024\"`. The earlier composite identifier `\"hybrid-eddsa-mldsa44-jcs-2026\"` is refused by the reference implementation as of release 4.0.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier",
@@ -1093,7 +1093,7 @@
     {
       "id": "spec-360-a-verifier-must-refuse-a-proof-that-breaks-any-o",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 373,
+      "line": 392,
       "text": "A verifier MUST refuse a proof that breaks any of them.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
@@ -1108,7 +1108,7 @@
     {
       "id": "spec-466-a-public-key-that-is-not-canonical-or-has-small",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 588,
+      "line": 607,
       "text": "A public key that is not canonical or has small order, and a signature whose `R` is not canonical or has small order or whose `S` is not below the group order, are refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_weak_keys_and_malleable_signatures_are_refused",
@@ -1124,7 +1124,7 @@
     {
       "id": "spec-466-under-the-dual-proof-profile-the-proofs-the-veri",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 588,
+      "line": 607,
       "text": "Under the dual-proof profile, the proofs the verifier's mode requires MUST all verify (Section 13.2).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
@@ -1139,7 +1139,7 @@
     {
       "id": "spec-472-a-verifier-must-not-report-a-credential-valid-wi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 594,
+      "line": 613,
       "text": "A verifier MUST NOT report a credential valid without verifying its proof.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_structure_check_never_reports_an_issuer",
@@ -1155,7 +1155,7 @@
     {
       "id": "spec-480-a-verifier-must-refuse-a-time-that-does-not-foll",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 602,
+      "line": 621,
       "text": "A verifier MUST refuse a time that does not follow this grammar, and MUST refuse a current time supplied without a time zone.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_times_follow_the_protocol_grammar"
@@ -1170,7 +1170,7 @@
     {
       "id": "spec-482-a-skew-outside-0-to-120-seconds-must-be-refused",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 604,
+      "line": 623,
       "text": "A skew outside 0 to 120 seconds MUST be refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_clock_skew_outside_0_to_120_is_refused"
@@ -1185,7 +1185,7 @@
     {
       "id": "spec-486-for-verification-the-verifier-must-resolve-the-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 608,
+      "line": 627,
       "text": "For verification, the verifier MUST resolve the agent's DID Document to obtain the public key:",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules"
@@ -1200,7 +1200,7 @@
     {
       "id": "spec-490-locate-the-verificationmethod-the-proof-names-it",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 612,
+      "line": 631,
       "text": "Locate the `verificationMethod` the proof names; its `controller` MUST equal the DID, and it MUST be listed in `assertionMethod` (by absolute or relative reference, or embedded).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules"
@@ -1215,7 +1215,7 @@
     {
       "id": "spec-491-base58-input-longer-than-8-192-characters-is-ref",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 613,
+      "line": 632,
       "text": "Base58 input longer than 8,192 characters is refused before decoding.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_oversized_base58_is_refused_before_decoding"
@@ -1230,7 +1230,7 @@
     {
       "id": "spec-496-verification-must-fail-if-any-of-the-following-c",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 618,
+      "line": 637,
       "text": "Verification MUST fail if any of the following conditions are met:",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies",
@@ -1247,7 +1247,7 @@
     {
       "id": "spec-606-if-the-policy-check-fails-the-sidecar-must-refus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 805,
+      "line": 863,
       "text": "If the policy check fails, the Sidecar MUST refuse to sign and MUST return an error explaining which policy was violated.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestTheSidecarSignsOnlyWhatThePolicyRulesAllow"
@@ -1259,7 +1259,7 @@
     {
       "id": "spec-724-when-a-credential-carries-credentialstatus-a-ver",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 987,
+      "line": 1045,
       "text": "When a credential carries `credentialStatus`, a verifier MUST check it unless the relying party explicitly turns status checking off.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
@@ -1274,7 +1274,7 @@
     {
       "id": "spec-732-a-set-revocation-or-suspension-bit-refuses-the-c",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 995,
+      "line": 1053,
       "text": "A set `revocation` or `suspension` bit refuses the credential.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked",
@@ -1291,7 +1291,7 @@
     {
       "id": "spec-732-any-failure-to-fetch-or-check-refuses-it-as-well",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 995,
+      "line": 1053,
       "text": "Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached.",
       "tests": [
         "tests/test_status_list_strict.py::test_failures_are_not_cached",
@@ -1309,7 +1309,7 @@
     {
       "id": "spec-742-a-verifier-built-on-the-rust-or-go-functions-mus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1005,
+      "line": 1063,
       "text": "A verifier built on the Rust or Go functions MUST call that check.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
@@ -1322,7 +1322,7 @@
     {
       "id": "spec-746-that-credential-must-be-issued-by-the-did-that-l",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1009,
+      "line": 1067,
       "text": "That credential MUST be issued by the DID that lists the service, and its Data Integrity proof MUST verify against a verification method in that DID Document's `assertionMethod`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
@@ -1337,7 +1337,7 @@
     {
       "id": "spec-781-subject-did-is-a-did-in-did-syntax-and-a-valida",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1044,
+      "line": 1102,
       "text": "`subject_did` is a DID in DID syntax, and a validator refuses a request whose `subject_did` is anything else.",
       "tests": [
         "tests/test_wave2_r4_liveness.py::test_subject_did_must_be_did_syntax"
@@ -1349,7 +1349,7 @@
     {
       "id": "spec-783-audience-names-the-validator-or-for-a-quorum-th",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1046,
+      "line": 1104,
       "text": "`audience` names the validator (or, for a quorum, the list of validators) the heartbeat is meant for, and a validator refuses a heartbeat that names another validator.",
       "tests": [
         "tests/test_wave2_liveness_heartbeat.py::test_the_audience_is_covered_by_the_signature",
@@ -1362,7 +1362,7 @@
     {
       "id": "spec-783-a-list-that-is-not-in-that-shape-is-refused-as-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1046,
+      "line": 1104,
       "text": "A list that is not in that shape is refused as a canary chain error.",
       "tests": [
         "tests/test_wave2_liveness_canary.py::test_a_non_string_reveal_is_canary_chain_error"
@@ -1374,7 +1374,7 @@
     {
       "id": "spec-785-a-validator-refuses-a-heartbeat-it-cannot-accept",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1048,
+      "line": 1132,
       "text": "A validator refuses a heartbeat it cannot accept with an HTTP 4xx answer that carries the reasons: 422 for a refused heartbeat, 400 for one it cannot read, 403 for a revoked agent, 415 for a body that is not `application/json`. 503 means revocation could not be checked.",
       "tests": [
         "tests/test_wave2_liveness_server.py::test_a_refused_heartbeat_is_a_4xx_with_reasons"
@@ -1386,7 +1386,7 @@
     {
       "id": "spec-787-an-exact-copy-of-a-resend-is-a-replay-and-is-ref",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1066,
+      "line": 1150,
       "text": "An exact copy of a resend is a replay and is refused.",
       "tests": [
         "tests/test_wave2_liveness_heartbeat.py::test_an_exact_copy_is_still_a_refused_replay"
@@ -1398,7 +1398,7 @@
     {
       "id": "spec-787-a-heartbeat-older-than-the-last-one-the-validato",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1066,
+      "line": 1150,
       "text": "A heartbeat older than the last one the validator accepted is refused as out of order, and its canary values are not checked, unless it is dated after the newest heartbeat the validator accepted (11.7).",
       "tests": [
         "tests/test_wave2_r4_liveness.py::test_an_older_heartbeat_is_refused_as_out_of_order_only"
@@ -1410,7 +1410,7 @@
     {
       "id": "spec-789-a-quorum-member-11-4-refuses-a-heartbeat-whose-i",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1068,
+      "line": 1152,
       "text": "A quorum member (11.4) refuses a heartbeat whose `issued_at` is more than 15 seconds before its own clock, as well as one more than 2 seconds ahead of it.",
       "tests": [
         "tests/test_wave2_r4_liveness.py::test_a_quorum_member_refuses_a_heartbeat_more_than_fifteen_seconds_old",
@@ -1423,7 +1423,7 @@
     {
       "id": "spec-819-a-verifier-that-was-asked-to-require-a-voucher-r",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1102,
+      "line": 1186,
       "text": "A verifier that was asked to require a voucher refuses a call that carries none (`voucher_missing`).",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_required_voucher_that_is_missing_is_refused"
@@ -1438,7 +1438,7 @@
     {
       "id": "spec-821-a-quorum-member-refuses-a-heartbeat-whose-issued",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1104,
+      "line": 1188,
       "text": "A quorum member refuses a heartbeat whose `issued_at` is more than 2 seconds ahead of its own clock, so members that read the same heartbeat reach the same answer.",
       "tests": [
         "tests/test_wave2_r3_liveness.py::test_a_quorum_member_refuses_a_heartbeat_dated_more_than_two_seconds_ahead"
@@ -1450,7 +1450,7 @@
     {
       "id": "spec-821-copies-that-differ-are-refused-voucher-copies-di",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1104,
+      "line": 1188,
       "text": "Copies that differ are refused (`voucher_copies_differ`).",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_voucher_copies_that_differ_are_refused"
@@ -1465,7 +1465,7 @@
     {
       "id": "spec-851-a-voucher-signed-by-fewer-than-m-expected-valida",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1134,
+      "line": 1218,
       "text": "A voucher signed by fewer than M expected Validators is refused, and one key counts for one Validator.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_voucher_needs_m_distinct_validators"
@@ -1480,7 +1480,7 @@
     {
       "id": "spec-859-a-heartbeat-whose-reveal-does-not-match-the-last",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1142,
+      "line": 1226,
       "text": "A heartbeat whose reveal does not match the last accepted commitment is refused.",
       "tests": [
         "tests/test_canary.py::TestCanaryVerifier::test_wrong_reveal_breaks_chain"
@@ -1492,7 +1492,7 @@
     {
       "id": "spec-861-a-replay-of-a-genuine-older-heartbeat-is-dated-e",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1144,
+      "line": 1228,
       "text": "A replay of a genuine older heartbeat is dated earlier, and is refused only as out of order.",
       "tests": [
         "tests/test_wave2_r5_liveness.py::test_a_replayed_older_heartbeat_stays_out_of_order_only"
@@ -1504,7 +1504,7 @@
     {
       "id": "spec-929-when-the-head-is-live-it-is-superseded-the-valid",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1218,
+      "line": 1302,
       "text": "When the head is live, it is superseded: the validator refuses it from then on (`session_superseded`).",
       "tests": [
         "tests/test_wave2_h1m1.py::test_a_newer_session_supersedes_the_head"
@@ -1516,7 +1516,7 @@
     {
       "id": "spec-930-an-opening-that-names-anything-else-is-refused-p",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1219,
+      "line": 1303,
       "text": "An opening that names anything else is refused (`predecessor_mismatch`), unless the `lineage` it carries links the head to it.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_an_unknown_predecessor_is_refused_and_lineage_links_place_it"
@@ -1528,7 +1528,7 @@
     {
       "id": "spec-939-a-verifier-refuses-a-chain-that-goes-on-past-a-r",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1228,
+      "line": 1312,
       "text": "A verifier refuses a chain that goes on past a replica grant, and an equivocation proof against the parent or the replica refuses the replica's calls.",
       "tests": [
         "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
@@ -1543,7 +1543,7 @@
     {
       "id": "spec-943-text-with-a-key-named-twice-in-one-object-is-ref",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1232,
+      "line": 1316,
       "text": "Text with a key named twice in one object is refused.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_text_with_a_key_named_twice_is_refused"
@@ -1558,7 +1558,7 @@
     {
       "id": "spec-945-a-state-signed-with-another-trusted-authority-s",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1253,
+      "line": 1337,
       "text": "A state signed with another trusted authority's key is refused.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_authority_state_only_from_a_trusted_authority",
@@ -1574,7 +1574,7 @@
     {
       "id": "spec-947-a-state-older-than-the-one-kept-is-refused-autho",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1255,
+      "line": 1339,
       "text": "A state older than the one kept is refused (`authority_state_stale`).",
       "tests": [
         "tests/test_wave2_h1m1.py::test_epochs_are_kept_per_issuer_and_subject_until_an_operator_resets_them"
@@ -1586,7 +1586,7 @@
     {
       "id": "spec-947-once-a-state-was-seen-for-an-agent-a-heartbeat-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1255,
+      "line": 1339,
       "text": "Once a state was seen for an agent, a heartbeat that carries none, or an expired one, is refused (`authority_state_missing`).",
       "tests": [
         "tests/test_wave2_h1m1.py::test_an_expired_state_counts_as_none_once_one_was_seen"
@@ -1598,7 +1598,7 @@
     {
       "id": "spec-947-a-state-it-holds-that-is-not-active-refuses-ever",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1255,
+      "line": 1339,
       "text": "A state it holds that is not active refuses every voucher of the agent (`authority_status_not_active`).",
       "tests": [
         "tests/test_wave2_h1m1.py::test_a_pushed_suspension_refuses_every_voucher"
@@ -1610,7 +1610,7 @@
     {
       "id": "spec-949-it-refuses-with-authority-state-missing-authorit",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1257,
+      "line": 1341,
       "text": "It refuses with `authority_state_missing`, `authority_state_digest_mismatch` or `authority_issuer_untrusted`, the same text in every implementation.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_authority_state_only_from_a_trusted_authority"
@@ -1625,7 +1625,7 @@
     {
       "id": "spec-963-a-verifier-must-resolve-the-did-fetch-the-multik",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1279,
+      "line": 1363,
       "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules",
@@ -1641,7 +1641,7 @@
     {
       "id": "spec-972-implementations-must-reject-credentials-where-re",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1288,
+      "line": 1372,
       "text": "Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
@@ -1655,24 +1655,9 @@
       ]
     },
     {
-      "id": "spec-973-after-the-proof-and-the-validity-window-pass-the",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1289,
-      "text": "Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \\ | \\ | 0x00 \\ | \\ | SHA-256(proofValue UTF-8)) in hex, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers), which covers every action credential. A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, and no entry is kept longer than the replay window. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly.",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check",
-        "tests/claims/test_claims_verify.py::test_a_replay_store_that_cannot_answer_refuses"
-      ],
-      "languages": [
-        "python",
-        "typescript",
-        "go"
-      ]
-    },
-    {
       "id": "spec-974-there-is-no-negotiation-surface-a-verifier-confi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1290,
+      "line": 1374,
       "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
@@ -1687,7 +1672,7 @@
     {
       "id": "spec-1001-issuer-s-private-key-is-compromised-attacker-min",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1317,
+      "line": 1403,
       "text": "Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve. (b) Under the Heartbeat Protocol (Section 11), a Session Voucher expires at its `validUntil` (two minutes by default in the reference validator), so renewal stops when heartbeats stop. (c) The canary chain (Section 11.7) refuses a heartbeat whose reveal does not match the last accepted commitment. (d) The credential's `credentialStatus` MAY be set to revoked via the BitstringStatusList mechanism for an immediate signal to caching verifiers.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules",
@@ -1703,7 +1688,7 @@
     {
       "id": "spec-1003-verifiers-must-compare-the-request-s-effective-r",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1319,
+      "line": 1405,
       "text": "Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
@@ -1718,7 +1703,7 @@
     {
       "id": "spec-1004-quorum-policy-section-11-6-is-m-of-n-a-verifier",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1320,
+      "line": 1406,
       "text": "Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_voucher_needs_m_distinct_validators"
@@ -1733,7 +1718,7 @@
     {
       "id": "spec-1284-verifiers-must-support-mode-c-in-which-both-proo",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1622,
+      "line": 1709,
       "text": "Verifiers MUST support Mode C, in which both proofs must verify (Section 13.2).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
@@ -1748,7 +1733,7 @@
     {
       "id": "spec-1326-a-trust-layer-credential-must-carry-exactly-one",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1665,
+      "line": 1752,
       "text": "A trust-layer credential MUST carry exactly one of the three type values defined below in addition to `VerifiableCredential`.",
       "tests": [
         "tests/claims/test_claims_identity.py::test_a_credential_with_two_trust_layer_types_is_rejected",
@@ -1761,7 +1746,7 @@
     {
       "id": "spec-1326-a-credential-that-carries-two-or-more-of-these-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1665,
+      "line": 1752,
       "text": "A credential that carries two or more of these types MUST be rejected, so that one signed object cannot be presented in a different position in the chain.",
       "tests": [
         "tests/claims/test_claims_identity.py::test_a_credential_with_two_trust_layer_types_is_rejected",
@@ -1774,7 +1759,7 @@
     {
       "id": "spec-1403-the-verifier-must-perform-the-following-checks-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1742,
+      "line": 1829,
       "text": "The verifier MUST perform the following checks and MUST reject the identity if any check fails:",
       "tests": [
         "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected",
@@ -1788,7 +1773,7 @@
     {
       "id": "spec-1405-the-proof-s-proofpurpose-must-be-assertionmethod",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1744,
+      "line": 1831,
       "text": "The proof's `proofPurpose` MUST be `assertionMethod` and the `verificationMethod` MUST belong to the `issuer`.",
       "tests": [
         "tests/test_spec_rules.py::test_root_of_trust_proofs_must_be_for_assertion_by_the_issuer"
@@ -1800,7 +1785,7 @@
     {
       "id": "spec-1410-if-a-root-of-trust-credential-is-supplied-it-mus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1749,
+      "line": 1836,
       "text": "If a Root of Trust credential is supplied, it MUST verify, MUST be self-issued, and its subject MUST equal the pinned trusted root DID.",
       "tests": [
         "tests/test_spec_rules.py::test_a_supplied_root_credential_must_verify_be_self_issued_and_name_the_pinned_root"
@@ -1812,7 +1797,7 @@
     {
       "id": "spec-1411-if-an-action-credential-is-supplied-it-must-veri",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1750,
+      "line": 1837,
       "text": "If an action credential is supplied, it MUST verify (Section 8) and its issuer MUST equal the Agent Identity Credential's `credentialSubject.id`.",
       "tests": [
         "tests/test_root_of_trust.py::test_action_from_different_agent_rejected"
@@ -1824,7 +1809,7 @@
     {
       "id": "spec-1413-each-credential-must-be-within-its-validity-wind",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1752,
+      "line": 1839,
       "text": "Each credential MUST be within its validity window (Section 5) at verification time.",
       "tests": [
         "tests/test_root_of_trust.py::test_expired_recognition_rejected",
@@ -1840,7 +1825,7 @@
     {
       "id": "spec-1415-a-verifier-must-return-a-structured-reason-on-fa",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1754,
+      "line": 1841,
       "text": "A verifier MUST return a structured reason on failure so that callers can distinguish, for example, an issuer that is not recognized by the pinned root from an identity that was not issued by the recognized issuer.",
       "tests": [
         "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected"
@@ -1852,7 +1837,7 @@
     {
       "id": "spec-1425-a-verifier-that-enforces-revocation-must-reject",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1764,
+      "line": 1851,
       "text": "A verifier that enforces revocation MUST reject a credential whose status is revoked.",
       "tests": [
         "tests/test_root_of_trust.py::test_revoked_recognition_rejected",
@@ -1869,7 +1854,7 @@
     {
       "id": "spec-1429-an-implementation-that-claims-support-must-imple",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1768,
+      "line": 1855,
       "text": "An implementation that claims support MUST implement the verification algorithm in Section 18.2 and MUST pass the interoperability vector published at `test-vectors/root-of-trust/vector.json` (Appendix C).",
       "tests": [
         "tests/test_root_of_trust_vectors.py::test_vector_chain_verifies",
@@ -1882,7 +1867,7 @@
     {
       "id": "spec-1501-the-earlier-composite-identifier-hybrid-eddsa-ml",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1840,
+      "line": 1927,
       "text": "The earlier composite identifier `hybrid-eddsa-mldsa44-jcs-2026` is refused by the reference implementation as of release 4.0 (a verifier answers that the proof uses an unsupported cryptosuite) and will not be submitted for W3C registration.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier"
@@ -2083,7 +2068,7 @@
     {
       "id": "spec-384-refusals-over-http-a-guard-that-refuses-a-call-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 394,
+      "line": 413,
       "text": "**Refusals over HTTP.** A guard that refuses a call answers with one of the reasons of Section 10.7 and a status that tells the caller what to do next:",
       "tests": [
         "tests/test_guard_http.py::test_refusals_map_to_401_with_the_refusal_json",
@@ -2098,7 +2083,7 @@
     {
       "id": "spec-449-ip-addresses-in-any-form-and-localhost-are-refus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 460,
+      "line": 479,
       "text": "IP addresses in any form and `localhost` are refused.",
       "tests": [
         "tests/test_did_webvh.py::test_a_malformed_did_is_invalid"
@@ -2113,7 +2098,7 @@
     {
       "id": "spec-456-a-verifier-that-supports-did-webvh-must-support",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 467,
+      "line": 486,
       "text": "A verifier that supports `did:webvh` MUST support:",
       "tests": [
         "tests/test_did_webvh.py::test_the_suite_logs_resolve_to_their_states",
@@ -2130,7 +2115,7 @@
     {
       "id": "spec-466-the-verifier-reads-the-whole-log-before-it-trust",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 477,
+      "line": 496,
       "text": "The verifier reads the whole log before it trusts any entry, and a failure anywhere refuses the whole log, even when the caller asked for an earlier version.",
       "tests": [
         "tests/test_did_webvh.py::test_every_line_is_read_before_any_entry_is_verified",
@@ -2143,7 +2128,7 @@
     {
       "id": "spec-488-a-verifier-must-refuse-the-following-each-with-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 499,
+      "line": 518,
       "text": "A verifier MUST refuse the following, each with a fixed error code (Section 6.1.3.7):",
       "tests": [
         "tests/test_did_webvh.py::test_the_error_is_a_value_error_with_a_stable_code",
@@ -2161,7 +2146,7 @@
     {
       "id": "spec-506-the-verification-method-the-credential-s-proof-n",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 517,
+      "line": 536,
       "text": "The verification method the credential's proof names MUST have the DID as its `controller` and MUST be listed in `assertionMethod`.",
       "tests": [
         "tests/test_did_webvh_verifier.py::test_a_key_not_in_assertion_method_is_refused",
@@ -2174,7 +2159,7 @@
     {
       "id": "spec-507-post-quantum-downgrade-rule-when-the-selected-st",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 518,
+      "line": 537,
       "text": "**Post-quantum downgrade rule.** When the selected state lists an ML-DSA-44 key under `assertionMethod`, the verifier MUST require the post-quantum proof on the credential (Section 13.2) and check it with that key, so the proof cannot be dropped.",
       "tests": [
         "tests/test_did_webvh_verifier.py::test_a_published_mldsa44_key_makes_the_post_quantum_proof_required",
@@ -2187,7 +2172,7 @@
     {
       "id": "spec-508-the-issuer-did-and-the-proof-s-verificationmetho",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 519,
+      "line": 538,
       "text": "The issuer DID and the proof's `verificationMethod` MUST NOT carry a query or a path beyond the fragment.",
       "tests": [
         "tests/test_did_webvh.py::test_u_labels_and_did_urls_are_unsupported",
@@ -2200,7 +2185,7 @@
     {
       "id": "spec-512-when-a-log-verifies-and-ends-in-a-deactivation-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 523,
+      "line": 542,
       "text": "When a log verifies and ends in a deactivation, the verifier records that latest `versionId` before it refuses the DID as deactivated, so a copy of the log from before the deactivation is refused afterwards and a deactivated DID does not come back.",
       "tests": [
         "tests/test_did_webvh.py::test_a_rollback_past_a_deactivation_is_refused",
@@ -2213,7 +2198,7 @@
     {
       "id": "spec-512-a-record-shared-between-verifiers-must-keep-the",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 523,
+      "line": 542,
       "text": "A record shared between verifiers MUST keep the higher version when a version is put (compare, then set), and a verifier SHOULD read the record again just before it puts and never move it back.",
       "tests": [
         "tests/test_did_webvh.py::test_a_record_that_moved_on_meanwhile_is_not_moved_back",
@@ -2226,7 +2211,7 @@
     {
       "id": "spec-518-a-root-with-a-query-path-or-fragment-is-refused",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 529,
+      "line": 548,
       "text": "A root with a query, path or fragment is refused.",
       "tests": [
         "tests/test_trusted_roots.py::test_a_root_that_is_neither_is_refused",
@@ -2242,7 +2227,7 @@
     {
       "id": "spec-661-a-dimension-a-non-root-link-writes-as-null-or-wi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 674,
+      "line": 695,
       "text": "A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.",
       "tests": [
         "tests/test_delegation_hardening.py::test_null_intent_dimension_is_refused_on_a_child",
@@ -2256,7 +2241,7 @@
     {
       "id": "spec-667-a-grant-with-no-jcs-form-has-no-digest-and-is-re",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 680,
+      "line": 701,
       "text": "A grant with no JCS form has no digest and is refused with `malformed_delegation`.",
       "tests": [
         "tests/test_flat_delegation.py::test_digest_refuses_what_has_no_jcs_form",
@@ -2270,7 +2255,7 @@
     {
       "id": "spec-673-a-single-grant-that-carries-parentgrantdigest-wi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 686,
+      "line": 707,
       "text": "A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them.",
       "tests": [
         "tests/test_flat_delegation.py::test_a_sub_grant_alone_is_refused_with_the_whole_chain_asked_for",
@@ -2283,7 +2268,7 @@
     {
       "id": "spec-683-a-parent-with-no-jcs-form-has-no-digest-and-the",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 697,
+      "line": 718,
       "text": "A parent with no JCS form has no digest, and the signer refuses it.",
       "tests": [
         "tests/test_grant_chain_rules.py::test_a_sub_grant_under_a_parent_with_no_jcs_form_is_refused"
@@ -2296,7 +2281,7 @@
     {
       "id": "spec-685-binding-rule-verifiers-for-every-embedded-delega",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 701,
+      "line": 722,
       "text": "**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it.",
       "tests": [
         "tests/test_spec_rules.py::test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it"
@@ -2311,7 +2296,7 @@
     {
       "id": "spec-695-fleet-when-credentials-are-presented-separately",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 711,
+      "line": 732,
       "text": "**Fleet.** When credentials are presented separately, root first, a verifier first refuses any entry that is not a JSON object (`credential {i} is not a JSON object`), over the whole list, before it looks at anything else.",
       "tests": [
         "tests/test_grant_chain_rules.py::test_fleet_refuses_a_credential_that_is_not_a_json_object",
@@ -2324,22 +2309,9 @@
       ]
     },
     {
-      "id": "spec-705-a-verifier-refuses-a-chain-that-goes-on-past-a-r",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 721,
-      "text": "A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
-      "tests": [
-        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
-        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "spec-705-an-equivocation-proof-against-the-parent-or-the",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 721,
+      "line": 742,
       "text": "An equivocation proof against the parent or the replica refuses the replica's calls.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on"
@@ -2349,25 +2321,9 @@
       ]
     },
     {
-      "id": "spec-711-before-any-signature-is-checked-refuses-a-chain",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 727,
-      "text": "Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with \"the chain's starting point is not trusted\"), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`.",
-      "tests": [
-        "tests/test_delegation_size_guard.py::test_chain_size_guard",
-        "tests/test_delegation_verify.py::test_a_chain_with_no_trusted_roots_anywhere_is_refused"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript",
-        "go"
-      ]
-    },
-    {
       "id": "spec-716-verifies-the-non-expansion-rule-for-each-adjacen",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 734,
+      "line": 755,
       "text": "Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}.",
       "tests": [
         "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
@@ -2381,7 +2337,7 @@
     {
       "id": "spec-719-a-child-resource-containing-a-or-path-segment-ra",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 737,
+      "line": 758,
       "text": "A child resource containing a `.` or `..` path segment (raw or percent-encoded as `%2e`), a backslash, `%2F` or `%5C` in any case, or an ASCII control character is refused, because a server that normalizes the URL could land outside the parent's resource.",
       "tests": [
         "tests/test_delegation_hardening.py::test_resource_is_unsafe_reads_only_the_path_for_dot_segments",
@@ -2395,7 +2351,7 @@
     {
       "id": "spec-721-the-second-condition-keeps-a-burst-inside-the-pa",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 739,
+      "line": 760,
       "text": "The second condition keeps a burst inside the parent's window: under 10 per hour, 240 per day is refused (all 240 could fall in one hour), as is 1 per minute (60 in an hour), while 2 per 12 minutes and 10 per day are allowed.",
       "tests": [
         "tests/test_delegation_hardening.py::test_rate_never_allows_a_burst_the_parent_forbids"
@@ -2406,37 +2362,9 @@
       ]
     },
     {
-      "id": "spec-733-when-a-verifier-rejects-a-chain-for-exceeding-it",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 751,
-      "text": "When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit.",
-      "tests": [
-        "tests/test_spec_rules.py::test_a_depth_budget_refusal_is_verifier_budget_exceeded",
-        "tests/test_spec_rules.py::test_a_budget_refusal_names_the_limit_reached",
-        "packages/sdk-ts/tests/signer-required-fields.test.ts::is verifier_budget_exceeded",
-        "packages/sdk-ts/tests/signer-required-fields.test.ts::names the limit reached"
-      ],
-      "languages": [
-        "python",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-741-a-verifier-that-encounters-a-revoked-link-must-r",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 759,
-      "text": "A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.",
-      "tests": [
-        "tests/test_caveats.py::TestLinkSecurity::test_revoked_link_or_issuer_fails"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "spec-833-nothing-it-signs-lasts-longer-than-signing-maxva",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 857,
+      "line": 915,
       "text": "Nothing it signs lasts longer than `signing.maxValidity`, and a longer `valid_seconds` is refused, not shortened.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestSignCapsValidity",
@@ -2449,7 +2377,7 @@
     {
       "id": "spec-853-it-signs-only-what-the-policy-s-rules-allow-for",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 877,
+      "line": 935,
       "text": "It signs only what the policy's rules allow for its own DID, and it refuses to start when the rules have nothing for that DID unless `signing.allowAnyAction` is on.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestStartupRefusesAPolicyWithoutRulesForItsDID",
@@ -2462,7 +2390,7 @@
     {
       "id": "spec-861-checks-requireresource-refuses-a-credential-with",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 885,
+      "line": 943,
       "text": "`rules` | What the sidecar may sign for its own DID. `checks.requireResource` refuses a credential with no resource.",
       "tests": [
         "tests/test_verify_policy.py::test_require_resource_refuses_an_unspecified_resource"
@@ -2474,7 +2402,7 @@
     {
       "id": "spec-888-a-duration-is-a-string-of-digits-and-one-unit-s",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 912,
+      "line": 970,
       "text": "A duration is a string of digits and one unit (`s`, `m`, `h` or `d`), such as `90s`, and a bare number is refused.",
       "tests": [
         "tests/test_guard_policy.py::test_durations_are_strings_with_a_unit",
@@ -2489,7 +2417,7 @@
     {
       "id": "spec-1213-the-verifier-refuses-a-co-sign-with-a-different",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1261,
+      "line": 1345,
       "text": "The verifier refuses a co-sign with a different nonce, one made more than 30 seconds earlier (or dated ahead of its clock by more than that), and one whose status is not `active`.",
       "tests": [
         "tests/test_authority_state.py::test_live_cosign_nonce_mismatch_rejected",
@@ -2504,7 +2432,7 @@
     {
       "id": "spec-1318-a-credential-whose-proofs-do-not-include-every-n",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1370,
+      "line": 1456,
       "text": "A credential whose proofs do not include every named cryptosuite is refused before any signature is checked, with the reason that the credential's proofs do not include a required cryptosuite.",
       "tests": [
         "tests/test_pq_suites_vectors.py::test_require_suites_cases",
@@ -2521,7 +2449,7 @@
     {
       "id": "spec-1318-an-ml-dsa-44-proof-value-must-use-the-u",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1364,
+      "line": 1450,
       "text": "An ML-DSA-44 proof value MUST use the `u` (base64url without padding) form of Section 5.5; a verifier MUST refuse a base58btc (`z`) proof value on an ML-DSA-44 proof.",
       "tests": [
         "tests/test_hybrid.py::test_verify_dual_refuses_a_base58_mldsa_proof_value"
@@ -2536,7 +2464,7 @@
     {
       "id": "spec-1546-an-l1-verifier-that-accepts-a-delegation-chain-m",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1599,
+      "line": 1685,
       "text": "An L1 verifier that accepts a delegation chain MUST enforce the non-expansion rule (Section 9.3, step 6).",
       "tests": [
         "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected"
@@ -2549,7 +2477,7 @@
     {
       "id": "spec-1559-a-guard-that-refuses-a-call-uses-the-guard-reaso",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1612,
+      "line": 1699,
       "text": "A guard that refuses a call uses the guard reasons of Section 10.7, and over HTTP answers with the statuses of Section 5.6 (401, 403, 413 and 503).",
       "tests": [
         "tests/test_guard_http.py::test_an_untrusted_issuer_a_replay_and_a_revocation_are_401_and_rules_are_403",
@@ -2563,7 +2491,7 @@
     {
       "id": "spec-1798-python-typescript-and-go-must-produce-identical",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1851,
+      "line": 1938,
       "text": "Python, TypeScript and Go MUST produce identical accept/reject decisions and identical rejection reasons for every vector.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_refusal_texts_match_word_for_word"
@@ -2578,7 +2506,7 @@
     {
       "id": "spec-1800-the-vector-at-test-vectors-hybrid-eddsa-mldsa44",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1853,
+      "line": 1940,
       "text": "The vector at `test-vectors/hybrid-eddsa-mldsa44/vector.json` holds the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, which every verifier refuses.",
       "tests": [
         "tests/test_hybrid.py::test_a_valid_composite_credential_is_refused_by_every_verifier",
@@ -4373,7 +4301,7 @@
     {
       "id": "spec-360-when-a-proof-carries-it-the-credential-s",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 365,
+      "line": 384,
       "text": "`@context` | OPTIONAL | A copy of the credential's `@context`, as [VC-DI-EDDSA] describes. A signer writes it whenever the credential has an `@context`. When a proof carries it, the credential's `@context` MUST start with every value of the proof's `@context`, in the same order, or the verifier MUST refuse the proof; the proof configuration is then hashed with the proof's `@context`. A proof without it remains valid and is hashed with the credential's `@context`, as before.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_proof_context_must_start_the_document_context"
@@ -4388,7 +4316,7 @@
     {
       "id": "spec-364-for-an-eddsa-jcs-2022-proof-by-a-did-key",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 369,
+      "line": 388,
       "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method, `did:key` included.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only",
@@ -4498,7 +4426,7 @@
     {
       "id": "spec-194-must-include-the-required-claims-defined-in-sect",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 194,
+      "line": 211,
       "text": "MUST include the REQUIRED claims defined in Section 5.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -4513,7 +4441,7 @@
     {
       "id": "spec-195-must-set-proof-type-to-dataintegrityproof-and-pr",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 195,
+      "line": 212,
       "text": "MUST set `proof.type` to `\"DataIntegrityProof\"` and `proof.cryptosuite` to `\"eddsa-jcs-2022\"`.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey"
@@ -4527,7 +4455,7 @@
     {
       "id": "spec-196-must-canonicalize-the-credential-payload-using-j",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 196,
+      "line": 213,
       "text": "MUST canonicalize the credential payload using JSON Canonicalization Scheme (JCS) [RFC 8785] prior to signing.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -4542,7 +4470,7 @@
     {
       "id": "spec-201-must-validate-temporal-claims-validfrom-validunt",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 201,
+      "line": 218,
       "text": "MUST validate temporal claims (`validFrom`, `validUntil`) with configurable clock skew tolerance.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_expired_and_not_yet_valid_credentials_are_refused",
@@ -4557,7 +4485,7 @@
     {
       "id": "spec-209-must-use-the-identity-sidecar-pattern-section-10",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 209,
+      "line": 226,
       "text": "MUST use the Identity Sidecar pattern (Section 10) to isolate private keys from the LLM context window.",
       "tests": [
         "tests/test_keys_post_quantum.py::test_the_private_key_is_not_printed_with_the_identity",
@@ -4571,7 +4499,7 @@
     {
       "id": "spec-210-must-include-an-intent-payload-in-every-vouch-cr",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 210,
+      "line": 227,
       "text": "MUST include an intent payload in every Vouch Credential.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4585,7 +4513,7 @@
     {
       "id": "spec-234-a-key-file-must-be-readable-by-its-owner-only-fi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 234,
+      "line": 251,
       "text": "A key file MUST be readable by its owner only (file permissions 0600), and it SHOULD be kept on a volume or in a secret store that only the signing process can reach.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
@@ -4602,7 +4530,7 @@
     {
       "id": "spec-242-agents-using-did-web-must-host-a-did-document-at",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 242,
+      "line": 259,
       "text": "Agents using `did:web` MUST host a DID Document at `https://<domain>/.well-known/did.json`:",
       "tests": [
         "tests/test_verifier_hardening.py::test_did_web_to_url"
@@ -4615,7 +4543,7 @@
     {
       "id": "spec-318-context-required-array-must-contain-https-www-w3",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 318,
+      "line": 335,
       "text": "`@context` | REQUIRED | Array | MUST contain `https://www.w3.org/ns/credentials/v2` and the Vouch context URL.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
@@ -4629,7 +4557,7 @@
     {
       "id": "spec-321-issuer-required-did-the-did-of-the-issuing-agent",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 321,
+      "line": 338,
       "text": "`issuer` | REQUIRED | DID | The DID of the issuing agent.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4643,7 +4571,7 @@
     {
       "id": "spec-322-validfrom-required-protocol-time-section-8-2-tim",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 322,
+      "line": 339,
       "text": "`validFrom` | REQUIRED | Protocol time (Section 8.2) | Timestamp before which the credential is not valid.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4657,7 +4585,7 @@
     {
       "id": "spec-323-validuntil-required-protocol-time-section-8-2-ex",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 323,
+      "line": 340,
       "text": "`validUntil` | REQUIRED | Protocol time (Section 8.2) | Expiration. RECOMMENDED maximum: 300 seconds after `validFrom`. MUST NOT be earlier than `validFrom`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there",
@@ -4672,7 +4600,7 @@
     {
       "id": "spec-324-credentialsubject-required-object-contains-agent",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 324,
+      "line": 341,
       "text": "`credentialSubject` | REQUIRED | Object | Contains agent intent. See Section 5.4.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4686,7 +4614,7 @@
     {
       "id": "spec-325-proof-required-object-data-integrity-proof",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 325,
+      "line": 342,
       "text": "`proof` | REQUIRED | Object | Data Integrity proof. See Section 5.5.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
@@ -4700,7 +4628,7 @@
     {
       "id": "spec-330-the-credentialsubject-object-must-contain",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 330,
+      "line": 349,
       "text": "The `credentialSubject` object MUST contain:",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there",
@@ -4715,7 +4643,7 @@
     {
       "id": "spec-334-id-required-did-the-did-of-the-agent-the-credent",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 334,
+      "line": 353,
       "text": "`id` | REQUIRED | DID | The DID of the agent the credential describes. For self-issued credentials, equal to `issuer`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
@@ -4729,7 +4657,7 @@
     {
       "id": "spec-336-intent-required-object-the-action-being-authoriz",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 336,
+      "line": 355,
       "text": "`intent` | REQUIRED | Object | The action being authorized. See Section 5.4.1.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4743,7 +4671,7 @@
     {
       "id": "spec-342-it-must-include",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 342,
+      "line": 361,
       "text": "It MUST include:",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
@@ -4757,7 +4685,7 @@
     {
       "id": "spec-348-resource-required-a-non-empty-string-naming-the",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 348,
+      "line": 367,
       "text": "`resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `\"https://api.example.com/v1/users\"`), a relative name such as `\"reports/q3.txt\"`, a database connection string, or an MCP tool URI",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
@@ -4771,7 +4699,7 @@
     {
       "id": "spec-350-the-resource-field-is-required-to-support-precis",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 355,
+      "line": 374,
       "text": "The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
@@ -4786,7 +4714,7 @@
     {
       "id": "spec-350-implementations-must-not-issue-vouch-credentials",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 355,
+      "line": 374,
       "text": "Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings.",
       "tests": [
         "tests/test_spec_rules.py::test_no_credential_or_grant_is_issued_without_a_resource",
@@ -4801,7 +4729,7 @@
     {
       "id": "spec-356-the-proof-object-must-conform-to-vc-data-integri",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 361,
+      "line": 380,
       "text": "The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022` cryptosuite [VC-DI-EDDSA]:",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
@@ -4815,7 +4743,7 @@
     {
       "id": "spec-361-type-required-must-be-dataintegrityproof",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 366,
+      "line": 385,
       "text": "`type` | REQUIRED | MUST be `\"DataIntegrityProof\"`",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
@@ -4829,7 +4757,7 @@
     {
       "id": "spec-363-created-required-protocol-time-section-8-2",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 368,
+      "line": 387,
       "text": "`created` | REQUIRED | Protocol time (Section 8.2)",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
@@ -4843,7 +4771,7 @@
     {
       "id": "spec-365-proofpurpose-required-must-be-assertionmethod",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 370,
+      "line": 389,
       "text": "`proofPurpose` | REQUIRED | MUST be `\"assertionMethod\"`",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
@@ -4857,7 +4785,7 @@
     {
       "id": "spec-366-proofvalue-required-multibase-encoded-signature",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 371,
+      "line": 390,
       "text": "`proofValue` | REQUIRED | Multibase-encoded signature. For `eddsa-jcs-2022`: `z` followed by base58btc that decodes to exactly 64 bytes. For `mldsa44-jcs-2024`: `u` followed by base64url without padding, in its one canonical form, that decodes to exactly 2,420 bytes.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
@@ -4871,7 +4799,7 @@
     {
       "id": "spec-424-implementations-must-support-did-web-and-should",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 429,
+      "line": 448,
       "text": "Implementations MUST support `did:web` and SHOULD support `did:key`.",
       "tests": [
         "tests/test_verifier_hardening.py::test_did_web_to_url",
@@ -4886,7 +4814,7 @@
     {
       "id": "spec-455-the-last-label-must-not-be-all-digits-or-a-hexad",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 460,
+      "line": 479,
       "text": "The last label MUST NOT be all digits or a hexadecimal number.",
       "tests": [
         "tests/test_did_webvh.py::test_a_malformed_did_is_invalid"
@@ -4899,7 +4827,7 @@
     {
       "id": "spec-456-path-segments-percent-decoded-once-a-segment-mus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 461,
+      "line": 480,
       "text": "**Path segments**: percent-decoded once; a segment MUST NOT be empty, be `.` or `..`, or contain `/`, `\\`, a NUL or leading or trailing whitespace.",
       "tests": [
         "tests/test_did_webvh.py::test_a_malformed_did_is_invalid"
@@ -4912,7 +4840,7 @@
     {
       "id": "spec-511-the-state-s-id-must-be-the-did-exactly",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 516,
+      "line": 535,
       "text": "The state's `id` MUST be the DID exactly.",
       "tests": [
         "tests/test_did_webvh.py::test_state_id_rules",
@@ -4926,7 +4854,7 @@
     {
       "id": "spec-546-implementations-must-generate-ed25519-keys-using",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 551,
+      "line": 570,
       "text": "Implementations MUST generate Ed25519 keys using a cryptographically secure random number generator (CSPRNG).",
       "tests": [
         "tests/test_multikey.py::test_ed25519_round_trip",
@@ -4941,7 +4869,7 @@
     {
       "id": "spec-546-the-public-key-must-be-encoded-as-a-multikey-wit",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 551,
+      "line": 570,
       "text": "The public key MUST be encoded as a `Multikey` with the appropriate multicodec prefix (`0xed01` for Ed25519).",
       "tests": [
         "tests/test_multikey.py::test_ed25519_known_vector",
@@ -4955,7 +4883,7 @@
     {
       "id": "spec-546-private-keys-must-not-be-transmitted-logged-or-e",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 551,
+      "line": 570,
       "text": "Private keys MUST NOT be transmitted, logged, or exposed to the LLM context window.",
       "tests": [
         "tests/test_keys_post_quantum.py::test_the_private_key_is_not_printed_with_the_identity"
@@ -4968,7 +4896,7 @@
     {
       "id": "spec-556-constructs-the-credential-object-with-all-requir",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 561,
+      "line": 580,
       "text": "Constructs the credential object with all REQUIRED fields (Section 5), without `proof`.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -4983,7 +4911,7 @@
     {
       "id": "spec-563-issuers-must-not-produce-it",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 568,
+      "line": 587,
       "text": "Issuers MUST NOT produce it.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
@@ -4998,7 +4926,7 @@
     {
       "id": "spec-589-an-implementation-may-offer-a-separately-named-o",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 594,
+      "line": 613,
       "text": "An implementation MAY offer a separately named operation that checks only a credential's shape and dates; that operation MUST NOT report who issued the credential.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_structure_check_never_reports_an_issuer",
@@ -5013,7 +4941,7 @@
     {
       "id": "spec-597-the-instant-moved-to-utc-must-also-fall-within-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 602,
+      "line": 621,
       "text": "The instant, moved to UTC, MUST also fall within the years 0001 to 9999.",
       "tests": [
         "tests/test_timefmt.py::test_year_edges_do_not_overflow",
@@ -5027,7 +4955,7 @@
     {
       "id": "spec-606-the-host-must-consist-of-letter-digit-hyphen-or",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 611,
+      "line": 630,
       "text": "The host MUST consist of letter-digit-hyphen or punycode labels: no IP literal, no userinfo.",
       "tests": [
         "tests/test_verifier_hardening.py::test_did_web_to_url"
@@ -5040,7 +4968,7 @@
     {
       "id": "spec-635-explicit-resource-binding-each-delegation-link-m",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 640,
+      "line": 661,
       "text": "**Explicit resource binding**: Each delegation link MUST carry a `resource` field, ensuring that capabilities are bound to specific URIs rather than abstract action names.",
       "tests": [
         "tests/test_signer_vc.py::test_delegation_chain_resource_narrowing_violation_raises",
@@ -5055,7 +4983,7 @@
     {
       "id": "spec-661-issuer-required-did-of-the-delegator",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 666,
+      "line": 687,
       "text": "`issuer` | REQUIRED | DID of the delegator",
       "tests": [
         "tests/test_delegation_verify.py::test_forged_parent_is_rejected",
@@ -5069,7 +4997,7 @@
     {
       "id": "spec-662-subject-required-did-of-the-delegate-recipient-o",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 667,
+      "line": 688,
       "text": "`subject` | REQUIRED | DID of the delegate (recipient of authority)",
       "tests": [
         "tests/test_delegation_verify.py::test_link_subject_must_be_the_grant_delegatee"
@@ -5082,7 +5010,7 @@
     {
       "id": "spec-663-intent-validfrom-validuntil-required-the-scope-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 668,
+      "line": 689,
       "text": "`intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields.",
       "tests": [
         "tests/test_delegation_hardening.py::test_null_intent_dimension_is_refused_on_a_child",
@@ -5097,7 +5025,7 @@
     {
       "id": "spec-664-parentcredential-required-the-signed-grant",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 669,
+      "line": 690,
       "text": "`parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension.",
       "tests": [
         "tests/test_delegation_verify.py::test_legacy_link_without_parent_credential_is_rejected"
@@ -5108,23 +5036,9 @@
       ]
     },
     {
-      "id": "spec-665-parentproofvalue-required-binds-the-link-to-the",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 670,
-      "text": "`parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value",
-      "tests": [
-        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
-        "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected"
-      ],
-      "languages": [
-        "python",
-        "rust"
-      ]
-    },
-    {
       "id": "spec-675-its-window-is-clamped-to-the-parent-s-and-its-ca",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 682,
+      "line": 703,
       "text": "Its window is clamped to the parent's, and its capability MUST NOT be broader than the effective capability of the whole parent chain (Section 9.3, step 6).",
       "tests": [
         "tests/test_delegation_verify.py::test_signer_clamps_child_validity_to_grant",
@@ -5138,7 +5052,7 @@
     {
       "id": "spec-694-its-grant-must-be-a-root-grant",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 704,
+      "line": 725,
       "text": "Its grant MUST be a root grant.",
       "tests": [
         "tests/test_flat_delegation.py::test_the_first_grant_must_be_a_root_grant"
@@ -5151,7 +5065,7 @@
     {
       "id": "spec-695-the-grant-s-parentgrantdigest-must-equal-the-dig",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 705,
+      "line": 726,
       "text": "The grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential.",
       "tests": [
         "tests/test_flat_delegation.py::test_an_older_embedded_chain_must_match_the_links_before_it",
@@ -5165,7 +5079,7 @@
     {
       "id": "spec-699-a-credential-s-parentgrantdigest-if-present-must",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 709,
+      "line": 730,
       "text": "A credential's `parentGrantDigest`, if present, MUST be a string.",
       "tests": [
         "tests/test_grant_chain_rules.py::test_a_bare_grant_with_a_bad_binding_field_is_malformed_everywhere",
@@ -5179,7 +5093,7 @@
     {
       "id": "spec-699-its-delegationchain-if-present-must-be-a-list-an",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 709,
+      "line": 730,
       "text": "Its `delegationChain`, if present, MUST be a list, and an empty list is no chain.",
       "tests": [
         "tests/test_verifier_round2.py::test_a_present_delegation_chain_that_is_not_a_list_is_malformed"
@@ -5192,7 +5106,7 @@
     {
       "id": "spec-699-it-must-not-carry-a-parentgrantdigest-together-w",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 709,
+      "line": 730,
       "text": "It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`.",
       "tests": [
         "tests/test_grant_chain_rules.py::test_a_credential_with_a_chain_and_a_digest_is_malformed_everywhere"
@@ -5205,7 +5119,7 @@
     {
       "id": "spec-704-the-first-credential-must-carry-no-parentgrantdi",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 714,
+      "line": 735,
       "text": "The first credential MUST carry no `parentGrantDigest` and no non-empty `delegationChain`.",
       "tests": [
         "tests/test_flat_delegation.py::test_fleet_refuses_a_first_credential_that_names_a_parent",
@@ -5219,7 +5133,7 @@
     {
       "id": "spec-705-credential-i-1-that-carries-parentgrantdigest-mu",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 715,
+      "line": 736,
       "text": "Credential `i >= 1` that carries `parentGrantDigest` MUST carry the digest of credential `i-1`.",
       "tests": [
         "tests/test_flat_delegation.py::test_fleet_refuses_a_digest_mismatch",
@@ -5233,7 +5147,7 @@
     {
       "id": "spec-705-one-that-carries-a-non-empty-delegationchain-ins",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 715,
+      "line": 736,
       "text": "One that carries a non-empty `delegationChain` instead (an older nested sub-grant, or a credential that embeds its chain) MUST end that chain with a link whose grant is JCS-equal to credential `i-1`.",
       "tests": [
         "tests/test_grant_chain_rules.py::test_fleet_accepts_older_nested_chains_and_mixed_chains",
@@ -5247,7 +5161,7 @@
     {
       "id": "spec-709-its-embedded-chain-must-agree-with-the-credentia",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 719,
+      "line": 740,
       "text": "Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent.",
       "tests": [
         "tests/test_flat_delegation.py::test_an_older_embedded_chain_must_match_the_links_before_it",
@@ -5261,7 +5175,7 @@
     {
       "id": "spec-729-a-chain-is-rejected-with-scope-exceeds-parent-na",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 741,
+      "line": 762,
       "text": "A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.",
       "tests": [
         "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
@@ -5275,7 +5189,7 @@
     {
       "id": "spec-743-delegation-links-must-not-broaden-the-parent-s-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 755,
+      "line": 811,
       "text": "Delegation links MUST NOT broaden the parent's authority on any dimension.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_grant_is_never_widened",
@@ -5290,7 +5204,7 @@
     {
       "id": "spec-934-a-guard-with-no-escrow-key-refuses-every-call-on",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 970,
+      "line": 1028,
       "text": "A guard with no escrow key refuses every call on such a tier.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
@@ -5304,7 +5218,7 @@
     {
       "id": "spec-1156-made-before-the-last-boundary-is-rejected-with-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1197,
+      "line": 1281,
       "text": "A seal made before the last boundary is rejected with the stable reason string `intent_seal_stale:sealed_at=<t>,last_pulse=<t>`; a seal within the window but older than the max age is rejected with `intent_seal_expired:sealed_at=<t>,max_age=<n>s`; a sensitive action carrying no seal timestamp is rejected with `intent_seal_missing:tier=<n>`.",
       "tests": [
         "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_stale_seal_in_gap_rejects",
@@ -5320,7 +5234,7 @@
     {
       "id": "spec-1316-each-proof-in-the-set-must-have-exactly-the-expe",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1362,
+      "line": 1448,
       "text": "Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.",
       "tests": [
         "tests/test_spec_rules.py::test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite"
@@ -5334,7 +5248,7 @@
     {
       "id": "spec-1334-as-classical-only-signatures-reach-end-of-life-u",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1380,
+      "line": 1466,
       "text": "**As classical-only signatures reach end-of-life under those policies:** a dual-proof or pure-PQ profile is expected to be REQUIRED (MUST) for new deployments.",
       "tests": [
         "tests/test_pq_verify.py::test_classical_credential_refused_when_post_quantum_is_required"
@@ -5347,7 +5261,7 @@
     {
       "id": "spec-1538-a-conforming-vouch-protocol-implementation-must",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1584,
+      "line": 1670,
       "text": "A conforming Vouch Protocol implementation MUST satisfy one of three levels.",
       "tests": [
         "tests/test_conformance.py::test_all_levels_pass"
@@ -5360,7 +5274,7 @@
     {
       "id": "spec-1544-an-l1-conforming-implementation-must",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1590,
+      "line": 1676,
       "text": "An L1-conforming implementation MUST:",
       "tests": [
         "tests/test_conformance.py::test_each_check_passes"
@@ -5373,7 +5287,7 @@
     {
       "id": "spec-1561-an-l2-conforming-implementation-must-satisfy-all",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1607,
+      "line": 1693,
       "text": "An L2-conforming implementation MUST satisfy all L1 requirements, plus:",
       "tests": [
         "tests/test_conformance.py::test_each_check_passes"
@@ -5386,7 +5300,7 @@
     {
       "id": "spec-1574-an-l3-conforming-implementation-must-satisfy-all",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1620,
+      "line": 1707,
       "text": "An L3-conforming implementation MUST satisfy all L2 requirements, plus:",
       "tests": [
         "tests/test_conformance.py::test_each_check_passes"
@@ -5399,7 +5313,7 @@
     {
       "id": "spec-1625-issuer-must-equal-credentialsubject-id-and-both",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1671,
+      "line": 1758,
       "text": "`issuer` MUST equal `credentialSubject.id`, and both MUST be the root DID.",
       "tests": [
         "tests/test_root_of_trust.py::test_root_credential_self_consistency_checked"
@@ -5412,7 +5326,7 @@
     {
       "id": "spec-1650-issuer-must-be-the-root-did",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1696,
+      "line": 1783,
       "text": "`issuer` MUST be the root DID.",
       "tests": [
         "tests/test_root_of_trust.py::test_fake_root_rejected",
@@ -5426,7 +5340,7 @@
     {
       "id": "spec-1651-credentialsubject-id-must-be-the-did-of-the-reco",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1697,
+      "line": 1784,
       "text": "`credentialSubject.id` MUST be the DID of the recognized issuer.",
       "tests": [
         "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected"
@@ -5439,7 +5353,7 @@
     {
       "id": "spec-1652-credentialsubject-recognizedactions-must-be-an-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1698,
+      "line": 1785,
       "text": "`credentialSubject.recognizedActions` MUST be an array of action identifiers the issuer is permitted to perform.",
       "tests": [
         "tests/test_root_of_trust.py::test_recognized_actions_as_string_does_not_substring_match"
@@ -5452,7 +5366,7 @@
     {
       "id": "spec-1676-issuer-must-be-the-did-of-a-recognized-issuer",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1722,
+      "line": 1809,
       "text": "`issuer` MUST be the DID of a recognized issuer.",
       "tests": [
         "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected"
@@ -5465,7 +5379,7 @@
     {
       "id": "spec-1677-credentialsubject-id-must-be-the-did-of-the-agen",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1723,
+      "line": 1810,
       "text": "`credentialSubject.id` MUST be the DID of the agent or robot the credential describes, and MUST NOT equal `issuer`.",
       "tests": [
         "tests/test_root_of_trust.py::test_an_identity_the_issuer_gave_itself_is_rejected",
@@ -5479,7 +5393,7 @@
     {
       "id": "spec-1699-the-recognized-issuer-credential-s-issuer-must-e",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1745,
+      "line": 1832,
       "text": "The Recognized Issuer Credential's `issuer` MUST equal the pinned trusted root DID.",
       "tests": [
         "tests/test_root_of_trust.py::test_wrong_pinned_root_rejected"
@@ -5492,7 +5406,7 @@
     {
       "id": "spec-1700-the-required-action-issueagentidentity-by-defaul",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1746,
+      "line": 1833,
       "text": "The required action, `issueAgentIdentity` by default, MUST appear in `credentialSubject.recognizedActions`, which MUST be an array.",
       "tests": [
         "tests/test_root_of_trust.py::test_issuer_not_recognized_for_action",
@@ -5506,7 +5420,7 @@
     {
       "id": "spec-1702-the-agent-identity-credential-s-issuer-must-equa",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1748,
+      "line": 1835,
       "text": "The Agent Identity Credential's `issuer` MUST equal the `credentialSubject.id` of the Recognized Issuer Credential.",
       "tests": [
         "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected",
@@ -5520,7 +5434,7 @@
     {
       "id": "spec-1800-test-vectors-are-published-in-the-companion-repo",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1846,
+      "line": 1933,
       "text": "Test vectors are published in the companion repository at `https://github.com/vouch-protocol/vouch/tree/main/test-vectors/` and are REQUIRED for conformance testing.",
       "tests": [
         "tests/test_conformance.py::test_packaged_jcs_vectors_match_the_shared_vectors",
@@ -5534,7 +5448,7 @@
     {
       "id": "spec-1818-implementations-claiming-conformance-must-pass-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1864,
+      "line": 1951,
       "text": "Implementations claiming conformance MUST pass all test vectors in this revision.",
       "tests": [
         "tests/test_conformance.py::test_all_levels_pass"
@@ -5547,7 +5461,7 @@
     {
       "id": "spec-1818-cross-implementation-interoperability-testing-is",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1864,
+      "line": 1951,
       "text": "Cross-implementation interoperability testing is REQUIRED before an implementation may be listed in the Implementer Interest section.",
       "tests": [
         "tests/claims/test_claims_signing.py::test_a_credential_signed_in_one_language_verifies_in_every_other",
@@ -5574,7 +5488,7 @@
     {
       "id": "spec-1022-post-authority-state-is-bounded-and-rate-limited",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1058,
+      "line": 1142,
       "text": "`POST /authority-state` | Anyone | Hands the validator an AuthorityState (Section 11.11), 8 KiB at most. It is kept only when it verifies under a trusted authority. Refused pushes are rate limited per client (429).",
       "tests": [
         "tests/test_wave2_h1m1.py::test_the_service_publishes_proofs_heads_and_takes_states",
@@ -5587,7 +5501,7 @@
     {
       "id": "spec-1114-a-lapsed-session-stays-refused-until-a-reset",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1150,
+      "line": 1234,
       "text": "A lapsed session, like a session whose canary chain broke, stays refused until an operator resets it.",
       "tests": [
         "tests/test_validator_cli.py::test_a_lapsed_session_is_kept_past_ten_intervals_until_a_reset"
@@ -5633,7 +5547,7 @@
     {
       "id": "spec-346-action-required-the-action-being-perform",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 346,
+      "line": 365,
       "text": "`action` | REQUIRED | The action being performed (e.g., `\"read_database\"`, `\"execute_trade\"`, `\"submit_claim\"`): a non-empty string, or a non-empty array of non-empty strings",
       "languages": [
         "python",
@@ -5650,7 +5564,7 @@
     {
       "id": "spec-347-target-required-see-the-grant-exception-",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 347,
+      "line": 366,
       "text": "`target` | REQUIRED (see the grant exception below) | The semantic target of the action (e.g., `\"users_table\"`, `\"order:42\"`): a non-empty string, or a non-empty array of non-empty strings",
       "languages": [
         "python",
@@ -5671,7 +5585,7 @@
     {
       "id": "spec-351-a-verifier-must-refuse-an-action-or-targ",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 351,
+      "line": 370,
       "text": "A verifier MUST refuse an `action` or `target` that is not a non-empty string or a non-empty array of non-empty strings (an empty array, an array holding an empty string, a number, a boolean or an object is refused), and a `delegatee` that is present and is not a DID.",
       "languages": [
         "python",
@@ -5687,7 +5601,7 @@
     {
       "id": "spec-353-a-credential-presented-to-act-on-must-ca",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 353,
+      "line": 372,
       "text": "A credential presented to act on MUST carry `target`, whether or not it names a delegatee; a verifier MUST refuse such a credential without one, and SHOULD say that a grant without a target is checked only in a grant role.",
       "languages": [
         "python",
@@ -5707,7 +5621,7 @@
     {
       "id": "spec-672-a-verifier-must-refuse-a-link-that-lacks",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 672,
+      "line": 693,
       "text": "A verifier MUST refuse a link that lacks a required field with `malformed_delegation`, before any key is resolved: `issuer` and `subject` are strings, `intent` is an object whose `resource` is a non-empty string, and `validFrom` and `validUntil` are protocol times.",
       "languages": [
         "python",
@@ -5721,7 +5635,7 @@
     {
       "id": "spec-672-the-signed-grant-in-parentcredential-mus",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 672,
+      "line": 693,
       "text": "The signed grant in `parentCredential` MUST be a Vouch Credential checked in a grant role (Section 5): its `@context` and `type` as Section 5.3 requires, a supported `vouchVersion`, a `credentialSubject.id` that is a DID, and an `intent` that follows Section 5.4.1, where the grant may leave `target` out.",
       "languages": [
         "python",
@@ -5735,7 +5649,7 @@
     {
       "id": "spec-672-a-grant-that-does-not-is-refused-with-ma",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 672,
+      "line": 693,
       "text": "A grant that does not is refused with `malformed_delegation`, before its signature is checked.",
       "languages": [
         "python",
@@ -5749,7 +5663,7 @@
     {
       "id": "spec-727-no-principal-appears-twice-the-first-gra",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 730,
+      "line": 751,
       "text": "No principal appears twice: the first grant's issuer and every link's `subject` MUST all be different DIDs, so a chain that delegates back to a DID already in it (to the root, to an earlier delegate, or to the delegator itself) is refused with `delegation_cycle`.",
       "languages": [
         "python",
@@ -5764,7 +5678,7 @@
     {
       "id": "spec-727-a-fleet-chain-section-9-2-1-is-refused-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 730,
+      "line": 751,
       "text": "A fleet chain (Section 9.2.1) is refused the same way when two of its credentials have one issuer, or when it ends on a grant whose `delegatee` is an issuer already in the chain, its own issuer included.",
       "languages": [
         "rust",
@@ -5778,7 +5692,7 @@
     {
       "id": "spec-727-a-signer-must-not-issue-a-grant-whose-del",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 730,
+      "line": 751,
       "text": "A signer MUST NOT issue a grant whose `delegatee` is already in the chain it signs under (the root, an earlier delegate, or the signer itself), or a grant that names its own issuer as the `delegatee`; it refuses with `delegation_cycle`.",
       "languages": [
         "rust",
@@ -5796,7 +5710,7 @@
     {
       "id": "spec-390-the-reference-guards-the-python-vouch-gu",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 390,
+      "line": 409,
       "text": "The reference guards (the Python `vouch.guard` package and the TypeScript `packages/sdk-ts/src/guard` adapter) read the credential from this header only, and refuse a header larger than the policy's credential size limit (`credential.maxBytes`, 256 KiB by default) and a request that sends two credentials.",
       "languages": [
         "python",
@@ -5812,7 +5726,7 @@
     {
       "id": "spec-587-anyone-can-make-a-did-key-in-a-moment",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 587,
+      "line": 606,
       "text": "Anyone can make a `did:key` in a moment, so when the relying party supplies no key source, a `did:key` issuer is accepted only when the relying party named that DID (as a trusted issuer or root, or with its key); the reference verifiers refuse any other `did:key` issuer with the reason that it was not pinned or listed.",
       "languages": [
         "python",
@@ -5827,7 +5741,7 @@
     {
       "id": "spec-915-the-answer-is-default-deny-a-malformed-r",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 926,
+      "line": 984,
       "text": "The answer is default deny: a malformed rule document, an unusable resource or no matching rule all refuse.",
       "languages": [
         "python"
@@ -5841,20 +5755,21 @@
     {
       "id": "spec-1277-attacker-submits-credentials-with-extrem",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1310,
-      "text": "Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse a delegation chain whose JCS form is larger than 1 MiB (UTF-8) before checking any signature.",
+      "line": 1396,
+      "text": "Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse a delegation chain whose JCS form is larger than 1 MiB (UTF-8) before checking any signature. For a fleet chain, only the Rust core and the SDKs built on it do (Section 9.4). The Python and TypeScript fleet checks have no size or depth budget, so a relying party that takes fleet chains from untrusted callers bounds their size itself.",
       "languages": [
         "python"
       ],
       "tests": [
         "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
-        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree"
+        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree",
+        "tests/test_report_codes_and_action_tree.py::test_a_python_fleet_chain_has_no_size_budget_as_the_report_says"
       ]
     },
     {
       "id": "spec-1339-as-of-release-4-0-verifiers-refuse-the-c",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1372,
+      "line": 1458,
       "text": "As of release 4.0, verifiers refuse the composite identifier `hybrid-eddsa-mldsa44-jcs-2026` with the reason that a proof uses an unsupported cryptosuite, and implementations emit proof sets only.",
       "languages": [
         "python",
@@ -5869,7 +5784,7 @@
     {
       "id": "spec-523-a-verifier-should-record-the-latest-vers",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 523,
+      "line": 542,
       "text": "A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it.",
       "languages": [
         "python"
@@ -5882,21 +5797,22 @@
     {
       "id": "spec-746-this-is-the-verifier-s-local-configurabl",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 751,
-      "text": "This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth or cumulative-validity budget only when the relying party sets one.",
+      "line": 807,
+      "text": "This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth budget only when the relying party sets one.",
       "languages": [
         "python"
       ],
       "tests": [
         "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
         "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree",
-        "tests/test_delegation_size_guard.py::test_a_long_chain_is_not_refused_for_its_length"
+        "tests/test_delegation_size_guard.py::test_a_long_chain_is_not_refused_for_its_length",
+        "tests/test_report_codes_and_action_tree.py::test_a_python_fleet_chain_has_no_size_budget_as_the_report_says"
       ]
     },
     {
       "id": "spec-1017-a-validator-may-be-configured-to-refuse",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1046,
+      "line": 1104,
       "text": "A validator MAY be configured to refuse a heartbeat that names none.",
       "languages": [
         "python"
@@ -5908,7 +5824,7 @@
     {
       "id": "spec-349-delegatee-optional-the-did-a-grant-hands",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 349,
+      "line": 368,
       "text": "`delegatee` | OPTIONAL | The DID a grant hands authority to (Section 9). When present it MUST be a DID in the W3C DID syntax: `did:<method>:<method-specific-id>`, where the method is lowercase letters and digits and the id is letters, digits, `.`, `-`, `_`, percent-encoded octets and `:`, not ending in `:`. A DID URL (with a path, `?` or `#`) or text with whitespace is not a DID. It MUST NOT be the credential's own issuer. An intent that names a delegatee makes the credential a grant.",
       "languages": [
         "go",
@@ -5930,28 +5846,9 @@
       ]
     },
     {
-      "id": "spec-351-a-credential-whose-delegatee-is-its-own",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 351,
-      "text": "A credential whose `delegatee` is its own issuer is a grant to itself; a verifier MUST refuse it with `delegation_cycle` in every role, and a signer MUST NOT issue it.",
-      "languages": [
-        "go",
-        "python",
-        "rust",
-        "typescript"
-      ],
-      "tests": [
-        "core/vouch-core/tests/verification_rules.rs::a_grant_to_its_own_issuer_is_refused_everywhere",
-        "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
-        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
-        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
-        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified"
-      ]
-    },
-    {
       "id": "spec-727-a-signer-must-not-sign-anything-under-a",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 730,
+      "line": 751,
       "text": "A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.",
       "languages": [
         "go",
@@ -5969,7 +5866,7 @@
     {
       "id": "spec-729-a-verifier-that-resolves-the-ed25519-key",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 732,
+      "line": 753,
       "text": "A verifier that resolves the Ed25519 key of each principal (the root, each grant issuer, the credential's issuer and, where it can be read, the credential's `delegatee`) MUST also refuse with `delegation_cycle` when two different principals of one chain have the same key, since they are one signer under two names.",
       "languages": [
         "rust"
@@ -5981,7 +5878,7 @@
     {
       "id": "spec-963-a-proof-that-names-a-method-not-listed-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 990,
+      "line": 1048,
       "text": "A proof that names a method not listed there refuses the list, whether or not the verifier requires post-quantum proofs, and a post-quantum key the issuer publishes or the host hands over makes that suite's proof required on the list.",
       "languages": [
         "python",
@@ -6070,7 +5967,7 @@
     {
       "id": "spec-44-a-signer-must-not-resolve-or-fetch-anything",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 699,
+      "line": 720,
       "text": "A signer MUST NOT resolve or fetch anything for it.",
       "tests": [
         "tests/test_parent_grant_checked.py::test_a_key_not_at_hand_is_said_once_for_each_grant",
@@ -6084,7 +5981,7 @@
     {
       "id": "spec-44-a-grant-whose-proofs-do-not-verify-and-one-w",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 699,
+      "line": 720,
       "text": "A grant whose proofs do not verify, and one whose supplied DID Document does not list the key a proof names, is refused at signing.",
       "tests": [
         "tests/test_parent_grant_checked.py::test_a_did_document_checks_a_grant",
@@ -6111,7 +6008,7 @@
     {
       "id": "spec-737-policy-maxspend-caps-the-amount-of-every-action",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 740,
+      "line": 761,
       "text": "`policy.maxSpend` caps the `amount` of every action under the grant: under an effective `maxSpend` (written on the parent or inherited from a grant above it), an action, meaning a credential whose `intent` names no `delegatee`, MUST state `intent.amount` as a number from zero up to the cap, and a verifier refuses an action that leaves it out with `scope_exceeds_parent` on `policy`.",
       "tests": [
         "tests/test_amount_under_spend_cap.py::test_an_action_with_no_amount_under_a_cap_is_refused",
@@ -6133,7 +6030,7 @@
     {
       "id": "spec-1236-a-guard-that-knows-its-callers-epochs-from-an-ep",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1263,
+      "line": 1347,
       "text": "A guard that knows its callers' epochs, from an epoch source such as one that keeps the highest epoch in the AuthorityStates its trusted authorities publish, refuses a delegated call unless the grant that delegates to the caller records an epoch equal to the one the guard knows for the caller, and every earlier grant that records an epoch records the one the guard knows for that grant's delegate.",
       "tests": [
         "tests/test_grant_epochs.py::test_only_the_known_epoch_passes",
@@ -6152,7 +6049,7 @@
     {
       "id": "spec-1236-the-comparison-is-equality-a-grant-behind-the-kn",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1263,
+      "line": 1347,
       "text": "The comparison is equality: a grant behind the known epoch has ended, and a grant ahead of it is refused until the guard learns the newer state.",
       "tests": [
         "tests/test_grant_epochs.py::test_a_cancel_ends_every_older_grant_and_an_old_state_never_reopens_it",
@@ -6171,7 +6068,7 @@
     {
       "id": "spec-1236-a-missing-or-malformed-epoch-a-delegate-whose-ep",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1263,
+      "line": 1347,
       "text": "A missing or malformed epoch, a delegate whose epoch the guard does not know and a source that cannot answer are refused too.",
       "tests": [
         "tests/test_grant_epochs.py::test_epochs_given_refuses_a_grant_that_records_none",
@@ -6191,7 +6088,7 @@
     {
       "id": "spec-1238-a-guard-that-has-not-yet-learned-a-newer-epoch-r",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1265,
+      "line": 1349,
       "text": "A guard that has not yet learned a newer epoch refuses grants issued under it, so a delayed or partial publication fails closed.",
       "tests": [
         "tests/test_grant_epochs_deferred.py::test_1_publication_delay",
@@ -6221,7 +6118,7 @@
     {
       "id": "spec-44-a-call-whose-named-argument-is-missing-or-nu",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 839,
+      "line": 897,
       "text": "A call whose named argument is missing or null, or is a list or an object, is refused.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_gives_the_shared_text",
@@ -6236,7 +6133,7 @@
     {
       "id": "spec-44-a-filled-in-template-stays-under-the-text-it",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 839,
+      "line": 897,
       "text": "A filled-in template stays under the text its author wrote: after a `/`, a value that begins with a slash, a backslash, a drive letter or a URL scheme is refused, and so is a value that would leave an empty part before the next `/`.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_gives_the_shared_text",
@@ -6251,7 +6148,7 @@
     {
       "id": "spec-44-a-value-with-a-dot-part-is-refused",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 839,
+      "line": 897,
       "text": "A value with a `.` or `..` part is refused anywhere in a template, also when the dots are percent-encoded or the part ends at a backslash, `?`, `#` or `;`, because the service that receives it might still resolve it.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_gives_the_shared_text",
@@ -6266,7 +6163,7 @@
     {
       "id": "spec-44-values-that-make-a-dot-part-with-the-text",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 839,
+      "line": 897,
       "text": "Values that only make such a part together with the template's own text are refused too.",
       "tests": [
         "tests/test_resource_template_vector.py::test_a_template_gives_the_shared_text",
@@ -6280,7 +6177,7 @@
     {
       "id": "spec-a-web-route-reads-the-amount-where-the-handler-does",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 928,
+      "line": 986,
       "text": "On a web route the guard reads that amount from the place the handler reads it (the path, the query or the JSON body), and refuses a request that names it in another of those places too.",
       "tests": [
         "tests/test_guard_http.py::test_a_route_holds_a_spending_cap_to_what_the_request_spends",
@@ -6295,7 +6192,7 @@
     {
       "id": "spec-a-default-the-guard-sees-counts-and-others-are-refused",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 928,
+      "line": 986,
       "text": "A guard that can see the handler's own default, and that nothing else on the route can read the amount with another, counts that default for a request that leaves the amount out, and any other guard refuses such a request.",
       "tests": [
         "tests/test_guard_http_amount.py::test_an_amount_counts_only_where_the_route_reads_it",
@@ -6355,7 +6252,7 @@
     {
       "id": "sp-10-6-operator-grant-in-the-request",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 904,
+      "line": 962,
       "text": "A request that then brings a grant of its own is refused, and the answer to an intent that names a delegatee is the whole grant chain, root first.",
       "tests": [
         "go-sidecar/cmd/vouch-sidecar::TestRefusesAGrantInTheRequestWhileTheOperatorSetOne",
@@ -6407,7 +6304,7 @@
     {
       "id": "sp-12-guard-without-bindings-refuses-a-named-peer",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1523,
+      "line": 1609,
       "text": "A guard that has no bindings refuses a call that comes with a peer's SPIFFE ID, so a server that reads the peer and compares it with nothing does not pass unnoticed.",
       "tests": [
         "tests/test_spiffe_bindings_file.py::test_a_guard_that_checks_no_workspace_refuses_a_call_that_names_one",
@@ -6503,7 +6400,7 @@
     {
       "id": "sp-10.7-revoked-did-anywhere-in-the-chain",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 958,
+      "line": 1016,
       "text": "A DID on the list is refused as the issuer of the credential and as anyone named in its delegation chain.",
       "tests": [
         "tests/test_revoked_list.py::test_the_shared_cases",
@@ -6522,7 +6419,7 @@
     {
       "id": "sp-10.7-revoked-grant-and-below",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 958,
+      "line": 1016,
       "text": "A credential is refused when it, or any grant in its delegation chain, is on the list.",
       "tests": [
         "tests/test_revoked_list.py::test_the_shared_cases",
@@ -6541,7 +6438,7 @@
     {
       "id": "sp-10.7-revoked-list-not-understood",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 958,
+      "line": 1016,
       "text": "A list that is larger than 1 MiB, does not parse, has another version, or holds an entry or a member the guard does not know refuses every call.",
       "tests": [
         "tests/test_revoked_list.py::test_the_shared_cases",
@@ -6558,7 +6455,7 @@
     {
       "id": "a-revoked-escrow-is-no-witness",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 958,
+      "line": 1016,
       "text": "An escrow on the list, by the `did:key` of its key, by the DID its receipt names or by a DID the policy pins that key for, is no witness: the guard refuses a call whose tier asks for an intent seal, with the note `escrow_revoked`.",
       "tests": [
         "tests/test_guard_engine.py::test_an_escrow_this_server_revoked_is_no_witness"
@@ -6570,7 +6467,7 @@
     {
       "id": "a-revoked-authority-does-not-count",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 958,
+      "line": 1016,
       "text": "An authority on the list does not count (Section 11.11): the guard refuses a call whose tier asks for an authority state when that state, or the session voucher's `authorityIssuer`, names it, and a validator service takes no state from it and issues no voucher under one, both with `authority_revoked`.",
       "tests": [
         "tests/test_wave2_h1m1.py::test_what_a_revoked_authority_signed_counts_nowhere",
@@ -9751,6 +9648,342 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-705-a-verifier-refuses-a-chain-that-goes-on-past-a-r",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 742,
+      "text": "A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
+      "tests": [
+        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
+        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-711-before-any-signature-is-checked-refuses-a-chain",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 748,
+      "text": "Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB; Section 9.4 says which of them apply it to fleet chains), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with \"the chain's starting point is not trusted\", code `untrusted_principal`), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`.",
+      "tests": [
+        "tests/test_delegation_size_guard.py::test_chain_size_guard",
+        "tests/test_delegation_verify.py::test_a_chain_with_no_trusted_roots_anywhere_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-665-parentproofvalue-required-binds-the-link-to-the",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 691,
+      "text": "`parentProofValue` | REQUIRED | Binds the link to the grant: the first 64 characters of the `proofValue` of the grant's `eddsa-jcs-2022` proof, the leading `z` included. In a proof set, the `eddsa-jcs-2022` member is the one used. A verifier compares it as an exact string.",
+      "tests": [
+        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
+        "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected",
+        "tests/test_report_codes_and_action_tree.py::test_parent_proof_value_is_the_first_64_characters",
+        "packages/sdk-ts/tests/grant-chain-rules.test.ts::a link binds the first 64 code points of the proof value"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-351-a-credential-whose-delegatee-is-its-own",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 370,
+      "text": "A credential whose `delegatee` is its own issuer is a grant to itself; a verifier MUST refuse it in every role, and a signer MUST NOT issue it.",
+      "languages": [
+        "python",
+        "typescript",
+        "rust",
+        "go"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_grant_to_its_own_issuer_is_refused_everywhere",
+        "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified",
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded"
+      ]
+    },
+    {
+      "id": "spec-345-when-section-12-2-refuses-a-second-presentation",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 345,
+      "text": "When Section 12.2 refuses a second presentation, the verifier reports the code `nonce_replay` (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id",
+        "tests/test_report_codes_and_action_tree.py::test_the_id_is_not_what_a_verifier_remembers",
+        "go-sidecar/signer::TestReplayStoreRefusesASecondPresentation",
+        "tests/test_refusal_codes.py::test_a_credential_used_again_is_nonce_replay",
+        "packages/sdk-ts/tests/refusal-codes.test.ts::verify and the guard say nonce_replay, %s",
+        "go-sidecar/signer::TestACredentialUsedAgainHasItsCode",
+        "core/vouch-core/tests/interop_refusal_codes.rs::a_credential_used_again_has_its_code"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "rust",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-785-a-verifier-that-refuses-reports-the-code",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 785,
+      "text": "A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_chain_check_answers_with_the_code_of_the_table",
+        "tests/test_report_codes_and_action_tree.py::test_scope_exceeds_parent_names_the_dimension",
+        "tests/test_report_codes_and_action_tree.py::test_verifier_budget_exceeded_names_the_limit",
+        "tests/test_report_codes_and_action_tree.py::test_every_refused_case_of_the_attenuation_vector_names_a_code_of_the_table",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors",
+        "tests/test_report_codes_and_action_tree.py::test_the_table_is_the_list_every_language_uses",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_malformed_grant_is_the_one_the_report_names",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field",
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_that_does_not_verify_is_link_signature_invalid",
+        "tests/test_report_codes_and_action_tree.py::test_the_relying_party_gets_the_code_the_answer_leaves_out",
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id",
+        "tests/test_refusal_codes.py::test_an_embedded_chain_gives_the_exact_code",
+        "go-sidecar/signer::TestOutcomeCodesMatchTheChainCases",
+        "core/vouch-core/tests/interop_refusal_codes.rs::embedded_chain_codes_match_the_expected_reasons"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-1096-an-agent-must-build-the-action-tree",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1106,
+      "text": "An agent MUST build it as follows, where `||` joins byte strings:",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_steps_of_the_report_give_the_root_the_code_gives",
+        "tests/test_report_codes_and_action_tree.py::test_a_heartbeat_carries_the_tree_of_the_report"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-validator-recomputes-the-root",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator recomputes the root from `actionLeafHashes` and MUST refuse a heartbeat whose `actionMerkleRoot` is not equal to it.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_root_that_is_not_the_one_of_the_leaf_hashes",
+        "tests/test_heartbeat_hardening.py::test_wrong_action_merkle_root_is_rejected"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-heartbeat-without-leaf-hashes",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "The reference validator also refuses, by default, a heartbeat that carries no `actionLeafHashes`, and its service takes at most 10,000 of them in one heartbeat.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_heartbeat_without_leaf_hashes_by_default",
+        "tests/test_validator_server.py::test_too_many_action_leaf_hashes_gets_400"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-party-shown-an-action-hashes-its-bytes",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A party that is later shown an action MUST compute the leaf hash from the action's own bytes, and not accept a digest in place of them, before it checks the path to the root.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_an_inner_node_is_not_an_action",
+        "tests/test_merkle.py::TestVerificationDefenses::test_second_preimage_attack_blocked_by_domain_separation"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-693-a-parent-proof-value-that-is-missing",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 693,
+      "text": "A `parentProofValue` that is missing or is not a string is refused with `malformed_delegation` too, when the link is bound to its grant (Section 9.3, step 3).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field",
+        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-693-a-link-with-no-signed-grant-object",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 693,
+      "text": "The one required field with another code is `parentCredential`: a link that holds no signed grant object there is refused with `link_signature_invalid` (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-793-suspended-is-not-revoked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 793,
+      "text": "They keep their own reasons, and a verifier MUST NOT report a suspended grant, or a status it cannot establish, as `delegation_revoked`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-370-a-grant-to-itself-and-its-code",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 370,
+      "text": "The verifier reports `delegation_cycle`, except for a grant embedded in a `delegationChain`: there the shape check of Section 9.2 refuses it first, with `malformed_delegation`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_malformed_grant_is_the_one_the_report_names"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-scope-exceeds-parent-a-child-is-broader",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 777,
+      "text": "`scope_exceeds_parent` | A child is broader than its parent (Section 9.3, steps 6 and 7). Also when a dimension, on the first link too, is written so that it cannot be compared: it is `null`, has the wrong type or cannot be read, or it is a `resource` that step 6 refuses. A verifier SHOULD report the offending dimension with the code: `action`, `target`, `resource`, `time`, `rate` or `policy`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_scope_exceeds_parent_names_the_dimension",
+        "tests/test_report_codes_and_action_tree.py::test_a_dimension_that_cannot_be_compared_is_scope_exceeds_parent_in_the_vector"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-when-a-verifier-rejects-a-chain-for-exce",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 807,
+      "text": "When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` to its relying party, and SHOULD report the specific limit reached (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_verifier_budget_exceeded_names_the_limit",
+        "tests/test_spec_rules.py::test_a_budget_refusal_names_the_limit_reached"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-verifier-that-encounters-a-revoked-lin",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked",
+        "tests/test_report_codes_and_action_tree.py::test_an_agent_the_registry_revoked_ends_the_chain_below_its_grant"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-for-a-grant-revoked-by-its-status-the-ve",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "For a grant revoked by its status, the verifier MUST report `delegation_revoked`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-the-reference-guard-the-one-reference-co",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "The reference guard, the one reference component that asks a registry while it checks a chain, refuses such a chain with its own reason, `credential revoked`, and gives no code.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_an_agent_the_registry_revoked_ends_the_chain_below_its_grant"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-an-agent-must-write-each-entry-of-action",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "An agent MUST write each entry of `actionLeafHashes` in the spelling of step 5.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_heartbeat_carries_the_tree_of_the_report",
+        "tests/test_report_codes_and_action_tree.py::test_the_example_values_of_the_report_are_the_computed_ones"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-validator-must-refuse-a-heartbeat-with",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator MUST refuse a heartbeat with an entry that does not decode to 32 bytes, such as one that is too short or too long, has no `u` prefix, or holds characters outside ASCII.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-validator-may-also-refuse-an-entry-tha",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator MAY also refuse an entry that decodes to 32 bytes in another spelling.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_reference_validator_reads_the_same_bytes_in_another_spelling"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-attacker-replays-an-unmodified-credentia",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1373,
+      "text": "Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \\ | \\ | 0x00 \\ | \\ | SHA-256(proofValue UTF-8)) in hex, and refuses a second presentation, reporting the code `nonce_replay` (Section 9.3.1). An entry MUST be kept until `validUntil` plus the clock skew, which can be later than the replay window by up to twice the clock skew, because a credential is accepted a little before its `validFrom`. In a proof set, `proofValue` is the one of the Ed25519 proof. The key does not use `id`, so a credential without an `id` is covered too. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers). A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, whatever its `intent` says. A relying party that acts on a credential MUST therefore refuse one whose validity window is longer than its replay window. The reference guards do: `credential.maxLifetime` is at most 12 hours (Section 10.7). The reference fleet chain and identity chain checks (Sections 9.2.1 and 18.2) do not. They accept a last credential whose validity window is longer than the replay window each time it is shown, so a relying party that acts on it refuses such a credential itself. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check",
+        "tests/claims/test_claims_verify.py::test_a_replay_store_that_cannot_answer_refuses",
+        "tests/test_report_codes_and_action_tree.py::test_the_chain_checks_leave_a_long_last_credential_to_the_relying_party",
+        "tests/test_report_codes_and_action_tree.py::test_single_use_ends_at_the_replay_window_and_the_guard_never_goes_past_it",
+        "tests/test_report_codes_and_action_tree.py::test_an_entry_outlasts_the_replay_window_when_the_credential_starts_a_little_later",
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
       ]
     }
   ]

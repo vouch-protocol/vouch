@@ -108,7 +108,7 @@ That's the whole round trip: a key pair, a signed W3C Verifiable Credential with
 
 A verifier never says "valid" without checking the proof. If it has no key and can't find one, the answer is \`False\`. The result also says why: run \`outcome = Verifier.verify(signed)\`, then read \`outcome.reason\` (here, "no key to check the signature with").
 
-A verifier accepts each credential once, so nobody can copy a credential and send it again. Checking the same credential a second time returns \`(False, None)\` with the reason "this credential was already used". To check one credential twice in a demo, pass \`replay_store=False\`.
+A verifier accepts a credential that is valid for 12 hours or less only once, so nobody can copy it and send it again. Checking the same credential a second time returns \`(False, None)\` with the reason "this credential was already used". To check one credential twice in a demo, pass \`replay_store=False\`.
 
 For post-quantum signing, call \`signer.sign_hybrid(...)\` instead of \`sign\`. The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. The credential carries two proofs, so the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
 

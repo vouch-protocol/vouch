@@ -278,9 +278,9 @@ That's expected. Vouch Protocol remembers every short-lived credential it accept
 until it expires, so it can never be used twice. Long-lived ones, such as badges,
 are meant to be shown many times.
 
-- Single use covers credentials valid for 12 hours or less. That's every action
-  credential (the sidecar caps validity at an hour, and the default is 5
-  minutes).
+- Single use covers credentials valid for 12 hours or less. A credential lasts 5
+  minutes by default, and the sidecar signs for an hour at most unless you raise
+  that.
 - A credential valid for longer, such as a contributor badge or a certificate, is
   accepted without being remembered.
 - `max_replay_window=` (seconds) moves that line.

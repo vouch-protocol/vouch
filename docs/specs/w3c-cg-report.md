@@ -2,17 +2,23 @@
 
 ## W3C Community Group Report
 
-**Community Group Report, 4 December 2026**
+**Community Group Report, 25 December 2026**
 
 **Specification revision:** v1.7
 
 ---
 
 **This version:**
-https://vouch-protocol.com/specs/CG-REPORT/2026-12-04/
+https://vouch-protocol.com/specs/CG-REPORT/2026-12-25/
 
 **Latest published version:**
 https://vouch-protocol.com/specs/CG-REPORT/
+
+**Previous version:**
+https://vouch-protocol.com/specs/CG-REPORT/2026-12-04/
+
+**Changes since the previous version:**
+[Appendix D](#appendix-d-changes-since-4-december-2026)
 
 **Editor:**
 Ramprasad Gaddam (Vouch Protocol), ram@vouch-protocol.com
@@ -83,7 +89,8 @@ Transition pathways under consideration include the W3C Verifiable Credentials W
 20. [Appendix A: Relationship to Existing Standards](#appendix-a-relationship-to-existing-standards)
 21. [Appendix B: IANA Considerations](#appendix-b-iana-considerations)
 22. [Appendix C: Test Vectors](#appendix-c-test-vectors)
-23. [References](#references)
+23. [Appendix D: Changes Since 4 December 2026](#appendix-d-changes-since-4-december-2026)
+24. [References](#references)
 
 ---
 
@@ -138,6 +145,16 @@ This specification does NOT cover:
 - Confidentiality of agent intent payloads (a future companion specification will define an optional confidentiality profile for sensitive intents).
 - Media provenance (see companion C2PA integration specification).
 - Specific AI framework integration APIs (see SDK documentation).
+- A profile for people or for service accounts (see "Why AI agents" below).
+
+**Why AI agents.** The scope is a deliberate threat-model choice, not a technical limit. The primitives (delegation, heartbeat renewal and continuous state verifiability) apply to other actors too, and nothing in the cryptography or the data model ties them to AI. Two considerations set the scope:
+
+1. **The defaults are tuned to how AI agents fail.** An AI agent can go wrong quickly and in the middle of a session, through prompt injection, a substituted model or behavioral drift. The defaults are short for that reason: the recommended lifetime of a credential is at most 300 seconds (Section 5.3), an agent renews its session every 60 seconds by default (Section 17.3), and a Session Voucher from the reference validator lasts two minutes (Section 11.8). The same mechanisms work for a steady service account, where the same cadence would be overhead.
+2. **A few mechanisms are AI-specific in motivation.** The Identity Sidecar keeps signing keys out of the model's context window (Section 10). Binding an agent's DID to its model weights lets a verifier detect a substituted model (Section 12.4, informative). Canary commitments let a verifier tell a silent agent from a session whose chain was broken (Section 11.7). These mechanisms sit beside the general primitives and do not restrict them.
+
+**Extension to robotics.** Vouch Protocol has already been extended to robotics. The robotics profile (Section 15.1) and the root of trust for machine identity (Section 18) reuse the credential format, the Data Integrity proofs and the revocation mechanism of this specification. The robotics profile also applies the rule that a delegated scope may only narrow (Section 9.5) to physical scopes.
+
+A profile for people or for service accounts would be a separate companion specification with defaults of its own.
 
 ---
 
@@ -325,6 +342,8 @@ Two notes on this example:
 | `proof` | REQUIRED | Object | Data Integrity proof. See Section 5.5. |
 | `credentialStatus` | OPTIONAL | Object or Array | BitstringStatusList reference (Section 11.2). When present, a verifier MUST check it unless the relying party explicitly turns status checking off. |
 
+**Replay protection and `id`.** Replay protection does not use `id`. A verifier recognizes a credential it has already accepted by the credential's issuer and a digest of its proof value (Section 12.2), so a credential without an `id` is covered in the same way as one that has an `id`. When Section 12.2 refuses a second presentation, the verifier reports the code `nonce_replay` (Section 9.3.1).
+
 ### 5.4 Credential Subject
 
 The `credentialSubject` object MUST contain:
@@ -348,7 +367,7 @@ The `intent` object describes the agent's authorized action. It MUST include:
 | `resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `"https://api.example.com/v1/users"`), a relative name such as `"reports/q3.txt"`, a database connection string, or an MCP tool URI |
 | `delegatee` | OPTIONAL | The DID a grant hands authority to (Section 9). When present it MUST be a DID in the W3C DID syntax: `did:<method>:<method-specific-id>`, where the method is lowercase letters and digits and the id is letters, digits, `.`, `-`, `_`, percent-encoded octets and `:`, not ending in `:`. A DID URL (with a path, `?` or `#`) or text with whitespace is not a DID. It MUST NOT be the credential's own issuer. An intent that names a delegatee makes the credential a grant. |
 
-A verifier MUST refuse an `action` or `target` that is not a non-empty string or a non-empty array of non-empty strings (an empty array, an array holding an empty string, a number, a boolean or an object is refused), and a `delegatee` that is present and is not a DID. A credential whose `delegatee` is its own issuer is a grant to itself; a verifier MUST refuse it with `delegation_cycle` in every role, and a signer MUST NOT issue it.
+A verifier MUST refuse an `action` or `target` that is not a non-empty string or a non-empty array of non-empty strings (an empty array, an array holding an empty string, a number, a boolean or an object is refused), and a `delegatee` that is present and is not a DID. A credential whose `delegatee` is its own issuer is a grant to itself; a verifier MUST refuse it in every role, and a signer MUST NOT issue it. The verifier reports `delegation_cycle`, except for a grant embedded in a `delegationChain`: there the shape check of Section 9.2 refuses it first, with `malformed_delegation`.
 
 **Grant exception for `target`.** A grant MAY leave `target` out, and only where it is checked in a grant role: as the signed grant of a delegation link (`parentCredential`, Section 9.2), as a grant in a grant chain or a fleet chain, or when a host checks a grant on its own and says so. A credential presented to act on MUST carry `target`, whether or not it names a delegatee; a verifier MUST refuse such a credential without one, and SHOULD say that a grant without a target is checked only in a grant role.
 
@@ -626,6 +645,8 @@ Verification MUST fail if any of the following conditions are met:
 - A delegation chain fails Section 9.3, or carries no trusted starting point.
 - The credential was already accepted (Section 12.2), unless the relying party turned replay protection off.
 
+For the last two conditions, Section 9.3.1 lists the codes. A refusal of a chain that has no code there is reported with its reason.
+
 ---
 
 ## 9. Delegation Chains
@@ -667,11 +688,11 @@ Each link in a delegation chain expresses a capability across up to six dimensio
 | `subject` | REQUIRED | DID of the delegate (recipient of authority) |
 | `intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields. |
 | `parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension. |
-| `parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |
+| `parentProofValue` | REQUIRED | Binds the link to the grant: the first 64 characters of the `proofValue` of the grant's `eddsa-jcs-2022` proof, the leading `z` included. In a proof set, the `eddsa-jcs-2022` member is the one used. A verifier compares it as an exact string. |
 
-A verifier MUST refuse a link that lacks a required field with `malformed_delegation`, before any key is resolved: `issuer` and `subject` are strings, `intent` is an object whose `resource` is a non-empty string, and `validFrom` and `validUntil` are protocol times. The signed grant in `parentCredential` MUST be a Vouch Credential checked in a grant role (Section 5): its `@context` and `type` as Section 5.3 requires, a supported `vouchVersion`, a `credentialSubject.id` that is a DID, and an `intent` that follows Section 5.4.1, where the grant may leave `target` out. A grant that does not is refused with `malformed_delegation`, before its signature is checked.
+A verifier MUST refuse a link that lacks a required field with `malformed_delegation`, before any key is resolved: `issuer` and `subject` are strings, `intent` is an object whose `resource` is a non-empty string, and `validFrom` and `validUntil` are protocol times. A `parentProofValue` that is missing or is not a string is refused with `malformed_delegation` too, when the link is bound to its grant (Section 9.3, step 3). The one required field with another code is `parentCredential`: a link that holds no signed grant object there is refused with `link_signature_invalid` (Section 9.3.1). The signed grant in `parentCredential` MUST be a Vouch Credential checked in a grant role (Section 5): its `@context` and `type` as Section 5.3 requires, a supported `vouchVersion`, a `credentialSubject.id` that is a DID, and an `intent` that follows Section 5.4.1, where the grant may leave `target` out. A grant that does not is refused with `malformed_delegation`, before its signature is checked.
 
-A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission. A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.
+A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission. A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too. When the checks of the paragraph above let such a value through, the refusal is `scope_exceeds_parent` with that dimension (Section 9.3.1).
 
 #### 9.2.1 Flat Form: Grant Digests and Grant Chains
 
@@ -704,7 +725,7 @@ A parent with no JCS form has no digest, and the signer refuses it.
 2. For the first link, the root check. Its grant MUST be a root grant. If it carries a digest or a non-empty embedded chain, the verifier reports `delegation_parent_mismatch`.
 3. For link `i >= 2`, the binding. The grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential. With neither, or with a value that does not match, the verifier reports `delegation_parent_mismatch`. A grant that cannot be put in JCS form is `malformed_delegation`.
 
-This check runs at the end of the chain pre-filter, before any key is resolved or fetched, and only when every link's `parentCredential` is an object. Otherwise the per-link loop reports `delegation_link_unsigned` as before. The cost is one JCS and one SHA-256 per link, bounded by the size guard.
+This check runs at the end of the chain pre-filter, before any key is resolved or fetched, and only when every link's `parentCredential` is an object. Otherwise the per-link loop reports `delegation_link_unsigned` as before (code `link_signature_invalid`, Section 9.3.1). The cost is one JCS and one SHA-256 per link, bounded by the size guard.
 
 **The credential's own fields.** The rule on a grant's binding fields applies to every credential a verifier reads, and to the grants inside an embedded chain. A credential's `parentGrantDigest`, if present, MUST be a string. Its `delegationChain`, if present, MUST be a list, and an empty list is no chain. It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`. Any of these breaks is `malformed_delegation`. A value of the wrong type (null, an object, a number, a boolean, or a string where a list is required) is malformed, never absent.
 
@@ -718,19 +739,19 @@ The refusal names the credential: `credential {i}: delegation_parent_mismatch` o
 
 **Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
 
-**Replica grant.** Each running copy of an agent can act under a DID of its own, so that two copies never share one heartbeat session (Section 11.10). The parent agent signs a grant whose intent names the replica as `delegatee` and carries `replicaOf`, the parent's DID. A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on. A parent that wants to be able to withdraw a replica gives the grant a `credentialStatus` entry (Section 11.2). An equivocation proof against the parent or the replica refuses the replica's calls.
+**Replica grant.** Each running copy of an agent can act under a DID of its own, so that two copies never share one heartbeat session (Section 11.10). The parent agent signs a grant whose intent names the replica as `delegatee` and carries `replicaOf`, the parent's DID. A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on. A parent that wants to be able to withdraw a replica gives the grant a `credentialStatus` entry (Section 11.2). An equivocation proof against the parent or the replica refuses the replica's calls.
 
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
 
-1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with "the chain's starting point is not trusted"), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`. None of this needs a key, so it runs before any key is resolved or fetched.
+1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB; Section 9.4 says which of them apply it to fleet chains), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with "the chain's starting point is not trusted", code `untrusted_principal`), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`. None of this needs a key, so it runs before any key is resolved or fetched.
 2. Validates the outermost Vouch Credential signature.
-3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
-4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer. No principal appears twice: the first grant's issuer and every link's `subject` MUST all be different DIDs, so a chain that delegates back to a DID already in it (to the root, to an earlier delegate, or to the delegator itself) is refused with `delegation_cycle`. A fleet chain (Section 9.2.1) is refused the same way when two of its credentials have one issuer, or when it ends on a grant whose `delegatee` is an issuer already in the chain, its own issuer included. A signer MUST NOT issue a grant whose `delegatee` is already in the chain it signs under (the root, an earlier delegate, or the signer itself), or a grant that names its own issuer as the `delegatee`; it refuses with `delegation_cycle`. The credential's own `delegatee`, when it names one, counts as a principal of its chain too. A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.
+3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes. The codes of this step are `link_signature_invalid` for the proofs, `delegation_parent_mismatch` for `parentProofValue`, `subject_issuer_mismatch` for a grant with another issuer or delegatee than the link names, `outside_validity_window` for the window, and `delegation_revoked` for a revoked grant.
+4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer, reporting `subject_issuer_mismatch` otherwise. No principal appears twice: the first grant's issuer and every link's `subject` MUST all be different DIDs, so a chain that delegates back to a DID already in it (to the root, to an earlier delegate, or to the delegator itself) is refused with `delegation_cycle`. A fleet chain (Section 9.2.1) is refused the same way when two of its credentials have one issuer, or when it ends on a grant whose `delegatee` is an issuer already in the chain, its own issuer included. A signer MUST NOT issue a grant whose `delegatee` is already in the chain it signs under (the root, an earlier delegate, or the signer itself), or a grant that names its own issuer as the `delegatee`; it refuses with `delegation_cycle`. The credential's own `delegatee`, when it names one, counts as a principal of its chain too. A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.
 
-Principals are compared as DIDs: a DID URL names its DID, and the host part of a `did:web` or `did:webvh` DID is compared as the website it is: without regard to case, and with the port `%3A443` or a dot at its end left out. A verifier that resolves the Ed25519 key of each principal (the root, each grant issuer, the credential's issuer and, where it can be read, the credential's `delegatee`) MUST also refuse with `delegation_cycle` when two different principals of one chain have the same key, since they are one signer under two names. A signer does not resolve keys, so it compares DIDs only.
-5. Verifies that the first grant's issuer is one of the trusted roots.
+Principals are compared as DIDs: a DID URL names its DID, and the host part of a `did:web` or `did:webvh` DID is compared as the website it is: without regard to case, and with the port `%3A443` or a dot at its end left out. A verifier that resolves the Ed25519 key of each principal (the root, each grant issuer, the credential's issuer and, where it can be read, the credential's `delegatee`) MUST also refuse with `delegation_cycle` when two different principals of one chain have the same key, since they are one signer under two names. The reference verifiers make this check on an embedded chain. On a fleet chain (Section 9.2.1), the Rust core and the SDKs built on it make it too, while the Python and TypeScript fleet checks compare DIDs only. A signer does not resolve keys, so it compares DIDs only.
+5. Verifies that the first grant's issuer is one of the trusted roots, reporting `untrusted_principal` otherwise.
 6. Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}. A child MAY restate any dimension unchanged or attenuate (narrow) it. Restating every dimension, that is re-delegating the same authority without narrowing, is valid and is often the intended behavior. Per dimension, "not broader" is defined as:
    - **action**: a string or a list of strings; the child's set is a subset of, or equal to, the parent's. `"*"` is an ordinary string, not a wildcard.
    - **target**: as for action.
@@ -742,13 +763,48 @@ Principals are compared as DIDs: a DID URL names its DID, and the host part of a
 
 Whether a particular narrowing is *acceptable* is not a protocol concern. The system where the capability is invoked is the authority on whether a delegated scope is acceptable, in both directions: a scope that is too broad for that system's rules, or a narrowing that is not sufficient for them. A verifier MAY enforce stricter local policy through an OPTIONAL narrowing hook. This protocol requires only that no link broadens its parent.
 
+#### 9.3.1 Rejection Codes
+
+Each condition in this table has one fixed, machine-readable code, so that programs and conformance tests compare exact strings instead of reading sentences.
+
+| Code | Reported when |
+|---|---|
+| `link_signature_invalid` | A grant in the chain has no proof that verifies: the link carries no signed grant (`parentCredential` is missing or is not an object, Section 9.2.1), the proof is missing or malformed, its signature does not verify, or no key of the grant's issuer can be obtained (Section 9.3, step 3). |
+| `delegation_parent_mismatch` | A grant is not bound to the grant before it, the first grant is not a root grant (Section 9.2.1), or a link's `parentProofValue` does not bind to its grant (Section 9.3, step 3). |
+| `subject_issuer_mismatch` | A link's `subject` is not the next link's `issuer`, or the last link's `subject` is not the credential's issuer (Section 9.3, step 4). Also when a link names another issuer or another delegatee than its signed grant does (Section 9.3, step 3). |
+| `delegation_cycle` | One principal appears twice in the chain, two principals of the chain have the same key, or a credential names its own issuer as the delegatee (Sections 5.4.1 and 9.3, step 4). A grant embedded in a `delegationChain` that names its own issuer is `malformed_delegation` instead. |
+| `untrusted_principal` | The first grant's issuer is not one of the relying party's trusted roots, or the relying party named none (Section 9.3, steps 1 and 5). |
+| `scope_exceeds_parent` | A child is broader than its parent (Section 9.3, steps 6 and 7). Also when a dimension, on the first link too, is written so that it cannot be compared: it is `null`, has the wrong type or cannot be read, or it is a `resource` that step 6 refuses. A verifier SHOULD report the offending dimension with the code: `action`, `target`, `resource`, `time`, `rate` or `policy`. |
+| `outside_validity_window` | A link, or the chain as a whole, is outside its validity window at the time of verification, clock skew included (Sections 8.2 and 9.3, step 3). |
+| `delegation_revoked` | A grant in the chain is revoked by its status (Section 11.2). The chain and all authority below that link end with it. Section 9.6 says where else a verifier MAY report it: when a DID-level registry revoked the agent that issued a grant, and for a server's own revoked list. |
+| `verifier_budget_exceeded` | The chain passes a cost budget of the verifier (Section 9.4). A verifier SHOULD report the limit reached with the code: `size`, `depth` or `cumulative_ttl`. |
+| `malformed_delegation` | A link, or its signed grant, does not have the shape Section 9.2 requires: for example a required field other than `parentCredential` is missing, a time cannot be read, or the grant is not a Vouch Credential, names no `delegatee` or names its own issuer as the `delegatee`. Also when a `parentGrantDigest` or a `delegationChain` is malformed, or the chain goes on past a replica grant (Section 9.2.1). |
+| `delegation_chain_required` | The verifier needs a delegation chain for this credential, and the credential carries none. |
+| `nonce_replay` | The verifier has already accepted this credential (Section 12.2). |
+
+A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party. The relying party is the party that acts on the verifier's decision. A code is a constant and holds no text from the credential or from the caller. A verifier MAY report more beside the code, such as the position of the link or a more specific reason (for example `delegation_expired` beside `outside_validity_window`), and the code stays the same.
+
+**Shape first, then scope.** The checks of Section 9.2 on the shape of a link and its grant come before the scope check. A grant whose `action` is a number, whose `validUntil` is not a time, or whose `delegatee` is its own issuer, is therefore `malformed_delegation`. `scope_exceeds_parent` is the code for what those checks let through, such as a `rate` that is a string, a `policy` that is a list, or a `target` that is `null`. The scope check can also run on its own, over links that carry no signed grant, as it does for the shared vectors of `test-vectors/delegation-attenuation/`. There it first asks only that each link is an object with `issuer` and `subject` strings and, when it has one, an `intent` object (`malformed_delegation` otherwise), so a bad `action` or a time that cannot be read is `scope_exceeds_parent` as well.
+
+When a chain breaks several rules, the verifier reports the code of the first check that failed. Section 9.3 does not fix one order for all of its checks, so two conforming verifiers can report different codes for such a chain. Each shared vector of Appendix C.4 has one expected answer.
+
+An answer to a remote, untrusted caller MAY be coarser than the code, so that it says less about the roots, keys and limits the verifier uses. The relying party still receives the code. The reference guards answer such a caller with the reasons and the details of Section 10.7. They add the code to that answer only when the reason and the detail already say the same thing, as `delegation chain is not trusted` does for `untrusted_principal`. When the answer is coarser, as it is for a grant whose signature does not verify, the code is left out of it and goes to the relying party only. The dimension of a `scope_exceeds_parent` and the limit of a `verifier_budget_exceeded` are not sent to such a caller either. The reference verifiers give both to the relying party: the reason carries the dimension, as in `scope_exceeds_parent:action`, and the answer names the limit. The reference guards give the server they protect the code and the detail of Section 10.7, without the dimension or the limit. Section 12.4 says what such a caller can still learn.
+
+**Refusals without a code.** This table has no code for the refusals below. They keep their own reasons, and a verifier MUST NOT report a suspended grant, or a status it cannot establish, as `delegation_revoked`.
+
+- A grant that is suspended, or whose status cannot be established (Section 11.2).
+- A grant epoch that does not hold (Section 11.11).
+- An agent that is revoked, through a DID-level registry or a server's own revoked list, such as the issuer of a credential with no chain. For an agent that issued a grant in the chain, for the holder of the last grant, and for an agent on a server's own revoked list, a verifier MAY add `delegation_revoked` (Section 9.6).
+- An issuer that a server's policy does not accept (`untrusted issuer`, Section 10.7). When the policy names trusted roots and the credential carries no chain, the server MAY add `delegation_chain_required`.
+- A fault of a credential on its own (Section 8.4), such as a signature of its issuer that does not verify. There are four exceptions. A credential that was already accepted is `nonce_replay`. A credential that a server's own revoked list names by its digest (Section 10.7) MAY be reported as `delegation_revoked`, whether or not it carries a chain. The other two are faults in what the credential says about delegation: a credential that names its own issuer as the `delegatee` is `delegation_cycle` (Section 5.4.1), and one whose `parentGrantDigest` or `delegationChain` is malformed is `malformed_delegation` (Section 9.2.1).
+
 ### 9.4 Chain Growth and Verifier Cost Budgets
 
 There is no fixed maximum chain depth. The non-expansion rule (Section 9.3, step 6) is the control on authority: because no link can broaden its parent, authority along a chain can only stay equal or shrink, and can never grow without bound.
 
 Earlier revisions (through v1.6.2) required a fixed maximum depth (RECOMMENDED 5 hops). That control is removed: at the limit, an agent that still needs to hand a slice of its authority to another agent cannot delegate, so it proxies the other agent's requests or shares its credentials, both of which grant broader authority and destroy the audit trail.
 
-Cost control moves to the verifier. A verifier MAY cap the work it will spend validating a chain, by encoded size, depth, or cumulative validity (TTL) across the chain. This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth or cumulative-validity budget only when the relying party sets one. The same budgets hold for a fleet chain (Section 9.2.1): its credentials, encoded together as one JSON array, may not pass 1 MiB, and the depth budget counts the grants above the leaf. When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] for multi-agent delegation graphs beyond simple linear chains.
+Cost control moves to the verifier. A verifier MAY cap the work it will spend validating a chain, by encoded size, depth, or cumulative validity (TTL) across the chain. This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth budget only when the relying party sets one. Of the reference code, only the stand-alone scope check of Appendix C.4 takes a cumulative-validity budget. For a fleet chain (Section 9.2.1), the Rust core and the SDKs built on it apply the same budgets: the credentials, encoded together as one JSON array, may not pass 1 MiB, and the depth budget counts the grants above the leaf. The Python and TypeScript fleet checks apply no size or depth budget of their own. When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` to its relying party, and SHOULD report the specific limit reached (Section 9.3.1). The reference verifiers report both, and the reference guards report the code only. The relying party can pass both on to a delegating agent it trusts, so that this agent narrows earlier rather than routing around the limit. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] for multi-agent delegation graphs beyond simple linear chains.
 
 ### 9.5 Non-expansion (normative)
 
@@ -756,7 +812,9 @@ Delegation links MUST NOT broaden the parent's authority on any dimension. A lin
 
 ### 9.6 Chain-Cascade Revocation
 
-When any link in a delegation chain is revoked, whether through the credential-level BitstringStatusList (`credentialStatus`) or the DID-level `vouch.status.registry` registry, every delegation downstream of that link becomes invalid. A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.
+When any link in a delegation chain is revoked, whether through the credential-level BitstringStatusList (`credentialStatus`) or the DID-level `vouch.status.registry` registry, every delegation downstream of that link becomes invalid. A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link. A link is revoked when its grant is revoked, and when a registry revoked the agent that issued its grant. For a grant revoked by its status, the verifier MUST report `delegation_revoked`. When a registry revoked the agent that issued a grant, the verifier MAY report `delegation_revoked`. The reference guard, the one reference component that asks a registry while it checks a chain, refuses such a chain with its own reason, `credential revoked`, and gives no code.
+
+A verifier MAY report `delegation_revoked` in two more cases as well. One is the holder of the last grant, when that agent or its credential is revoked: it issued no grant, so no link is lost. The other is a server's own revoked list (Section 10.7), which holds for that server only: it can name a grant or a credential by its digest, or any agent in the chain by its DID.
 
 Key rotation is NOT treated as a cascade trigger. Delegation links SHOULD be issued to a key scoped to the delegation rather than to the issuer's long-lived authentication key, so that routine key rotation does not invalidate active chains. An issuer that prefers bulk revocability MAY instead issue to a long-lived key, accepting that revoking that key invalidates every delegation signed with it.
 
@@ -932,9 +990,9 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 | `no credential` | None was sent. |
 | `credential not readable` | One was sent and it cannot be used. Details: `not valid JSON`, `nested too deeply`, `credential must be a JSON object`, `credential too large`. |
 | `request body too large` | An HTTP body the credential is bound to is larger than `credential.maxBytes`, so it was not read. |
-| `untrusted issuer` | The issuer is not in `trust`. The detail names it, and with `trust.roots` set it adds `with no grant from a trusted root`. |
+| `untrusted issuer` | The issuer is not in `trust`. The detail repeats its DID, and with `trust.roots` set it adds `with no grant from a trusted root`. |
 | `credential did not verify` | The signature, the issuer binding or the validity window failed. Details include `delegation chain required`, `delegation chain is not trusted`, `scope exceeds the delegating grant`, `validity window is longer than this server accepts` and `replay store unavailable`. |
-| `credential does not match request` | The credential is for another call. Details: `a delegation grant is not a call credential`, `arguments cannot be canonicalized`, `an argument does not fit the resource template` (then a colon, which argument, and why), `intent.resource does not match these arguments`, `intent.amount does not match the amount this call spends`, `the call's amount is not a finite number the guard can compare`. |
+| `credential does not match request` | The credential is for another call. When the action or the target differs, the detail repeats the credential's own value and names the called action or this server's target. Other details: `a delegation grant is not a call credential`, `arguments cannot be canonicalized`, `an argument does not fit the resource template` (then a colon, which argument, and why), `intent.resource does not match these arguments`, `intent.amount does not match the amount this call spends`, `the call's amount is not a finite number the guard can compare`. |
 | `credential already used` | It was accepted before. |
 | `credential revoked`, `credential suspended`, `revocation status unavailable` | The credential's status (Section 11.2), or this server's own revoked list (below): `credential revoked` with the detail `this server revoked the agent, or one above it`, and `revocation status unavailable` with `this server's revoked list cannot be used`. |
 | `grant revoked`, `grant suspended`, `grant status unavailable` | The same, for a grant in its delegation chain. On this server's own list the detail is `this server revoked it`. |
@@ -1044,6 +1102,32 @@ Every T seconds (where T is shorter than the voucher's validity window), the age
 `subject_did` is a DID in DID syntax, and a validator refuses a request whose `subject_did` is anything else. `canaryEarlierReveals`, `authorityEpoch`, `authorityStateDigest`, `predecessor` and `audience` are optional. `authorityEpoch` is a whole number from 0 to 2^53 - 1. It is the agent's own claim, and a validator never copies it into a voucher (11.11). `authorityStateDigest` is the digest of the AuthorityState the heartbeat carries (11.11). `predecessor` names the session this one follows, on a session's first heartbeat (11.10).
 
 Two fields ride beside the signed body and are left out of the proof and of every content digest: `authorityState`, the AuthorityState itself (at most 8 KiB), and `lineage`, up to 4 earlier openings of the agent (each signed on its own, at most 4 KiB). The heartbeat signs the state's digest, so the state cannot be swapped. `audience` names the validator (or, for a quorum, the list of validators) the heartbeat is meant for, and a validator refuses a heartbeat that names another validator. A validator MAY be configured to refuse a heartbeat that names none. `canaryEarlierReveals` is a list of 1 to 16 canary secrets, oldest first, that repeats the reveals of the heartbeats just before this one (the reference agent sends 2). It is signed with the rest of the request. A list that is not in that shape is refused as a canary chain error. The first heartbeat of a session has no `canaryReveal`.
+
+**Action Merkle root.** `actionMerkleRoot` commits the agent to the list of actions it recorded in the interval, in the order it recorded them. It is the root of a binary hash tree that follows Section 2.1 of [RFC 6962], with SHA-256 as the hash. An agent MUST build it as follows, where `||` joins byte strings:
+
+1. **Leaf data.** Each action is one byte string. The agent chooses how to write an action as bytes, and the JCS form [RFC 8785] of the action's JSON is RECOMMENDED. The bytes stay with the agent: a heartbeat carries only hashes.
+2. **Leaf hash.** The hash of a leaf is `SHA-256(0x00 || leaf data)`.
+3. **Inner node.** The hash of an inner node is `SHA-256(0x01 || left || right)`, where `left` and `right` are the 32 raw bytes of the two nodes below it.
+4. **Shape.** The nodes of each level are paired from left to right. A last node without a partner moves up to the next level unchanged. It is never paired with a copy of itself, so a list and the same list with its last action repeated have different roots.
+5. **Encoding.** `actionMerkleRoot` is `u` followed by the 32 raw bytes of the root in base64url without padding, 44 characters in all. Each entry of `actionLeafHashes` is one leaf hash in the same encoding, in the order of the actions. These values carry no multihash prefix, unlike a grant digest (Section 9.2.1).
+6. **Empty interval.** With no actions, the root is the leaf hash of zero bytes of leaf data, `SHA-256(0x00)`, and `actionLeafHashes` is an empty list. This is the one difference from [RFC 6962], whose empty tree is the SHA-256 of zero bytes. An interval with a single action of zero bytes has the same root, and its `actionLeafHashes` has one entry instead of none.
+
+The two prefixes keep leaves and inner nodes apart. Without them, an action whose bytes are `left || right` would hash to the same value as the inner node above `left` and `right`, so two different lists of actions could have one root. With them, the input of a leaf hash and the input of an inner node always differ in their first byte.
+
+For three actions with the UTF-8 bytes `action-0`, `action-1` and `action-2`, the values are:
+
+| Value | Encoded |
+|---|---|
+| Leaf hash of `action-0` | `udc4G_w17n6W_gLLofjjcKMuCtW8JKrZXpkI3ZP3ZIvA` |
+| Leaf hash of `action-1` | `u5Pne1A8UtFi8sDr9is46C7lfsQM44Xi0EVfmYTboQXk` |
+| Leaf hash of `action-2` | `u4C25G8uBnkNU-2rxlXJRcNYNkT5QZmVZ2b9htsgMpWk` |
+| Inner node above `action-0` and `action-1` | `ujDsI6P7HUc7iR1_tQG4AGvxvMtq-IfiTLZfvdgVP4-k` |
+| `actionMerkleRoot` | `uWRr_HGF9AXlDEptvMt2fGq4bjvQzl00rZf2ELCWl7ok` |
+| `actionMerkleRoot` of an empty interval | `ubjQLnP-zepicpUTmu3gKLHiQHT-zNzh2hRGjBhevoB0` |
+
+The shared vectors are in `test-vectors/merkle/vector.json`.
+
+An agent MUST write each entry of `actionLeafHashes` in the spelling of step 5. A validator MUST refuse a heartbeat with an entry that does not decode to 32 bytes, such as one that is too short or too long, has no `u` prefix, or holds characters outside ASCII. A validator MAY also refuse an entry that decodes to 32 bytes in another spelling. The reference validator accepts such an entry, for example one with padding, one in the standard base64 alphabet, one with other printable ASCII characters such as `!` inside, or one whose last character is not the canonical one. The decoded bytes are what it hashes, so a different spelling does not change which root it accepts. A validator recomputes the root from `actionLeafHashes` and MUST refuse a heartbeat whose `actionMerkleRoot` is not equal to it. The reference validator also refuses, by default, a heartbeat that carries no `actionLeafHashes`, and its service takes at most 10,000 of them in one heartbeat. The check shows that the list and the root agree. It does not show what the actions were or how many there were, because one 32-byte hash looks like any other, so both remain the agent's report. A party that is later shown an action MUST compute the leaf hash from the action's own bytes, and not accept a digest in place of them, before it checks the path to the root.
 
 A validator refuses a heartbeat it cannot accept with an HTTP 4xx answer that carries the reasons: 422 for a refused heartbeat, 400 for one it cannot read, 403 for a revoked agent, 415 for a body that is not `application/json`. 503 means revocation could not be checked.
 
@@ -1202,7 +1286,7 @@ a sensitive action carrying no seal timestamp is rejected with
 `intent_seal_missing:tier=<n>`. An agent produces a fresh seal by re-locking its
 current intent at execution time (the reseal helper). Routine actions inherit the
 last pulse's assurance and are unaffected. This mechanism reuses the existing
-justification and escrow primitives (Section 11.5 and the Reasoned Action Proofs)
+justification and escrow primitives (Section 10.7 and the Reasoned Action Proofs)
 and adds no new cryptography. It is the adversarial mirror of authority-freshness,
 which addresses the same interval gap from the principal's side. The reference
 values above are deployment-tunable; a deployment substitutes its own tier policy.
@@ -1286,12 +1370,13 @@ This section is structured as a STRIDE-shaped threat model per the W3C Security 
 |---|---|
 | Attacker modifies the `intent` payload of a signed credential in flight. | The Data Integrity proof (`eddsa-jcs-2022`) covers the JCS-canonicalized credential bytes (Section 7). Any modification of a covered field invalidates the proof. |
 | Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed. |
-| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \|\| 0x00 \|\| SHA-256(proofValue UTF-8)) in hex, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers), which covers every action credential. A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, and no entry is kept longer than the replay window. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly. |
+| Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \|\| 0x00 \|\| SHA-256(proofValue UTF-8)) in hex, and refuses a second presentation, reporting the code `nonce_replay` (Section 9.3.1). An entry MUST be kept until `validUntil` plus the clock skew, which can be later than the replay window by up to twice the clock skew, because a credential is accepted a little before its `validFrom`. In a proof set, `proofValue` is the one of the Ed25519 proof. The key does not use `id`, so a credential without an `id` is covered too. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers). A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, whatever its `intent` says. A relying party that acts on a credential MUST therefore refuse one whose validity window is longer than its replay window. The reference guards do: `credential.maxLifetime` is at most 12 hours (Section 10.7). The reference fleet chain and identity chain checks (Sections 9.2.1 and 18.2) do not. They accept a last credential whose validity window is longer than the replay window each time it is shown, so a relying party that acts on it refuses such a credential itself. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly. |
 | Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof. |
+| Agent claims, under an `actionMerkleRoot` it already sent, a list of actions other than the one it committed to. | Leaf hashes and inner nodes are hashed with different prefixes, and an unpaired node is never paired with a copy of itself (Section 11.3). An inner node cannot be passed off as an action, and repeating the last action changes the root. The root commits to what the agent reported: it does not prove that the agent reported every action. |
 
 ### 12.3 Repudiation
 
-Vouch Credentials are non-repudiable by design: each carries a Data Integrity proof signed by the agent's key, the canonical bytes are reproducible by any party, and the proof binds the issuer's DID to the asserted `intent` at the asserted `created` timestamp. An issuer that later disputes "I signed credential X" can be confronted with the bytes plus the resolvable public key from the DID Document. (The privacy tension this creates for human principals is addressed under LINDDUN in Section 14.4.)
+Vouch Credentials are non-repudiable by design: each carries a Data Integrity proof signed by the agent's key, the canonical bytes are reproducible by any party, and the proof binds the issuer's DID to the asserted `intent` at the asserted `created` timestamp. An issuer that later disputes "I signed credential X" can be confronted with the bytes plus the resolvable public key from the DID Document. (The privacy tension this creates for human principals is addressed under LINDDUN in Section 14.3.)
 
 ### 12.4 Information Disclosure
 
@@ -1301,13 +1386,14 @@ Vouch Credentials are non-repudiable by design: each carries a Data Integrity pr
 | Intent payload contains regulated data (PHI, financial routing) and is visible to any party on the wire. | Vouch Credentials in v1.0 are non-confidential. Implementers transmitting sensitive intents SHOULD use a confidentiality layer (TLS at minimum) and SHOULD minimize what they put into the intent payload (see Section 14.5 for the LINDDUN privacy frame). A future OPTIONAL confidentiality profile using post-quantum key encapsulation is anticipated. |
 | Reasoning unfaithful to retrieved context (RAG hallucination) leads to a signed credential for an action the agent should not have taken. | [[PAD-045](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-045-proof-of-non-hallucination-retrieval-anchoring.md)] describes a mechanism for cryptographically anchoring the agent's reasoning to specific retrieved documents, so downstream verifiers can detect whether the agent's output diverged from its retrieval. Informative for v1.0. |
 | Model-weight substitution or unauthorized fine-tune produces a different agent under the same DID. | [[PAD-043](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-043-cryptographic-weight-binding.md)] describes a mechanism for binding the agent's DID to a fingerprint of its model weights at issuance time. Informative for v1.0. |
+| Attacker sends trial credentials and reads the refusals to learn which roots, keys and limits a verifier uses. | An answer to a remote, untrusted caller MAY be coarser than the rejection code, which goes to the relying party (Section 9.3.1). The reference guards keep back which check of a signature, a key or a binding failed. They do tell any caller, with the reasons and details of Section 10.7 and the code where those already say as much, that an issuer is not accepted, that the credential's action, target, resource or amount is not the one of this call, what this server's own target name is, that a chain is required, that a chain does not start at a trusted root, that a grant's scope or time does not cover the call, and that a validity window or a size is over the server's limit. The issuer, the action, the target, the resource, the root and the limits are checked before any signature, so a caller that holds no trusted key can learn the target name and test one DID or one limit at a time. A deployment that has to hide its roots or limits answers untrusted callers with one fixed refusal. |
 
 ### 12.5 Denial of Service
 
 | Threat | Mitigation |
 |---|---|
 | Attacker floods the Sidecar with sign requests, exhausting the signing key's rate budget or the Sidecar's compute. | The Sidecar's deterministic policy engine (Section 10.3) SHOULD enforce per-source and per-action rate limits. [[PAD-047](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-047-vdf-rate-limited-agent-actions.md)] describes a verifiable-delay-function pattern for cryptographically rate-limited issuance where wall-clock guarantees matter. |
-| Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse a delegation chain whose JCS form is larger than 1 MiB (UTF-8) before checking any signature. |
+| Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse a delegation chain whose JCS form is larger than 1 MiB (UTF-8) before checking any signature. For a fleet chain, only the Rust core and the SDKs built on it do (Section 9.4). The Python and TypeScript fleet checks have no size or depth budget, so a relying party that takes fleet chains from untrusted callers bounds their size itself. |
 | Attacker provokes the verifier into expensive DID-resolution storms by submitting credentials referencing many distinct, unresolvable DIDs. | Verifiers SHOULD cache DID resolutions with a bounded LRU and fail-fast for resolution failures rather than retrying inline. |
 
 ### 12.6 Elevation of Privilege
@@ -1594,7 +1680,7 @@ An L1-conforming implementation MUST:
 - Resolve issuer DIDs per Section 8.3, supporting at minimum `did:web` and `did:key`.
 - Never report a credential valid without verifying its proof (Section 8.1).
 - Enforce credential expiry against `validFrom` / `validUntil` per Sections 5.3 and 8.2.
-- Keep a replay store per Section 12.2, so a credential presented twice is accepted once.
+- Keep a replay store per Section 12.2, so a credential presented twice is accepted once, and report the refusal to the relying party with the code `nonce_replay` (Section 9.3.1).
 
 An L1 verifier that accepts a delegation chain MUST enforce the non-expansion rule (Section 9.3, step 6). Non-expansion is a core validity property of any presented chain, so any verifier that accepts a chain enforces it, even at L1.
 
@@ -1608,6 +1694,7 @@ An L2-conforming implementation MUST satisfy all L1 requirements, plus:
 
 - Deploy the Identity Sidecar pattern per Section 10: the signing key is held by a separate process; the LLM proposes intents over a local IPC channel; the Sidecar enforces a deployment-configured intent allow-list before signing.
 - Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action, target, resource, time, rate and policy; restate or attenuate), the burst-safe rate rule, trusted roots for every chain, and the binding rule that ties every grant to its exact parent (Section 9.2.1). There is no fixed depth limit; a verifier MAY apply cost budgets of its own (Section 9.4).
+- Report the refusal of a delegation chain to the relying party: with the code, for a condition listed in Section 9.3.1, and with its reason, for any other. A guard is a verifier too: the server it protects receives the code on the guard's own decision. A verifier SHOULD also report the dimension of a `scope_exceeds_parent` and the limit of a `verifier_budget_exceeded` (Section 9.3.1).
 - Support BitstringStatusList revocation per Section 11.2, including status-list polling on a configurable interval.
 - Refuse, with a stated reason, any signing request the policy rules do not allow. The reasons are the rule reasons of Section 10.7 (`unknown did`, `no matching rule`, `resource outside scope`, `invalid resource`, `malformed rules`). A guard that refuses a call uses the guard reasons of Section 10.7, and over HTTP answers with the statuses of Section 5.6 (401, 403, 413 and 503).
 
@@ -1848,7 +1935,7 @@ Test vectors are published in the companion repository at `https://github.com/vo
 - **C.1 JCS canonicalization vectors**: Edge cases including Unicode normalization, numeric formatting, and key ordering, derived from RFC 8785 §3.2.
 - **C.2 Ed25519 signing vectors**: Reference credentials with known keys and expected `proofValue` outputs, at `test-vectors/data-integrity-eddsa-jcs-2022/`, and strict-key cases (non-canonical and small-order keys and signature points) at `test-vectors/ed25519-strict/`.
 - **C.3 DID Document examples**: `did:web` and `did:key` documents with Multikey verification methods.
-- **C.4 Delegation chain vectors**: Chains demonstrating valid attenuation on each dimension (action, target, resource, time, rate, policy), a valid restatement (re-delegation with unchanged scope), invalid widening on each dimension, a chain rejected by a verifier cost budget, and flat chains with the binding checked on every link. Python, TypeScript and Go MUST produce identical accept/reject decisions and identical rejection reasons for every vector. The shared vectors are at `test-vectors/delegation-attenuation/vector.json`, and the flat-chain and binding vectors at `test-vectors/delegation-chain/flat.json`.
+- **C.4 Delegation chain vectors**: Chains demonstrating valid attenuation on each dimension (action, target, resource, time, rate, policy), a valid restatement (re-delegation with unchanged scope), invalid widening on each dimension, a chain rejected by a verifier cost budget, and flat chains with the binding checked on every link. Python, TypeScript and Go MUST produce identical accept/reject decisions and identical rejection reasons for every vector. The shared vectors are at `test-vectors/delegation-attenuation/vector.json`, and the flat-chain and binding vectors at `test-vectors/delegation-chain/flat.json`. In the first file, every refused case names its code from Section 9.3.1. That file runs the scope check on its own, over links that carry no signed grant.
 - **C.5 Heartbeat sequence vectors**: Sample heartbeat request/response pairs with canary reveal/commitment chains.
 - **C.6 Dual-proof post-quantum vectors**: Reference credentials carrying two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) over the same unsecured document, published at `test-vectors/proof-set/vector.json`, with runners in Python, TypeScript, Go and the Rust core. The vector at `test-vectors/hybrid-eddsa-mldsa44/vector.json` holds the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, which every verifier refuses. SLH-DSA vectors are at `test-vectors/slhdsa128-jcs-2024/vector.json`, a proof set carrying all three proofs is at `test-vectors/proof-set/all-suites.json`, and required-cryptosuite cases are at `test-vectors/require-suites/vector.json`.
 - **C.7 Root of Trust vectors**: The three authority-layer credential types (`VouchRootOfTrust`, `RecognizedIssuerCredential`, `AgentIdentityCredential`) built from fixed seeds and timestamps, published at `test-vectors/root-of-trust/vector.json`, with a chain that verifies an agent identity against a pinned root.
@@ -1857,11 +1944,33 @@ Test vectors are published in the companion repository at `https://github.com/vo
 - **C.10 did:webvh vectors**: Parsing, log verification in the order of Section 6.1.3.3, resolver options and creation, at `test-vectors/did-webvh/vector.json`, run by Python, TypeScript, Go and Rust.
 - **C.11 Verifier decision vectors**: The verifier's decision with the keys, documents, status lists, trust settings and clock supplied as input, at `test-vectors/verify-decision/`; trusted-root spellings at `test-vectors/trusted-roots/`; the replay key shared by every implementation at `test-vectors/replay-key/`; and credential issuance at `test-vectors/issuance/`.
 - **C.12 HTTP resource vectors**: The resource string an HTTP request binds to (Section 5.6), at `test-vectors/http-resource/vector.json`.
-- **C.13 Heartbeat-family vectors**: Trust entropy (Section 11.5), validator quorum (11.6), Merkle roots, the canary chain (11.7), behavioural attestation, heartbeat validation (11.3), session lineage and equivocation proofs (11.10, `test-vectors/heartbeat-equivocation/`), authority state (11.11, `test-vectors/authority-state/`) and the intent recheck (11.9, `test-vectors/intent-recheck/`).
+- **C.13 Heartbeat-family vectors**: Trust entropy (Section 11.5), validator quorum (11.6), Merkle roots (11.3, `test-vectors/merkle/`), the canary chain (11.7), behavioural attestation, heartbeat validation (11.3), session lineage and equivocation proofs (11.10, `test-vectors/heartbeat-equivocation/`), authority state (11.11, `test-vectors/authority-state/`) and the intent recheck (11.9, `test-vectors/intent-recheck/`).
 - **C.14 Policy rule vectors**: The rules decisions and reasons of Section 10.7, at `test-vectors/policy-rules/`.
 - **C.15 Other vectors**: Audit-trail hash chains (`test-vectors/audit-trail/`), identity recovery shares (`test-vectors/recovery/`), AAT delegation (`test-vectors/aat/`), the grader's evidence checks (`test-vectors/grade/`) and the robotics profile (`test-vectors/robotics/`).
 
 Implementations claiming conformance MUST pass all test vectors in this revision. Cross-implementation interoperability testing is REQUIRED before an implementation may be listed in the Implementer Interest section.
+
+---
+
+## Appendix D: Changes Since 4 December 2026
+
+This appendix is informative. It lists the main changes since the version of 4 December 2026, in the order of the sections.
+
+- **Section 1.3:** why the report is scoped to AI agents, and how robotics relates to it.
+- **Section 5.3:** says that replay protection does not use `id`. The rule itself is unchanged.
+- **Section 5.4.1:** the exact forms of `action`, `target` and `delegatee`, and when a grant may leave `target` out.
+- **Sections 5.5, 6.1.2 and 7.1:** a proof carries a copy of the credential's `@context`, and a `did:key` signer names its key by the key's value.
+- **Sections 8.3 and 11.2:** a limit on the number of JSON values in a fetched DID Document or status list, and the proofs a status list needs.
+- **Sections 9.2 to 9.4:** the fields every link carries, what `parentProofValue` holds, the check of a parent grant's signature at signing, `delegation_cycle`, `intent.amount` under `policy.maxSpend`, and which reference verifiers apply the budgets to fleet chains.
+- **Sections 9.3.1, 9.4, 17.1 and 17.2:** fixed codes for the refusal of a delegation chain and of a credential that was already accepted. The dimension of a scope refusal and the limit of a budget refusal are reported beside the code. Reporting the limit is now recommended instead of required, because the reference guards report the code only.
+- **Section 9.6:** when a link counts as revoked, and what a verifier reports. A grant revoked by its status is always reported as `delegation_revoked`. For an agent that a registry revoked, the code is now optional, because the reference guard reports that refusal with its own reason.
+- **Sections 5.6 and 10.4 to 10.7:** the resource of a tool call, a relay that signs for a client, signing under a grant, a server's own revoked list, and more precise guard reasons.
+- **Section 11.3:** how `actionMerkleRoot` is built, with example values, and the spelling of an entry of `actionLeafHashes`.
+- **Sections 10.7 and 11.9:** the maximum age of an intent seal is a setting of the deployment.
+- **Section 11.11:** grants that record an authority epoch.
+- **Sections 12.2 and 12.4:** the code `nonce_replay`, the longest validity window of a credential that is acted on, and considerations for the action tree and for what a refusal tells a remote caller.
+- **Section 13.2:** the one accepted encoding of an ML-DSA-44 proof value.
+- **Section 15.1:** what a SPIFFE binding states.
 
 ---
 
@@ -1884,6 +1993,7 @@ Implementations claiming conformance MUST pass all test vectors in this revision
 
 ### Informative References
 
+- **[RFC 6962]** Laurie, B., Langley, A., and E. Kasper, "Certificate Transparency", RFC 6962, June 2013.
 - **[DID Web]** Caballero, O., "did:web Method Specification", W3C Community Group Report.
 - **[ZCAP-LD]** Longley, D. and M. Sporny, "Authorization Capabilities for Linked Data", W3C Community Group Report.
 - **[VC-BITSTRING-STATUS-LIST]** "Bitstring Status List v1.0", W3C Recommendation.
