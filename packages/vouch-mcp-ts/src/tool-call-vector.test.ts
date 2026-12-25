@@ -12,7 +12,7 @@ import { Client as ClientOne } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport as TransportOne } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as TransportTwo } from '@modelcontextprotocol/server';
-import { Agent, Guard, MemoryReplayStore, Rules } from '@vouch-protocol-official/sdk';
+import { Agent, Guard, MemoryReplayStore, Rules, canonicalizeToString } from '@vouch-protocol-official/sdk';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -84,13 +84,23 @@ async function run([, McpServer, Client, Transport]: Any, given: Any, resource: 
 }
 
 describe.each(LINES)('a tools/call on MCP %s', (...line) => {
-  if (cases.length === 0) it.skip('this checkout has no tool-call.json', () => undefined);
+  it('has the shared cases', () => expect(cases.length).toBeGreaterThan(0));
   for (const given of cases) {
     if (given.languages && !given.languages.includes('typescript')) {
       it.skip(`${given.name} (${given.why})`, () => undefined);
       continue;
     }
     it(given.name, async () => {
+      if (given.expect.refused === true) {
+        // Refused whatever its credential says: even one signed for the text
+        // JavaScript makes of these arguments runs nothing.
+        const { arguments: sent } = JSON.parse(given.params);
+        const field = (given.resource ?? '').match(/\{(\w+)\}/)?.[1];
+        const shown =
+          field === undefined ? canonicalizeToString(sent) : given.resource.replace(`{${field}}`, String(sent[field]));
+        expect(await run(line, given, shown, given.amount ?? undefined)).toBeUndefined();
+        return;
+      }
       const { call } = given.expect;
       if (call.resource === null) {
         // A tool with a `credential` argument of its own is refused when it is registered.
