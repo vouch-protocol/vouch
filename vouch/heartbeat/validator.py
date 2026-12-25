@@ -1389,12 +1389,7 @@ class HeartbeatValidator:
         proof = request.get("proof")
         if not isinstance(proof, dict):
             return "signature_missing", None
-        vm = proof.get("verificationMethod")
-        if (
-            proof.get("proofPurpose") != "assertionMethod"
-            or not isinstance(vm, str)
-            or vm.split("#", 1)[0] != subject_did
-        ):
+        if not data_integrity._proof_bound_to_issuer(proof, subject_did):
             return "signature_invalid", None
         key = None
         if self.key_resolver is not None:

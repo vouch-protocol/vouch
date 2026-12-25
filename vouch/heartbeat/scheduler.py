@@ -694,12 +694,7 @@ class HeartbeatScheduler:
             if heartbeat.subject_did != req.subject_did or heartbeat.session_id != req.session_id:
                 continue
             proof = item.get("proof")
-            method = proof.get("verificationMethod") if isinstance(proof, dict) else None
-            if (
-                not isinstance(method, str)
-                or method.split("#", 1)[0] != req.subject_did
-                or proof.get("proofPurpose") != "assertionMethod"
-            ):
+            if not data_integrity._proof_bound_to_issuer(proof, req.subject_did):
                 continue
             try:
                 if not data_integrity.verify_proof(item, key):

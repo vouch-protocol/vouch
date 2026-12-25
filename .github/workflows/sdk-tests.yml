@@ -262,15 +262,10 @@ jobs:
           cd sdks/cpp/examples
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./example
       - name: Build and run the C++ tests
-        # Runs from sdks/cpp/test, because the did:webvh check reads a test
-        # vector by a path relative to that folder.
-        working-directory: sdks/cpp/test
         run: |
-          for t in test_agent test_help test_names; do
-            g++ -O2 -Wall -Wextra -std=c++17 -I../include "$t.cpp" -o "$t" \
-              -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
-            LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" "./$t"
-          done
+          mkdir -p sdks/cpp/lib
+          cp core/uniffi/target/release/libvouch_core_uniffi.so sdks/cpp/lib/
+          make -C sdks/cpp/test run
 
   dotnet:
     name: .NET SDK
