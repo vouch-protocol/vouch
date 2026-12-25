@@ -1009,7 +1009,7 @@ def _check_inside_a_check(comes_from, step):
             said["inner"] = str(e)
         other = said["other"] = threading.Thread(target=replay, daemon=True)
         other.start()
-        other.join(0.2)
+        other.join(0.02)  # a second check would be done in microseconds
         said["other ended inside"] = not other.is_alive()
 
     class Litter:
