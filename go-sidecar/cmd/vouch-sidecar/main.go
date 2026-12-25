@@ -78,6 +78,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -379,7 +380,14 @@ var errSensitiveUnavailable = errors.New("sensitive mode is not available in thi
 
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "vouch-sidecar:", err)
+	fmt.Fprintln(os.Stderr, startupHelpLine(err.Error()))
 	os.Exit(1)
+}
+
+// startupHelpLine is the line printed after a startup error: what to do next,
+// fixed text from the help table. The exit code stays 1.
+func startupHelpLine(message string) string {
+	return "What to do: " + help.ForMessage("vouch-sidecar: "+message, nil)
 }
 
 func envOr(name, fallback string) string {

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from _guard_kit import identity, policy
 
+from vouch._help import help_for
 from vouch.exceptions import PolicyError
 from vouch.guard import Guard, http_resource
 from vouch.replay import MemoryNonceTracker
@@ -330,6 +331,7 @@ def test_an_oversize_header_or_bound_body_is_413(app):
             "error": "refused",
             "reason": "request body too large",
             "tool": "charge",
+            "help": help_for("request body too large"),
         }
     assert client.post("/charge", content=b"a" * 100_000).status_code == 413
 

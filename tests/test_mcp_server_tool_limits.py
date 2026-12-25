@@ -15,6 +15,13 @@ from vouch import Signer  # noqa: E402
 from vouch.did import web as did_web
 from vouch.autosign import reset_default_signer  # noqa: E402
 from vouch.servers import mcp_signer as notary
+
+
+def _verdict(out):
+    """The verdict without the help line the server adds after a refusal."""
+    return out.split(f"\n{notary.HELP_PREFIX}")[0]
+
+
 from vouch.keys import generate_identity  # noqa: E402
 
 INTENT = {"action": "transfer", "target": "bank", "resource": "acct/ops"}
@@ -98,7 +105,7 @@ def test_verify_does_not_use_a_caller_key_for_a_did_web_issuer(own, monkeypatch)
     cred = json.dumps(claimed.sign(INTENT, valid_seconds=300))
     out = notary.verify(cred, public_key=_multikey(other))
     assert out.startswith("REJECTED")
-    assert out.endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
+    assert _verdict(out).endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
     out = notary.verify(cred, public_key=other.public_key_jwk)
     assert out.startswith("REJECTED")
 
@@ -113,13 +120,13 @@ def test_verify_takes_a_caller_key_only_when_the_did_key_encodes_it(own, monkeyp
     # Another key: not used; the did:key's own key verifies it.
     out = notary.verify(json.dumps(signer.sign(INTENT)), public_key=_multikey(other))
     assert out.startswith("VERIFIED")
-    assert out.endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
+    assert _verdict(out).endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
     # A credential naming the did:key but signed with another key, with that
     # other key given: refused.
     claimed = _claiming(other_signer, issuer.did)
     out = notary.verify(json.dumps(claimed), public_key=_multikey(other))
     assert out.startswith("REJECTED")
-    assert out.endswith(notary.KEY_NOT_USED_NOTE)
+    assert _verdict(out).endswith(notary.KEY_NOT_USED_NOTE)
 
 
 def test_verify_checks_its_own_did_web_credentials_with_its_own_key(own, monkeypatch):
@@ -133,7 +140,7 @@ def test_verify_checks_its_own_did_web_credentials_with_its_own_key(own, monkeyp
     claimed = Signer(private_key=other.private_key_jwk, did=me.did)
     out = notary.verify(json.dumps(claimed.sign(INTENT)), public_key=_multikey(other))
     assert out.startswith("REJECTED")
-    assert out.endswith(notary.KEY_NOT_USED_NOTE)
+    assert _verdict(out).endswith(notary.KEY_NOT_USED_NOTE)
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +192,7 @@ def test_verify_trusted_issuers_narrows_a_chain_from_a_trusted_root(own, monkeyp
 )
 def test_verify_says_a_credential_with_no_issuer_is_malformed(own, credential):
     out = notary.verify(json.dumps(credential))
-    assert out == "REJECTED: the credential is malformed (it names no issuer DID)"
+    assert out == notary.with_help("REJECTED: the credential is malformed (it names no issuer DID)")
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +487,9 @@ def test_intent_freshness_does_not_use_a_caller_key_for_a_did_web_issuer(own, mo
     out = notary.check_intent_freshness(
         cred, public_key=_multikey(other), escrow_public_key=_multikey(escrow_id), **_PULSE
     )
-    assert out == f"REJECTED: {notary.NO_ISSUER_KEY}\n  note: {notary.KEY_NOT_USED_NOTE}"
+    assert out == notary.with_help(
+        f"REJECTED: {notary.NO_ISSUER_KEY}\n  note: {notary.KEY_NOT_USED_NOTE}"
+    )
     # An issuer this server does not trust: refused, and nothing is fetched.
     stranger = Signer(private_key=other.private_key_jwk, did="did:web:stranger.example")
     out = notary.check_intent_freshness(
@@ -516,7 +525,7 @@ def test_intent_freshness_takes_a_caller_key_only_when_the_did_key_encodes_it(ow
         _sealed(agent, escrow), public_key=_multikey(other), escrow_public_key=escrow_key, **_PULSE
     )
     assert out.startswith("FRESH")
-    assert out.endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
+    assert _verdict(out).endswith(f"\n  note: {notary.KEY_NOT_USED_NOTE}")
 
 
 def test_intent_freshness_checks_its_own_did_web_actions_with_its_own_key(own, monkeypatch):

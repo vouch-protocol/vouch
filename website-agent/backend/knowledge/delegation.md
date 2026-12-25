@@ -317,7 +317,7 @@ Where the trusted roots come from:
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits for a call, and look-ups only where `network` lets them go. The policy in your home folder sets no limits on a call.
 
-A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root and the `vouch trust` command that fixes it. A credential with no chain needs no roots.
+A credential that carries a chain and finds no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root. A credential with no chain needs no roots.
 
 A guard (`vouch.guard.Guard`) applies the same idea from the policy file. With `trust.roots` set:
 
@@ -452,7 +452,7 @@ A caller can set its own budget too, such as `max_depth=`.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
 - **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes a budget the caller set.
-- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. Pass `trusted_roots=`, or run `vouch trust` with the chain's root DID.
+- **`untrusted_principal`** ("the chain's starting point is not trusted"): the chain doesn't start at one of the trusted roots, or none were given. A caller gets a chain from a root the server trusts. A server owner who decides to trust the root passes `trusted_roots=`, or runs `vouch trust` with the chain's root DID.
 - **`delegation_signature_invalid`**: a delegation link's signature failed verification. Usually a key rotation or a DID Doc cache miss.
 
 ## Common patterns

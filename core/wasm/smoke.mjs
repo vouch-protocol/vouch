@@ -842,5 +842,24 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
 }
 
+// Refusal help: fixed text from the shared table, shared cases for every language.
+{
+  const cases = rd('../../test-vectors/refusal-help/cases.json');
+  let bad = 0;
+  for (const r of cases.reasons) {
+    // A reason that is not text has no help; JavaScript callers check the type first.
+    const got = typeof r.reason === 'string'
+      ? core.helpFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((got === undefined ? null : got) !== r.help) bad++;
+  }
+  for (const m of cases.messages) {
+    const text = typeof m.message === 'string' ? m.message : '';
+    if (core.helpForMessage(text, Number.isInteger(m.exit) ? m.exit : undefined) !== m.help) bad++;
+  }
+  ok('helpFor and helpForMessage match the shared refusal-help cases', bad === 0 && cases.reasons.length > 0);
+  ok('unknown reason has no help', core.helpFor('no such reason anywhere') === undefined);
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

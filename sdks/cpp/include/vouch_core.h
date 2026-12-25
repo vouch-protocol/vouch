@@ -24,6 +24,21 @@ void vouch_string_free(char *s);
 char *vouch_version(void);
 
 /**
+ * Help for a refusal reason: one or two plain sentences on what to do next.
+ * `detail` may be NULL. Returns NULL when there is no help for the text, or
+ * when an argument is not valid UTF-8. The returned string is fixed, lives for
+ * the whole program, and must NOT be freed.
+ */
+const char *vouch_help_for(const char *reason, const char *detail);
+
+/**
+ * Help for an error a command or server prints, by its text. `has_exit` says
+ * whether `exit_code` is a real exit code. Always returns help, except NULL
+ * when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
+ */
+const char *vouch_help_for_message(const char *text, int32_t exit_code, bool has_exit);
+
+/**
  * RFC 8785 canonicalization of a JSON string. NULL on error.
  */
 char *vouch_canonicalize(const char *json, char **err_out);

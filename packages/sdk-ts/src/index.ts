@@ -157,6 +157,8 @@ export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { Agent } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
+// Help for refusals and errors: what to do next, in plain words.
+export { helpFor, helpForMessage, helpForGroup } from './help';
 // The receiving side: one guard engine reading one policy.
 export {
   Guard,

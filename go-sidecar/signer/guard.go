@@ -18,6 +18,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
@@ -306,6 +307,10 @@ type GuardDecision struct {
 	Issuer   string
 	RuleID   string
 	Passport *CredentialPassport
+	// Help is one or two plain sentences on what to do next, fixed text from
+	// the help table. Empty when the call is allowed or the table has none
+	// for this reason. It is never built from what the caller sent.
+	Help string
 }
 
 // GuardOption configures NewGuard.
@@ -564,9 +569,16 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
+		// Every refusal gets its help, the one a panic turned into too.
+		if !decision.Allowed && decision.Help == "" {
+			if h, ok := help.For(decision.Reason, decision.Detail); ok {
+				decision.Help = h
+			}
+		}
 		g.log(decision, call)
 	}()
-	return g.decide(credential, call)
+	decision = g.decide(credential, call)
+	return decision
 }
 
 func guardDeny(reason, detail string) GuardDecision {

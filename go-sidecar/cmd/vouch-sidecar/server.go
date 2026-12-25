@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
@@ -437,7 +438,34 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	// A fresh deadline, so the answer goes out even after the time for
 	// reading the request ran out (a client that stopped sending its body).
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeouts.answer))
+	if text := helpHeader(reason); text != "" {
+		w.Header().Set(helpHeaderName, text)
+	}
 	http.Error(w, reason, status)
+}
+
+// helpHeaderName is the response header that carries the help for a refusal.
+const helpHeaderName = "Vouch-Help"
+
+// helpHeaderMax is the longest help a header carries.
+const helpHeaderMax = 300
+
+// helpHeader is the help for a refusal, as a header value: fixed text from
+// the help table, never built from what the caller sent. It is "" (no header)
+// when the table has none for this text, or when the table's text is not
+// plain printable ASCII of at most helpHeaderMax characters, so it cannot
+// break a header line.
+func helpHeader(reason string) string {
+	text, ok := help.For(reason, "")
+	if !ok || len(text) == 0 || len(text) > helpHeaderMax {
+		return ""
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < 0x20 || text[i] > 0x7e {
+			return ""
+		}
+	}
+	return text
 }
 
 func (h *handler) guardHost(next http.Handler) http.Handler {

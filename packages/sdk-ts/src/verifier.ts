@@ -64,6 +64,7 @@ import {
   showableText,
   telemetryEnabled,
 } from './telemetry';
+import { helpFor } from './help';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 
@@ -388,6 +389,9 @@ function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   if (typeof cause === 'string') out.cause = cause;
   // What the server's own revoked list names.
   if (typeof revokedEntry === 'string') out.revokedEntry = revokedEntry;
+  // What to do next: fixed text from the table, never built from the credential.
+  const help = helpFor(error);
+  if (help !== undefined) out.help = help;
   return out;
 }
 

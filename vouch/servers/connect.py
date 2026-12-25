@@ -61,6 +61,7 @@ from vouch._operator_grant import (
     grant_at_start,
     signer_grant,
 )
+from vouch._help import help_for
 from vouch._template import FIELD, field_names, fill_template
 from vouch.autosign import (
     _parent_intent,
@@ -140,7 +141,35 @@ NOT_READABLE = (
 
 
 class NotSentError(ValueError):
-    """The call was not signed, so it was not sent. The text is for the model."""
+    """The call was not signed, so it was not sent. The text is for the model.
+
+    ``help`` says what to do next, in one or two plain sentences from the
+    help table (None when the table has nothing for this text, or when the
+    text already ends with what the user can run). The text itself stays as
+    it was.
+    """
+
+    def __init__(self, *args: Any, advised: bool = False) -> None:
+        super().__init__(*args)
+        self.advised = advised
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, or None."""
+        if self.advised:
+            return None
+        return help_for(str(self))
+
+
+def _answer_content(error: NotSentError) -> List[Dict[str, Any]]:
+    """What the model reads for a call that was not sent: the reason as it
+    was, then the help sentence as a text of its own, when there is one. The
+    reason may end with a command to copy, so nothing is added to it."""
+    content = [{"type": "text", "text": str(error)}]
+    found = error.help
+    if found is not None:
+        content.append({"type": "text", "text": found})
+    return content
 
 
 # -- what the server says about itself -------------------------------------------
@@ -440,7 +469,8 @@ class CallSigner:
             why = _grant_over(under, signer) or f"it cannot be signed{under.words}: {e}"
             if isinstance(e, OperatorGrantError) and e.path is not None:
                 why = f"{e}. Put a good one there: {e.path}"
-            raise NotSentError(f"{name} was not sent: {why}{self.advice(name, listed)}") from e
+            advice = self.advice(name, listed)
+            raise NotSentError(f"{name} was not sent: {why}{advice}", advised=bool(advice)) from e
         except Exception as e:  # noqa: BLE001 - a look or a signer that fails: nothing is sent
             raise NotSentError(f"{name} was not sent: it cannot be signed ({e})") from e
 
@@ -741,7 +771,7 @@ class Relay:
             sent, advice = await self._signed(message)
         except NotSentError as e:
             sent, advice = None, ""
-            answer = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+            answer = {"content": _answer_content(e), "isError": True}
         self._calls.discard(key)
         if key in self._cancelled:
             self._cancelled.discard(key)
@@ -763,7 +793,7 @@ class Relay:
         try:
             listed = await self._lists(name)
         except NotSentError as e:
-            raise NotSentError(f"{name} was not sent: {e}") from None
+            raise NotSentError(f"{name} was not sent: {e}", advised=e.advised) from None
         if not listed:
             raise NotSentError(f"{name} was not sent: the server lists no tool of that name")
         given = dict(arguments or {})

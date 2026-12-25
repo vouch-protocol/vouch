@@ -59,6 +59,10 @@ int main(void) {
 }
 ```
 
+## Help for errors
+
+A `vouch::VouchError` has a `help()` text that says what to do next, in one or two plain sentences. `has_help()` tells you if there is one. The error message is the same as before. `vouch::help_for(reason)` looks up the help for a reason you already have.
+
 ## Build the example
 
 With the Makefile (gcc or clang):

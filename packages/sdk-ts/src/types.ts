@@ -35,6 +35,8 @@ export interface VerificationResult {
   isValid: boolean;
   passport: Passport | null;
   error?: string;
+  /** What to do next, when the table has help for the error. */
+  help?: string;
 }
 
 /**
@@ -101,6 +103,8 @@ export interface CredentialVerificationResult {
   cause?: string;
   /** The DID or the grant's digest on the server's own revoked list (`vouch revoke`) that refused it. */
   revokedEntry?: string;
+  /** What to do next, in one or two plain sentences, when the credential was refused and the table has help for it. */
+  help?: string;
 }
 
 /**

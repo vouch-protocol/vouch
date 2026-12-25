@@ -9,6 +9,7 @@
  * {@link Refused}. Mirrors vouch/guard/function.py.
  */
 
+import { helpFor } from '../help';
 import { PolicyError } from '../policy';
 import { checkResource, resourceProblem, type Resource } from '../template';
 import { callSpend, checkAmount, type Amount } from './amount';
@@ -17,10 +18,14 @@ import { argsDigest, callResource, shortResource, type Decision, type Guard } fr
 /** A guarded call was refused. `decision` says why, in the fixed vocabulary. */
 export class Refused extends Error {
   readonly decision: Decision;
+  /** What to do next, in one or two plain sentences. The message is unchanged. */
+  declare readonly help?: string;
   constructor(decision: Decision, readonly tool?: string) {
     super(decision.detail ? `${decision.reason} (${decision.detail})` : decision.reason ?? 'refused');
     this.name = 'Refused';
     this.decision = decision;
+    const help = decision.help ?? helpFor(decision.reason, decision.detail);
+    if (help !== undefined) this.help = help;
   }
 }
 
