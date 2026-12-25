@@ -622,7 +622,7 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
                 print(
                     f"❌ Error: {km.file_problem(env_did)}"
                     if km.file_problem(env_did)
-                    else f"❌ Error: VOUCH_DID is {env_did}, but no identity is saved for it. Unset "
+                    else f"❌ Error: VOUCH_DID is {_given_did(env_did)}, but no identity is saved for it. Unset "
                     "VOUCH_DID to export the saved identity, or to create one.",
                     file=sys.stderr,
                 )
@@ -641,7 +641,7 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
         elif _may_hold_an_identity(km):
             return 1
     elif getattr(args, "did", None) and km.get_public_key(did) is None:
-        why = km.file_problem(did) or f"no identity is saved for {did}"
+        why = km.file_problem(did) or f"no identity is saved for {_given_did(did)}"
         print(f"❌ Error: {why}", file=sys.stderr)
         return 1
 
@@ -866,7 +866,7 @@ def cmd_did_log(args: argparse.Namespace) -> int:
         return 1
     public_jwk = km.get_public_key(did)
     if public_jwk is None:
-        print(f"❌ Error: no identity is saved for {did}", file=sys.stderr)
+        print(f"❌ Error: no identity is saved for {_given_did(did)}", file=sys.stderr)
         return 1
     try:
         with open(_webvh_log_path(km, did), "rb") as f:
@@ -1010,7 +1010,8 @@ def cmd_init(args: argparse.Namespace) -> int:
                 return 1
             if add_only:
                 print(
-                    f"❌ Error: no identity is saved for {did}, so there is nothing to add a "
+                    f"❌ Error: no identity is saved for {_given_did(did)}, so there is nothing to "
+                    "add a "
                     "key to.",
                     file=sys.stderr,
                 )
@@ -1073,7 +1074,7 @@ def _saved_identity_did(
     did = did or os.environ.get("VOUCH_DID") or None
     if did:
         if km.get_public_key(did) is None:
-            why = km.file_problem(did) or f"no identity is saved for {did}"
+            why = km.file_problem(did) or f"no identity is saved for {_given_did(did)}"
             print(f"Error: {with_key_advice(why) if reads_key else why}", file=sys.stderr)
             return None
         return did
@@ -4324,7 +4325,7 @@ def cmd_did_document(args: argparse.Namespace) -> int:
         return 1
     public_key = km.get_public_key(did)
     if public_key is None:  # pragma: no cover - checked in _saved_identity_did
-        print(f"Error: no identity is saved for {did}", file=sys.stderr)
+        print(f"Error: no identity is saved for {_given_did(did)}", file=sys.stderr)
         return 1
     post_quantum_key = None
     if args.post_quantum:
@@ -5215,6 +5216,15 @@ def cmd_git_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _shown_commit(commit: str) -> str:
+    """The short name of a commit as ``vouch git verify`` shows it: the first
+    8 letters of a commit name or a ref. Anything longer, such as a key typed
+    in by mistake, is not shown."""
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", commit) or len(commit) <= 32:
+        return commit[:8]
+    return "(the commit given)"
+
+
 def cmd_git_verify(args: argparse.Namespace) -> int:
     """Verify commit signatures match their Vouch-DID trailers.
 
@@ -5254,7 +5264,7 @@ def cmd_git_verify(args: argparse.Namespace) -> int:
     legacy = 0
 
     for commit_hash in commits:
-        short_hash = commit_hash[:8]
+        short_hash = _shown_commit(commit_hash)
         verification = verify_commit_vouch_signature(
             commit_hash, SSH_KEY_PATH if SSH_KEY_PATH.exists() else None
         )
@@ -5768,12 +5778,34 @@ def _cmd_media_verify_c2pa(args: argparse.Namespace) -> int:
         return 1
 
 
+@contextlib.contextmanager
+def _keys_hidden_on_stdout(*typed: Optional[str]) -> Iterator[None]:
+    """Show every private key written to ``sys.stdout`` as ``[hidden]`` while
+    the block runs, and each bare key among the ``typed`` values too. For a
+    command whose answer repeats what was typed."""
+    from vouch.tools.scan.finders import KeysHidden, bare_keys_in
+
+    stream = sys.stdout
+    hidden = sys.stdout = KeysHidden(stream, bare_keys_in([value for value in typed if value]))
+    try:
+        yield
+    finally:
+        if sys.stdout is hidden:
+            sys.stdout = stream
+
+
 def cmd_trifecta(args) -> int:
     """Check an agent's capability set for the lethal trifecta.
 
     Flags a set that combines private-data access, untrusted-input exposure,
     and an exfiltration vector. Exits non-zero when the trifecta is present.
+    A key typed in by mistake is shown as ``[hidden]``.
     """
+    with _keys_hidden_on_stdout(args.path, args.scopes):
+        return _trifecta(args)
+
+
+def _trifecta(args) -> int:
     import json as _json
     from vouch.tools import trifecta
 
@@ -5784,11 +5816,11 @@ def cmd_trifecta(args) -> int:
         try:
             credential = _json.loads(Path(args.path).read_text(encoding="utf-8"))
         except Exception as exc:
-            print(f"Could not read credential: {exc}")
+            print(f"Could not read credential: {exc}", file=sys.stderr)
             return 2
         result = trifecta.analyze_credential(credential)
     else:
-        print("Provide a credential file path or --scopes a,b,c")
+        print("Provide a credential file path or --scopes a,b,c", file=sys.stderr)
         return 2
 
     if args.json:
@@ -5809,7 +5841,24 @@ def cmd_trifecta(args) -> int:
 
 
 def cmd_grade(args) -> int:
-    """Grade one agent's trust posture and optionally emit an embeddable badge."""
+    """Grade one agent's trust posture and optionally emit an embeddable badge.
+
+    A domain that holds a private key, typed in by mistake, is not looked up
+    and not shown."""
+    from vouch.tools.scan.finders import bare_keys_in, hide_keys
+
+    if hide_keys(args.domain, bare_keys_in([args.domain])) != args.domain:
+        print(
+            "vouch grade: the domain given looks like a private key, so it was not looked up. "
+            "Give the agent's domain, for example: vouch grade agent.example.com",
+            file=sys.stderr,
+        )
+        return 2
+    with _keys_hidden_on_stdout(args.domain, args.badge):
+        return _grade(args)
+
+
+def _grade(args) -> int:
     import json as _json
     from vouch.profiles.reputation import grade as grading
 
@@ -5853,27 +5902,36 @@ def cmd_scan(args) -> int:
     Implements the OSS detection stage of PAD-058. Use in pre-commit
     hooks, CI gates, or one-off audits.
     """
-    from vouch.tools.scan import scan_path, Severity
+    from vouch.tools.scan import Severity
     from vouch.tools.scan.detector import (
-        findings_to_json,
-        findings_to_text,
+        _outside_to_text,
+        _report,
+        _scan_tree,
         has_severity_at_or_above,
     )
 
+    outside: List[str] = []
     try:
-        findings = scan_path(args.path)
-    except FileNotFoundError as e:
+        findings, unread = _scan_tree(args.path, outside)
+    except OSError as e:  # no such path, or a name no path can have
         print(f"vouch scan: {e}", file=sys.stderr)
         return 2
 
-    if args.json:
-        print(findings_to_json(findings))
-    else:
-        print(findings_to_text(findings))
+    report, note = _report(findings, unread, args.json)
+    # A key typed as the path is hidden in the report as well.
+    with _keys_hidden_on_stdout(args.path):
+        sys.stdout.write(report)
+    # What the answer does not cover goes to the error stream, so --json
+    # stays a list of findings. A link out of the scan is named, and does
+    # not change the exit status: the folder it leads to is not part of it.
+    sys.stderr.write(_outside_to_text(outside) + note)
 
     threshold = Severity(args.exit_nonzero_on)
     if has_severity_at_or_above(findings, threshold):
         return 1
+    # A scan that could not open every file cannot say the rest is clean.
+    if unread:
+        return 3
     return 0
 
 
@@ -6250,9 +6308,38 @@ def main(argv: "list[str] | None" = None) -> int:
 
     ``argv`` defaults to ``sys.argv[1:]`` when None, and may be passed
     explicitly (e.g. from tests) to drive the CLI without touching the process
-    arguments.
+    arguments. Every private key written to the error stream is shown as
+    ``[hidden]``.
     """
+    from vouch.tools.scan.finders import keys_hidden_on_stderr
+
     _console_safe_output()
+    # A bare key typed as an argument, or put in a setting, is hidden too.
+    typed = list(sys.argv[1:] if argv is None else argv)
+    typed += [os.environ.get(name, "") for name in _TYPED_SETTINGS]
+    with keys_hidden_on_stderr(typed):
+        return _run_command(argv)
+
+
+#: The settings whose values a message may repeat, such as a DID or a path.
+_TYPED_SETTINGS = ("VOUCH_DID", "VOUCH_KEY", "VOUCH_GRANT", "VOUCH_POLICY", "VOUCH_DIR")
+
+# The shape of a DID, and the first letters of a private Multikey, after
+# which a DID holds a key. The Go sidecar has the same two rules.
+_DID_SHAPE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}")
+_PRIVATE_KEY_START = re.compile(r"(?:^|[^A-Za-z0-9])(?:z3u2|zHF[TU]|unS[YZab])")
+
+
+def _given_did(value: str) -> str:
+    """A DID someone gave, as a message shows it. A value not shaped like a
+    DID, such as a key pasted in the wrong place, is not repeated."""
+    if _DID_SHAPE.fullmatch(value) and not _PRIVATE_KEY_START.search(value):
+        return value
+    return "the value given (not a DID)"
+
+
+def _run_command(argv: "list[str] | None") -> int:
+    """Read the command line and run the command it names."""
     parser = argparse.ArgumentParser(
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"
     )
@@ -7037,7 +7124,11 @@ def main(argv: "list[str] | None" = None) -> int:
         "--exit-nonzero-on",
         choices=["critical", "high", "medium", "low"],
         default="critical",
-        help="Exit with non-zero status when any finding is at or above this severity (default: critical)",
+        help=(
+            "Exit with status 1 when any finding is at or above this severity (default: critical). "
+            "Exit with status 3 when no such finding was made but a file or folder could not "
+            "be read"
+        ),
     )
 
     from vouch.profiles.media import attribution_cli

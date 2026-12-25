@@ -14,7 +14,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -102,7 +104,7 @@ func resolveIdentity(o keyOptions) (identity, error) {
 			return identity{}, err
 		}
 		if id.did != own {
-			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", id.did, own)
+			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", shownDID(id.did), own)
 		}
 	}
 	return id, nil
@@ -157,7 +159,7 @@ func ephemeralDID(o keyOptions, seed []byte) (string, error) {
 	if o.ephemeralDomain != "" {
 		web := "did:web:" + strings.ReplaceAll(o.ephemeralDomain, ":", "%3A")
 		if did != "" && did != web {
-			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, did)
+			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, shownDID(did))
 		}
 		did = web
 	}
@@ -217,7 +219,7 @@ func reconcileDID(flagDID, fileDID string) (string, error) {
 	case fileDID == "" || fileDID == flagDID:
 		return flagDID, nil
 	default:
-		return "", fmt.Errorf("the key file is for %s, but --did is %s", fileDID, flagDID)
+		return "", fmt.Errorf("the key file is for %s, but --did is %s", shownDID(fileDID), shownDID(flagDID))
 	}
 }
 
@@ -311,7 +313,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
 	if fileDID, _ := stringField(top, "id"); fileDID != did {
-		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
+		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", shownDID(did))
 	}
 	public, ok := stringField(top, "public_key")
 	if !ok || public == "" {
@@ -329,7 +331,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
-				return identity{}, fmt.Errorf("read the passphrase for %s: %w", did, err)
+				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)
 			}
 		}
 		if passphrase == "" {
@@ -340,7 +342,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		}
 		sealed, privateText, err = openLockedIdentity(top, passphrase)
 		if errors.Is(err, errWrongPassphrase) {
-			return identity{}, fmt.Errorf("wrong passphrase for %s", did)
+			return identity{}, fmt.Errorf("wrong passphrase for %s", shownDID(did))
 		}
 		if err != nil {
 			return identity{}, identityError(did, err)
@@ -387,6 +389,69 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
 
+// didShape is the shape of a DID (W3C DID syntax, with a path or fragment
+// allowed). privateKeyStart is how a private Multikey begins.
+var (
+	didShape        = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}$`)
+	privateKeyStart = regexp.MustCompile(`(^|[^A-Za-z0-9])(z3u2|zHF[TU]|unS[YZab])`)
+)
+
+// shownDID is a DID as a message shows it. A value that is not shaped like a
+// DID, such as a key pasted after --did by mistake, is never repeated: the
+// message says what it is instead, as the Python sidecar hides it.
+func shownDID(value string) string {
+	if didShape.MatchString(value) && !privateKeyStart.MatchString(value) {
+		return value
+	}
+	return "the value given (not a DID)"
+}
+
+// grantKeyShape is something in a setting that may be a key: the start of a
+// private Multikey, the name of a seed setting, a run of 64 hex letters, a
+// run of 43 base64url letters, JSON, or 43 base64 letters and "=".
+var grantKeyShape = regexp.MustCompile(`(z3u2|zHF[TU]|unS[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{\[]|[A-Za-z0-9+/]{43}=`)
+
+// grantStdRun is a run of base64 letters. One with a "+" in it, which a path
+// seldom has, may be a key.
+var grantStdRun = regexp.MustCompile(`[A-Za-z0-9+/]{43,}`)
+
+// grantWhole is a whole value as long as a key in base64 or base64url.
+var grantWhole = regexp.MustCompile(`^(?:[A-Za-z0-9+/_=-]{86,88}|[A-Za-z0-9+/_=-]{43,44})$`)
+
+// settingMayHoldKey is true when the value of a setting that names a file may
+// be a key pasted in by mistake. The Python and TypeScript SDKs use the same
+// rule.
+func settingMayHoldKey(value string) bool {
+	if grantKeyShape.MatchString(value) || grantWhole.MatchString(strings.TrimSpace(value)) {
+		return true
+	}
+	for _, run := range grantStdRun.FindAllString(value, -1) {
+		if strings.Contains(run, "+") {
+			return true
+		}
+	}
+	return false
+}
+
+// shownSetting is the value of a setting that names a file, such as
+// VOUCH_GRANT, as the log shows it. A value that may hold a key pasted in by
+// mistake is never repeated, as the Python SDK hides it.
+func shownSetting(value string) string {
+	if settingMayHoldKey(value) {
+		return "the value given (it may hold a key, so it is not shown)"
+	}
+	return value
+}
+
+// quotedDID is shownDID in quotes when it is a DID.
+func quotedDID(value string) string {
+	shown := shownDID(value)
+	if shown != value {
+		return shown
+	}
+	return strconv.Quote(value)
+}
+
 func noKeyError(did, dir string) error {
 	if dir != "" {
 		dir = " in " + dir
@@ -399,7 +464,7 @@ func noKeyError(did, dir string) error {
 	}
 	return fmt.Errorf(
 		"no signing key for %s%s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
-			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did, dir,
+			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", shownDID(did), dir,
 	)
 }
 
@@ -420,13 +485,13 @@ func keystorePath(dir, did string) (string, error) {
 	}
 	name := strings.Trim(b.String(), ".")
 	if name == "" {
-		return "", fmt.Errorf("%q is not a usable identity name", did)
+		return "", fmt.Errorf("%s is not a usable identity name", quotedDID(did))
 	}
 	path := filepath.Join(dir, name+".json")
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
 	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
-		return path, fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+		return path, fmt.Errorf("the keystore file for %s leads outside the keystore", quotedDID(did))
 	}
 	return path, nil
 }

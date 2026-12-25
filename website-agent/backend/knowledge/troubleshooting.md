@@ -537,6 +537,27 @@ verifier given no key source accepts a did:key issuer only once you name it.
 On the command line, `vouch verify` accepts your own saved identities and takes
 `--trust <DID>` or `--key` for anyone else.
 
+## Checking for leaked keys: vouch scan
+
+**What it does.** `vouch scan <folder>` looks for a private key that should not
+be there before you commit or share it. It finds a private JWK in JSON, YAML,
+TOML or a settings file, the identity `vouch init` saves, a key file, a private
+Multikey (`z3u2...`), the signing key `vouch git init` makes, post-quantum keys,
+recovery shares and seed settings.
+
+**The report is safe to share.** It never prints a key. Each finding gives the
+kind, the file, the line and a short hash, with the key shown as `[hidden]`. A
+key that looks typed, or a seed in a setting, gets no hash. A key in a file's
+name is shown as `[hidden]` too, in any spelling.
+
+**Exit status.** 0 when nothing was found, 1 when something at or above
+`--exit-nonzero-on` was found, and 3 when nothing was found but a file or folder
+could not be read. A link to a folder outside the scan is named but not
+followed. To check that folder, run `vouch scan` on it.
+
+The MCP signer's `scan` tool, the GitHub Action and the GitHub App give the same
+answer.
+
 ## Performance
 
 ### Slow verification (> 100 ms per credential)

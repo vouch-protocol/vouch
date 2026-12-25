@@ -67,6 +67,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from vouch.servers._connection import shown_address
+
 BINARY_ENV = "VOUCH_SIDECAR_BIN"
 BINARY_NAME = "vouch-sidecar"
 NOT_FOUND_STATUS = 127
@@ -355,9 +357,16 @@ def _allowed(url: str) -> bool:
 
 def _releases_url(env: Mapping[str, str]) -> str:
     base = (env.get(RELEASES_ENV) or RELEASES_URL).rstrip("/")
+    if "@" in base:
+        # A password can hold a mark that ends the name of a host, so no part
+        # of such an address is safe to show.
+        raise DownloadRefused(
+            f"{RELEASES_ENV} has an @ in it. A download address takes no user name and no "
+            "password: leave them out"
+        )
     if not _allowed(base):
         raise DownloadRefused(
-            f"{RELEASES_ENV} is {base!r}: binaries are downloaded over https only "
+            f"{RELEASES_ENV} is {shown_address(base)!r}: binaries are downloaded over https only "
             "(plain http only from this machine)"
         )
     return base
@@ -379,7 +388,9 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         if not _allowed_redirect(req.full_url, newurl):
-            raise DownloadRefused(f"{req.full_url} redirected to {newurl}, which is not https")
+            raise DownloadRefused(
+                f"{shown_address(req.full_url)} redirected to {shown_address(newurl)}, which is not https"
+            )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -411,12 +422,12 @@ def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:
     anything but https (at every hop; an https URL is never followed to plain
     http)."""
     if not _allowed(url):
-        raise DownloadRefused(f"{url} is not https")
+        raise DownloadRefused(f"{shown_address(url)} is not https")
     try:
         with _OPENER.open(url, timeout=_TIMEOUT_SECONDS) as response:
             if not _allowed_redirect(url, response.geturl()):
                 raise DownloadRefused(
-                    f"{url} redirected to {response.geturl()}, which is not https"
+                    f"{shown_address(url)} redirected to {shown_address(response.geturl())}, which is not https"
                 )
             total = 0
             while True:
@@ -425,12 +436,18 @@ def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:
                     break
                 total += len(chunk)
                 if total > limit:
-                    raise DownloadRefused(f"{url} is larger than {limit} bytes")
+                    raise DownloadRefused(f"{shown_address(url)} is larger than {limit} bytes")
                 sink(chunk)
     except urllib.error.HTTPError as e:
-        raise DownloadRefused(f"{url} could not be downloaded (HTTP {e.code})") from e
+        raise DownloadRefused(
+            f"{shown_address(url)} could not be downloaded (HTTP {e.code})"
+        ) from e
+    except http.client.InvalidURL:  # its words repeat part of the address
+        raise DownloadRefused(
+            f"{shown_address(url)} could not be downloaded: it is not an address a download can use"
+        ) from None
     except (urllib.error.URLError, OSError) as e:
-        raise DownloadRefused(f"{url} could not be downloaded: {e}") from e
+        raise DownloadRefused(f"{shown_address(url)} could not be downloaded: {e}") from e
 
 
 def parse_checksums(text: str) -> Dict[str, str]:

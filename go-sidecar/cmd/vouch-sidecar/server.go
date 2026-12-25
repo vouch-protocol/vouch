@@ -97,7 +97,7 @@ func noPQKeyFor(source, did string, fileNamesIdentity bool) string {
 				"Pass an identity file from ~/.vouch/keys made by `vouch init` instead"
 		}
 	}
-	return upgradeAdvice(did)
+	return upgradeAdvice(shownDID(did))
 }
 
 // ---------------------------------------------------------------------------

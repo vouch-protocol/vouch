@@ -245,6 +245,7 @@ The same credential passes a guard once. A second check of it is refused with
 
 - When the verified state's status isn't `active`, the check fails with
   `authority_status_not_active:status=suspended` (or whatever status it has).
+  A status that is not a short lowercase word shows as `status=other`.
 - `verify_authority_state` checks that the proof was made by the authority named
   as the issuer, for the assertion purpose, and that the status and epoch are
   well formed. Every language binding applies the same checks.
@@ -1350,6 +1351,7 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   Confirm the voucher carries `authorityEpoch`, and that the verifier passed the
   epoch of a verified AuthorityState as `last_seen_authority_epoch`.
 - **`authority_status_not_active:status=suspended`**: the authority's current
-  status is something other than `active`.
+  status is something other than `active`. A status that is not a short
+  lowercase word shows as `status=other`.
 - **`live_cosign_required:tier=critical`**: a `critical` action needs a live M-of-N
   co-sign read at action time. None was supplied, or it didn't verify.

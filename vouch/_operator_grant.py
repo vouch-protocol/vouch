@@ -631,9 +631,14 @@ def _delegatee(grant: Any) -> Optional[str]:
 
 
 def _tell_once(text: str) -> None:
+    # The text names the grant's path, which a key may have been pasted into
+    # by mistake: that key is not repeated. The Go and TypeScript SDKs use
+    # the same rule.
+    from vouch.tools.scan.finders import hide_setting
+
     if text not in _TOLD and len(_TOLD) < _TOLD_MAX:
         _TOLD.add(text)
-        logger.warning("%s", text)
+        logger.warning("%s", hide_setting(text, os.environ.get(GRANT_ENV)))
 
 
 def grant_for(

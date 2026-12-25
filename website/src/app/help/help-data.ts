@@ -2471,10 +2471,11 @@ On the fourth call, \`allowed\` is False, and \`retry_after\` says how many seco
 What to know:
 
 - **One process:** \`MemoryRateLimiter\` uses a sliding window, so there are at most \`max_requests\` in any \`window_seconds\`.
+- **At most 100,000 keys:** \`MemoryRateLimiter\` counts at most 100,000 keys at once. While it is full, a key it already counts goes on as before, and a new key is refused with the reason \`too_many_keys\` until the window of an older one ends.
 - **Many copies of a service:** use \`RedisRateLimiter(client)\`. It does its counting in one step inside Redis, so callers arriving at the same moment can't all squeeze through. If Redis can't be reached, it says no by default. \`fail_open=True\` says yes instead, for services where staying up matters more than the limit. Keep the clocks of all copies in sync.
 - **Settings:** \`max_requests\` is a whole number of 1 or more, and \`window_seconds\` is above zero. Anything else raises \`ValueError\`.
 - **Peek and reset:** \`peek_limit\` reads the state without counting a request. \`reset(key)\` clears a key.
-- **Several limits at once:** \`CompositeRateLimiter(base)\` applies several named limits together, say one per DID and one per address. \`check_all\` takes a key for every named limit, and a missing key is a no. A request is counted only when every limit has room.
+- **Several limits at once:** \`CompositeRateLimiter(base)\` applies several named limits together, say one per DID and one per address. \`check_all\` takes a key for every named limit, and a missing key is a no. A request is counted only when every limit has room: under every key, or under none.
 `,
       },
       {
@@ -5571,7 +5572,7 @@ decision.reason    # "authority not fresh"
 decision.note      # "authority_epoch_stale:seen=6,voucher=5"
 \`\`\`
 
-When the checked status isn't \`active\`, the check fails with \`authority_status_not_active:status=suspended\` (or whatever status the authority published).
+When the checked status isn't \`active\`, the check fails with \`authority_status_not_active:status=suspended\` (or whatever status the authority published). A status that is not a short lowercase word shows as \`status=other\`.
 
 Whenever you rely on authority freshness, give the guard \`current_status\` and \`last_seen_epoch\` from the checked state.
 
@@ -6577,9 +6578,25 @@ Native records signed in the older formats 3.1 and 3.0 still verify, with a warn
 
 Look through a file or folder for Vouch Protocol private keys left lying around (the open-source detection stage of PAD-058). A missing path exits with status 2.
 
+It finds the keys Vouch Protocol writes:
+
+- a private JWK, with its members in any order
+- a saved identity, and a key file
+- a private Multikey on its own (\`z3u2...\`)
+- the signing key \`vouch git init\` makes
+- post-quantum keys
+- a seed in a setting
+- recovery shares: one share is listed at high severity, and enough shares of one backup in one file to rebuild the keys are critical
+
+It looks inside folders whose names start with a dot, such as \`.github\`, \`.vscode\` and \`.cursor\`. Build output, installed packages and the caches of tools stay out, such as \`.git\`, \`node_modules\`, \`.venv\`, \`build\`, \`dist\`, \`target\` and \`.cache\`. So do lock files and files of a binary format, such as pictures.
+
+The report is safe to share. Each finding names the kind of key, the file, the line and a short hash, and shows the key itself as \`[hidden]\`. A key in a file's name is hidden too, in any spelling. A seed in a setting, a recovery phrase and a key that looks typed get no hash, because a person may have made them up from something easy to guess.
+
+It reads files of any size. When a file or folder could not be read, the command names it on the error stream and exits with status 3, so a build stops there too. So a clean answer means every file it looks at was read. A link to a folder outside the scan is not followed: the command names it and the folder it leads to. To check that folder, run \`vouch scan\` on it.
+
 - \`[path]\` file or directory (default: current directory)
 - \`--json\` findings as JSON
-- \`--exit-nonzero-on <critical|high|medium|low>\` exit non-zero at or above this severity (default: critical)
+- \`--exit-nonzero-on <critical|high|medium|low>\` exit with status 1 at or above this severity (default: critical)
 
 ## Fenced runs
 

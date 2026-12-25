@@ -653,7 +653,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--exit-nonzero-on {critical,high,medium,low}": (
             "Use it in CI to decide what breaks the build. The default fails only on critical "
-            "findings. Pick high to be stricter, or low to fail on anything."
+            "findings. Pick high to be stricter, or low to fail on anything. A file or folder "
+            "the scan could not read fails it too, with status 3."
         ),
     },
     "attribute record": {

@@ -784,3 +784,36 @@ describe('DownloadRefusedError', () => {
     expect(new DownloadRefusedError('x')).toBeInstanceOf(BinaryNotFoundError);
   });
 });
+
+describe('an address with a password', () => {
+  it('is not repeated in a refusal', async () => {
+    for (const base of [
+      'https://agent:made-up-password@127.0.0.1:1/releases',
+      'http://agent:made-up-password@mirror.invalid/releases',
+      'https://127.0.0.1:1/releases?key=made-up-password',
+      // A password with a mark in it that ends the name of a host.
+      'https://agent:x/made-up-password@mirror.invalid/releases',
+      'https://agent:x?made-up-password@mirror.invalid/releases',
+      'https://agent:x#made-up-password@mirror.invalid/releases',
+      'https:agent:made-up-password@mirror.invalid/releases',
+      'https:/agent:made-up-password@mirror.invalid/releases',
+      'made-up-password@mirror.invalid/releases',
+    ]) {
+      const refused = await downloadSidecarBinary(downloadEnv(tmp('vsl-pass-'), base), {
+        platform: 'linux',
+        arch: 'x64',
+      }).then(
+        () => undefined,
+        (error: Error) => error
+      );
+      expect(refused).toBeInstanceOf(DownloadRefusedError);
+      expect(refused!.message).not.toContain('made-up');
+      if (base.includes('@')) {
+        expect(refused!.message).toContain('no user name and no password');
+        expect(refused!.message).not.toMatch(/agent|mirror/);
+      } else {
+        expect(refused!.message).toContain('?...');
+      }
+    }
+  });
+});

@@ -164,7 +164,8 @@ def test_scan_skips_node_modules(tmp_path: Path):
     assert findings == [], f"unexpected findings: {findings}"
 
 
-def test_scan_skips_dot_directories(tmp_path: Path):
+def test_scan_skips_the_git_store(tmp_path: Path):
+    """The directory walker MUST NOT descend into .git."""
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
     (git_dir / "config").write_text(
@@ -180,17 +181,22 @@ def test_scan_skips_dot_directories(tmp_path: Path):
 # --------------------------------------------------------------------
 
 
+#: A made-up "d" value that looks like a real one.
+MADE_UP_D = "2Dl6bgDsklkH-IKn8bvw9rA0c3mBOW1xqYkZfTnVs5E"
+
+
 def test_findings_to_json_roundtrip():
-    text = '{"kty":"OKP","crv":"Ed25519","d":"' + "k" * 43 + '"}'
+    text = '{"kty":"OKP","crv":"Ed25519","d":"' + MADE_UP_D + '"}'
     findings = scan_text(text, file_label="f.json")
     blob = findings_to_json(findings)
     parsed = json.loads(blob)
     assert isinstance(parsed, list)
     assert parsed[0]["kind"] == "vouch_ed25519_private_jwk"
     assert parsed[0]["severity"] == "critical"
-    # Hash is present but the raw secret is NOT in the snippet.
+    # Hash is present but the raw secret is NOT in the output.
     assert "matched_hash" in parsed[0]
     assert parsed[0]["matched_hash"].startswith("sha256:")
+    assert MADE_UP_D[:6] not in blob
 
 
 def test_findings_to_text_includes_severity_headers():
@@ -244,14 +250,11 @@ def test_has_severity_at_or_above():
 # --------------------------------------------------------------------
 
 
-def test_snippet_redacts_long_matches():
-    # The full private key is ~80+ chars; snippet should truncate.
+def test_snippet_hides_the_key():
     text = '{"kty":"OKP","crv":"Ed25519","d":"' + "P" * 43 + '"}'
     findings = scan_text(text, file_label="f.json")
     assert findings, "expected at least one finding"
-    snippet = findings[0].snippet
-    # Either short and unredacted, or truncated with ellipsis.
-    assert len(snippet) <= 80 or "..." in snippet
+    assert findings[0].snippet == '"d": [hidden]'
 
 
 # --------------------------------------------------------------------

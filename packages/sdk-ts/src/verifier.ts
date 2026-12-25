@@ -39,6 +39,7 @@ import {
   encodeMLDSA44Public,
   encodeSLHDSA128Public,
 } from './multikey';
+import { parseKeyJson } from './key-json';
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
@@ -906,7 +907,7 @@ export class Verifier {
 
   /** Add a trusted DID (or bare domain) and its public key. */
   addTrustedRoot(did: string, publicKey: string | JWKKey | Record<string, unknown>): void {
-    const jwk = typeof publicKey === 'string' ? JSON.parse(publicKey) : publicKey;
+    const jwk = typeof publicKey === 'string' ? parseKeyJson(publicKey) : publicKey;
     const key = coerceEd25519PublicKey(jwk as Record<string, unknown>);
     if (!key) throw new Error('Invalid trusted root key: not a usable Ed25519 public key');
     this.trustedRootsRaw.set(normalizeRoot(did), key);

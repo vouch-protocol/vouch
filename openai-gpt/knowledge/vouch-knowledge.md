@@ -3517,8 +3517,16 @@ of preference:
 2. `HttpTransport` (did:web, DNS, HTTPS), the fallback that works for everyone.
 
 If a transport can't reach a peer, it raises `TransportUnavailable`, and the
-manager moves to the next one. `DeliveryResult.attempts` records the path
-taken, for example `["udna", "http"]`.
+manager moves to the next one. It does the same after any other error in a
+transport, such as an unsafe address or a connection that breaks.
+`DeliveryResult.attempts` records the path taken, for example
+`["udna", "http"]`.
+
+The same message can arrive twice. A timeout can come after the peer already
+took it, and then the manager sends it again through the next transport. So
+check every message you receive with one `vouch.Verifier` that has a replay
+store, and share it between all your inboxes. The first copy passes, and the
+second is refused as a replay.
 
 ### Reaching an agent by DID, today
 
@@ -5386,6 +5394,7 @@ The same credential passes a guard once. A second check of it is refused with
 
 - When the verified state's status isn't `active`, the check fails with
   `authority_status_not_active:status=suspended` (or whatever status it has).
+  A status that is not a short lowercase word shows as `status=other`.
 - `verify_authority_state` checks that the proof was made by the authority named
   as the issuer, for the assertion purpose, and that the status and epoch are
   well formed. Every language binding applies the same checks.
@@ -6491,7 +6500,8 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   Confirm the voucher carries `authorityEpoch`, and that the verifier passed the
   epoch of a verified AuthorityState as `last_seen_authority_epoch`.
 - **`authority_status_not_active:status=suspended`**: the authority's current
-  status is something other than `active`.
+  status is something other than `active`. A status that is not a short
+  lowercase word shows as `status=other`.
 - **`live_cosign_required:tier=critical`**: a `critical` action needs a live M-of-N
   co-sign read at action time. None was supplied, or it didn't verify.
 
@@ -7163,6 +7173,10 @@ What to know:
 
 - **One process.** `MemoryRateLimiter` uses a sliding window: at most
   `max_requests` in any `window_seconds`. It serves one process.
+- **At most 100,000 keys.** `MemoryRateLimiter` counts at most 100,000 keys at
+  once. While it is full, a key it already counts goes on as before, and a new
+  key is refused with the reason `too_many_keys` until the window of an older
+  one ends.
 - **Many instances.** `RedisRateLimiter(client)` serves many instances. Trim,
   count and add run in one Lua script, so callers at the same moment can't all
   slip through the same gap.
@@ -7177,7 +7191,7 @@ What to know:
 - **Several limits at once.** `CompositeRateLimiter(base)` applies several named
   limits together, for example one per DID and one per address. `check_all`
   takes a key for every named limit, and a missing key is a denial. A request
-  is counted only when every limit has room.
+  is counted only when every limit has room: under every key, or under none.
 
 ### Audit trails
 
@@ -7785,7 +7799,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file the scan could not open fails it too, with status 3.
 
 ### vouch attribute record
 
@@ -8460,6 +8474,27 @@ verifier given no key source accepts a did:key issuer only once you name it.
 
 On the command line, `vouch verify` accepts your own saved identities and takes
 `--trust <DID>` or `--key` for anyone else.
+
+### Checking for leaked keys: vouch scan
+
+**What it does.** `vouch scan <folder>` looks for a private key that should not
+be there before you commit or share it. It finds a private JWK in JSON, YAML,
+TOML or a settings file, the identity `vouch init` saves, a key file, a private
+Multikey (`z3u2...`), the signing key `vouch git init` makes, post-quantum keys,
+recovery shares and seed settings.
+
+**The report is safe to share.** It never prints a key. Each finding gives the
+kind, the file, the line and a short hash, with the key shown as `[hidden]`. A
+key that looks typed, or a seed in a setting, gets no hash. A key in a file's
+name is shown as `[hidden]` too, in any spelling.
+
+**Exit status.** 0 when nothing was found, 1 when something at or above
+`--exit-nonzero-on` was found, and 3 when nothing was found but a file or folder
+could not be read. A link to a folder outside the scan is named but not
+followed. To check that folder, run `vouch scan` on it.
+
+The MCP signer's `scan` tool, the GitHub Action and the GitHub App give the same
+answer.
 
 ### Performance
 

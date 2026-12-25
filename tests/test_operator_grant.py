@@ -808,3 +808,42 @@ def test_nothing_changes_when_it_is_not_set(process):
     assert _run_signed("write") == ["q3"]
     assert not _links(current_credential())
     assert autosign.signer_grant(None) == _operator_grant.NO_GRANT
+
+
+def _pasted_grant_values():
+    import base64
+    import random
+
+    seed = (
+        random.Random("a made-up key pasted into VOUCH_GRANT").getrandbits(256).to_bytes(32, "big")
+    )
+    d = base64.urlsafe_b64encode(seed).decode().rstrip("=")
+    std = base64.b64encode(seed).decode()
+    return {
+        "bare d": (d, d),
+        "hex seed": (seed.hex(), seed.hex()),
+        "base64 seed": (std, std.rstrip("=")),
+        "jwk": ('{"kty": "OKP", "crv": "Ed25519", "d": "' + d + '"}', d),
+        "seed in a path": ("/tmp/" + seed.hex() + ".json", seed.hex()),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_pasted_grant_values()))
+def test_a_key_pasted_into_the_grant_setting_is_not_logged(name, monkeypatch, caplog):
+    value, secret = _pasted_grant_values()[name]
+    monkeypatch.setenv("VOUCH_GRANT", value)
+    with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
+        with pytest.raises(_operator_grant.OperatorGrantError):
+            _operator_grant.grant_for("did:web:agent.example.com")
+    assert caplog.records
+    for piece in (secret[i : i + 8] for i in range(0, len(secret) - 8, 4)):
+        assert piece not in caplog.text
+
+
+def test_a_plain_grant_path_is_still_logged(monkeypatch, caplog, tmp_path):
+    path = str(tmp_path / "grants" / "agent-a.json")
+    monkeypatch.setenv("VOUCH_GRANT", path)
+    with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
+        with pytest.raises(_operator_grant.OperatorGrantError):
+            _operator_grant.grant_for("did:web:agent.example.com")
+    assert path in caplog.text

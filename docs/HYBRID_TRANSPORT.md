@@ -127,6 +127,14 @@ only, redirects disabled) because the target host is derived from a potentially
 attacker-controlled DID. The request goes to the address that was screened, so a
 name that resolves to something else a second time cannot redirect it.
 
+At most 1 MiB of the peer's answer is read, and it is asked for uncompressed. The
+whole answer has 30 seconds to arrive, from the start of the request to the
+last byte. When the status line and headers are not all in by then, the
+delivery counts as failed and the next transport is tried. When a 2xx status
+came in time but the rest of the answer is larger, compressed or slower, it is
+left unread: the envelope still counts as delivered, and the reply is
+`{"status": "accepted"}`.
+
 ### `TransportManager`, fallback middleware
 
 The single entry point for agents. Holds an ordered list of transports
@@ -138,10 +146,21 @@ that walks them in order:
 3. attempt `send` if resolution succeeded.
 
 `TransportUnavailable` at any step → move to the next transport.
+Any other error in a transport (an unsafe address, a connection that breaks) → move to the next transport.
 `PayloadIntegrityError` → stop immediately (never re-route a corrupt payload).
 All transports exhausted → raise `TransportError` carrying the last failure.
 The **same** envelope instance is handed to whichever transport wins, so the
 credential, proof, attestations, and provenance are never re-signed or stripped.
+
+### The same message can arrive twice
+
+A timeout can come after the peer already took the message. The manager can't
+tell, so it sends the message again through the next transport. Both copies
+carry the same signed credential.
+
+So check every message you receive with one `vouch.Verifier` that has a replay
+store, and share it between all your inboxes. The first copy passes. The second
+is refused as a replay.
 
 ## Usage
 

@@ -28,6 +28,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { PrivateFileError, linkOwnerProblem, privateFileProblem, readPrivateFile } from './file-mode';
+import { parseKeyJson } from './key-json';
 import { loadJsonText } from './keystore';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import {
@@ -486,7 +487,7 @@ export function loadPrivateKey(spec: KeySpec): LoadedKey {
 
 /** The did:key of a private Ed25519 JWK's public half. */
 export function didKeyFor(privateKeyJwk: string): string {
-  const jwk = JSON.parse(privateKeyJwk) as { x?: string; d?: string };
+  const jwk = parseKeyJson(privateKeyJwk) as { x?: string; d?: string };
   const x = jwk.x ? Buffer.from(jwk.x, 'base64url') : ed25519PublicOf(Buffer.from(jwk.d ?? '', 'base64url'));
   return `did:key:${encodeEd25519Public(new Uint8Array(x))}`;
 }

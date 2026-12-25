@@ -2346,7 +2346,7 @@
             "--exit-nonzero-on"
           ],
           "positional": false,
-          "help": "Exit with non-zero status when any finding is at or above this severity (default: critical)",
+          "help": "Exit with status 1 when any finding is at or above this severity (default: critical). Exit with status 3 when no such finding was made but a file or folder could not be read",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -2357,7 +2357,7 @@
             "medium",
             "low"
           ],
-          "useWhen": "Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything."
+          "useWhen": "Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3."
         }
       ],
       "examples": [

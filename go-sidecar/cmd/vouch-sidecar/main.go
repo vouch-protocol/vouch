@@ -277,9 +277,9 @@ func main() {
 		// It is read again for each request; this tells the operator now what
 		// every request would be told.
 		if err := grantAtStart(grant, id.did, time.Now()); err != nil {
-			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", grant)
+			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", shownSetting(grant))
 		} else {
-			logger.Info("signing under the grant "+grantEnv+" names", "grant", grant)
+			logger.Info("signing under the grant "+grantEnv+" names", "grant", shownSetting(grant))
 		}
 	}
 	if id.source == keyEphemeral {

@@ -35,6 +35,18 @@ pub const STATUS_INCIDENT: &str = "incident";
 pub const STATUS_EXPOSURE_BREACHED: &str = "exposure_breached";
 pub const STATUS_REVOKED: &str = "revoked";
 
+/// The status as a reason shows it: a short status word as it is, anything
+/// else as `other`. A status comes from the caller, who may have pasted a key
+/// there by mistake, and a reason is often logged.
+fn shown_status(status: &str) -> &str {
+    let word = status.len() <= 32 && status.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    if word {
+        status
+    } else {
+        "other"
+    }
+}
+
 // Refusal reasons of the authority-state-by-reference rules, the same text in
 // every language binding.
 pub const AUTHORITY_STATE_MISSING: &str = "authority_state_missing";
@@ -1079,7 +1091,10 @@ pub fn evaluate_authority_freshness_with(
         if status != STATUS_ACTIVE {
             return Ok(mk(
                 false,
-                format!("authority_status_not_active:status={status}"),
+                format!(
+                    "authority_status_not_active:status={}",
+                    shown_status(status)
+                ),
             ));
         }
     }
@@ -1831,6 +1846,40 @@ mod tests {
         .unwrap();
         assert!(!v.allow);
         assert_eq!(v.reason, "authority_status_not_active:status=suspended");
+    }
+
+    #[test]
+    fn a_status_that_is_no_status_word_is_not_repeated() {
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let jwk = r#"{"crv":"Ed25519","d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"}"#;
+        let multikey = "z3u2en7t5LR2WtQH5PfsqxkYrcWDRmS1iqbVJm9u5dMzpxsJ";
+        let long = "a".repeat(33);
+        for status in [seed, jwk, multikey, "Suspended", long.as_str()] {
+            let v = evaluate_authority_freshness(
+                CONSEQUENCE_SENSITIVE,
+                Some(9),
+                Some(9),
+                Some(status),
+                None,
+            )
+            .unwrap();
+            assert!(!v.allow);
+            assert_eq!(v.reason, "authority_status_not_active:status=other");
+        }
+        for status in ["", "paused", "exposure_breached"] {
+            let v = evaluate_authority_freshness(
+                CONSEQUENCE_SENSITIVE,
+                Some(9),
+                Some(9),
+                Some(status),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                v.reason,
+                format!("authority_status_not_active:status={status}")
+            );
+        }
     }
 
     #[test]
