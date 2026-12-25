@@ -695,11 +695,11 @@ fn key_bytes(
     }
 }
 
-/// A post-quantum key from its two members. A public half that is left out
-/// is worked out from the private half (`public_of`).
 /// A public key and the secret key it goes with.
 type KeyPair = (Vec<u8>, Zeroizing<Vec<u8>>);
 
+/// A post-quantum key from its two members. A public half that is left out
+/// is worked out from the private half (`public_of`).
 fn pair(
     members: &Map<String, Value>,
     secret_name: &str,

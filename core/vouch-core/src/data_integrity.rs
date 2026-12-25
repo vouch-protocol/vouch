@@ -153,6 +153,7 @@ pub fn build_proof(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
     build_proof_with(credential, &kp, opts)
 }
@@ -181,6 +182,7 @@ pub fn sign(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
     sign_with(credential, &kp, opts)
 }

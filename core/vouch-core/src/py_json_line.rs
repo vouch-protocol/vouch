@@ -34,27 +34,9 @@ pub(crate) struct Style {
     pub compact: bool,
 }
 
-/// Python's defaults: `json.dumps(value)`. The accountability trail writes
-/// its lines with these.
-#[allow(dead_code)]
-pub(crate) const PYTHON_DEFAULT: Style = Style {
-    ascii: true,
-    sort: false,
-    compact: false,
-};
-
 /// The value nests deeper than the caller allows.
 #[derive(Debug)]
 pub(crate) struct TooDeep;
-
-/// The text `json.dumps(value)` gives in Python, with its default options.
-#[allow(dead_code)]
-pub(crate) fn dumps(value: &Value) -> String {
-    match dumps_with(value, PYTHON_DEFAULT, None) {
-        Ok(text) => text,
-        Err(TooDeep) => unreachable!("no depth limit was given"),
-    }
-}
 
 /// `json.dumps(value)` in `style`. With `max_depth`, a value with a part
 /// more than that many levels down is not written: the top value is at
@@ -182,6 +164,22 @@ pub(crate) fn quote(text: &str, ascii: bool, out: &mut String) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Python's defaults: `json.dumps(value)`.
+    const PYTHON_DEFAULT: Style = Style {
+        ascii: true,
+        sort: false,
+        compact: false,
+    };
+
+    /// The text `json.dumps(value)` gives in Python, with its default
+    /// options.
+    fn dumps(value: &Value) -> String {
+        match dumps_with(value, PYTHON_DEFAULT, None) {
+            Ok(text) => text,
+            Err(TooDeep) => unreachable!("no depth limit was given"),
+        }
+    }
 
     #[test]
     fn spacing_and_order_are_pythons() {

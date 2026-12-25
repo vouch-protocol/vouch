@@ -255,17 +255,48 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
     return outcome, host
 
 
+#: What an identity says for a chain from a starting point nobody named. An
+#: identity reads no policy file, so it names its trustedRoot option, where
+#: the reference names the `vouch trust` command that writes the policy.
+START_NOT_NAMED = "the chain's starting point is not trusted: name it in trustedRoot"
+#: The same, for a starting point that is not one of the roots given.
+START_NOT_IN_ROOTS = (
+    "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot"
+)
+
+
+#: The reference's refusal for a chain checked with no trusted root.
+ROOTS_REQUIRED = "the chain's starting point is not trusted: pass trusted roots"
+
+
+def _is_start_reason(reason: str, template: str) -> bool:
+    head, _, tail = template.partition("<root DID>")
+    return (
+        len(reason) >= len(head) + len(tail) and reason.startswith(head) and reason.endswith(tail)
+    )
+
+
 def _start_hidden(reason: Optional[str]) -> Optional[str]:
-    """The refusal for a chain from an unknown starting point, with
-    ``<root DID>`` in place of the DID: the sender of the credential chose
-    that DID, so it is not handed on as a command to run."""
+    """The refusal an identity gives for a chain from an unknown starting
+    point: it names trustedRoot, and leaves out the DID, which the sender of
+    the credential chose."""
     from vouch import verifier
 
-    if reason is None or not reason.startswith("the chain's starting point is not trusted"):
+    if reason is None:
         return reason
-    if reason.endswith("(it is not one of the trusted roots)"):
-        return verifier.REASON_START_NOT_LISTED
-    return verifier.REASON_UNTRUSTED_START
+    if _is_start_reason(reason, verifier.REASON_START_NOT_LISTED):
+        return START_NOT_IN_ROOTS
+    if _is_start_reason(reason, verifier.REASON_UNTRUSTED_START) or reason == ROOTS_REQUIRED:
+        return START_NOT_NAMED
+    return reason
+
+
+def _help(reason: Optional[str], given: Optional[str]) -> Optional[str]:
+    """The help for an identity's reason: its own when the reason is one of
+    the two above, else the reference's."""
+    from vouch._help import help_for
+
+    return help_for(reason) if reason in (START_NOT_NAMED, START_NOT_IN_ROOTS) else given
 
 
 def outcome_of(outcome: Any, kept: List[str]) -> Dict[str, Any]:
@@ -274,7 +305,7 @@ def outcome_of(outcome: Any, kept: List[str]) -> Dict[str, Any]:
     return {
         "valid": outcome.valid,
         "reason": _start_hidden(outcome.reason),
-        "help": outcome.help,
+        "help": _help(_start_hidden(outcome.reason), outcome.help),
         "code": None,
         "issuer": passport["iss"] if outcome.valid else None,
         "passport": passport,

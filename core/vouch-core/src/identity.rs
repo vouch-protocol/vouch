@@ -344,16 +344,14 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     Ok(out)
 }
 
+/// How to give an identity a post-quantum key, the same in every language.
+/// Each language names its own call, and says whether to save afterwards.
+const ADD_KEY: &str = "Add one with the identity's add-post-quantum-key call";
+
 /// The suites a post-quantum signature uses: `true` for the ML-DSA-44 key,
 /// and the SLH-DSA key too when the identity holds one, or a list of suite
 /// names, each held. Never a key made up on the spot, which no verifier could
 /// know.
-/// How to give an identity a post-quantum key, in every language: the
-/// identity's own call, then save it so the next run has the same key.
-const ADD_KEY: &str = "Add one with the identity's addPostQuantumKey (AddPostQuantumKey in \
-     Go and .NET, add_post_quantum_key in Python, Rust and C++), then save the identity so the \
-     next run has the same key";
-
 pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'static str>> {
     // A DID with unusual characters is not repeated. The way to add a key
     // is the identity's own call, which works for an identity in memory, in
@@ -385,7 +383,7 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
     if suites.contains(&SLHDSA128_SUITE) && !keys.holds(SLHDSA128_SUITE) {
         return Err(bad(format!(
             "{shown} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one. \
-             {ADD_KEY}, with the suite {SLHDSA128_SUITE}"
+             {ADD_KEY}, for the suite {SLHDSA128_SUITE}"
         )));
     }
     if suites.contains(&MLDSA44_SUITE) && !keys.holds(MLDSA44_SUITE) {

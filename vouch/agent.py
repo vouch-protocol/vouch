@@ -25,22 +25,13 @@ format changes.
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import json
 import logging
-import os
 import threading
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
-from vouch._operator_grant import (
-    NOT_SIGNED,
-    NoCredentialError,
-    check_credential,
-    checks_so_far,
-    intent_copy,
-    signer_grant,
-)
+from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
 from vouch.keys import (
     MLDSA44,
     SLHDSA128,

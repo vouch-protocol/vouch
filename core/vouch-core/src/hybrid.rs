@@ -281,6 +281,7 @@ pub fn build_proof_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ed25519 = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
     build_proof_set_with(
         credential,
@@ -350,6 +351,7 @@ pub fn sign_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ed25519 = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
     sign_set_with(
         credential,

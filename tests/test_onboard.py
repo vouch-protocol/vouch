@@ -317,7 +317,20 @@ func TestTheClientAsksTheSidecarItself(t *testing.T) {
 """
 
 
-def test_the_go_wrapper_asks_the_sidecar_itself(workspace, tmp_path):
+@pytest.fixture(scope="session")
+def go_home(tmp_path_factory):
+    """A home, build cache and module folder for go, made once per session,
+    so go never writes under the real home."""
+    home = tmp_path_factory.mktemp("go-home")
+    return {
+        "HOME": str(home),
+        "GOCACHE": str(home / "cache"),
+        "GOPATH": str(home / "path"),
+        "GOMODCACHE": str(home / "path" / "pkg" / "mod"),
+    }
+
+
+def test_the_go_wrapper_asks_the_sidecar_itself(workspace, tmp_path, go_home):
     """Built and run: no proxy from the environment, and no redirect."""
     import os
     import shutil
@@ -336,8 +349,14 @@ def test_the_go_wrapper_asks_the_sidecar_itself(workspace, tmp_path):
     sidecar = _Local()
     moved = _Local(status=307, headers=[("Location", other.url)])
     try:
-        env = dict(os.environ, SIDECAR=sidecar.url, MOVED=moved.url, GOFLAGS="-mod=mod")
-        env.setdefault("GOPROXY", "off")
+        env = dict(
+            os.environ,
+            **go_home,
+            SIDECAR=sidecar.url,
+            MOVED=moved.url,
+            GOFLAGS="-mod=mod",
+            GOPROXY="off",
+        )
         for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
             env[name] = other.url
         for name in ("no_proxy", "NO_PROXY"):

@@ -1786,8 +1786,8 @@
    "trustedRoot": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
    "expect": {
     "valid": false,
-    "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)",
-    "help": "The grant chain starts with an identity that is not one of this verifier's trusted starting points. Get a credential whose chain starts with one of them, or ask the verifier's owner to decide whether to trust this one.",
+    "reason": "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot",
+    "help": "The grant chain starts with an identity that is not one of the starting points named in trustedRoot. Get a credential whose chain starts with one of them, or add this one to trustedRoot if you decide to trust it.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1811,8 +1811,8 @@
    "store": "first",
    "expect": {
     "valid": false,
-    "reason": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
-    "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
+    "reason": "the chain's starting point is not trusted: name it in trustedRoot",
+    "help": "The grant chain starts with an identity this check was not told to trust. Name it in the trustedRoot option when you verify if you trust it, or get a credential whose chain starts with someone you already trust.",
     "code": null,
     "issuer": null,
     "passport": null,

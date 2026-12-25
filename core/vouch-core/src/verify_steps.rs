@@ -671,7 +671,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     plan_request["chainRequiredOutsideRoots"] = json!(false);
     let plan = decision::fetch_plan_json_with_clock(&plan_request, clock)?;
     if let Some(reason) = plan["refusal"].as_str() {
-        return Ok(done(refused(&start_hidden(reason), Vec::new()), Map::new()));
+        let reason = start_reason(reason).unwrap_or(reason);
+        return Ok(done(refused(reason, Vec::new()), Map::new()));
     }
 
     // What the status lists fetched are judged with, for `keep`.
@@ -783,8 +784,8 @@ fn done(outcome: Value, seen: Map<String, Value>) -> Value {
 /// proof this identity holds no key for is said plainly. An error of the
 /// core is never shown as a reason: it did not verify.
 fn refusal_text(reason: &str) -> String {
-    if reason.starts_with(UNTRUSTED_START) {
-        return start_hidden(reason);
+    if let Some(start) = start_reason(reason) {
+        return start.into();
     }
     if reason.starts_with(ERROR_TEXT) && reason.contains(decision::MISSING_MLDSA44_KEY) {
         return REASON_NO_MLDSA44_KEY.into();
@@ -802,21 +803,38 @@ fn refusal_text(reason: &str) -> String {
     }
 }
 
-/// How the refusal for a chain from an unknown starting point begins.
-const UNTRUSTED_START: &str = "the chain's starting point is not trusted";
+/// The refusal for a chain from a starting point nobody named, when the
+/// identity was given no trusted root.
+pub const REASON_START_NOT_NAMED: &str =
+    "the chain's starting point is not trusted: name it in trustedRoot";
+/// The refusal for a chain from a starting point that is not one of the
+/// trusted roots given.
+pub const REASON_START_NOT_IN_ROOTS: &str =
+    "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot";
 
-/// The refusal for a chain from an unknown starting point, with
-/// `<root DID>` in place of the DID: that DID was chosen by whoever sent the
-/// credential, so it is not handed on as a command to run. Any other reason
-/// is kept as it is.
-fn start_hidden(reason: &str) -> String {
-    if !reason.starts_with(UNTRUSTED_START) {
-        return reason.into();
-    }
-    if reason.ends_with("(it is not one of the trusted roots)") {
-        decision::REASON_START_NOT_LISTED.into()
+/// Whether `reason` is one of the verifier's refusals for a chain from an
+/// unknown starting point, with or without its DID put in.
+fn is_start_reason(reason: &str, template: &str) -> bool {
+    let (head, tail) = template
+        .split_once(decision::ROOT_PLACEHOLDER)
+        .unwrap_or((template, ""));
+    reason.len() >= head.len() + tail.len() && reason.starts_with(head) && reason.ends_with(tail)
+}
+
+/// The refusal an identity gives for a chain from an unknown starting point,
+/// or None for any other reason. It names the trustedRoot option, the one
+/// thing that counts here: an identity reads no policy file, so a command
+/// that writes one would not help. The DID is left out, as whoever sent the
+/// credential chose it.
+fn start_reason(reason: &str) -> Option<&'static str> {
+    if is_start_reason(reason, decision::REASON_START_NOT_LISTED) {
+        Some(REASON_START_NOT_IN_ROOTS)
+    } else if is_start_reason(reason, decision::REASON_UNTRUSTED_START)
+        || reason == crate::delegation::REASON_TRUSTED_ROOTS_REQUIRED
+    {
+        Some(REASON_START_NOT_NAMED)
     } else {
-        decision::REASON_UNTRUSTED_START.into()
+        None
     }
 }
 
