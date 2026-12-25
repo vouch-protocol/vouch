@@ -1183,7 +1183,8 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 		}
 		r.obj(block, bp, "did", "allow")
 		did, _ := block["did"].(string)
-		if did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did)) {
+		notADID := did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did))
+		if notADID {
 			r.err(bp+"/did", `must be a DID or "*"`)
 		}
 		allow, isAllow := block["allow"].([]interface{})
@@ -1194,7 +1195,7 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 		for _, e := range allow {
 			if entry, isEntry := e.(obj); isEntry {
 				if _, fenced := entry["except"]; fenced {
-					if problem := blockDIDProblem(did); problem != "" {
+					if problem := blockDIDProblem(did); problem != "" && !notADID {
 						r.err(bp+"/did", problem)
 					}
 					break

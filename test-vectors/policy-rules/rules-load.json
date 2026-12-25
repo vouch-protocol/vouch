@@ -1020,6 +1020,30 @@
    "ext": "json",
    "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:key:z6MkAAAA\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/**\", \"except\": null}]}]}",
    "expect": "deny_all"
+  },
+  {
+   "name": "except: a block DID with a space in front does not load",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \" did:web:me.example\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**\", \"except\": [\"reports/private\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except: a block DID that is not a DID does not load",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"alice\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**\", \"except\": [\"reports/private\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "except: a block DID with a space at its end does not load",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"did:web:me.example \", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**\", \"except\": [\"reports/private\"]}]}]}",
+   "expect": "deny_all"
+  },
+  {
+   "name": "a block name that is not a DID loads when no entry has an except",
+   "ext": "json",
+   "text": "{\"version\": 2, \"deny_default\": true, \"rules\": [{\"did\": \"alice\", \"allow\": [{\"action\": \"read\", \"target\": \"files\", \"resource\": \"**\"}]}]}",
+   "expect": "ok"
   }
  ]
 }

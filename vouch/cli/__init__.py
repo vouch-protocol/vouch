@@ -3662,49 +3662,68 @@ def _rule_resource(value: str) -> str:
     return _shown_resource(written)
 
 
-def _plain_example(resource: str) -> str:
-    """A call written plain that the rule for a ``--resource`` allows, to show
-    what a call under an except looks like: ``reports`` gives
-    ``reports/q3.txt`` and ``https://api.example/**`` gives
-    ``https://api.example/x``."""
+def _plain_example(resource: str, excepts: List[str]) -> Optional[str]:
+    """A call written plain that the rule for a ``--resource`` allows and no
+    ``--except`` leaves out, to show what a call under an except looks like:
+    ``reports`` gives ``reports/q3.txt``, ``reports/q3.txt`` gives itself and
+    ``https://api.example/**`` gives ``https://api.example/x``. None when no
+    such call is found, as for ``data/*.csv``."""
     from vouch.policy.rules import (
         RuleError,
+        _plain_problem,
         _url_start,
-        is_plain,
+        load_rules,
+        normalize_except,
         normalize_pattern,
-        normalize_resource,
-        resource_matches,
     )
 
     shown = _rule_resource(resource.strip())
-    url = bool(_url_start(shown))
-    fallback = "https://api.example/x" if url else "reports/q3.txt"
     base = re.sub(r"(?:/?\*\*?)+$", "", shown)
     if "*" in base:
-        return fallback
-    if base == shown:
-        example = shown
+        return None
+    url = bool(_url_start(shown))
+    if base == shown or (not url and "." in base.rpartition("/")[2]):
+        tried = [base]
+    elif url:
+        tried = [base.rstrip("/") + "/x", base]
     else:
-        example = (base.rstrip("/") + "/x") if url else (f"{base}/q3.txt" if base else fallback)
+        tried = (
+            [f"{base}/q3.txt", f"{base}/notes.txt", base]
+            if base
+            else ["reports/q3.txt", "notes.txt"]
+        )
     try:
-        pattern = normalize_pattern(shown)
+        outer = normalize_pattern(shown)
     except RuleError:
-        return fallback
-    call = normalize_resource(example)
-    if call is None or not is_plain(example) or not resource_matches(pattern, call):
-        return fallback
-    return example
+        return None  # the policy check names what is wrong with it
+    held = []
+    for given in excepts:
+        try:
+            held.append(normalize_except(_shown_resource(given), outer))
+        except RuleError:
+            continue  # not inside this rule, so it holds nowhere here
+    entry: Dict[str, Any] = {"action": "x", "target": "x", "resource": shown}
+    if held:
+        entry["except"] = held
+    rules = load_rules({"version": 2, "rules": [{"did": "*", "allow": [entry]}]})
+    for example in tried:
+        if example and _plain_problem(example) is None:
+            if rules.check("did:web:x.example", "x", "x", example).allow:
+                return example
+    return None
 
 
 def _except_note(args: argparse.Namespace) -> Optional[str]:
     """The line ``vouch policy init --except`` prints about how a call must be
     written where an except holds, or None without an except."""
-    if not getattr(args, "excepts", None):
+    excepts = [e.strip() for e in getattr(args, "excepts", None) or []]
+    if not excepts:
         return None
-    example = _plain_example((args.resource or ["**"])[0])
+    example = _plain_example((args.resource or ["**"])[0], excepts)
+    such_as = "" if example is None else f", such as {example}"
     return (
-        "   Where an except holds, each call must name a resource of its own, written plain, "
-        f"such as {example}. A tool that passes only its arguments is refused there."
+        "   Where an except holds, each call must name a resource of its own, written plain"
+        f"{such_as}. A tool that passes only its arguments is refused there."
     )
 
 

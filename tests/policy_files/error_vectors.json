@@ -6242,6 +6242,64 @@
    "errors": [
     "vouch-policy.json: /rules/0/did: has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:me.example"
    ]
+  },
+  {
+   "name": "rule except whose block name is not a DID gives one error",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "alice",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: must be a DID or \"*\""
+   ]
+  },
+  {
+   "name": "rule except whose block DID starts with a space gives one error",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": " did:web:me.example",
+      "allow": [
+       {
+        "action": "a",
+        "resource": "r/**",
+        "except": [
+         "r/p"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "errors": [
+    "vouch-policy.json: /rules/0/did: must be a DID or \"*\""
+   ]
   }
  ]
 }

@@ -1084,18 +1084,19 @@ class _Reader:
                 continue
             self.obj(block, bp, ("did", "allow"))
             did = block.get("did")
-            if did != ANY and (
+            not_a_did = did != ANY and (
                 not isinstance(did, str)
                 or len(did) > 2048
                 or not _DID_RE.fullmatch(did)
                 or not did.isprintable()
-            ):
+            )
+            if not_a_did:
                 self.err(f"{bp}/did", 'must be a DID or "*"')
             if "allow" not in block or not isinstance(block["allow"], list):
                 self.err(f"{bp}/allow", "must be a list")
                 continue
             fenced = any(isinstance(e, dict) and "except" in e for e in block["allow"])
-            problem = block_did_problem(did) if fenced else None
+            problem = block_did_problem(did) if fenced and not not_a_did else None
             if problem is not None:
                 self.err(f"{bp}/did", problem)
             if len(block["allow"]) > _LIST_MAX:

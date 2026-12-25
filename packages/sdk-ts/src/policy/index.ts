@@ -614,16 +614,16 @@ function readRules(r: Reader, doc: Obj, target: string | undefined, targetWritte
     }
     r.obj(block, bp, ['did', 'allow']);
     const did = block.did;
-    // eslint-disable-next-line no-control-regex
-    if (did !== ANY && (typeof did !== 'string' || did.length > 2048 || !DID_RE.test(did) || /[\u0000-\u001f\u007f-\u009f]/.test(did))) {
-      r.err(`${bp}/did`, 'must be a DID or "*"');
-    }
+    const notADid =
+      // eslint-disable-next-line no-control-regex
+      did !== ANY && (typeof did !== 'string' || did.length > 2048 || !DID_RE.test(did) || /[\u0000-\u001f\u007f-\u009f]/.test(did));
+    if (notADid) r.err(`${bp}/did`, 'must be a DID or "*"');
     if (!Array.isArray(block.allow)) {
       r.err(`${bp}/allow`, 'must be a list');
       return;
     }
     const fenced = block.allow.some((entry: unknown) => isObj(entry) && Object.prototype.hasOwnProperty.call(entry, 'except'));
-    const problem = fenced ? blockDidProblem(did) : null;
+    const problem = fenced && !notADid ? blockDidProblem(did) : null;
     if (problem !== null) r.err(`${bp}/did`, problem);
     if (block.allow.length > LIST_MAX) {
       r.err(`${bp}/allow`, `must have at most ${LIST_MAX} items`);
