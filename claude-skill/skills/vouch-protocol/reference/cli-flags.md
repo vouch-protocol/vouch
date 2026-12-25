@@ -304,7 +304,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch sidecar
 
 - `-did string`: Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off.
-- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it.
+- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0. Set VOUCH_SIDECAR_TOKEN first. Over plain http the SDK clients send it only to a private address or a one-word name such as vouch-sidecar. Use https for any other host. Leave the default when only programs on this machine call it, or when your app shares the sidecar's network (a pod, or network_mode: service:).
 - `-port int`: Use it when the default port is taken, or when you run several sidecars on one machine.
 - `-key file`: Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run.
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.

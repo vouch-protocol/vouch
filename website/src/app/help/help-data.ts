@@ -127,6 +127,8 @@ ok, passport = Verifier.verify(
 
 In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document --post-quantum\` writes that version.
 
+An \`Agent\` signs post-quantum with the key its saved identity holds, so it is the same key on every run: \`agent.signer.sign_hybrid(...)\`. A new \`Agent\` holds one from the start.
+
 ## Step 2 - When you are ready to publish
 
 The local trial used a key pair that lived only in memory. For production, make a saved identity on a domain you control, and sign with that. Use the CLI for this, because the key you sign with must be the key your DID Document lists:
@@ -1227,6 +1229,8 @@ const result = await verify(signed, keys.publicKeyJwk, {
   mldsa44PublicKey: signer.publicKeyMLDSA44(),
 });
 \`\`\`
+
+To sign with the same post-quantum key on every run, use an \`Agent\`: \`agent.signer.sign_hybrid(...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`vouch init --did <did> --add-post-quantum-key\`.
 
 Go sidecar: set \`"signing": {"hybrid": true}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
 
@@ -3542,7 +3546,30 @@ Mount the folder and not the file alone. A container that has only the file does
 
 If the identity is locked with a passphrase, pass it in with \`-e VOUCH_KEY_PASSPHRASE\`. The Go sidecar opens a locked identity with that variable, or asks for the passphrase when run in a terminal. If the variable is set but the identity file isn't locked, it refuses to start. That way, if someone swaps a locked file for an unlocked one, you notice.
 
-Inside a container, the sidecar listens on all addresses so the port mapping can reach it. That's why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out.
+Inside a container, the sidecar listens on all addresses so the port mapping can reach it. That's why it asks for \`VOUCH_SIDECAR_TOKEN\`. In a Kubernetes pod, where your agent shares localhost with the sidecar, leave \`--host\` and the token out. Over plain http the SDK clients send a token only to a nearby sidecar: one on this machine, at a private address such as \`172.18.0.2\`, or named by one word with no dot, such as \`vouch-sidecar\`. For a sidecar anywhere else, use an https address.
+
+With Docker Compose, the simplest way is to let your app share the sidecar's network. Then your app reaches the sidecar at \`http://127.0.0.1:8877\`, and \`--host\` and the token stay out:
+
+\`\`\`yaml
+services:
+  llm-app:
+    image: your-llm-app
+    network_mode: "service:vouch-sidecar" # shares localhost with the sidecar
+    depends_on:
+      - vouch-sidecar
+
+  vouch-sidecar:
+    image: ghcr.io/vouch-protocol/sidecar:0.8.0
+    user: "1000:1000" # your own user and group ids, from \`id -u\` and \`id -g\`
+    environment:
+      HOME: /home/vouch
+      VOUCH_POLICY: /policy/vouch-policy.json
+    volumes:
+      - ~/.vouch/keys:/home/vouch/.vouch/keys:ro
+      - ./:/policy:ro # the folder with vouch-policy.json
+\`\`\`
+
+Would you rather keep your app on its own network? Start the sidecar with \`--host 0.0.0.0\` and \`VOUCH_SIDECAR_TOKEN\`. In your app, set \`VOUCH_SIDECAR_URL=http://vouch-sidecar:8877\` and the same \`VOUCH_SIDECAR_TOKEN\`. The SDK clients send the token to \`vouch-sidecar\` over plain http, because it is a one-word service name.
 
 Every published image is signed with cosign and carries a record of how it was built. To check an image came from this repository's release workflow:
 

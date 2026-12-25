@@ -1018,6 +1018,7 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   was given for a file that is not locked (it may have been replaced).
    * @throws IdentityDamagedError the file or a saved key is damaged. A damaged
    *   key is never replaced with a new one.
+   * @throws IdentityError the file names another DID than `did`.
    */
   async load(did: string): Promise<StoredIdentity> {
     const { data } = this.readFile(did);
@@ -1109,15 +1110,22 @@ export class EncryptedFileKeyStore implements KeyStore {
     };
   }
 
+  /** The file saved for `did`. It has to name this exact DID. */
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.locate(did);
     if (!pathExists(file)) throw this.missing(did);
+    let found: { data: Record<string, unknown>; raw: Buffer };
     try {
-      return readIdentityFile(file, { ownerOnly: true });
+      found = readIdentityFile(file, { ownerOnly: true });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw this.missing(did);
       throw e;
     }
+    const member = isLegacyLayout(found.data) ? 'did' : 'id';
+    if (has(found.data, member) && found.data[member] !== did) {
+      throw new IdentityError(`the keystore file for ${did} names a different identity`);
+    }
+    return found;
   }
 
   /**
@@ -1156,9 +1164,6 @@ export class EncryptedFileKeyStore implements KeyStore {
       throw new IdentityError(`the identity file for ${did} is already in the layout vouch init uses`);
     }
     const identity = this.readLegacy(did, data);
-    if (identity.did !== did) {
-      throw new IdentityError(`the keystore file for ${did} names a different identity`);
-    }
     const text = pyJsonDumps(this.fileContents(identity, [], []), { indent: 2 });
     const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const fd = fs.openSync(temporary, 'wx', 0o600);

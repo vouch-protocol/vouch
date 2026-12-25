@@ -6132,7 +6132,11 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             keyring = keyring_module()
             if keyring.get_password(keyfile.KEYRING_SERVICE, keys.did) and not rewrite_in_place:
                 raise keyfile.KeyFileError(f"the keyring already holds an entry for {keys.did}")
-            keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, keyfile.dumps(keys))
+            from vouch.keys.store import _check_entry_fits
+
+            entry = keyfile.dumps(keys)
+            _check_entry_fits(keys.did, entry, "write them to a key file instead with --out <file>")
+            keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, entry)
             print(f"Saved the key file for {keys.did} in the keyring.")
             print(f"Start the sidecar with: vouch sidecar --key keyring:{keys.did}")
     except FileNotFoundError as e:

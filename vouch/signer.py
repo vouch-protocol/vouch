@@ -164,6 +164,10 @@ class Signer:
         self._public_multikey: Optional[str] = None
 
         self._mldsa44_provider = mldsa44_provider
+        # Set on an Agent's signer, which signs with the keys of its identity
+        # alone: called in place of making an ML-DSA-44 key, it raises and
+        # says how to add one.
+        self._no_key_of_its_own: Optional[Callable[[], None]] = None
         self._mldsa44_saved = False
         if mldsa44_keypair is not None:
             self._set_mldsa44_keypair(mldsa44_keypair)
@@ -410,7 +414,10 @@ class Signer:
         grant chain, and `key_resolver` and `documents` check its signatures,
         exactly as for :meth:`sign`.
 
-        Lazily generates the agent's ML-DSA-44 keypair on first call.
+        A signer built on its own with no ML-DSA-44 key makes one on the first
+        call, which lasts for this process: hand it to whoever verifies
+        (:meth:`public_key_mldsa44`). The signer of a :class:`~vouch.agent.Agent`
+        signs with the key its identity holds.
         Requires the `pqcrypto` package to be installed.
         """
         check_valid_seconds(valid_seconds)
@@ -868,7 +875,8 @@ class Signer:
 
     def _ensure_mldsa44_keypair(self) -> None:
         """Make the ML-DSA-44 key ready: the saved one when the signer has it,
-        otherwise one generated on first use that lasts for this process."""
+        otherwise one generated on first use that lasts for this process. An
+        Agent's signer holds the key of its identity, and makes none."""
         if getattr(self, "_mldsa44_secret", None) is not None:
             return
         provider = getattr(self, "_mldsa44_provider", None)
@@ -876,6 +884,10 @@ class Signer:
             self._set_mldsa44_keypair(provider())
             self._mldsa44_saved = True
             return
+        refuse = getattr(self, "_no_key_of_its_own", None)
+        if refuse is not None:
+            refuse()
+            raise ValueError("this signer holds no ML-DSA-44 key")
         pub, sec = data_integrity_hybrid.generate_mldsa44_keypair()
         self._mldsa44_public = pub
         self._mldsa44_secret = sec

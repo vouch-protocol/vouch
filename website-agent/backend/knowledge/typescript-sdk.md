@@ -79,8 +79,9 @@ computers. The credential gets two proofs: the usual Ed25519 one and an ML-DSA-4
 one.
 
 ```ts
-// The Signer manages its own ML-DSA-44 keypair. Call signHybrid
-// with the same options shape as sign.
+// A Signer built this way makes its own ML-DSA-44 key on first use. An Agent
+// signs with the key its identity holds: call agent.signer.signHybrid. Call
+// signHybrid with the same options shape as sign.
 const signedHybrid = await signer.signHybrid({
     intent: {
         action: 'submit_claim',
@@ -371,6 +372,10 @@ This keeps signing keys out of the TS / Node process entirely.
 
 - The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in
   Node.
+- Over plain http the token goes only to a nearby sidecar: this machine, a
+  private address such as `10.0.0.5`, or a one-word service name such as
+  `vouch-sidecar`. To send it to any other host, give that sidecar an https
+  address.
 - To act under a grant, pass it as `parentCredential`. Or set `VOUCH_GRANT` to
   the grant's file where the sidecar runs, and leave it out here.
 - `npx vouch-sidecar-ts` finds and starts the Go binary for you (see
