@@ -252,7 +252,8 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
     When `idle_seconds`, `evict_idle_seconds` or `clock` is not given, the
     HeartbeatValidator that uses the store sets them from its own settings:
     the idle time outlasts the lapse, the voucher and any heartbeat that
-    could still be replayed.
+    could still be replayed. When several validators share the store, it
+    keeps each of the two times at the longest any of them asks for.
 
     Args:
       idle_seconds: How long a quiet live session is kept.
@@ -307,6 +308,10 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         self._lock = threading.Lock()
         self._idle = float(idle_seconds) if idle_seconds is not None else None
         self._evict_idle = float(evict_idle_seconds) if evict_idle_seconds is not None else None
+        # The times given here, kept as given; times a validator sets follow
+        # the longest any validator asks for.
+        self._idle_given = self._idle
+        self._evict_idle_given = self._evict_idle
         self._clock = clock
         self._max_total = max_sessions
         self._max_per_agent = max_sessions_per_agent
@@ -332,18 +337,26 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         self._orphans: List[str] = []
 
     def adopt_defaults(self, *, idle_seconds: float, clock: Callable[[], datetime]) -> None:
-        """Set the idle time and clock where the store was given none."""
+        """Set the idle time and clock where the store was given none.
+
+        Several validators may share one store, each with its own settings.
+        The store then keeps a quiet session for the longest idle time any of
+        them asks for, whatever order they were built in, so no session is
+        forgotten while one of them could still accept a heartbeat replayed
+        into it. A time given to the store itself is kept as given.
+        """
         with self._lock:
-            if self._idle is None:
-                self._idle = float(idle_seconds)
+            if self._idle_given is None:
+                self._idle = max(self._idle or 0.0, float(idle_seconds))
             if self._clock is None:
                 self._clock = clock
 
     def adopt_evict_seconds(self, seconds: float) -> None:
-        """Set the fair-share quiet time where the store was given none."""
+        """Set the fair-share quiet time where the store was given none: the
+        longest any validator that shares the store asks for."""
         with self._lock:
-            if self._evict_idle is None:
-                self._evict_idle = float(seconds)
+            if self._evict_idle_given is None:
+                self._evict_idle = max(self._evict_idle or 0.0, float(seconds))
 
     def _now(self) -> float:
         clock = self._clock

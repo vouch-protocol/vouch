@@ -1942,6 +1942,24 @@ def test_a_grant_is_honoured_for_the_clock_skew_past_its_end(w):
     assert w.tool_guard(clock=late).check(call, "send_email", GOOD_EMAIL).allowed  # default 30 s
 
 
+def test_a_shared_count_lasts_for_every_tool_whatever_its_skew(w):
+    """Two tools share a store, one with no clock skew and one with 120
+    seconds. A call used at the first still counts at the second after the
+    grant's end, so the second cannot allow a call past the grant's limit."""
+    short = _task(w, RULES, valid_seconds=30)["send_email"]
+    end = timefmt.parse_protocol_time(short[-1]["validUntil"])
+    first = w.call("send_email", GOOD_EMAIL, chain=short, valid_seconds=30).credential
+    second = w.call("send_email", GOOD_EMAIL, chain=short, valid_seconds=30).credential
+    store = MemoryNonceTracker()
+    strict = w.tool_guard(store=store, skew="0s")
+    assert strict.check(first, "send_email", GOOD_EMAIL).allowed
+    lenient = w.tool_guard(store=store, skew="120s", clock=lambda: end + timedelta(seconds=90))
+    refused = lenient.check(second, "send_email", GOOD_EMAIL)
+    assert (refused.allowed, refused.detail) == (False, gv.DETAIL_CALLS)
+    again = lenient.check(first, "send_email", GOOD_EMAIL)
+    assert (again.allowed, again.reason) == (False, "credential already used")
+
+
 def _documented(w, epochs):
     """The tool as the doc sets it up. Its guard has an authority source, so
     it also checks the epoch each task grant records."""

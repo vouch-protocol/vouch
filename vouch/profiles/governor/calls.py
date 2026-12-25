@@ -63,6 +63,7 @@ from vouch.guard._engine import (
 from vouch.guard._engine import DETAIL_GRANT_EPOCH, that_counts
 from vouch.guard._epochs import grant_epoch_refusal
 from vouch.guard._resource import args_digest
+from vouch.replay import replay_expiry
 from vouch.verifier import replay_identity
 
 from vouch.profiles.governor._common import attach_justification, ed25519_key, reasoned_action
@@ -436,7 +437,8 @@ class TaskGrantGuard:
             skew = self._guard.policy.credential.clock_skew
             moment = self._guard._now()
             key, until = replay_identity(raw, skew, moment)
-            keep = timefmt.parse_protocol_time(task.valid_until).timestamp() + skew + 60
+            # The count lasts as long as a replay entry for the grant, plus a minute.
+            keep = replay_expiry(task.valid_until, skew) + 60
             now = moment.timestamp()
             if not first_mark(self._guard.replay_store, _COUNTED + key, until, now):
                 return Decision(False, REASON_ALREADY_USED, issuer=decision.issuer)
