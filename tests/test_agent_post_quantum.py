@@ -428,6 +428,29 @@ def test_a_new_identity_is_kept_when_the_keyring_has_no_room_for_its_key(windows
         agent.signer.sign_hybrid(INTENT)
 
 
+def test_the_keyring_refusal_names_a_way_that_works(windows_keyring, tmp_path, monkeypatch):
+    """Following the words of the refusal gives an identity that signs
+    post-quantum, the next run too."""
+    from vouch.keys import KeyManager
+    from vouch.keys.store import EncryptedFileKeyStore as Files
+
+    folder = str(tmp_path / "keys")
+    real = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    agent = Agent()
+    with pytest.raises(vouch.keys.IdentityError) as refused:
+        agent.sign_post_quantum(INTENT)
+    said = str(refused.value)
+    assert "add_post_quantum_key(): it is saved" not in said
+    assert "agent.save(password=...)" in said and "Agent.from_store" in said
+    agent.save(password="correct horse")
+    agent.add_post_quantum_key()
+    signed = agent.sign_post_quantum(INTENT)
+    again = Agent.from_store(agent.did, Files(password="correct horse"))
+    assert again.verify(signed).valid
+    assert again.verify(again.sign_post_quantum(dict(INTENT, resource="r/2"))).valid
+
+
 def test_with_a_passphrase_the_key_file_keeps_the_post_quantum_key(
     windows_keyring, tmp_path, monkeypatch
 ):

@@ -44,6 +44,9 @@ SLH = "slhdsa128-jcs-2024"
 #: key is asked for a post-quantum proof. The advice on how to add a key comes
 #: after them and is each language's own.
 NO_PQ_KEY = "{did} holds no post-quantum key, so it cannot sign with one"
+#: The first words when the SLH-DSA key a proof set names is not held, as
+#: Agent.sign_post_quantum says them.
+NO_SLH_KEY = "{did} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
 
 
 def _load(path: Path, name: str) -> Any:
@@ -169,6 +172,12 @@ def _post_quantum(signer: Any, keys: Dict[str, Any], asked: Any) -> None:
     identity holds and never with one made up."""
     from vouch.crypto import data_integrity_hybrid as hybrid
 
+    if (
+        isinstance(asked, list)
+        and hybrid.CRYPTOSUITE_SLHDSA128 in asked
+        and "slhdsa128SecretKey" not in keys
+    ):
+        raise ValueError(NO_SLH_KEY.format(did=keys["did"]))
     chosen = signer._post_quantum_suites(None if asked is True else asked)
     if hybrid.CRYPTOSUITE_MLDSA44 in chosen and "mldsa44SecretKey" not in keys:
         raise ValueError(NO_PQ_KEY.format(did=keys["did"]))
@@ -198,8 +207,9 @@ def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
             made = _make(signer, given)
         except (ValueError, TypeError) as e:
             text = str(e)
-            if text.startswith(NO_PQ_KEY.format(did=keys["did"])):
-                return {"errorStarts": NO_PQ_KEY.format(did=keys["did"])}
+            for words in (NO_PQ_KEY, NO_SLH_KEY):
+                if text.startswith(words.format(did=keys["did"])):
+                    return {"errorStarts": words.format(did=keys["did"])}
             if text.startswith("max_spend must be"):
                 return {"refused": True}
             return {"error": text}

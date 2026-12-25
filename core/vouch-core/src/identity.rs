@@ -346,20 +346,21 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
 /// and the SLH-DSA key too when the identity holds one, or a list of suite
 /// names, each held. Never a key made up on the spot, which no verifier could
 /// know.
+/// How to give an identity a post-quantum key, in every language: the
+/// identity's own call, then save it so the next run has the same key.
+const ADD_KEY: &str = "Add one with the identity's addPostQuantumKey (AddPostQuantumKey in \
+     Go and .NET, add_post_quantum_key in Python, Rust and C++), then save the identity so the \
+     next run has the same key";
+
 pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'static str>> {
-    // A DID with unusual characters is not repeated, and no command is
-    // built from it.
-    let did = &keys.did;
-    let shown = sign_request::shown_did(did);
-    let none_held = || match shown == *did {
-        true => bad(format!(
-            "{did} holds no post-quantum key, so it cannot sign with one. Add it to the saved \
-             identity with `vouch init --did {did} --add-post-quantum-key`"
-        )),
-        false => bad(format!(
-            "{shown} holds no post-quantum key, so it cannot sign with one. Add it to the saved \
-             identity with `vouch init --add-post-quantum-key`"
-        )),
+    // A DID with unusual characters is not repeated. The way to add a key
+    // is the identity's own call, which works for an identity in memory, in
+    // a key file or in a keyring alike.
+    let shown = sign_request::shown_did(&keys.did);
+    let none_held = || {
+        bad(format!(
+            "{shown} holds no post-quantum key, so it cannot sign with one. {ADD_KEY}"
+        ))
     };
     let suites = match value {
         Value::Bool(true) if !keys.holds(MLDSA44_SUITE) => return Err(none_held()),
@@ -380,10 +381,10 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
         }
     };
     if suites.contains(&SLHDSA128_SUITE) && !keys.holds(SLHDSA128_SUITE) {
-        return Err(bad(
-            "this signer holds no SLH-DSA-SHA2-128s key; add one with \
-             `vouch init --add-post-quantum-key --slh-dsa`",
-        ));
+        return Err(bad(format!(
+            "{shown} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one. \
+             {ADD_KEY}, with the suite {SLHDSA128_SUITE}"
+        )));
     }
     if suites.contains(&MLDSA44_SUITE) && !keys.holds(MLDSA44_SUITE) {
         return Err(none_held());

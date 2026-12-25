@@ -3990,7 +3990,7 @@
     ]
    },
    "expect": {
-    "error": "this signer holds no SLH-DSA-SHA2-128s key; add one with `vouch init --add-post-quantum-key --slh-dsa`"
+    "errorStarts": "did:web:agent.example holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
    }
   },
   {

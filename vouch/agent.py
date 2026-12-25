@@ -52,6 +52,7 @@ from vouch.keys import (
     passphrase_from_env,
 )
 from vouch.keys.store import KeyringEntryTooLargeError, KeyStore, open_keystore
+from vouch.crypto import data_integrity_hybrid as hybrid
 from vouch.signer import ParentCredential, Signer, _merge_intent
 from vouch.verifier import (
     CredentialPassport,
@@ -67,8 +68,8 @@ logger = logging.getLogger(__name__)
 _making_key = threading.Lock()
 
 #: The post-quantum proofs an identity can sign with, and the key each needs.
-_ML_DSA = "mldsa44-jcs-2024"
-_SLH_DSA = "slhdsa128-jcs-2024"
+_ML_DSA = hybrid.CRYPTOSUITE_MLDSA44
+_SLH_DSA = hybrid.CRYPTOSUITE_SLHDSA128
 _KEY_OF_SUITE = {_ML_DSA: MLDSA44, _SLH_DSA: SLHDSA128}
 
 #: Said when an identity whose key is held elsewhere is asked for more.
@@ -555,35 +556,23 @@ class Agent:
         merged = _merge_intent(
             intent, action=action, target=target, resource=resource, amount=amount
         )
-        under.check(merged)
         _check_amount_without_cap(merged, under)
-        try:
-            signer = self._signer
-            if _ML_DSA in chosen:
-                # The signer takes the identity's key now, so the check below
-                # verifies the proof under that key whatever signs.
-                signer.public_key_mldsa44()
-            meant = intent_copy(merged)
-            since = checks_so_far()
-            made = signer.sign_hybrid(
-                copy.deepcopy(merged if meant is None else meant),
-                parent_credential=under.parent,
-                valid_seconds=valid_seconds,
-                reputation_score=reputation_score,
-                suites=list(chosen),
-            )
-            ours = check_credential(made, meant, signer, under.parent, since=since, hand_on=True)
-            # Every proof asked for, once each: a set without one is a plain
-            # credential, or a weaker one, and is not handed out as this.
-            proofs = ours["proof"] if isinstance(ours["proof"], list) else [ours["proof"]]
-            got = [p.get("cryptosuite") for p in proofs]
-            if not all(isinstance(s, str) for s in got) or sorted(got) != sorted(
-                ("eddsa-jcs-2022", *chosen)
-            ):
-                raise NoCredentialError(NOT_SIGNED)
-            return ours
-        except ValueError as e:
-            under.refuse(e)
+        ours = under.sign(
+            self._signer,
+            merged,
+            suites=chosen,
+            valid_seconds=valid_seconds,
+            reputation_score=reputation_score,
+        )
+        # Every proof asked for, once each: a set without one is a plain
+        # credential, or a weaker one, and is not handed out as this.
+        proofs = ours["proof"] if isinstance(ours["proof"], list) else [ours["proof"]]
+        got = [p.get("cryptosuite") for p in proofs]
+        if not all(isinstance(s, str) for s in got) or sorted(got) != sorted(
+            ("eddsa-jcs-2022", *chosen)
+        ):
+            under.refuse(NoCredentialError(NOT_SIGNED))
+        return ours
 
     def add_post_quantum_key(self, suite: str = _ML_DSA) -> str:
         """Give this identity a post-quantum key, and return its public key
@@ -750,7 +739,7 @@ class Agent:
             raise IdentityError(
                 f"the identity saved for {self.did} is not the one held here: it has "
                 "another key, or keys were added or removed since it was opened. Nothing "
-                "was changed. Open it again with AgentIdentity.from_store"
+                "was changed. Open it again with Agent.from_store"
             )
 
     # -- verification ---------------------------------------------------------
@@ -870,8 +859,6 @@ class Agent:
     def _own_keys_carried(self, carried: Set[str]) -> Dict[str, bytes]:
         """This agent's own post-quantum public keys, for the suites named in
         ``carried``."""
-        from vouch.crypto import data_integrity_hybrid as hybrid
-
         held: Dict[str, Optional[Tuple[bytes, bytes]]] = {}
         if carried & {hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY}:
             held["mldsa44_public_key"] = self._keypair.mldsa44_keypair()
@@ -949,12 +936,14 @@ class Agent:
             raise ValueError(
                 f"the key of {self.did} is held elsewhere, so there is nothing here to save"
             )
-        if store is None:
-            from vouch.keys.store import EncryptedFileKeyStore
+        from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
 
+        if store is None:
             store = EncryptedFileKeyStore(key_dir=key_dir, password=password)
         location = store.save(self._keypair)
         self._store = store
+        if not isinstance(store, KeyringKeyStore):
+            self._keyring_has_no_room = False
         logger.info("vouch.Agent saved identity %s to %s.", self.did, location)
         return location
 
@@ -1015,19 +1004,24 @@ def _no_post_quantum_key(
         what, call = SLHDSA128, f'agent.add_post_quantum_key("{_SLH_DSA}")'
     elif suite == _ML_DSA:
         what = MLDSA44
-    if store is None:
+    new = "A new identity made with Agent() holds one from the start"
+    if no_room:
+        # The keyring has no room for the key, so adding one there cannot
+        # work: the identity moves to an encrypted key file first.
+        add = (
+            "The Windows Credential Manager has no room for one. Save the identity in an "
+            f"encrypted key file with agent.save(password=...), then add one with {call}, "
+            "and from then on open it with Agent.from_store(did, "
+            "vouch.keys.store.EncryptedFileKeyStore(password=...))."
+        )
+        new += " when VOUCH_KEY_PASSPHRASE is set"
+    elif store is None:
         add = (
             f"Add one with {call}, then save the identity with agent.save() so the "
             "next run has the same key."
         )
     else:
         add = f"Add one with {call}: it is saved where the identity is saved."
-    new = "A new identity made with Agent() holds one from the start"
-    if no_room:
-        new += (
-            " when VOUCH_KEY_PASSPHRASE is set, as the Windows Credential Manager has no "
-            "room for it"
-        )
     return f"{did} holds no {what} key, so it cannot sign with one. {add} {new}."
 
 
