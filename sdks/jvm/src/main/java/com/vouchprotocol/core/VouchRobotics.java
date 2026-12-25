@@ -1387,27 +1387,6 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_verify_geoscoped_grant(paramsJson, err), err);
     }
 
-    /**
-     * Verify a geoscoped sub-grant against its signed parent grant (core
-     * {@code verify_geoscoped_sub_grant}). {@code paramsJson} is
-     * {@code {credential, parent, publicKeys?, now?}}; the answer is the sub-grant's
-     * subject, or {@code null}. Only the parent's holder or the parent's issuer can
-     * sign a sub-grant.
-     */
-    public static String verifyGeoscopedSubGrant(String paramsJson) {
-        return call("verify_geoscoped_sub_grant", "{\"params\":" + paramsJson + "}");
-    }
-
-    /**
-     * Verify a PhysicalCapabilityScope credential (core
-     * {@code verify_physical_scope_credential}). {@code requestJson} is
-     * {@code {credential, publicKey, issuerDid?, subjectDid?, now?}} with the key as
-     * standard base64; the answer is its physicalScope, or {@code null}.
-     */
-    public static String verifyPhysicalScopeCredential(String requestJson) {
-        return call("verify_physical_scope_credential", requestJson);
-    }
-
     /** Core {@code robotics_geoscope_permits} over the C ABI. */
     public static String geoscopePermits(String paramsJson) {
         PointerByReference err = new PointerByReference();

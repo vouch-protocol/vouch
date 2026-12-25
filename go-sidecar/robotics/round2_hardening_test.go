@@ -365,7 +365,7 @@ func TestGeoscopedSubGrantKeepsTheParentLimits(t *testing.T) {
 	if VerifyGeoscopedGrant(parent, keys, nil, time.Time{}) == nil {
 		t.Fatal("the parent grant did not verify")
 	}
-	if VerifyGeoscopedSubGrant(grant("a", inner, map[string]any{"maxForceN": 5.0}), keys, parent, time.Time{}) == nil {
+	if VerifyGeoscopedSubGrant(grant("a", inner, map[string]any{"maxForceN": 5.0}), parent, keys, Keys{}, time.Time{}) == nil {
 		t.Fatal("a narrower sub-grant was refused")
 	}
 	for name, child := range map[string]map[string]any{
@@ -373,11 +373,11 @@ func TestGeoscopedSubGrantKeepsTheParentLimits(t *testing.T) {
 		"dropped scope": grant("c", inner, nil),
 		"wider region":  grant("d", far, map[string]any{"maxForceN": 5.0}),
 	} {
-		if VerifyGeoscopedSubGrant(child, keys, parent, time.Time{}) != nil {
+		if VerifyGeoscopedSubGrant(child, parent, keys, Keys{}, time.Time{}) != nil {
 			t.Fatalf("a sub-grant with a %s verified", name)
 		}
 	}
-	if VerifyGeoscopedSubGrant(grant("e", inner, map[string]any{"maxForceN": 5.0}), keys, nil, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(grant("e", inner, map[string]any{"maxForceN": 5.0}), nil, keys, Keys{}, time.Time{}) != nil {
 		t.Fatal("a sub-grant verified with no parent")
 	}
 }

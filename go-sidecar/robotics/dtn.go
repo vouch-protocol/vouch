@@ -495,20 +495,31 @@ func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[strin
 }
 
 // VerifyGeoscopedSubGrant verifies a geoscoped sub-grant against its parent
-// grant credential (the signed parent grant). Both must verify under keys. The
-// sub-grant must be signed by the party the parent grants to (its
-// credentialSubject id) or by the parent's own issuer; any other key in keys
-// never makes a sub-grant. It must name the parent's grantId as its
-// parentGrantId, end no later than the parent, sit inside the parent's region,
-// and, when the parent carries a physicalScope, carry one of its own that is no
-// broader. Anything else gives nil.
-func VerifyGeoscopedSubGrant(cred map[string]any, keys Keys, parent map[string]any, now time.Time) map[string]any {
+// grant credential (the signed parent grant).
+//
+// Two key sources, for two different jobs. rootKeys holds the parties you
+// trust to issue a root grant: the parent must verify under it and must be a
+// root grant itself (no parentGrantId of its own). Only the parent's issuer is
+// looked up in it. holderKeys (may be empty) holds the key of the party the
+// parent grants to (its credentialSubject id); a did:key holder needs no
+// entry. A holder key is never used to check a root grant.
+//
+// The sub-grant must be signed by the parent's issuer or by the parent's
+// holder. It must name the parent's grantId as its parentGrantId (with a
+// grantId of its own), end no later than the parent, sit inside the parent's
+// region, and, when the parent carries a physicalScope, carry one of its own
+// that is no broader. Anything else gives nil.
+func VerifyGeoscopedSubGrant(cred, parent map[string]any, rootKeys, holderKeys Keys, now time.Time) map[string]any {
 	if cred == nil || parent == nil {
 		return nil
 	}
-	out, err := rcallObject("verify_geoscoped_sub_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
-		"credential": cred, "parent": parent, "publicKeys": keyMap(keys, cred, parent),
-	}})
+	params := map[string]any{
+		"credential": cred, "parent": parent, "rootKeys": keyMap(rootKeys, parent),
+	}
+	if !NoKeySource(holderKeys) {
+		params["holderKeys"] = keyMap(holderKeys, cred)
+	}
+	out, err := rcallObject("verify_geoscoped_sub_grant", map[string]any{"now": nowArg(now), "params": params})
 	if err != nil || out == nil {
 		return nil
 	}

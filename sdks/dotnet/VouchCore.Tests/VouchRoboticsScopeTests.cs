@@ -62,28 +62,4 @@ public class VouchRoboticsScopeTests
             Assert.True(got == Text(c["expect"]), $"{c["name"]}: {got}");
         }
     }
-
-    [Fact]
-    public void TheNamedWrappersAnswerLikeTheCall()
-    {
-        foreach (var cn in Vector()["cases"]!.AsArray())
-        {
-            var c = cn!.AsObject();
-            string fn = c["fn"]!.GetValue<string>();
-            if (c["error"]?.GetValue<bool>() == true) continue;
-            string expect = Text(c["expect"]);
-            if (fn == "verify_physical_scope_credential")
-            {
-                string got = Text(JsonNode.Parse(VouchRobotics.VerifyPhysicalScopeCredential(c["request"]!.ToJsonString())));
-                Assert.True(got == expect, $"{c["name"]}: {got}");
-            }
-            else if (fn == "verify_geoscoped_sub_grant")
-            {
-                var p = c["request"]!["params"]!.DeepClone().AsObject();
-                if (c["request"]!["now"] != null) p["now"] = c["request"]!["now"]!.DeepClone();
-                string got = Text(JsonNode.Parse(VouchRobotics.VerifyGeoscopedSubGrant(p.ToJsonString())));
-                Assert.True(got == expect, $"{c["name"]}: {got}");
-            }
-        }
-    }
 }

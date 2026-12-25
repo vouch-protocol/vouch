@@ -499,7 +499,9 @@ def preserves_or_narrows(
     - The reissued subject has exactly the original's fields (a dropped
       field could be a dropped limit), each no broader: a physicalScope must
       attenuate the original's, a list must be a subset, anything else must
-      be the same JSON value (``1`` and ``true`` differ).
+      be the same JSON value. Two numbers are the same when their values
+      are (``100`` and ``100.0`` are one value, as every language reads
+      them); ``1`` and ``true`` differ.
     - ``credentialStatus`` is kept unchanged (present with the same value,
       or absent in both), so the re-issued credential stays revocable.
     - When the original has a validFrom, the reissued one has one too, no

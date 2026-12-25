@@ -21,7 +21,6 @@
 
 import type { Signer } from '../signer';
 
-import { undefinedAsNull } from './capability';
 import { RoboticsError } from './identity';
 import { coreMessage, toJsonText } from '../core';
 
@@ -59,7 +58,7 @@ export interface MotionDigest {
 export interface RecordMotionOptions {
   forceN?: number;
   speedMps?: number;
-  nearHumans?: boolean;
+  nearHumans?: boolean | null;
   zone?: string;
   timeHm?: string;
 }
@@ -71,13 +70,13 @@ export interface RecordMotionOptions {
  * heartbeat interval and, when given the robot's physical scope, counts how many
  * samples fell outside the declared envelope. When the scope is omitted, the
  * digest still reports observed maxima but cannot judge conformance: it
- * reports a zero breach count and scopeChecked false. A scope the check cannot
- * read in full also gives scopeChecked false (and every sample counts as a
- * breach). Only a digest with scopeChecked true and at least one sample counts
+ * reports a zero breach count and scopeChecked false. A scope given as null,
+ * or one the check cannot read in full, also gives scopeChecked false (and
+ * every sample counts as a breach). Only a digest with scopeChecked true and at least one sample counts
  * as monitoring evidence in a conformance check.
  */
 export class MotionCollector {
-  private scope?: Record<string, unknown>;
+  private scope?: Record<string, unknown> | null;
   private _samples = 0;
   private _maxForce = 0.0;
   private _maxSpeed = 0.0;
@@ -87,8 +86,13 @@ export class MotionCollector {
   private _allChecked = true;
   private _audit: MotionSample[] = [];
 
-  constructor(scope?: Record<string, unknown>) {
-    this.scope = scope ?? undefined;
+  /**
+   * `scope` left out means no scope. A scope given as null is a scope that
+   * could not be read (one loaded from a file that had none, say): every
+   * sample then counts as a breach.
+   */
+  constructor(scope?: Record<string, unknown> | null) {
+    this.scope = scope;
   }
 
   /**
@@ -100,12 +104,13 @@ export class MotionCollector {
     let scope: unknown = null;
     if (this.scope !== undefined) {
       scope = 'unreadable';
-      try {
-        const sent = undefinedAsNull(this.scope);
-        toJsonText(sent);
-        scope = sent;
-      } catch {
-        // keep 'unreadable'
+      if (this.scope !== null) {
+        try {
+          toJsonText(this.scope);
+          scope = this.scope;
+        } catch {
+          // keep 'unreadable'
+        }
       }
     }
     try {
@@ -117,7 +122,7 @@ export class MotionCollector {
 
   /**
    * Record a single observed motion sample. A force or speed that is not a
-   * finite non-negative number, a nearHumans that is not true or false, or a
+   * finite non-negative number, a nearHumans that is not true, false or null, or a
    * zone or time that is not a string throws RoboticsError.
    */
   record(opts: RecordMotionOptions = {}): void {
@@ -130,8 +135,8 @@ export class MotionCollector {
     if (speedMps !== undefined && !(typeof speedMps === 'number' && Number.isFinite(speedMps) && speedMps >= 0)) {
       throw new RoboticsError(`speedMps must be a finite non-negative number, got ${speedMps}`);
     }
-    if (nearHumans !== undefined && typeof nearHumans !== 'boolean') {
-      throw new RoboticsError(`nearHumans must be true or false, got ${String(nearHumans)}`);
+    if (nearHumans !== undefined && nearHumans !== null && typeof nearHumans !== 'boolean') {
+      throw new RoboticsError(`nearHumans must be true, false or null, got ${String(nearHumans)}`);
     }
     if (zone !== undefined && typeof zone !== 'string') {
       throw new RoboticsError(`zone must be a string, got ${String(zone)}`);
@@ -143,7 +148,8 @@ export class MotionCollector {
     const sample: Record<string, unknown> = {};
     if (forceN !== undefined) sample.forceN = forceN;
     if (speedMps !== undefined) sample.speedMps = speedMps;
-    if (nearHumans !== undefined) sample.nearHumans = nearHumans;
+    // null, like undefined, means the sample did not say: checked as near.
+    if (nearHumans !== undefined && nearHumans !== null) sample.nearHumans = nearHumans;
     if (zone !== undefined) sample.zone = zone;
     if (timeHm !== undefined) sample.timeHm = timeHm;
     // The core judges the sample (its maxima, whether it is a breach, and
@@ -158,7 +164,7 @@ export class MotionCollector {
     this._allChecked = this._allChecked && one.scopeChecked === true;
 
     if (this._audit.length < 4096) {
-      this._audit.push({ forceN, speedMps, nearHumans, zone, timestampNs: nowNs() });
+      this._audit.push({ forceN, speedMps, nearHumans: nearHumans ?? undefined, zone, timestampNs: nowNs() });
     }
   }
 

@@ -20,7 +20,6 @@ import {
   buildPhysicalScopeCredential,
   checkPhysicalAction,
   scopeProblems,
-  undefinedAsNull,
   verifyPhysicalScopeCredential,
 } from '../src/robotics/capability';
 import { buildHumanHandover, handoverInEnvelope, verifyHumanHandover } from '../src/robotics/domain';
@@ -176,11 +175,11 @@ describe('a geoscoped sub-grant is checked against its signed parent', () => {
         ...opts,
       });
     const parent = await grant('g-parent', { region: SPHERE, physicalScope: { maxForceN: 10 }, parentGrantId: undefined });
-    expect(dtn.verifyGeoscopedSubGrant(await grant('g-1'), keys, parent)?.grantId).toBe('g-1');
-    expect(dtn.verifyGeoscopedSubGrant(await grant('g-2', { validSeconds: 30 * 24 * 3600 }), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('g-3', { parentGrantId: 'OTHER' }), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('g-4', { parentGrantId: undefined }), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('g-5'), keys, parent.credentialSubject)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('g-1'), parent, { rootKeys: keys })?.grantId).toBe('g-1');
+    expect(dtn.verifyGeoscopedSubGrant(await grant('g-2', { validSeconds: 30 * 24 * 3600 }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('g-3', { parentGrantId: 'OTHER' }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('g-4', { parentGrantId: undefined }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('g-5'), parent.credentialSubject, { rootKeys: keys })).toBeUndefined();
   });
 });
 
@@ -220,13 +219,9 @@ describe('every scope sent to the core keeps its undefined members', () => {
     expect(dtn.geoscopePermits(subject({ maxForceN: 10, maxSpeedMps: undefined }), [0, 0, 0])).toBe(false);
   });
 
-  it('the helper maps nested members and leaves other values alone', () => {
-    expect(undefinedAsNull({ a: undefined, b: [{ c: undefined }], d: 1 })).toEqual({ a: null, b: [{ c: null }], d: 1 });
-    expect(undefinedAsNull(undefined)).toBeUndefined();
-    expect(undefinedAsNull('x')).toBe('x');
+  it('a value nested too deep permits nothing', () => {
     let deep: Obj = {};
     for (let i = 0; i < 100; i++) deep = { n: deep };
-    expect(() => undefinedAsNull(deep)).toThrow(RangeError);
     expect(dtn.geoscopePermits(deep, [0, 0, 0])).toBe(false);
   });
 });
@@ -237,6 +232,8 @@ describe('only the parent holder or issuer can sign a sub-grant', () => {
     const holder = party();
     const mallory = party();
     const keys = { [auth.did]: auth.key, [holder.did]: holder.key, [mallory.did]: mallory.key };
+    // Only the authority may issue a root grant; the did:key holder needs no key entry.
+    const roots = { [auth.did]: auth.key };
     const parent = await dtn.buildGeoscopedGrant(auth.signer, {
       holderDid: holder.did,
       grantId: 'g1',
@@ -253,12 +250,12 @@ describe('only the parent holder or issuer can sign a sub-grant', () => {
         parentGrantId: 'g1',
         validSeconds: 300,
       });
-    expect(dtn.verifyGeoscopedSubGrant(await sub(holder, 'did:web:helper'), keys, parent)?.id).toBe('did:web:helper');
-    expect(dtn.verifyGeoscopedSubGrant(await sub(auth, holder.did), keys, parent)?.id).toBe(holder.did);
+    expect(dtn.verifyGeoscopedSubGrant(await sub(holder, 'did:web:helper'), parent, { rootKeys: roots })?.id).toBe('did:web:helper');
+    expect(dtn.verifyGeoscopedSubGrant(await sub(auth, holder.did), parent, { rootKeys: roots })?.id).toBe(holder.did);
     const forged = await sub(mallory, mallory.did);
-    expect(dtn.verifyGeoscopedSubGrant(forged, keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(forged, parent, { rootKeys: roots })).toBeUndefined();
     expect(dtn.verifyGeoscopedGrant(forged, keys)).toBeDefined();
-    expect(dtn.verifyGeoscopedSubGrant(await sub(mallory, holder.did), keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await sub(mallory, holder.did), parent, { rootKeys: roots })).toBeUndefined();
   });
 });
 

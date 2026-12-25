@@ -88,6 +88,13 @@ so a scope must set at least one limit and use only the five names shown
 scope goes. The result then says why, for example
 `scope_malformed: unknown member "maxForceNN"`.
 
+The request itself is read the same way. Each robotics call refuses a request
+member it does not read, with its name, so a misspelt pin such as `subjectDID`
+(for `subjectDid`) or `robotDID` (for `robotDid`) stops the call instead of
+being skipped. In TypeScript, a limit set to `undefined` inside any object is
+sent as `null`, so `{maxForceN: undefined}` is refused the same way as Python's
+`None`.
+
 The action must give every value the scope limits: a force for `maxForceN`, a
 speed for either speed cap, a zone for `allowedZones` and a time for
 `shiftWindows`. A value left out is refused, for example `field_missing: zone`,
@@ -541,11 +548,16 @@ Two further primitives harden trust for moving nodes at the edge:
   by the holder against its own navigation state, instead of a wall-clock window a
   long-disconnected node cannot trust. `build_geoscoped_grant` / `verify_geoscoped_grant`
   / `geoscope_permits` verify offline and enforce shrink-only nesting over regions.
-  `verify_geoscoped_sub_grant` checks a sub-grant against its signed parent grant: it
-  is signed by the party the parent goes to (or by the parent's issuer), names the
-  parent's grantId, ends no later than the parent, has a region inside the parent's,
-  and keeps or narrows the parent's physical limits. A grant holds only
-  `id`, `grantId`, `region`, `physicalScope` and `parentGrantId`.
+  `verify_geoscoped_sub_grant` checks a sub-grant against its signed parent grant,
+  with two key sets. `root_keys` names who may issue a root grant: the parent must
+  verify under it, and must be a root grant itself. `holder_keys` holds the key of
+  the party the parent goes to (a did:key holder needs none). The sub-grant is
+  signed by that holder or by the parent's issuer, names the parent's grantId, has
+  a grant id of its own, ends no later than the parent, has a region inside the
+  parent's, and keeps or narrows the parent's physical limits. A holder key never
+  checks a root grant, so a holder cannot make a wider parent of her own. A grant
+  holds only `id`, `grantId`, `region`, `physicalScope` and `parentGrantId`, and
+  `geoscope_permits` allows no move for a subject with any other member.
 
 Both are disclosed as PAD-108 and PAD-109.
 

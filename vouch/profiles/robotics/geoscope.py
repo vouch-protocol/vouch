@@ -161,36 +161,43 @@ def verify_geoscoped_grant(
 
 def verify_geoscoped_sub_grant(
     credential: Dict[str, Any],
-    public_key: Any,
     parent: Dict[str, Any],
     *,
+    root_keys: Any,
+    holder_keys: Any = None,
     now: Optional[datetime] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a geoscoped sub-grant against its parent grant credential
-    (`parent`, the signed parent grant). Both must verify under `public_key`
-    (see :func:`verify_geoscoped_grant`). The sub-grant must be signed by the
-    party the parent grants to (its credentialSubject id) or by the parent's
-    own issuer; any other key in `public_key` never makes a sub-grant. It must
-    name the parent's grantId as its parentGrantId, end no later than the
-    parent, sit inside the parent's region, and, when the parent carries a
-    physicalScope, carry one that is no broader (see
+    (`parent`, the signed parent grant).
+
+    Two key sources, for two different jobs:
+
+    - `root_keys` holds the parties you trust to issue a root grant. The
+      parent must verify under it and must be a root grant itself (no
+      parentGrantId of its own). Only the parent's issuer is looked up in it.
+    - `holder_keys` (optional) holds the key of the party the parent grants
+      to (its credentialSubject id). A did:key holder needs no entry: its key
+      is inside its DID. A holder key is never used to check a root grant.
+
+    The sub-grant must be signed by the parent's issuer or by the parent's
+    holder. It must name the parent's grantId as its parentGrantId (with a
+    grantId of its own), end no later than the parent, sit inside the
+    parent's region, and, when the parent carries a physicalScope, carry one
+    that is no broader (see
     :func:`vouch.profiles.robotics.capability.attenuates`).
     Returns (ok, credentialSubject). No network call.
     """
     if not isinstance(credential, dict) or not isinstance(parent, dict):
         return False, None
-    subject = _core.check(
-        "verify_geoscoped_sub_grant",
-        {
-            "params": {
-                "credential": credential,
-                "parent": parent,
-                "publicKeys": _core.key_map(public_key, _core.issuers_of([credential, parent])),
-            }
-        },
-        now,
-    )
+    params: Dict[str, Any] = {
+        "credential": credential,
+        "parent": parent,
+        "rootKeys": _core.key_map(root_keys, _core.issuers_of([parent])),
+    }
+    if holder_keys is not None:
+        params["holderKeys"] = _core.key_map(holder_keys, _core.issuers_of([credential]))
+    subject = _core.check("verify_geoscoped_sub_grant", {"params": params}, now)
     if not isinstance(subject, dict):
         return False, None
     return True, subject

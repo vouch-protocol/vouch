@@ -945,6 +945,7 @@ fn gi(v: &Value, k: &str) -> Result<i64> {
 /// nearHumans, zone, timeHm}, ...]}`.
 pub fn motion_digest(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "motion_digest", &["scope", "samples", "now"])?;
     let scope = p.get("scope").filter(|v| !v.is_null()).cloned();
     let mut collector = r::MotionCollector::new(scope);
     for s in garr(&p, "samples")? {
@@ -1319,6 +1320,18 @@ pub fn verify_lease_chain(params_json: &str, host_now: &str) -> Result<String> {
 /// none, a did:key issuer named in `trustedIssuers`), so a re-dated copy fails.
 pub fn lease_permits(params_json: &str, host_now: &str) -> Result<bool> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "lease_permits",
+        &[
+            "subject",
+            "action",
+            "credential",
+            "publicKeys",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let subject = p.get("subject").cloned().unwrap_or(Value::Null);
     let action = action_from(p.get("action").unwrap_or(&Value::Null))?;
     let credential = p.get("credential").filter(|v| !v.is_null()).cloned();
@@ -2383,6 +2396,7 @@ pub fn verify_odd_credential(params_json: &str, host_now: &str) -> Result<String
 /// `{domain, observed}` -> `{ok, reasons}`.
 pub fn check_in_domain(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "check_in_domain", &["domain", "observed", "now"])?;
     let r = crate::robotics_domain::check_in_domain(&field(&p, "domain"), &field(&p, "observed"));
     Ok(json!({"ok": r.ok, "reasons": r.reasons}).to_string())
 }
@@ -2420,6 +2434,21 @@ pub fn verify_odd_conformance(params_json: &str, host_now: &str) -> Result<Strin
 /// speedMps, scope?, validFrom, validUntil?}`.
 pub fn build_human_handover(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_human_handover",
+        &[
+            "robotDid",
+            "recipient",
+            "objectId",
+            "forceN",
+            "speedMps",
+            "scope",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = crate::robotics_domain::BuildHumanHandover {
         robot_did: gs(&p, "robotDid")?,
         recipient: gs(&p, "recipient")?,
@@ -2436,6 +2465,11 @@ pub fn build_human_handover(robot_seed: &[u8], params_json: &str) -> Result<Stri
 /// `{credential, publicKeys, scope?, now?}` -> `{ok, subject}`.
 pub fn verify_human_handover(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_human_handover",
+        &["credential", "publicKeys", "scope", "now"],
+    )?;
     let map = pk_map(&p)?;
     let scope = p.get("scope").filter(|v| !v.is_null()).cloned();
     let s = crate::robotics_domain::verify_human_handover(
@@ -3491,21 +3525,31 @@ pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<Strin
     )?))
 }
 
-/// `{credential, parent, publicKeys?, now?}` -> the sub-grant's subject or
-/// null. `parent` is the parent grant credential; both are verified under
-/// `publicKeys` (see [`dtn::verify_geoscoped_sub_grant`]).
+/// `{credential, parent, rootKeys, holderKeys?, now?}` -> the sub-grant's
+/// subject or null. `parent` is the parent grant credential. `rootKeys` maps
+/// the parties trusted to issue a root grant to their keys; `holderKeys`
+/// maps a parent holder that is not a did:key to its key (see
+/// [`dtn::verify_geoscoped_sub_grant`]).
 pub fn verify_geoscoped_sub_grant(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(
         &p,
         "verify_geoscoped_sub_grant",
-        &["credential", "parent", "publicKeys", "now"],
+        &["credential", "parent", "rootKeys", "holderKeys", "now"],
     )?;
-    let k = KeyIn::from(&p, "publicKeys")?;
+    if present(&p, "rootKeys").is_none() {
+        return Err(CoreError::Json(
+            "verify_geoscoped_sub_grant: rootKeys is required (the parties trusted to issue a root grant)"
+                .into(),
+        ));
+    }
+    let roots = KeyIn::from(&p, "rootKeys")?;
+    let holders = KeyIn::from(&p, "holderKeys")?;
     Ok(subj(dtn::verify_geoscoped_sub_grant(
         &rval(&p, "credential")?,
-        k.keys(),
         &rval(&p, "parent")?,
+        roots.keys(),
+        holders.keys(),
         &now_or(&p, host_now)?,
     )?))
 }
@@ -3513,6 +3557,7 @@ pub fn verify_geoscoped_sub_grant(params_json: &str, host_now: &str) -> Result<S
 /// `{subject, position}` -> bool.
 pub fn geoscope_permits(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "geoscope_permits", &["subject", "position", "now"])?;
     Ok(b(dtn::geoscope_permits(
         &rval(&p, "subject")?,
         rv3(&p, "position")?,
@@ -3609,6 +3654,19 @@ pub fn build_proof_of_location(seed: &[u8], params_json: &str, host_now: &str) -
 /// toleranceM? (0)}` -> bool.
 pub fn kinematically_reachable(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "kinematically_reachable",
+        &[
+            "priorPosition",
+            "claimedPosition",
+            "elapsedSeconds",
+            "envelope",
+            "priorVelocity",
+            "toleranceM",
+            "now",
+        ],
+    )?;
     Ok(b(dtn::kinematically_reachable(
         rv3(&p, "priorPosition")?,
         rv3(&p, "claimedPosition")?,
@@ -4137,6 +4195,11 @@ pub fn verify_key_continuity(params_json: &str, host_now: &str) -> Result<String
 /// `{original, reissued}` -> bool.
 pub fn preserves_or_narrows(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "preserves_or_narrows",
+        &["original", "reissued", "authorityDid", "now"],
+    )?;
     let authority = gos(&p, "authorityDid")?;
     Ok(b(dtn::preserves_or_narrows(
         &rval(&p, "original")?,
@@ -4638,6 +4701,7 @@ pub fn blackbox_append(key: &[u8], nonce: Option<&[u8]>, params_json: &str) -> R
 /// `{scope}` -> the list of reasons the physical scope is malformed.
 pub fn scope_problems(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "scope_problems", &["scope", "now"])?;
     Ok(json!(r::scope_problems(&field(&p, "scope"))).to_string())
 }
 
@@ -4650,6 +4714,11 @@ pub fn parse_hm(params_json: &str) -> Result<String> {
 /// `{forceN, speedMps, scope}` -> whether a human handover is inside the scope.
 pub fn handover_in_envelope(params_json: &str) -> Result<bool> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "handover_in_envelope",
+        &["forceN", "speedMps", "scope", "now"],
+    )?;
     Ok(crate::robotics_domain::handover_in_envelope(
         &field(&p, "forceN"),
         &field(&p, "speedMps"),

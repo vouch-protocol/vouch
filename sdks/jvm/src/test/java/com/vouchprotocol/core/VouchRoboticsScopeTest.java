@@ -70,22 +70,4 @@ class VouchRoboticsScopeTest {
             assertEquals(c.get("expect"), Json.parse(VouchRobotics.call("check_physical_action_scope", req)), (String) c.get("name"));
         }
     }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void theNamedWrappersAnswerLikeTheCall() throws Exception {
-        for (Object o : list(vector(), "cases")) {
-            Map<String, Object> c = (Map<String, Object>) o;
-            if (Boolean.TRUE.equals(c.get("error"))) continue;
-            String fn = (String) c.get("fn");
-            Map<String, Object> request = (Map<String, Object>) c.get("request");
-            if (fn.equals("verify_physical_scope_credential")) {
-                assertEquals(c.get("expect"), Json.parse(VouchRobotics.verifyPhysicalScopeCredential(Json.write(request))), (String) c.get("name"));
-            } else if (fn.equals("verify_geoscoped_sub_grant")) {
-                Map<String, Object> params = new java.util.LinkedHashMap<>((Map<String, Object>) request.get("params"));
-                if (request.get("now") != null) params.put("now", request.get("now"));
-                assertEquals(c.get("expect"), Json.parse(VouchRobotics.verifyGeoscopedSubGrant(Json.write(params))), (String) c.get("name"));
-            }
-        }
-    }
 }

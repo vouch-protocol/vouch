@@ -103,9 +103,12 @@ All of these are implemented as open-layer formats and verifier checks. Getting 
 - `vouch.profiles.robotics.geoscope`: ephemeris/geometric-scoped authority (109)
   - A grant holds only `id`, `grantId`, `region`, `physicalScope` and
     `parentGrantId`. `verify_geoscoped_sub_grant` checks a sub-grant against its
-    signed parent grant: it is signed by the party the parent goes to (or by the
-    parent's issuer), names the parent, ends no later, sits inside the parent's
-    region and keeps or narrows the parent's limits.
+    signed parent grant, with two key sets: `root_keys` (who may issue a root
+    grant; the parent must be one) and `holder_keys` (the key of the party the
+    parent goes to; a did:key holder needs none). The sub-grant is signed by
+    that holder or by the parent's issuer, names the parent, has its own grant
+    id, ends no later, sits inside the parent's region and keeps or narrows the
+    parent's limits.
 - `vouch.profiles.robotics.quorum_trust`: swarm quarantine, quorum-of-orbits, key continuity (110, 111, 116)
 - `vouch.profiles.robotics.dtn_revocation`: dead-man revocation, carried validity witness (112, 120)
 - `vouch.profiles.robotics.localization`: proof-of-location, kinematic plausibility, beam presence (113, 114, 121)

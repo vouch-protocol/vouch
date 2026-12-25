@@ -943,21 +943,6 @@ public static class VouchRobotics
     public static string VerifyGeoscopedGrant(string paramsJson)
         => Take(vouch_robotics_verify_geoscoped_grant(paramsJson, out var err), err);
 
-    /// <summary>Verify a geoscoped sub-grant against its signed parent grant (core
-    /// <c>verify_geoscoped_sub_grant</c>). <paramref name="paramsJson"/> is
-    /// <c>{credential, parent, publicKeys?, now?}</c>; the answer is the sub-grant's
-    /// subject, or <c>null</c>. Only the parent's holder or the parent's issuer can
-    /// sign a sub-grant.</summary>
-    public static string VerifyGeoscopedSubGrant(string paramsJson)
-        => Call("verify_geoscoped_sub_grant", "{\"params\":" + paramsJson + "}");
-
-    /// <summary>Verify a PhysicalCapabilityScope credential (core
-    /// <c>verify_physical_scope_credential</c>). <paramref name="requestJson"/> is
-    /// <c>{credential, publicKey, issuerDid?, subjectDid?, now?}</c> with the key as
-    /// standard base64; the answer is its physicalScope, or <c>null</c>.</summary>
-    public static string VerifyPhysicalScopeCredential(string requestJson)
-        => Call("verify_physical_scope_credential", requestJson);
-
     /// <summary>Core <c>robotics_geoscope_permits</c> over the C ABI.</summary>
     public static string GeoscopePermits(string paramsJson)
         => Take(vouch_robotics_geoscope_permits(paramsJson, out var err), err);

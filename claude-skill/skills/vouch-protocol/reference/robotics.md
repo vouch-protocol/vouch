@@ -214,6 +214,11 @@ How it works:
   is checked against the near-humans cap. To say no person is near, say so:
   `near_humans=False` in Python, `near_humans: false` in Rust,
   `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
+- A robotics call refuses a request member it does not read, with its name.
+  So a misspelt pin such as `subjectDID` (for `subjectDid`) or `robotDID` (for
+  `robotDid`) stops the call instead of being skipped. In TypeScript, a limit
+  set to `undefined` inside any object is sent as `null`, so it is refused the
+  same way as Python's `None`.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,

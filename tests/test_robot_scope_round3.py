@@ -59,6 +59,11 @@ class TestSubGrantSigner:
             self.holder.did: self.holder.public_key_jwk,
             self.mallory.did: self.mallory.public_key_jwk,
         }
+        self.roots = {self.auth.did: self.auth.public_key_jwk}
+        self.holders = {
+            self.holder.did: self.holder.public_key_jwk,
+            self.mallory.did: self.mallory.public_key_jwk,
+        }
         self.now = datetime(2026, 1, 1, 0, 10, tzinfo=timezone.utc)
 
     def _sub(self, signer, holder_did):
@@ -74,7 +79,9 @@ class TestSubGrantSigner:
         )
 
     def _check(self, child):
-        return geoscope.verify_geoscoped_sub_grant(child, self.keys, self.parent, now=self.now)
+        return geoscope.verify_geoscoped_sub_grant(
+            child, self.parent, root_keys=self.roots, holder_keys=self.holders, now=self.now
+        )
 
     def test_the_holder_can_hand_part_of_the_grant_on(self):
         ok, subject = self._check(self._sub(self.holder_signer, "did:web:helper.example.com"))
@@ -96,16 +103,19 @@ class TestSubGrantSigner:
         assert self._check(child) == (False, None)
 
     def test_a_resolver_key_source_gives_the_same_answer(self):
-        def resolve(did):
-            return self.keys.get(did)
+        def roots(did):
+            return self.roots.get(did)
 
-        child = self._sub(self.mallory_signer, self.mallory.did)
-        assert geoscope.verify_geoscoped_sub_grant(child, resolve, self.parent, now=self.now) == (
-            False,
-            None,
-        )
-        good = self._sub(self.holder_signer, "did:web:helper.example.com")
-        assert geoscope.verify_geoscoped_sub_grant(good, resolve, self.parent, now=self.now)[0]
+        def holders(did):
+            return self.holders.get(did)
+
+        def check(child):
+            return geoscope.verify_geoscoped_sub_grant(
+                child, self.parent, root_keys=roots, holder_keys=holders, now=self.now
+            )
+
+        assert check(self._sub(self.mallory_signer, self.mallory.did)) == (False, None)
+        assert check(self._sub(self.holder_signer, "did:web:helper.example.com"))[0]
 
     def test_a_sub_grant_from_the_holder_still_narrows(self):
         wide = geoscope.build_geoscoped_grant(
@@ -142,7 +152,9 @@ _ORIGINAL = {
     [
         ({"id": "did:web:r.example.com", "tier": 1, "ops": ["a"]}, True),
         ({"id": "did:web:r.example.com", "tier": True, "ops": ["a"]}, False),
-        ({"id": "did:web:r.example.com", "tier": 1.0, "ops": ["a"]}, False),
+        # 1.0 and 1 are one number, as every language reads the JSON.
+        ({"id": "did:web:r.example.com", "tier": 1.0, "ops": ["a"]}, True),
+        ({"id": "did:web:r.example.com", "tier": 1.5, "ops": ["a"]}, False),
         ({"id": "did:web:r.example.com", "tier": 1, "ops": [["a"]]}, False),
         ({"id": "did:web:r.example.com", "tier": 1, "ops": ["a", "c"]}, False),
     ],

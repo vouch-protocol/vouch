@@ -8702,6 +8702,11 @@ How it works:
   is checked against the near-humans cap. To say no person is near, say so:
   `near_humans=False` in Python, `near_humans: false` in Rust,
   `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
+- A robotics call refuses a request member it does not read, with its name.
+  So a misspelt pin such as `subjectDID` (for `subjectDid`) or `robotDID` (for
+  `robotDid`) stops the call instead of being skipped. In TypeScript, a limit
+  set to `undefined` inside any object is sent as `null`, so it is refused the
+  same way as Python's `None`.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,
@@ -10530,9 +10535,12 @@ All of these are implemented as open-layer formats and verifier checks. Getting 
 - `vouch.profiles.robotics.geoscope`: ephemeris/geometric-scoped authority (109)
   - A grant holds only `id`, `grantId`, `region`, `physicalScope` and
     `parentGrantId`. `verify_geoscoped_sub_grant` checks a sub-grant against its
-    signed parent grant: it is signed by the party the parent goes to (or by the
-    parent's issuer), names the parent, ends no later, sits inside the parent's
-    region and keeps or narrows the parent's limits.
+    signed parent grant, with two key sets: `root_keys` (who may issue a root
+    grant; the parent must be one) and `holder_keys` (the key of the party the
+    parent goes to; a did:key holder needs none). The sub-grant is signed by
+    that holder or by the parent's issuer, names the parent, has its own grant
+    id, ends no later, sits inside the parent's region and keeps or narrows the
+    parent's limits.
 - `vouch.profiles.robotics.quorum_trust`: swarm quarantine, quorum-of-orbits, key continuity (110, 111, 116)
 - `vouch.profiles.robotics.dtn_revocation`: dead-man revocation, carried validity witness (112, 120)
 - `vouch.profiles.robotics.localization`: proof-of-location, kinematic plausibility, beam presence (113, 114, 121)

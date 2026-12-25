@@ -620,21 +620,30 @@ static std::string with_members(const std::string& o, const std::vector<std::pai
   return out + "}";
 }
 
-// The named scope and sub-grant wrappers reach the core: an empty credential
-// verifies to nothing, and a misspelt parameter is refused, never skipped.
+// The scope and sub-grant checks are reached through the generic call: an
+// empty credential verifies to nothing, and a misspelt member is refused,
+// never skipped.
 static void scope_wrapper_checks() {
   namespace r = vouch::robotics;
-  check(r::verify_physical_scope_credential("{\"credential\":{},\"publicKey\":\"\"}") == "null",
+  check(r::call("verify_physical_scope_credential", "{\"credential\":{},\"publicKey\":\"\"}") == "null",
         "an empty scope credential verifies to nothing");
-  check(r::verify_geoscoped_sub_grant("{\"credential\":{},\"parent\":{}}") == "null",
+  check(r::call("verify_geoscoped_sub_grant",
+                "{\"params\":{\"credential\":{},\"parent\":{},\"rootKeys\":{}}}") == "null",
         "an empty sub-grant verifies to nothing");
-  bool refused = false;
-  try {
-    r::verify_geoscoped_sub_grant("{\"credential\":{},\"parent\":{},\"parnet\":{}}");
-  } catch (const std::exception&) {
-    refused = true;
-  }
-  check(refused, "a sub-grant check with a misspelt parameter is refused");
+  auto refuses = [](const char* name, const char* request) {
+    try {
+      r::call(name, request);
+    } catch (const std::exception&) {
+      return true;
+    }
+    return false;
+  };
+  check(refuses("verify_geoscoped_sub_grant",
+                "{\"params\":{\"credential\":{},\"parent\":{},\"rootKeys\":{},\"parnet\":{}}}"),
+        "a sub-grant check with a misspelt parameter is refused");
+  check(refuses("verify_physical_scope_credential",
+                "{\"credential\":{},\"publicKey\":\"\",\"subjectDID\":\"did:web:x\"}"),
+        "a scope check with a misspelt subjectDid is refused");
 }
 
 // Run every case of the scope vector (test-vectors/robotics/scope_vector.json)

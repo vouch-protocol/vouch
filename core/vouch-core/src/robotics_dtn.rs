@@ -967,48 +967,90 @@ fn verify_geoscoped_grant_bound(
 }
 
 /// Verify a geoscoped sub-grant against its parent grant credential `parent`.
-/// Both must verify under `public_key` at `now_iso` (see
-/// [`verify_geoscoped_grant`]). The sub-grant must be signed by the parent's
-/// holder (its credentialSubject.id) or by the parent's own issuer: a key in
-/// `public_key` for any other party never makes a sub-grant. The sub-grant
-/// must then name the parent's grantId as its parentGrantId, end no later
-/// than the parent ends, have a region inside the parent's region, and, when
-/// the parent carries a physicalScope, carry one of its own that is no
-/// broader (see [`crate::robotics::attenuates`]). Does not evaluate holder
-/// position.
+///
+/// Two key sets, for two different roles:
+///
+/// - `root_keys` names the parties trusted to issue a root grant. The parent
+///   must verify under it at `now_iso` (see [`verify_geoscoped_grant`]) and
+///   must be a root grant itself (no parentGrantId of its own).
+/// - The sub-grant must be signed by the parent's own issuer (checked under
+///   `root_keys`) or by the parent's holder (its credentialSubject.id). The
+///   holder's key comes from `holder_keys`, or, for a did:key holder, from
+///   the key inside its DID. It never comes from `root_keys`, so a holder
+///   key never lets its owner issue a root grant.
+///
+/// The sub-grant must then name the parent's grantId as its parentGrantId
+/// (and have a grantId of its own that differs from it), end no later than
+/// the parent ends, have a region inside the parent's region, and, when the
+/// parent carries a physicalScope, carry one of its own that is no broader
+/// (see [`crate::robotics::attenuates`]). Does not evaluate holder position.
 pub fn verify_geoscoped_sub_grant(
     credential: &Value,
-    public_key: Keys<'_>,
     parent: &Value,
+    root_keys: Keys<'_>,
+    holder_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent);
     let (parent_issuer, parent_subject) =
-        match verify_geoscoped_grant_bound(parent, public_key, None, now_iso)? {
+        match verify_geoscoped_grant_bound(parent, root_keys, None, now_iso)? {
             Some(v) => v,
             None => return Ok(None),
         };
+    // The parent must be a root grant: a parent that is itself a sub-grant
+    // would need its own parent checked first, which this call does not do.
+    if parent_subject.get("parentGrantId").is_some() {
+        return Ok(None);
+    }
     let parent_region = match parent_subject.get("region") {
         Some(r) => r,
         None => return Ok(None),
     };
-    let (issuer, subject) =
-        match verify_geoscoped_grant_bound(credential, public_key, Some(parent_region), now_iso)? {
-            Some(v) => v,
-            None => return Ok(None),
+    // Only the parent's own issuer (under the root keys) or the party the
+    // parent grants to (under the holder's key) may hand part of it on.
+    let claimed = rv::issuer_id(credential.get("issuer")).unwrap_or("");
+    let holder = parent_subject
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let signer_keys = if !claimed.is_empty() && claimed == parent_issuer {
+        root_keys
+    } else if !claimed.is_empty() && claimed == holder {
+        let has_holder = match holder_keys {
+            Keys::Embedded => false,
+            Keys::Map(m) => m.contains_key(holder),
+            _ => true,
         };
-    // Only the party the parent grants to, or the parent's own issuer, may
-    // hand part of it on.
-    let holder = parent_subject.get("id").and_then(|v| v.as_str());
-    if holder != Some(issuer.as_str()) && issuer != parent_issuer {
+        if has_holder {
+            holder_keys
+        } else if holder.starts_with("did:key:") {
+            Keys::Pinned(holder)
+        } else {
+            return Ok(None);
+        }
+    } else {
+        return Ok(None);
+    };
+    let (issuer, subject) = match verify_geoscoped_grant_bound(
+        credential,
+        signer_keys,
+        Some(parent_region),
+        now_iso,
+    )? {
+        Some(v) => v,
+        None => return Ok(None),
+    };
+    if issuer != claimed {
         return Ok(None);
     }
-    // The sub-grant names this parent, not some other grant.
+    // The sub-grant names this parent, not some other grant, and is not the
+    // parent itself.
     match (
         parent_subject.get("grantId").and_then(|v| v.as_str()),
         subject.get("parentGrantId").and_then(|v| v.as_str()),
+        subject.get("grantId").and_then(|v| v.as_str()),
     ) {
-        (Some(p), Some(c)) if !p.is_empty() && p == c => {}
+        (Some(p), Some(c), Some(own)) if !p.is_empty() && p == c && own != p => {}
         _ => return Ok(None),
     }
     // A sub-grant never outlives its parent. Both verified, so both have a
@@ -1037,10 +1079,18 @@ fn geoscope_scope_ok(subject: &Value) -> bool {
         .is_none_or(|ps| crate::robotics::scope_problems(ps).is_empty())
 }
 
-/// Whether a verified geoscoped grant permits action at `position`: inside
-/// its region, and any physicalScope it carries can be read in full.
+/// Whether a verified geoscoped grant permits action at `position`: a subject
+/// with no member besides id, grantId, region, physicalScope and
+/// parentGrantId, inside its region, and any physicalScope it carries can be
+/// read in full.
 pub fn geoscope_permits(subject: &Value, position: [f64; 3]) -> bool {
     crate::nesting::deep_guard!(false; subject);
+    match subject.as_object() {
+        Some(o)
+            if o.keys()
+                .all(|k| GEOSCOPED_GRANT_MEMBERS.contains(&k.as_str())) => {}
+        _ => return false,
+    }
     if !geoscope_scope_ok(subject) {
         return false;
     }
@@ -2634,6 +2684,44 @@ pub fn verify_key_continuity(
     ))
 }
 
+/// Two JSON values with the same meaning. Two numbers are the same when their
+/// values are, so 100 and 100.0 are one value (every JSON reader in every
+/// language reads them alike); two whole numbers compare exactly. Every other
+/// kind compares exactly, so true never equals 1 and "1" never equals 1.
+/// Lists compare member by member and objects member by member.
+fn json_same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            if x == y {
+                return true;
+            }
+            let whole = |n: &serde_json::Number| n.is_i64() || n.is_u64();
+            if whole(x) && whole(y) {
+                return false;
+            }
+            matches!((x.as_f64(), y.as_f64()), (Some(p), Some(q)) if p == q)
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_same(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| json_same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+/// [`json_same`] for two members that may be absent (absent equals absent).
+fn same_opt(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => json_same(x, y),
+        _ => false,
+    }
+}
+
 /// True when `reissued` grants nothing `original` did not: the same subject
 /// party and the same types; the reissued subject has exactly the original's
 /// fields (a dropped field could be a dropped limit), each no broader (a
@@ -2661,7 +2749,9 @@ pub fn preserves_or_narrows(
         (Some(o), Some(r)) => (o, r),
         _ => return false,
     };
-    if o_sub.get("id") != r_sub.get("id") || original.get("type") != reissued.get("type") {
+    if !same_opt(o_sub.get("id"), r_sub.get("id"))
+        || !same_opt(original.get("type"), reissued.get("type"))
+    {
         return false;
     }
     // Same issuer (an absent issuer equals an absent one), or the authority
@@ -2672,7 +2762,7 @@ pub fn preserves_or_narrows(
         return false;
     }
     // credentialStatus kept unchanged, so the re-issued credential stays revocable.
-    if o_top.get("credentialStatus") != r_top.get("credentialStatus") {
+    if !same_opt(o_top.get("credentialStatus"), r_top.get("credentialStatus")) {
         return false;
     }
     // No other top-level field added or changed.
@@ -2691,7 +2781,7 @@ pub fn preserves_or_narrows(
             continue;
         }
         match (o_top.get(key), r_top.get(key)) {
-            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) if json_same(a, b) => {}
             _ => return false,
         }
     }
@@ -2710,10 +2800,10 @@ pub fn preserves_or_narrows(
                 return false;
             }
         } else if let (Some(v), Some(b)) = (value.as_array(), base.as_array()) {
-            if !v.iter().all(|x| b.contains(x)) {
+            if !v.iter().all(|x| b.iter().any(|y| json_same(x, y))) {
                 return false;
             }
-        } else if value != base {
+        } else if !json_same(value, base) {
             return false;
         }
     }

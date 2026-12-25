@@ -420,11 +420,11 @@ describe('geoscoped grants end in time', () => {
       });
     const parent = await grant('p', region, { maxForceN: 10 });
     expect(dtn.verifyGeoscopedGrant(parent, keys)).toBeDefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('a', inner, { maxForceN: 5 }), keys, parent)).toBeDefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('b', inner, { maxForceN: 1000 }), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('c', inner), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('d', { ...region, radiusM: 500 }, { maxForceN: 5 }), keys, parent)).toBeUndefined();
-    expect(dtn.verifyGeoscopedSubGrant(await grant('e', inner, { maxForceN: 5 }), keys, null as any)).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('a', inner, { maxForceN: 5 }), parent, { rootKeys: keys })).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('b', inner, { maxForceN: 1000 }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('c', inner), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('d', { ...region, radiusM: 500 }, { maxForceN: 5 }), parent, { rootKeys: keys })).toBeUndefined();
+    expect(dtn.verifyGeoscopedSubGrant(await grant('e', inner, { maxForceN: 5 }), null as any, { rootKeys: keys })).toBeUndefined();
   });
 
   it('refuses a grant that carries no validUntil', async () => {

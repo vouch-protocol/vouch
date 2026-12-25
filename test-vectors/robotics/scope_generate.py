@@ -509,6 +509,16 @@ def main():
             {"id": robot.did, "region": sphere, "physicalScope": SCOPE},
             True,
         ),
+        (
+            "a grant with a misspelt physicalScope member does not permit",
+            {"id": robot.did, "region": sphere, "physicalScopee": {"maxForceN": 20}},
+            False,
+        ),
+        (
+            "a grant with a member it does not define does not permit",
+            {"id": robot.did, "region": sphere, "zones": ["A"]},
+            False,
+        ),
     ):
         add(
             f"geoscope permits: {name}",
@@ -575,13 +585,15 @@ def main():
             {
                 "params": {
                     "credential": child,
-                    "publicKeys": {authority.did: authority.x},
+                    "rootKeys": {authority.did: authority.x},
                     "parent": parent_grant,
                 }
             },
             want,
         )
-    # Only the parent's holder (or the parent's own issuer) may sub-grant.
+    # Only the parent's holder (or the parent's own issuer) may sub-grant. The
+    # root keys say who may issue a root grant; the holder keys say whose
+    # sub-grant counts. A holder key never checks a root grant.
     child_robot = "did:web:scope-child-robot.example.com"
     mallory = Party(0x74, "did:web:scope-mallory.example.com")
 
@@ -597,7 +609,8 @@ def main():
             valid_from=T0,
         )
 
-    three_keys = {authority.did: authority.x, robot.did: robot.x, mallory.did: mallory.x}
+    roots = {authority.did: authority.x}
+    holders = {robot.did: robot.x, mallory.did: mallory.x}
     for name, child, want in (
         (
             "a sub-grant the parent's holder signs verifies",
@@ -618,8 +631,109 @@ def main():
         add(
             f"geoscope sub-grant: {name}",
             "verify_geoscoped_sub_grant",
-            {"params": {"credential": child, "publicKeys": three_keys, "parent": parent_grant}},
+            {
+                "params": {
+                    "credential": child,
+                    "rootKeys": roots,
+                    "holderKeys": holders,
+                    "parent": parent_grant,
+                }
+            },
             want,
+        )
+
+    # The holder cannot make a root grant of her own and hang a sub-grant on
+    # it, even with the same grantId as a real parent.
+    def holder_grant(grant_id, region, physical_scope, parent_id, holder=None):
+        return geoscope.build_geoscoped_grant(
+            robot.signer,
+            holder_did=holder or robot.did,
+            grant_id=grant_id,
+            region=region,
+            physical_scope=physical_scope,
+            parent_grant_id=parent_id,
+            valid_seconds=3600,
+            valid_from=T0,
+        )
+
+    huge = {"type": "sphere", "centerM": [0.0, 0.0, 0.0], "radiusM": 1.0e7}
+    fake_root = holder_grant("g-parent", huge, None, None)
+    fake_child = holder_grant("g-wide-open", huge, None, "g-parent", holder=child_robot)
+    self_parent = holder_grant("g-self", huge, None, "g-self")
+    authority_self = geo_grant("g-self", inner, {"maxForceN": 5.0}, parent_id="g-self")
+    for name, child, parent, want in (
+        (
+            "a root grant the holder signs for herself is refused as a parent",
+            fake_child,
+            fake_root,
+            lambda a: a is None,
+        ),
+        (
+            "the holder's wide sub-grant under the real parent is refused",
+            fake_child,
+            parent_grant,
+            lambda a: a is None,
+        ),
+        (
+            "a grant that names itself as its parent is refused",
+            self_parent,
+            self_parent,
+            lambda a: a is None,
+        ),
+        (
+            "an authority grant that names itself as its parent is refused",
+            authority_self,
+            authority_self,
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant with the parent's own grantId is refused",
+            geo_grant("g-parent", inner, {"maxForceN": 5.0}),
+            parent_grant,
+            lambda a: a is None,
+        ),
+        (
+            "a parent that is itself a sub-grant is refused",
+            geo_grant("g-grandchild", inner, {"maxForceN": 1.0}, parent_id="g-narrow"),
+            geo_grant("g-narrow", inner, {"maxForceN": 5.0}),
+            lambda a: a is None,
+        ),
+    ):
+        add(
+            f"geoscope sub-grant: {name}",
+            "verify_geoscoped_sub_grant",
+            {
+                "params": {
+                    "credential": child,
+                    "rootKeys": roots,
+                    "holderKeys": holders,
+                    "parent": parent,
+                }
+            },
+            want,
+        )
+    add(
+        "geoscope sub-grant: a holder key alone does not make a root grant",
+        "verify_geoscoped_sub_grant",
+        {
+            "params": {
+                "credential": fake_child,
+                "rootKeys": roots,
+                "holderKeys": {robot.did: robot.x},
+                "parent": fake_root,
+            }
+        },
+        lambda a: a is None,
+    )
+    for name, params in (
+        ("no root keys is refused", {"credential": fake_child, "parent": parent_grant}),
+        (
+            "the old single key set is refused",
+            {"credential": fake_child, "parent": parent_grant, "publicKeys": roots},
+        ),
+    ):
+        add(
+            f"geoscope sub-grant: {name}", "verify_geoscoped_sub_grant", {"params": params}, "error"
         )
     tampered_parent = copy.deepcopy(parent_grant)
     tampered_parent["credentialSubject"]["physicalScope"]["maxForceN"] = 1000.0
@@ -629,7 +743,7 @@ def main():
         {
             "params": {
                 "credential": geo_grant("g-under-tamper", inner, {"maxForceN": 50.0}),
-                "publicKeys": {authority.did: authority.x},
+                "rootKeys": {authority.did: authority.x},
                 "parent": tampered_parent,
             }
         },
@@ -1066,6 +1180,44 @@ def main():
             lambda a, w=want: a is w,
         )
 
+    # A number is the same value however it is written: 100 and 100.0 are one
+    # value. A boolean is never a number.
+    float_form = reissue(region={**sphere, "radiusM": 100.0}, tier=1.0, zones=[1.0, 2.0])
+    whole_form = json.loads(
+        json.dumps(reissue(region={**sphere, "radiusM": 100.0}, tier=1, zones=[1, 2])).replace(
+            "100.0", "100"
+        )
+    )
+    assert whole_form["credentialSubject"]["region"]["radiusM"] == 100
+    for name, a, b, want in (
+        ("100 in place of 100.0 is the same value", float_form, whole_form, True),
+        ("100.0 in place of 100 is the same value", whole_form, float_form, True),
+        (
+            "a list with 1 in place of 1.0 is the same list",
+            reissue(region=sphere, zones=[1.0, 2.0]),
+            reissue(region=sphere, zones=[1]),
+            True,
+        ),
+        (
+            "a list with true in place of 1 is not",
+            reissue(region=sphere, zones=[1, 2]),
+            reissue(region=sphere, zones=[True]),
+            False,
+        ),
+        (
+            "a tier of 1.5 in place of 1 is not",
+            reissue(region=sphere, tier=1),
+            reissue(region=sphere, tier=1.5),
+            False,
+        ),
+    ):
+        add(
+            f"reissue: {name}",
+            "preserves_or_narrows",
+            {"params": {"original": a, "reissued": b}},
+            lambda x, w=want: x is w,
+        )
+
     # --- motion digest and the monitoring requirement ----------------------
     samples = [{"forceN": 5000.0, "speedMps": 50.0, "nearHumans": True}]
     add(
@@ -1134,6 +1286,134 @@ def main():
             },
             lambda a, w=want: monitoring_met(a) is w,
         )
+
+    # --- a request member a call does not read is refused ------------------
+    # A misspelt pin or limit would otherwise be skipped, and the check would
+    # run without it.
+    other_robot = "did:web:scope-other-robot.example.com"
+    for name, fn, request in (
+        (
+            "verify scope: a misspelt subjectDid is refused",
+            "verify_physical_scope_credential",
+            {
+                "credential": cred,
+                "publicKey": std(authority.raw),
+                "issuerDid": authority.did,
+                "subjectDID": other_robot,
+            },
+        ),
+        (
+            "verify scope: a misspelt issuerDid is refused",
+            "verify_physical_scope_credential",
+            {"credential": cred, "publicKey": std(authority.raw), "issuerDID": authority.did},
+        ),
+        (
+            "signed check: a misspelt robotDid is refused",
+            "check_physical_action",
+            {
+                "scopeCredential": cred,
+                "action": GENTLE,
+                "publicKey": std(authority.raw),
+                "issuerDid": authority.did,
+                "robotDID": other_robot,
+            },
+        ),
+        (
+            "plain check: a member beside scope and action is refused",
+            "check_physical_action_scope",
+            {"scope": SCOPE, "action": GENTLE, "scopee": {}},
+        ),
+        (
+            "lease permits: a misspelt trustedIssuers is refused",
+            "lease_permits",
+            {
+                "params": {
+                    "subject": good_lease["credentialSubject"],
+                    "action": GENTLE,
+                    "credential": good_lease,
+                    "publicKeys": keys,
+                    "trustedIssuer": [authority.did],
+                }
+            },
+        ),
+        (
+            "motion: a misspelt scope is refused",
+            "motion_digest",
+            {"params": {"scopee": {"maxSpeedMps": 1.0}, "samples": [{"speedMps": 5.0}]}},
+        ),
+        (
+            "handover: a misspelt scope is refused",
+            "handover_in_envelope",
+            {"params": {"forceN": 5.0, "speedMps": 0.1, "scope": SCOPE, "scopee": {}}},
+        ),
+        (
+            "handover: a verify with a misspelt scope is refused",
+            "verify_human_handover",
+            {"params": {"credential": cred, "publicKeys": keys, "scopee": SCOPE}},
+        ),
+        (
+            "handover: a build with a misspelt scope is refused",
+            "build_human_handover",
+            {
+                "robotSeed": std(bytes([0x72]) * 32),
+                "params": {
+                    "robotDid": robot.did,
+                    "recipient": "did:web:person.example.com",
+                    "objectId": "cup",
+                    "forceN": 5.0,
+                    "speedMps": 0.1,
+                    "scopee": SCOPE,
+                    "validFrom": "2026-01-01T00:00:00Z",
+                },
+            },
+        ),
+        (
+            "domain: a member beside domain and observed is refused",
+            "check_in_domain",
+            {
+                "params": {
+                    "domain": {"maxSpeedMps": 1.0},
+                    "observed": {"speedMps": 0.5},
+                    "domainn": {"maxSpeedMps": 0.1},
+                }
+            },
+        ),
+        (
+            "scope problems: a member beside scope is refused",
+            "scope_problems",
+            {"params": {"scope": SCOPE, "scopee": {}}},
+        ),
+        (
+            "geoscope permits: a member beside subject and position is refused",
+            "geoscope_permits",
+            {
+                "params": {
+                    "subject": {"id": robot.did, "region": sphere},
+                    "position": [1.0, 1.0, 0.0],
+                    "physicalScope": SCOPE,
+                }
+            },
+        ),
+        (
+            "reach: a misspelt envelope is refused",
+            "kinematically_reachable",
+            {
+                "params": {
+                    "priorPosition": [0.0, 0.0, 0.0],
+                    "claimedPosition": [1.0, 0.0, 0.0],
+                    "elapsedSeconds": 1.0,
+                    "envelope": {"maxSpeedMps": 10.0, "maxDeltaVMps": 1.0},
+                    "envelopee": {"maxSpeedMps": 0.1},
+                }
+            },
+        ),
+        (
+            "reissue: a misspelt authorityDid is refused",
+            "preserves_or_narrows",
+            {"params": {"original": original, "reissued": original, "authorityDID": robot.did}},
+        ),
+    ):
+        add(name, fn, request, "error")
 
     # The Python API agrees with the facade on the four cases that matter most.
     fast = PhysicalAction(force_n=80, speed_mps=2.0, near_humans=True)

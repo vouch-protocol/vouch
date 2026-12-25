@@ -100,7 +100,7 @@ func TestAGeoscopedSubGrantIsCheckedAgainstItsSignedParent(t *testing.T) {
 		return g
 	}
 	parent := grant("p", "", 600)
-	if VerifyGeoscopedSubGrant(grant("a", "p", 600), keys, parent, time.Time{}) == nil {
+	if VerifyGeoscopedSubGrant(grant("a", "p", 600), parent, keys, Keys{}, time.Time{}) == nil {
 		t.Fatal("a good sub-grant was refused")
 	}
 	for name, child := range map[string]map[string]any{
@@ -108,11 +108,11 @@ func TestAGeoscopedSubGrantIsCheckedAgainstItsSignedParent(t *testing.T) {
 		"names another":       grant("c", "OTHER", 600),
 		"names no parent":     grant("d", "", 600),
 	} {
-		if VerifyGeoscopedSubGrant(child, keys, parent, time.Time{}) != nil {
+		if VerifyGeoscopedSubGrant(child, parent, keys, Keys{}, time.Time{}) != nil {
 			t.Fatalf("a sub-grant that %s verified", name)
 		}
 	}
-	if VerifyGeoscopedSubGrant(grant("e", "p", 600), keys, parent["credentialSubject"].(map[string]any), time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(grant("e", "p", 600), parent["credentialSubject"].(map[string]any), keys, Keys{}, time.Time{}) != nil {
 		t.Fatal("a bare parent subject was taken as the parent grant")
 	}
 }
@@ -158,6 +158,9 @@ func TestOnlyTheParentHolderOrIssuerCanSignASubGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only the authority may issue a root grant. The holder is a did:key, so
+	// its key needs no entry of its own.
+	roots := KeyFor(auth.DID(), auth.PublicKeyEd25519())
 	sub := func(s *signer.Signer, holderDID string) map[string]any {
 		g, err := BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: holderDID, GrantID: "g2", Region: inner, PhysicalScope: map[string]any{"maxForceN": 5.0}, ParentGrantID: "g1", ValidSeconds: 300})
 		if err != nil {
@@ -165,20 +168,20 @@ func TestOnlyTheParentHolderOrIssuerCanSignASubGrant(t *testing.T) {
 		}
 		return g
 	}
-	if got := VerifyGeoscopedSubGrant(sub(holder, "did:web:helper"), keys, parent, time.Time{}); got == nil || got["id"] != "did:web:helper" {
+	if got := VerifyGeoscopedSubGrant(sub(holder, "did:web:helper"), parent, roots, Keys{}, time.Time{}); got == nil || got["id"] != "did:web:helper" {
 		t.Fatalf("the holder's sub-grant was refused: %v", got)
 	}
-	if VerifyGeoscopedSubGrant(sub(auth, holder.DID()), keys, parent, time.Time{}) == nil {
+	if VerifyGeoscopedSubGrant(sub(auth, holder.DID()), parent, roots, Keys{}, time.Time{}) == nil {
 		t.Fatal("the parent issuer's sub-grant was refused")
 	}
 	forged := sub(mallory, mallory.DID())
-	if VerifyGeoscopedSubGrant(forged, keys, parent, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(forged, parent, roots, Keys{}, time.Time{}) != nil {
 		t.Fatal("a third key in the key map made a sub-grant")
 	}
 	if VerifyGeoscopedGrant(forged, keys, nil, time.Time{}) == nil {
 		t.Fatal("the forged grant's own signature should still verify")
 	}
-	if VerifyGeoscopedSubGrant(sub(mallory, holder.DID()), keys, parent, time.Time{}) != nil {
+	if VerifyGeoscopedSubGrant(sub(mallory, holder.DID()), parent, roots, Keys{}, time.Time{}) != nil {
 		t.Fatal("a third key made a sub-grant for the holder")
 	}
 }

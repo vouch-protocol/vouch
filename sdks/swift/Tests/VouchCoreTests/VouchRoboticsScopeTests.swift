@@ -45,22 +45,4 @@ final class VouchRoboticsScopeTests: XCTestCase {
             XCTAssertTrue(VJ.same(got, c["expect"], 1e-12), "\(c["name"]!.string!): \(got.text)")
         }
     }
-
-    func testTheNamedWrappersAnswerLikeTheCall() throws {
-        for c in try vector()["cases"]!.array where c["error"] != .bool(true) {
-            let name = c["name"]!.string!
-            switch c["fn"]!.string! {
-            case "verify_physical_scope_credential":
-                let got = try VJ.parse(try VouchRobotics.verifyPhysicalScopeCredential(requestJson: c["request"]!.text))
-                XCTAssertTrue(VJ.same(got, c["expect"], 1e-12), name)
-            case "verify_geoscoped_sub_grant":
-                var params = c["request"]!["params"]!.object
-                if let now = c["request"]!["now"] { params["now"] = now }
-                let got = try VJ.parse(try VouchRobotics.verifyGeoscopedSubGrant(paramsJson: VJ.obj(params).text))
-                XCTAssertTrue(VJ.same(got, c["expect"], 1e-12), name)
-            default:
-                continue
-            }
-        }
-    }
 }

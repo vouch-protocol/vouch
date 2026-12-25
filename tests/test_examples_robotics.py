@@ -197,7 +197,8 @@ class TestOpenVlaGatedLoop(unittest.TestCase):
     def test_zone_and_near_humans_come_from_the_caller_not_the_vector(self):
         vector = [0.0] * 6 + [1.0]
         self.assertIsNone(self._mapped(vector).zone)
-        self.assertFalse(self._mapped(vector).near_humans)
+        # Left out, it stays unsaid, and the check treats the step as near a person.
+        self.assertIsNone(self._mapped(vector).near_humans)
         action = self._mapped(vector, zone="cell-3", near_humans=True)
         self.assertEqual(action.zone, "cell-3")
         self.assertTrue(action.near_humans)

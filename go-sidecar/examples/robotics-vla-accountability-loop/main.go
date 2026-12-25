@@ -118,11 +118,18 @@ func main() {
 			event = "actuation_allowed"
 			verdict = "ALLOW"
 		}
+		// Not said is written as nil (null): the check treated it as near.
+		var nearHumans any
+		if p.action.NearHumans {
+			nearHumans = true
+		} else if p.action.NoHumansNear {
+			nearHumans = false
+		}
 		if _, err := blackbox.Append(event, map[string]any{
 			"task":       p.task,
 			"zone":       p.action.Zone,
 			"speedMps":   p.action.SpeedMps,
-			"nearHumans": p.action.NearHumans,
+			"nearHumans": nearHumans,
 			"reasons":    result.Reasons,
 		}, ""); err != nil {
 			log.Fatal(err)

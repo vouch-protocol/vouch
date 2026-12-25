@@ -105,7 +105,8 @@ export function runAccountabilityLoop(
       task,
       zone: action.zone ?? null,
       speedMps: action.speedMps ?? null,
-      nearHumans: action.nearHumans ?? false,
+      // Not said is written as null: the check treated it as near a person.
+      nearHumans: action.nearHumans ?? null,
       reasons: result.reasons,
     });
     decisions.push([task, result]);
