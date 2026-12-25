@@ -31,7 +31,7 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
-import { helpFor } from '../help';
+import { codeFor, helpFor, type RefusalCode } from '../help';
 import { canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
@@ -311,6 +311,13 @@ export interface Decision {
   note?: string;
   /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
   help?: string;
+  /**
+   * The exact fixed code, when a chain of grants was refused or the credential was already used (see `REFUSAL_CODES`).
+   * It can say more than `reason` and `detail` do, so it is for your own code and your log. To a caller send
+   * `codeFor(decision.reason, decision.detail)`, as `refusalPayload` does. Never let it decide whether a call may run.
+   * It is a hidden key: JSON.stringify and a spread of the decision leave it out.
+   */
+  code?: RefusalCode;
 }
 
 /**
@@ -395,6 +402,10 @@ export type GuardLogSink = (line: string, decision: Decision) => void;
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
   const out: Record<string, unknown> = { error: 'refused', reason: decision.reason, tool: name };
   if (decision.detail) out.detail = decision.detail;
+  // The code of exactly what is sent here, so it says no more than the reason and
+  // the detail do. `decision.code` can say more, and stays on this side.
+  const code = codeFor(decision.reason, decision.detail);
+  if (code !== undefined) out.code = code;
   // Last, so every existing key keeps its place. Fixed text, never built from the call.
   const help = helpFor(decision.reason, decision.detail);
   if (help !== undefined) out.help = help;
@@ -466,20 +477,32 @@ export function argsDigest(args: Record<string, unknown>): string {
   }
 }
 
+// The exact code is kept as a hidden key, so `decision.code` reads it, while
+// JSON.stringify or a spread of the decision leaves it out (as in Python). A
+// decision sent whole to a caller then says no more than its reason and detail.
+function withCode(out: Decision, code: RefusalCode | undefined): Decision {
+  if (code !== undefined) {
+    Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
+  }
+  return out;
+}
+
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
+  const { code, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
-  return { ...out, ...extra };
+  return withCode({ ...out, ...rest }, code);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
+  const { code, ...rest } = extra;
   const out = { ...decision };
-  for (const [key, value] of Object.entries(extra)) {
+  for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && (out as Record<string, unknown>)[key] === undefined) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
-  return out;
+  return withCode(out, decision.code ?? code);
 }
 
 /**
@@ -631,9 +654,10 @@ export class Guard {
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
     }
-    if (!decision.allowed && decision.help === undefined) {
-      const help = helpFor(decision.reason, decision.detail);
-      if (help !== undefined) decision = { ...decision, help };
+    if (!decision.allowed) {
+      const { reason, detail } = decision;
+      // A code from the verifier is the exact one, and is kept.
+      decision = withExtra(decision, { help: helpFor(reason, detail), code: codeFor(reason, detail) });
     }
     this.log(decision, call);
     return decision;
@@ -681,7 +705,13 @@ export class Guard {
     if (!this.issuerAccepted(claimed, credential)) {
       // With roots, what is missing is a grant, not a line in this server's policy.
       const detail = shown && p.trust.roots.length > 0 ? `${shown}${NO_GRANT}` : shown;
-      return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown });
+      // The verifier's code for a credential that needs a chain, only when this guard takes
+      // delegates and this one came with none.
+      const needsChain = delegatesAccepted(p.trust) && !hasChain(credential);
+      return deny(REASON_UNTRUSTED_ISSUER, detail, {
+        issuer: shown,
+        ...(needsChain ? { code: 'delegation_chain_required' as const } : {}),
+      });
     }
 
     // 3. and 4. The claimed intent, lifetime and chain.
@@ -918,7 +948,7 @@ export class Guard {
         else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
-      return [withExtra(refusal, { note }), undefined, undefined];
+      return [withExtra(refusal, { note, code: result.code }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -1141,6 +1171,10 @@ export class Guard {
       const shownDetail = refusedDetail(decision.reason, decision.detail);
       if (shownDetail) detail += ` (${shownDetail})`;
       if (decision.note) detail += ` [${loggable(refusedNote(decision.note))}]`;
+      // The exact code, only when it says more than the reason and the detail do.
+      if (decision.code !== undefined && decision.code !== codeFor(decision.reason, decision.detail)) {
+        detail += ` code=${decision.code}`;
+      }
       const resource = refusedResource(call);
       line =
         `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();

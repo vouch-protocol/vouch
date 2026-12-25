@@ -51,6 +51,8 @@ Methods throw `VouchException` on error.
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.
 
+When a chain of grants is refused, or a credential was already used, there is also a `Code`: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it on `VouchException` and on the result of `VouchFleet.VerifyDelegatedChain`, and `Vouch.CodeFor(reason)` looks it up. It is `null` when there is none.
+
 ## Interop
 
 The xUnit suite includes a cross-implementation test: .NET verifies the shared

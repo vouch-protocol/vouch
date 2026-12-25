@@ -72,6 +72,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -90,6 +110,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -110,6 +150,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -128,6 +188,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -148,6 +228,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -167,6 +267,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -185,6 +305,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -452,6 +592,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -470,6 +630,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -490,6 +670,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -508,6 +708,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -528,6 +748,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -546,6 +786,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -566,6 +826,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -584,6 +864,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -755,6 +1055,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -773,6 +1093,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -793,6 +1133,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -811,6 +1171,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -831,6 +1211,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -849,6 +1249,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -869,6 +1289,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -887,6 +1327,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },
@@ -1122,6 +1582,26 @@
                   "type": "string",
                   "maxLength": 300
                 }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
+                }
               }
             },
             "content": {
@@ -1172,6 +1652,26 @@
                 "schema": {
                   "type": "string",
                   "maxLength": 300
+                }
+              },
+              "Vouch-Code": {
+                "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. Present only when a grant, or a chain of grants, is the reason. The body is the same with or without it.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "link_signature_invalid",
+                    "delegation_parent_mismatch",
+                    "subject_issuer_mismatch",
+                    "delegation_cycle",
+                    "untrusted_principal",
+                    "scope_exceeds_parent",
+                    "outside_validity_window",
+                    "delegation_revoked",
+                    "verifier_budget_exceeded",
+                    "malformed_delegation",
+                    "delegation_chain_required",
+                    "nonce_replay"
+                  ]
                 }
               }
             },

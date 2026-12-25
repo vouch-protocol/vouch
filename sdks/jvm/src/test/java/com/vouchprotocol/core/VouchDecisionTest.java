@@ -69,6 +69,22 @@ class VouchDecisionTest {
     }
 
     @Test
+    void aRealCoreRefusalHasItsCode() {
+        Map<String, Object> boss = key();
+        Map<String, Object> agent = key();
+        String grant = Vouch.issueCredential("{\"issuer\":\"" + boss.get("did_key") + "\",\"intent\":{\"action\":\"read\","
+                + "\"target\":\"t\",\"resource\":\"files\",\"delegatee\":\"" + key().get("did_key") + "\"},\"now\":\"" + now()
+                + "\",\"validSeconds\":300,\"ed25519Seed\":\"" + boss.get("seed_b64") + "\"}");
+        String request = "{\"issuer\":\"" + agent.get("did_key") + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\","
+                + "\"resource\":\"files\"},\"now\":\"" + now() + "\",\"validSeconds\":60,\"ed25519Seed\":\""
+                + agent.get("seed_b64") + "\",\"parentCredential\":" + grant + "}";
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential(request));
+        assertTrue(refused.getMessage().startsWith("json error: Delegation refused:"), refused.getMessage());
+        assertEquals("subject_issuer_mismatch", refused.getCode());
+    }
+
+    @Test
     void malformedRequestsThrow() {
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDecision("{\"now\": 1}"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential("not json"));

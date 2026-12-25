@@ -311,6 +311,15 @@ type GuardDecision struct {
 	// the help table. Empty when the call is allowed or the table has none
 	// for this reason. It is never built from what the caller sent.
 	Help string
+	// Code is the exact fixed code when a chain of grants was refused or the
+	// credential was already used, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists them).
+	// It can say more than Reason and Detail do, so it is for this server's own
+	// use and its log. To a caller send help.CodeFor(d.Reason, d.Detail), the
+	// code of the text the caller gets. "" when the call is allowed or the
+	// refusal has no code. Read Allowed to decide, never the code. It is left
+	// out when the decision is written as JSON.
+	Code string `json:"-"`
 }
 
 // GuardOption configures NewGuard.
@@ -569,10 +578,15 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
-		// Every refusal gets its help, the one a panic turned into too.
-		if !decision.Allowed && decision.Help == "" {
-			if h, ok := help.For(decision.Reason, decision.Detail); ok {
-				decision.Help = h
+		// Every refusal gets its help, the one a panic turned into too, and
+		// the code of its reason and detail unless the verifier gave the exact
+		// one.
+		if !decision.Allowed {
+			if decision.Help == "" {
+				decision.Help, _ = help.For(decision.Reason, decision.Detail)
+			}
+			if decision.Code == "" {
+				decision.Code, _ = help.CodeFor(decision.Reason, decision.Detail)
 			}
 		}
 		g.log(decision, call)
@@ -618,6 +632,11 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 		d := guardDeny(GuardReasonUntrustedIssuer, detail)
 		d.Issuer = shown
+		if g.policy.DelegatesAccepted && len(g.policy.Roots) > 0 && !hasDelegationChain(credential) {
+			// The verifier's code for a credential that needs a chain, only
+			// when this guard takes delegates and this one came with none.
+			d.Code = "delegation_chain_required"
+		}
 		return d
 	}
 
@@ -1081,6 +1100,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		// The exact code stays with the decision, for this server and its log.
+		d.Code = outcome.Code
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
@@ -1445,6 +1466,11 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		}
 		if decision.Note != "" {
 			detail += " [" + loggable(refusedNote(decision.Note)) + "]"
+		}
+		// The exact code, only when it says more than the reason and the
+		// detail do.
+		if sent, _ := help.CodeFor(decision.Reason, decision.Detail); decision.Code != "" && decision.Code != sent {
+			detail += " code=" + decision.Code
 		}
 		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), shown.Digest(call.Resource), detail), " ")
 	}

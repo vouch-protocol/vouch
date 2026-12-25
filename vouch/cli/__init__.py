@@ -2750,14 +2750,17 @@ def _verify_grant_chain(
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
     you trust down to the agent that holds the chain."""
+    from vouch._help import grant_code_for
     from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
     lines: List[str] = []
     leaf = None
+    code: Optional[str] = None
     reason = _not_a_grant_chain(grants)
     if reason is not None:
+        code = grant_code_for(reason)
         lines = [f"   Reason: {reason}"]
         if reason == _SUB_GRANT_ALONE:
             # Never advise trusting its issuer, which holds a grant itself.
@@ -2776,13 +2779,14 @@ def _verify_grant_chain(
         leaf = result.leaf if result.ok else None
         if leaf is None:
             reason = result.reason or "verification_failed"
+            code = result.code
             lines = _chain_reason(grants, reason, lookups, network)
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
             if root is not None:
                 refusal["delegation_root"] = root
-            _with_help(refusal, reason)
+            _with_help(refusal, reason, code=code)
             print(json.dumps(refusal, indent=2))
         else:
             print("❌ INVALID")
@@ -2854,9 +2858,17 @@ def _refusal_help(*reasons: Optional[str]) -> Optional[str]:
     return None
 
 
-def _with_help(refusal: Dict[str, Any], *reasons: Optional[str]) -> Dict[str, Any]:
-    """``refusal`` with ``help`` added as its last key, when the help table
-    knows one of ``reasons``. The keys before it stay as they were."""
+def _with_help(
+    refusal: Dict[str, Any], *reasons: Optional[str], code: Optional[str] = None
+) -> Dict[str, Any]:
+    """``refusal`` with ``code`` and then ``help`` added as its last keys, when
+    the help table has them for one of ``reasons``. ``code`` is the exact code
+    when the check gave one. The keys before them stay as they were."""
+    from vouch._help import code_for
+
+    code = code or next(filter(None, map(code_for, reasons)), None)
+    if code is not None:
+        refusal["code"] = code
     found = _refusal_help(*reasons)
     if found is not None:
         refusal["help"] = found

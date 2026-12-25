@@ -417,7 +417,7 @@ The tool server doesn't care what the model was told. It asks for a credential t
       },
       {
         q: 'Can someone replay a credential they copied?',
-        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used".
+        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used", and the code \`nonce_replay\`.
 
 That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`.
 
@@ -1237,6 +1237,21 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 
 The \`reason\` and \`detail\` are the same as before, so anything that matches on them keeps working. The help is extra. It is a \`help\` key in the JSON, a \`.help\` attribute in code, a \`Vouch-Help\` header from the sidecars, and a \`What to do:\` line at the command line. A refusal with no help line simply has none.`,
         helpLinks: [{ label: 'Reading a refusal', href: '/help/#reading-a-refusal' }],
+      },
+      {
+        q: 'How does my program tell one refusal from another?',
+        a: `Match on the \`code\`. When a chain of grants is the problem, or a credential was already used, the refusal has one fixed word for it. The word is spelled the same in every language.
+
+For example, a server gets the same credential twice. The second answer is:
+
+\`\`\`json
+{"error": "refused", "reason": "credential already used", "tool": "read_customer", "code": "nonce_replay", "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it."}
+\`\`\`
+
+Your program sees \`nonce_replay\`. It checks whether the first call ran, and signs a new credential if it still has to.
+
+When there is no \`code\`, match on the \`reason\`. That is fixed text too. The answer a server sends back may leave the code out. The server's own log has it.`,
+        helpLinks: [{ label: 'The list of codes', href: '/help/#refusal-codes' }],
       },
       {
         q: 'Vouch Protocol says my key file can be read by other users. What do I do?',

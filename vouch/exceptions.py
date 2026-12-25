@@ -77,7 +77,10 @@ class PolicyError(VouchError, ValueError):
 class Refused(VouchError, PermissionError):
     """A guarded call was refused. ``decision`` says why, in the fixed
     refusal vocabulary (``decision.reason`` and ``decision.detail``), and
-    ``help`` says what the caller can do next."""
+    ``help`` says what the caller can do next. ``code`` is one fixed word for a
+    refused chain of grants or a credential used again, or None. It is the code
+    of the message, so it can go wherever the message goes. The exact one, for
+    this program and its log, is ``decision.code``."""
 
     def __init__(self, decision: Any, name: Optional[str] = None) -> None:
         self.decision = decision
@@ -85,6 +88,17 @@ class Refused(VouchError, PermissionError):
         reason = getattr(decision, "reason", None) or "refused"
         detail = getattr(decision, "detail", None)
         super().__init__(f"{reason} ({detail})" if detail else reason)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code of the message, or None when it has none. It says
+        nothing more than the message does. ``decision.code`` can: keep that
+        one in this program and its log."""
+        from vouch._help import code_for
+
+        return code_for(
+            getattr(self.decision, "reason", None), getattr(self.decision, "detail", None)
+        )
 
     def _help(self) -> Optional[str]:
         found = getattr(self.decision, "help", None)

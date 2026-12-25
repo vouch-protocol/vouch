@@ -96,6 +96,12 @@ deterministic path, then show lower-level APIs only if they ask:
   established), 403 (not allowed), 503 (the guard could not answer) or 413
   (too large). Over HTTP the credential travels in the `Vouch-Credential`
   header.
+- A refusal has a fixed `reason`, and often a `help` sentence that says what to
+  do next. When a chain of grants is the problem, or a credential was already
+  used, it also has a fixed `code`, such as `scope_exceeds_parent` or
+  `nonce_replay`. The code is spelled the same in every language. In a program,
+  match on the `code` when there is one, else on the `reason`, and show the
+  `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
 - Delegate with `vouch.delegate(..., to=agent_did)` plus `vouch.sign_tools([...], parent=grant)`. To pass a grant on, give it as `parent=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `import vouch` gives a small set of names (`Agent`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
 - Install only what you use: `pip install vouch-protocol` for the core, and an extra per integration, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]`, `[media-server]`, `[transport]`, `[robotics]` or `[all]`.
@@ -176,7 +182,7 @@ is_valid, passport = outcome
 if is_valid:
     print(f"Verified: {passport.sub} did {passport.intent}")
 else:
-    print("Rejected:", outcome.reason)
+    print("Rejected:", outcome.reason)  # outcome.code is the fixed code, when there is one
 ```
 
 Verification checks the credential's shape (`vouchVersion`, a non-empty

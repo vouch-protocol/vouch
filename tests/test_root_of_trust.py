@@ -420,3 +420,47 @@ def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
     result = verify_identity_chain(identity, chain["recognition"], trusted_root=chain["root"].did)
     assert not result.ok
     assert result.reason == "identity_self_issued"
+
+
+# ---------------------------------------------------------------------------
+# The code of a refusal
+# ---------------------------------------------------------------------------
+
+
+def test_an_action_used_twice_has_the_replay_code(chain):
+    from vouch.replay import MemoryNonceTracker
+
+    store = MemoryNonceTracker()
+    without_id = {k: v for k, v in chain["action"].items() if k not in ("id", "proof")}
+    without_id = _sign(chain["agent"], without_id)
+    for action in (chain["action"], without_id):
+        first = verify_identity_chain(
+            chain["identity"],
+            chain["recognition"],
+            trusted_root=chain["root"].did,
+            action_credential=action,
+            replay_store=store,
+        )
+        assert first.ok and first.code is None, first.reason
+        again = verify_identity_chain(
+            chain["identity"],
+            chain["recognition"],
+            trusted_root=chain["root"].did,
+            action_credential=action,
+            replay_store=store,
+        )
+        assert not again.ok
+        assert again.reason == "this credential was already used"
+        assert again.code == "nonce_replay"
+
+
+def test_a_chain_refusal_has_the_code_of_its_reason(chain):
+    result = verify_identity_chain(
+        chain["identity"], chain["recognition"], trusted_root=chain["issuer"].did
+    )
+    assert not result.ok
+    from vouch.refusals import code_for
+
+    assert result.code == code_for(result.reason)
+    with pytest.raises(AttributeError):
+        result.code = "nonce_replay"  # type: ignore[misc]

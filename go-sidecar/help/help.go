@@ -1,12 +1,13 @@
 // Package help gives one or two plain sentences on what to do next for a
-// refusal or an error.
+// refusal or an error, and one fixed code for a refused chain of grants or a
+// credential used again, so a program can match on it.
 //
-// The wording lives in one table, scripts/reference/help.json, and data.go is
+// Both live in one table, scripts/reference/help.json, and data.go is
 // generated from it. This file is the lookup. It follows vouch/_help.py step
 // by step, and the shared cases in test-vectors/refusal-help/cases.json check
-// that every language finds the same help for the same text.
+// that every language finds the same help and the same code for the same text.
 //
-// Help is fixed text. It never repeats what the caller sent.
+// Help and codes are fixed text. They never repeat what the caller sent.
 package help
 
 import (
@@ -94,27 +95,25 @@ func isSpace(r rune) bool {
 	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
 }
 
-func lookup(reason, detail string, depth int) (string, bool) {
+// find is the one walk through the table: the key of the row a text belongs
+// to, and the detail that still counts for it. Help and code both start from
+// the row it finds, so they never disagree on which row that is.
+func find(reason, detail string, depth int) (string, string, bool) {
 	small := len(reason) <= maxLookupBytes
 	if key, ok := reasonKey(reason, small); ok {
-		if detail != "" {
-			if h, found := detailHelp(key, detail); found {
-				return h, true
-			}
-		}
-		return lookupPair(reasonRows, key)
+		return key, detail, true
 	}
 	if !small || depth >= maxDepth {
-		return "", false
+		return "", "", false
 	}
 	for _, w := range wrapperRows {
 		if gaps, ok := fit(w.parts, reason); ok {
-			return lookup(gaps[w.inner], "", depth+1)
+			return find(gaps[w.inner], "", depth+1)
 		}
 	}
 	for _, p := range prefixes {
 		if strings.HasPrefix(reason, p) && len(reason) > len(p) {
-			return lookup(reason[len(p):], "", depth+1)
+			return find(reason[len(p):], "", depth+1)
 		}
 	}
 	if i := strings.Index(reason, ":"); i >= 0 {
@@ -124,21 +123,72 @@ func lookup(reason, detail string, depth int) (string, bool) {
 		}
 		for _, k := range kinds {
 			if k == head {
-				return lookupPair(reasonRows, head)
+				// The text after the kind has the row when it has one.
+				rest := strings.TrimPrefix(reason[i+1:], " ")
+				if rest != "" {
+					if key, _, ok := find(rest, "", depth+1); ok {
+						return key, "", true
+					}
+				}
+				return k, "", true
 			}
 		}
 	}
-	return "", false
+	return "", "", false
+}
+
+// row is find for what a caller gives. An empty reason has no row. A reason or
+// detail that holds a zero byte has no row either, because the C ABI reads a
+// text only up to a zero byte.
+func row(reason, detail string) (string, string, bool) {
+	if reason == "" || strings.ContainsRune(reason, 0) || strings.ContainsRune(detail, 0) {
+		return "", "", false
+	}
+	return find(reason, detail, 0)
 }
 
 // For is the help for a refusal reason, and its detail when there is one. It
 // reports false when the table has no help for the text. A refusal is never
 // held back for want of help.
 func For(reason, detail string) (string, bool) {
-	if reason == "" {
+	key, detail, ok := row(reason, detail)
+	if !ok {
 		return "", false
 	}
-	return lookup(reason, detail, 0)
+	if detail != "" {
+		if h, found := detailHelp(key, detail); found {
+			return h, true
+		}
+	}
+	return lookupPair(reasonRows, key)
+}
+
+// CodeFor is the fixed code for a refusal reason, and its detail when there is
+// one: one of RefusalCodes, spelled the same in every language, such as
+// "scope_exceeds_parent" or "nonce_replay". It reports false when the refusal
+// has no code. A code is for showing, logging and testing. Never decide on it
+// whether a call may run.
+//
+//	code, ok := help.CodeFor("credential already used", "") // "nonce_replay", true
+func CodeFor(reason, detail string) (string, bool) {
+	key, detail, ok := row(reason, detail)
+	if !ok {
+		return "", false
+	}
+	if detail != "" {
+		for _, r := range detailCodeRows {
+			if r.reason == key && r.detail == detail {
+				return r.code, true
+			}
+		}
+	}
+	return lookupPair(codeRows, key)
+}
+
+// RefusalCodes is every fixed code a refusal can carry, in a new list the
+// caller may change.
+func RefusalCodes() []string {
+	return append([]string(nil), refusalCodes...)
 }
 
 func groupHelp(name string) string {

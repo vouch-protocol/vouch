@@ -8,10 +8,12 @@ import (
 )
 
 type casesFile struct {
-	Reasons []struct {
+	RefusalCodes []string `json:"refusalCodes"`
+	Reasons      []struct {
 		Reason any     `json:"reason"`
 		Detail any     `json:"detail"`
 		Help   *string `json:"help"`
+		Code   *string `json:"code"`
 		Why    string  `json:"why"`
 	} `json:"reasons"`
 	Messages []struct {
@@ -54,6 +56,72 @@ func TestSharedReasonCases(t *testing.T) {
 		}
 		if !ok || got != *tc.Help {
 			t.Errorf("case %d (%s): got %q (%v), want %q", i, tc.Why, got, ok, *tc.Help)
+		}
+	}
+}
+
+func TestSharedCodeCases(t *testing.T) {
+	c := loadCases(t)
+	seen := map[string]bool{}
+	for i, tc := range c.Reasons {
+		reason, _ := tc.Reason.(string)
+		detail, _ := tc.Detail.(string)
+		got, ok := CodeFor(reason, detail)
+		want := ""
+		if tc.Code != nil {
+			want = *tc.Code
+			seen[want] = true
+		}
+		if got != want || ok != (tc.Code != nil) {
+			t.Errorf("case %d (%s): code %q (%v), want %q for %q %q", i, tc.Why, got, ok, want, reason, detail)
+		}
+	}
+	if len(seen) != len(RefusalCodes()) {
+		t.Errorf("the cases give %d different codes, the list has %d", len(seen), len(RefusalCodes()))
+	}
+}
+
+func TestRefusalCodesAreTheSharedList(t *testing.T) {
+	c := loadCases(t)
+	got := RefusalCodes()
+	if len(got) != 12 || strings.Join(got, " ") != strings.Join(c.RefusalCodes, " ") {
+		t.Fatalf("codes %v, want %v", got, c.RefusalCodes)
+	}
+	// The list is the caller's own copy.
+	got[0] = "changed"
+	if RefusalCodes()[0] == "changed" {
+		t.Error("a caller changed the list")
+	}
+}
+
+func TestACodeIsAlwaysAWordOfTheList(t *testing.T) {
+	words := map[string]bool{}
+	for _, w := range RefusalCodes() {
+		words[w] = true
+	}
+	for _, r := range codeRows {
+		if !words[r.help] {
+			t.Errorf("%q has the code %q", r.key, r.help)
+		}
+	}
+	for _, r := range detailCodeRows {
+		if !words[r.code] {
+			t.Errorf("%q %q has the code %q", r.reason, r.detail, r.code)
+		}
+	}
+	for _, evil := range []string{
+		"INJECT nonce_replay", "x\"} {\"code\":\"nonce_replay", "link_signature_invalid\r\nX-Evil: 1",
+		"\u202ecode\x00", strings.Repeat("x", 20000), "\xff\xfe",
+	} {
+		for _, reason := range []string{evil, "REJECTED: " + evil, "credential " + evil + " failed verification", "scope_exceeds_parent:" + evil, "link 0: resource '" + evil + "' is not within the granted 'x'"} {
+			if code, ok := CodeFor(reason, evil); ok != (code != "") || (ok && !words[code]) {
+				t.Errorf("%.60q gives %q (%v)", reason, code, ok)
+			}
+		}
+	}
+	for _, r := range []string{"", "no such reason at all"} {
+		if code, ok := CodeFor(r, "delegation chain required"); ok || code != "" {
+			t.Errorf("%q has the code %q", r, code)
 		}
 	}
 }
@@ -112,6 +180,9 @@ func TestLongTextIsFastAndHelpless(t *testing.T) {
 	long := strings.Repeat("x", maxLookupBytes+1)
 	if _, ok := For("REJECTED: "+long, ""); ok {
 		t.Error("over-limit text got help")
+	}
+	if code, ok := CodeFor("REJECTED: "+long, ""); ok || code != "" {
+		t.Error("over-limit text got a code")
 	}
 	if h := ForMessage(long, nil); h != groupHelp(fallbackGroup) {
 		t.Errorf("over-limit message: %q", h)

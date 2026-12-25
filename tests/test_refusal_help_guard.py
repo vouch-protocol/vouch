@@ -26,7 +26,7 @@ import pytest
 from _guard_kit import TARGET, World, guard, identity
 
 from vouch import _help_data
-from vouch._help import help_for
+from vouch._help import code_for, help_for
 from vouch.exceptions import Refused
 from vouch.guard import Call, Decision, require
 from vouch.guard import _engine as engine
@@ -163,6 +163,7 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_GRANT_EPOCH: e.REASON_AUTHORITY,
         e.DETAIL_NO_WORKSPACE_CHECK: e.REASON_UNTRUSTED_ISSUER,
         a2a.DETAIL_CARD_CHANGED: e.REASON_MISMATCH,
+        # Also given under untrusted issuer: see the test of card addresses.
         a2a.DETAIL_CARD_ADDRESS: e.REASON_NOT_READABLE,
         a2a.DETAIL_CARD_FOREIGN: e.REASON_UNTRUSTED_ISSUER,
     }
@@ -196,6 +197,22 @@ def test_every_guard_detail_has_help(detail, reason):
     assert Decision(False, reason, detail).help == text
 
 
+def test_card_addresses_have_their_own_help_under_both_reasons():
+    from vouch.guard import a2a
+
+    e = engine
+    pairs = [
+        (e.REASON_NOT_READABLE, a2a.DETAIL_CARD_ADDRESS),
+        (e.REASON_UNTRUSTED_ISSUER, a2a.DETAIL_CARD_ADDRESS),
+        (e.REASON_UNTRUSTED_ISSUER, a2a.DETAIL_CARD_FOREIGN),
+    ]
+    for reason, detail in pairs:
+        own = detail_row(reason, detail)
+        assert own is not None and own != help_for(reason), (reason, detail)
+        assert Decision(False, reason, detail).help == own
+        assert code_for(reason, detail) is None
+
+
 def _refusals_in_source() -> Iterator[Tuple[str, str, str, str]]:
     """``(file, line, reason name, detail name)`` for every refusal in
     vouch/guard written with two named constants."""
@@ -223,8 +240,8 @@ def _refusals_in_source() -> Iterator[Tuple[str, str, str, str]]:
 
 
 def test_every_refusal_in_the_source_pairs_a_detail_with_its_listed_reason():
-    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
     pytest.importorskip("mcp", reason="MCP SDK not installed")
+    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
     from vouch.guard import a2a, fastapi, mcp
 
     names: Dict[str, Any] = {}
@@ -272,7 +289,7 @@ def test_help_is_not_a_field_so_the_decision_keeps_its_shape():
     ]
     one = Decision(False, engine.REASON_NO_CREDENTIAL)
     assert one == Decision(False, engine.REASON_NO_CREDENTIAL)
-    assert "help" not in repr(one)
+    assert "help" not in repr(one) and "code" not in repr(one)
     changed = dataclasses.replace(one, detail=engine.DETAIL_NOT_JSON)
     assert changed.help == help_for(engine.REASON_NO_CREDENTIAL, engine.DETAIL_NOT_JSON)
 
@@ -285,11 +302,11 @@ def test_help_is_not_a_field_so_the_decision_keeps_its_shape():
 def snapshot_now() -> Dict[str, Any]:
     """Today's refusal words and shapes, as tests/data/refusal_reasons_snapshot.json
     holds them."""
-    import vouch.verifier as verifier
-
     pytest.importorskip("mcp", reason="MCP SDK not installed")
-    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
+    import vouch.verifier as verifier
     from vouch.guard import _freshness, a2a, mcp
+
+    pytest.importorskip("fastapi")  # the HTTP guard is an optional extra
     from vouch.guard.fastapi import status_for
     from vouch.identity import spiffe
     from vouch.policy import rules
@@ -340,7 +357,9 @@ def test_the_refusal_text_is_the_old_text_with_help_added_last():
         "withoutDetail": Decision(False, engine.REASON_NO_CREDENTIAL),
     }
     for key, decision in cases.items():
-        added = ',"help":' + json.dumps(decision.help) + "}"
+        code = code_for(decision.reason, decision.detail)
+        added = "" if code is None else f',"code":"{code}"'
+        added += ',"help":' + json.dumps(decision.help) + "}"
         assert decision.refusal_text("t") == frozen[key][:-1] + added
         assert list(decision.refusal("t"))[-1] == "help"
 
@@ -349,7 +368,10 @@ def test_the_refusal_text_is_the_old_text_with_help_added_last():
 def test_every_reason_keeps_its_json_and_gains_help_last(reason):
     decision = Decision(False, reason)
     old = json.dumps({"error": "refused", "reason": reason, "tool": "x"}, separators=(",", ":"))
-    assert decision.refusal_text("x") == old[:-1] + ',"help":' + json.dumps(decision.help) + "}"
+    code = code_for(reason)
+    added = "" if code is None else f',"code":"{code}"'
+    added += ',"help":' + json.dumps(decision.help) + "}"
+    assert decision.refusal_text("x") == old[:-1] + added
 
 
 def test_the_hasura_answer_is_unchanged():
@@ -746,7 +768,7 @@ def core_traffic(monkeypatch):
 
 
 def _assert_no_help_in(text: str) -> None:
-    assert '"help"' not in text
+    assert '"help"' not in text and '"code":' not in text
     for help_text in HELP_TEXTS:
         assert help_text not in text
 

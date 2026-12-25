@@ -140,6 +140,14 @@ pub fn help_for_message(text: &str, exit_code: Option<i32>) -> String {
     vouch_core::help::help_for_message(text, exit_code).to_owned()
 }
 
+/// The fixed code for a refusal reason (and its detail), such as
+/// "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in
+/// every language. Returns undefined when the refusal has none.
+#[wasm_bindgen(js_name = codeFor)]
+pub fn code_for(reason: &str, detail: Option<String>) -> Option<String> {
+    vouch_core::help::code_for(reason, detail.as_deref()).map(str::to_owned)
+}
+
 // --------------------------------------------------------------------------
 // JCS
 // --------------------------------------------------------------------------
@@ -3306,7 +3314,8 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
 /// "requireTarget", "requireResource", "checkStatus", "statusLists",
 /// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
-/// ("size" or "depth") when the reason is verifier_budget_exceeded.
+/// ("size" or "depth") when the reason is verifier_budget_exceeded, and
+/// "code" on a refusal that has one (see `codeFor`).
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,

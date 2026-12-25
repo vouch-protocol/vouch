@@ -8,6 +8,7 @@ import sdkData from './_data/sdks.json';
 import type { CliData, PolicyData, RefusalData, SdkData, SidecarData } from './_components/types';
 import { RefHero, slug } from './_components/RefParts';
 import ReferenceSearch, { type IndexEntry } from './ReferenceSearch';
+import { REFUSAL_CODES } from './refusals/codes';
 
 const policy = policyData as unknown as PolicyData;
 const cli = cliData as unknown as CliData;
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
         'The complete Vouch Protocol developer reference: every policy key, command-line flag, sidecar route and refusal reason, and the Python, TypeScript, Go, Rust, .NET, JVM and Swift APIs.',
 };
 
-/** One searchable line per policy key, command, flag, route and reason. */
+/** One searchable line per policy key, command, flag, route, code and reason. */
 function buildIndex(): IndexEntry[] {
     const out: IndexEntry[] = [];
     for (const k of policy.keys) {
@@ -36,6 +37,9 @@ function buildIndex(): IndexEntry[] {
     }
     for (const r of sidecar.routes) {
         out.push({ kind: 'Sidecar route', title: `${r.method} ${r.path}`, text: r.summary, href: `/reference/sidecar/#route-${slug(r.path)}` });
+    }
+    for (const c of REFUSAL_CODES) {
+        out.push({ kind: 'Refusal code', title: c.code, text: c.meaning, href: `/reference/refusals/#code-${slug(c.code)}` });
     }
     for (const g of refusals.groups) {
         for (const r of g.reasons) {
@@ -54,7 +58,7 @@ export default function ReferencePage() {
         { href: '/reference/policy/', title: 'Policy file', count: `${policy.keys.length} keys`, text: 'Every key of vouch-policy.json: type, default, allowed values, an example and the refusal when it is wrong.' },
         { href: '/reference/cli/', title: 'Command line', count: `${commands.length} commands, ${flags} flags`, text: 'Every vouch command and flag, with usage, defaults and examples you can paste.' },
         { href: '/reference/sidecar/', title: 'Sidecar HTTP API', count: `${sidecar.routes.length} routes`, text: 'The signing sidecar\'s routes, with a curl command for each and an OpenAPI 3.1 document.' },
-        { href: '/reference/refusals/', title: 'Refusal reasons', count: `${reasons} reasons`, text: 'Every fixed reason a guard, the rules or the verifier gives, what it means and how to fix it.' },
+        { href: '/reference/refusals/', title: 'Refusal reasons', count: `${reasons} reasons`, text: 'Every fixed reason a guard, the rules or the verifier gives, what it means and how to fix it. Also the fixed codes a program can match on.' },
     ];
     const apis = [
         { href: '/reference/python/', title: 'Python', text: 'pip install vouch-protocol: the vouch package and every public module.' },

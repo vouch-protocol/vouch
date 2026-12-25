@@ -31,7 +31,8 @@ The steps, in order. The first failure wins.
 Every refusal is a fixed string (see the ``REASON_`` and ``DETAIL_``
 constants). Nothing fetched is ever echoed, and the arguments are never
 logged, only a digest. A refusal also carries ``help``: one or two plain
-sentences from the help table on what to do next.
+sentences from the help table on what to do next, and ``code``: one fixed word
+for a refused chain of grants or a credential used again.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ from typing import (
 )
 
 from vouch import _forksafe
-from vouch._help import help_for
+from vouch._help import _KeepsCode, code_for, help_for
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
@@ -284,12 +285,25 @@ class Call:
     log_args: Optional[str] = None
 
 
-@dataclass(frozen=True)
-class Decision:
+@dataclass(frozen=True, init=False)
+class Decision(_KeepsCode):
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
 
     A refusal also has ``help``: what the caller can do next, in one or two
     plain sentences.
+
+    A refused chain of grants, or a credential used again, also has ``code``:
+    one fixed word that is spelled the same in every language, such as
+    ``scope_exceeds_parent`` or ``nonce_replay``. It is None for every other
+    refusal. ``code`` is for this server: its tests and its log. It can say
+    more than ``reason`` and ``detail`` do, so do not send it to a caller.
+    :meth:`refusal` gives the caller the code that fits the text it is sent.
+    Read ``allowed`` to decide, never the code.
+
+    A code given here stays with the reason and detail it was given for.
+    ``copy`` and ``pickle`` keep it. Any copy made with ``dataclasses.replace``
+    or ``Decision(**vars(d))``, changed or not, reads its code again from its
+    own reason and detail.
 
     Example:
       ```python
@@ -317,6 +331,35 @@ class Decision:
     issuer: Optional[str] = None
     note: Optional[str] = None
 
+    def __init__(
+        self,
+        allowed: bool,
+        reason: Optional[str] = None,
+        detail: Optional[str] = None,
+        passport: Optional[Any] = None,
+        rule_id: Optional[str] = None,
+        issuer: Optional[str] = None,
+        note: Optional[str] = None,
+        code: Optional[str] = None,
+    ) -> None:
+        values = {
+            "allowed": allowed,
+            "reason": reason,
+            "detail": detail,
+            "passport": passport,
+            "rule_id": rule_id,
+            "issuer": issuer,
+            "note": note,
+        }
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
+        self._keep_code(code, reason, detail)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed word for this refusal, always one from the list, or None."""
+        return None if self.allowed else self._code_of(self.reason, self.detail)
+
     def __bool__(self) -> bool:
         return self.allowed
 
@@ -333,14 +376,23 @@ class Decision:
             return None
         return help_for(self.reason, self.detail)
 
+    def _sent_code(self) -> Optional[str]:
+        """The code that goes with the reason and detail as they are worded."""
+        return None if self.allowed else code_for(self.reason, self.detail)
+
     def refusal(self, name: str) -> Dict[str, Any]:
         """The structured refusal a transport sends back:
         ``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
-        "help": ...}`` (``detail`` left out when empty, ``help`` when the
-        table has none for this reason; ``help`` is always last)."""
+        "code": ..., "help": ...}`` (``detail`` left out when empty, ``code``
+        and ``help`` when the table has none for this reason; ``help`` is
+        always last). The code is the one for the reason and detail sent here,
+        so it tells the caller nothing more than they do."""
         out: Dict[str, Any] = {"error": "refused", "reason": self.reason, "tool": name}
         if self.detail:
             out["detail"] = self.detail
+        code = self._sent_code()
+        if code is not None:
+            out["code"] = code
         text = self.help
         if text is not None:
             out["help"] = text
@@ -680,7 +732,12 @@ class Guard:
             if printable is not None and p.trust.roots:
                 # What is missing is a grant, not a line in this server's policy.
                 detail = f"{printable}{NO_GRANT}"
-            return _deny(REASON_UNTRUSTED_ISSUER, detail, issuer=printable)
+            # The code is the verifier's for a credential that needs a chain,
+            # only when this guard takes delegates and this one came with none.
+            code = None
+            if p.trust.roots and p.trust.delegates_accepted and not _has_chain(credential):
+                code = "delegation_chain_required"
+            return _deny(REASON_UNTRUSTED_ISSUER, detail, issuer=printable, code=code)
 
         # 3. The claimed intent is this call.
         if call.resource_error is not None or not isinstance(call.resource, str):
@@ -756,7 +813,9 @@ class Guard:
 
             replica = replica_chain_problem(passport)
             if replica is not None:
-                refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
+                refusal = _deny(
+                    REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica, code=code_for(replica)
+                )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
         rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
@@ -1005,7 +1064,11 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
         is_valid, passport = outcome
         if not is_valid or passport is None:
-            refusal = _verify_refusal(getattr(outcome, "reason", None))
+            # The exact code stays with the decision, for this server and its log.
+            refusal = _with(
+                _verify_refusal(getattr(outcome, "reason", None)),
+                code=getattr(outcome, "code", None),
+            )
             from vouch.delegation.replica import replica_chain_problem
 
             replica = replica_chain_problem(None, credential)
@@ -1144,6 +1207,9 @@ class Guard:
             detail += f" ({shown_detail})"
         if decision.note:
             detail += f" [{_loggable(_refused_note(decision.note))}]"
+        if decision.code is not None and decision.code != decision._sent_code():
+            # The reason and detail do not say this much on their own.
+            detail += f" code={decision.code}"
         logger.warning(
             "%s  %s  %s  %s  %s",
             "DENY ",
@@ -1468,6 +1534,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         "rule_id": decision.rule_id,
         "issuer": decision.issuer,
         "note": decision.note,
+        "code": decision.code,
     }
     for key, value in extra.items():
         if value is not None and values.get(key) is None:

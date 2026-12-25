@@ -1259,6 +1259,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1289,6 +1291,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_check_credential_status(`credentialJson`: RustBuffer.ByValue,`statusListsJson`: RustBuffer.ByValue,`issuerPublicKey`: RustBuffer.ByValue,`issuerMldsa44PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_check_parent_grants(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_code_for(`reason`: RustBuffer.ByValue,`detail`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_decode_multikey(`multikey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1950,6 +1954,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_check_parent_grants(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_code_for(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_decode_multikey(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_did_key_from_ed25519(
@@ -2521,6 +2527,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 59515.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008.toShort()) {
@@ -3721,7 +3730,8 @@ data class FleetResult (
     var `reason`: kotlin.String?, 
     var `leafJson`: kotlin.String?, 
     var `rootDid`: kotlin.String?, 
-    var `limit`: kotlin.String?
+    var `limit`: kotlin.String?, 
+    var `code`: kotlin.String? = null
 ) {
     
     companion object
@@ -3738,6 +3748,7 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -3746,7 +3757,8 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.allocationSize(value.`reason`) +
             FfiConverterOptionalString.allocationSize(value.`leafJson`) +
             FfiConverterOptionalString.allocationSize(value.`rootDid`) +
-            FfiConverterOptionalString.allocationSize(value.`limit`)
+            FfiConverterOptionalString.allocationSize(value.`limit`) +
+            FfiConverterOptionalString.allocationSize(value.`code`)
     )
 
     override fun write(value: FleetResult, buf: ByteBuffer) {
@@ -3755,6 +3767,7 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.write(value.`leafJson`, buf)
             FfiConverterOptionalString.write(value.`rootDid`, buf)
             FfiConverterOptionalString.write(value.`limit`, buf)
+            FfiConverterOptionalString.write(value.`code`, buf)
     }
 }
 
@@ -4213,6 +4226,15 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_check_parent_grants(
         FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+ fun `codeFor`(`reason`: kotlin.String, `detail`: kotlin.String?): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_code_for(
+        FfiConverterString.lower(`reason`),FfiConverterOptionalString.lower(`detail`),_status)
 }
     )
     }

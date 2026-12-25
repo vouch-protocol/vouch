@@ -158,8 +158,17 @@ class SigningRefusedError(PermissionError):
     target or resource than the grant allows). The message says what to do,
     for example run ``vouch init``. ``help`` says what to do next in one or
     two plain sentences (None when the help table has nothing for it); it is
-    fixed text, so it never repeats anything from the message.
+    fixed text, so it never repeats anything from the message. ``code`` is one
+    fixed word when a grant is the reason, for example ``scope_exceeds_parent``
+    (None otherwise).
     """
+
+    def __init__(self, *args: Any, signer_said: Optional[str] = None) -> None:
+        """``signer_said`` is what the signer or the grant check itself said,
+        when the message puts words around it. Only those words can give the
+        code; words from anywhere else never do."""
+        super().__init__(*args)
+        self._signer_said = signer_said
 
     @property
     def help(self) -> Optional[str]:
@@ -167,6 +176,15 @@ class SigningRefusedError(PermissionError):
         from vouch._help import help_for
 
         return help_for(str(self))
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code when a grant is the reason, or None. It is spelled
+        the same in every language."""
+        from vouch._help import code_for
+
+        # A subclass that skips this __init__ has no signer's words.
+        return code_for(str(self)) or code_for(getattr(self, "_signer_said", None))
 
 
 def reset_default_signer() -> None:
@@ -247,10 +265,9 @@ def cannot_sign(
         kind = "no identity" if error is None else f"error {type(error).__qualname__}"
     if _person.may_run_unsigned(name, cause, parent is not None, kind):
         return
-    refusal = SigningRefusedError(f"{name} {not_run}: {cause}")
     if error is None:
-        raise refusal
-    raise refusal from error
+        raise SigningRefusedError(f"{name} {not_run}: {cause}")
+    raise SigningRefusedError(f"{name} {not_run}: {cause}", signer_said=str(error)) from error
 
 
 def refuse_call(
@@ -381,7 +398,9 @@ def signing_grant(name: str, signer: Any, parent: Any, not_run: str = "was not r
     except OperatorGrantError as e:
         raise SigningRefusedError(f"{name} {not_run}: {e}") from e
     except Exception as e:  # noqa: BLE001 - only a grant can fail here, and it refuses
-        raise SigningRefusedError(f"{name} {not_run}: it cannot be signed ({e})") from e
+        raise SigningRefusedError(
+            f"{name} {not_run}: it cannot be signed ({e})", signer_said=str(e)
+        ) from e
 
 
 def find_signer(

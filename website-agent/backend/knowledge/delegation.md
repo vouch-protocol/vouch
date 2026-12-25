@@ -399,7 +399,7 @@ Then the verifier checks each link:
 
 When the caller requires the post-quantum profile, or a grant issuer's DID document publishes an ML-DSA-44 key, every grant must carry a valid proof set.
 
-If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.).
+If any check fails, the whole action credential is rejected with a specific reason (`delegation_signature_invalid`, `delegation_subject_mismatch`, `delegation_expired`, `scope_exceeds_parent:<dimension>`, etc.). The answer also has a fixed `code` that your program can match on, for example `scope_exceeds_parent`. The list of codes is in the Troubleshooting Reference, under "Reading a refusal".
 
 The same check is available directly as `vouch.verifier.verify_delegation_chain`. The TypeScript SDK, the Go sidecar, and the Rust core apply the same rules.
 

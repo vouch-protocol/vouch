@@ -10,6 +10,7 @@
           "meaning": "The call came without a credential.",
           "fix": "Send the credential in the Vouch-Credential header (or the credential argument or metadata field the adapter reads), as one JSON object.",
           "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -19,6 +20,7 @@
           "meaning": "A credential came with the call, and the guard cannot use it. The detail says why: it is not valid JSON, not one JSON object, nested too deeply, or larger than credential.maxBytes.",
           "fix": "Send the credential exactly as it was signed, as one JSON object. If it is too large, raise credential.maxBytes in the policy.",
           "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -28,6 +30,7 @@
           "meaning": "The HTTP request's body is larger than credential.maxBytes, so the guard did not read it.",
           "fix": "Send a smaller body, or raise credential.maxBytes in the policy.",
           "help": "The request body is larger than this server accepts, so it was not read. Send a smaller request, or split the work into smaller calls.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -37,6 +40,7 @@
           "meaning": "The credential's issuer is not one the policy trusts: not in trust.issuers or trust.keys, and not a delegate of a trusted root.",
           "fix": "Add the issuer's DID to trust.issuers (or pin its key in trust.keys), or give it a delegation chain from one of trust.roots with trust.acceptDelegates on.",
           "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -46,6 +50,7 @@
           "meaning": "The credential failed a check: its signature, its issuer binding, its time window, its chain or its lifetime. The detail says which.",
           "fix": "Read the detail. Sign a fresh credential with the issuer's current key, inside its grant and within credential.maxLifetime.",
           "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -55,6 +60,7 @@
           "meaning": "The credential is for a different call: its action, target or resource is not this call's, or it is a grant.",
           "fix": "Sign a credential for exactly this call: the same action, the target the service names, and the resource this call uses.",
           "help": "The credential was signed for a different call: its action, target or resource is not this call's. Sign a new credential for exactly this call.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -64,6 +70,7 @@
           "meaning": "This credential was accepted once already. Each credential works once.",
           "fix": "Sign a new credential for each call.",
           "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
+          "code": "nonce_replay",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -73,6 +80,7 @@
           "meaning": "The issuer revoked this credential in its status list.",
           "fix": "Use a credential that is not revoked. If the revocation was a mistake, the issuer clears the bit in its status list.",
           "help": "The issuer of this credential has revoked it, so it is no longer accepted. Ask the issuer whether you should have a new credential.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -82,6 +90,7 @@
           "meaning": "The issuer suspended this credential in its status list.",
           "fix": "Wait until the issuer lifts the suspension, or use another credential.",
           "help": "The issuer has put this credential on hold. Wait until the issuer lifts the hold, or ask the issuer for another credential.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -91,6 +100,7 @@
           "meaning": "The credential names a status list, and the guard could not fetch it or could not trust what it fetched.",
           "fix": "Make sure the status list is reachable, signed by the credential's issuer and fresh enough for the tier (freshness.tiers.<tier>.statusMaxAge).",
           "help": "This server could not check whether the credential was revoked, so it refused the call. Try again later, and if it keeps happening, ask the credential's issuer whether its status list is online.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -100,6 +110,7 @@
           "meaning": "A grant in the credential's delegation chain is revoked.",
           "fix": "Ask the grant's issuer for a new grant, and sign under it.",
           "help": "A grant this credential was signed under has been revoked. Ask whoever gave the grant whether you should have a new one.",
+          "code": "delegation_revoked",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -109,6 +120,7 @@
           "meaning": "A grant in the credential's delegation chain is suspended.",
           "fix": "Wait until the grant's issuer lifts the suspension, or get a new grant.",
           "help": "A grant this credential was signed under is on hold. Wait until whoever gave it lifts the hold, or ask them for a new grant.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -118,6 +130,7 @@
           "meaning": "A grant in the chain names a status list that could not be fetched or trusted.",
           "fix": "Make sure every grant's status list is reachable and signed by that grant's issuer.",
           "help": "This server could not check whether a grant in the chain was revoked, so it refused the call. Try again later, and if it keeps happening, ask whoever gave the grant whether its status list is online.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -127,6 +140,7 @@
           "meaning": "The MCP guard was asked about a tool it does not cover, so it refuses rather than let the call through unchecked.",
           "fix": "Guard the tool (list it when you set up the MCP guard), or call a tool that is guarded.",
           "help": "This tool is not covered by the server's checks, so the server will not run it. Call a tool that is protected, or ask the owner of this server to protect this one.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -136,6 +150,7 @@
           "meaning": "The guard is already running or holding as many checks as network.maxPending allows.",
           "fix": "Try again shortly. For more traffic, raise network.maxPending or network.workers.",
           "help": "This server is busy checking other calls right now. Wait a moment, then send the call again.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -145,6 +160,7 @@
           "meaning": "Too many checks for issuers on one did:web host are running at once (network.maxPendingPerHost).",
           "fix": "Try again shortly, or raise network.maxPendingPerHost.",
           "help": "This server is busy checking other calls from the same issuer. Wait a moment, then send the call again.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -154,6 +170,7 @@
           "meaning": "The call's tier needs a live session (requireSession), and no valid SessionVoucher came with it.",
           "fix": "Keep a heartbeat session with a trusted validator and send its SessionVoucher in the Vouch-Session-Voucher header.",
           "help": "This action needs a live session, and no valid session voucher came with the call. Keep the agent's heartbeat running, and send its newest session voucher with the call.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/session_voucher.rs"
@@ -164,6 +181,7 @@
           "meaning": "The session voucher's trust, after it decays with time, is below the tier's trustThreshold.",
           "fix": "Send a fresher SessionVoucher, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it.",
           "help": "The trust in the agent's session has dropped below what this action needs, usually because its session voucher is old. Send the newest session voucher with the call.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/session_voucher.rs"
@@ -174,6 +192,7 @@
           "meaning": "The authority behind the credential is not fresh enough for the tier: an old authority epoch, or no live co-signature.",
           "fix": "Refresh the authority state, or check freshness.tiers.<tier>.authority for what the tier needs.",
           "help": "The authority behind this credential is not recent enough for this action. Ask the agent's authority to publish its current state, then sign and send the call again.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py",
             "core/vouch-core/src/session_voucher.rs"
@@ -184,6 +203,7 @@
           "meaning": "The tier sets intentSealMaxAge, and the credential carries no escrow receipt for its intent, a receipt the guard's escrow key does not verify, or a seal older than the tier allows or made before the last heartbeat.",
           "fix": "Re-seal the intent with the escrow right before the call (reseal_intent) and send its justification with the call credential, and give the guard the escrow's key.",
           "help": "This action needs a fresh, witnessed seal of the agent's intent, and the seal was missing, too old or not valid. Seal the intent again with the escrow right before the call, then send the call.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -200,6 +220,7 @@
           "meaning": "The tool told the guard what this call really spends, and the credential's intent.amount is missing or is a different number.",
           "fix": "Sign with intent.amount set to exactly the amount the call spends.",
           "help": "The credential states a different amount from what this call spends. Sign again with exactly the amount this call spends.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -209,6 +230,7 @@
           "meaning": "The tool passed the guard an amount that is not a finite number of at most 2^53 - 1 in size (a boolean, text, NaN or infinity, for example).",
           "fix": "Pass the amount the call spends as a plain number.",
           "help": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -218,6 +240,7 @@
           "meaning": "The issuer is not a trusted root, and a chain from a root is required (checks.chain, or trust.roots set).",
           "fix": "Sign under a grant chain that starts at one of trust.roots.",
           "help": "This server only accepts this identity under a grant chain from someone it trusts, and the credential has no chain. Sign this call under such a grant.",
+          "code": "delegation_chain_required",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -227,6 +250,7 @@
           "meaning": "The chain does not start at one of trust.roots, or one of its links fails.",
           "fix": "Get a grant chain that starts at a trusted root, or add its root to trust.roots.",
           "help": "The grant chain does not start with someone this server trusts, or one of its grants did not check out. Sign under a grant chain from someone this server already trusts, or ask the owner of this server to decide whether to trust where this one starts.",
+          "code": "untrusted_principal",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -236,6 +260,7 @@
           "meaning": "The signature does not verify under the issuer's key, the proof is not the issuer's, or the credential is outside its time window.",
           "fix": "Sign again with the issuer's current key and a time window that covers now.",
           "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -245,6 +270,7 @@
           "meaning": "The credential is a grant (it names a delegatee), and a grant hands authority on. It does not make a call.",
           "fix": "Sign a call credential under the grant, and send that.",
           "help": "This is a grant, which hands authority on and cannot make a call itself. Sign a call credential under the grant and send that.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -254,6 +280,7 @@
           "meaning": "A grant in the delegation chain records an authority epoch (intent.delegateeEpoch) that is not the one this guard knows for its delegate: the grant ended when the epoch moved on, it was issued under an epoch the guard has not learned yet, or it records none.",
           "fix": "Ask the issuer for a grant under the delegate's current epoch. If the grant is new, make sure the authority published the delegate's new state to this guard first.",
           "help": "A grant in the chain was issued under an older authority state of its holder. Ask whoever gave the grant for one issued under the holder's current state.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -263,6 +290,7 @@
           "meaning": "A grant in the chain is past its validUntil.",
           "fix": "Ask for a new grant and sign under it.",
           "help": "A grant this credential was signed under has expired. Ask whoever gave it for a new grant, and sign under that.",
+          "code": "outside_validity_window",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -272,6 +300,7 @@
           "meaning": "A grant in the chain starts later than now.",
           "fix": "Wait until the grant's validFrom, or check the clocks.",
           "help": "A grant this credential was signed under does not start yet. Wait until it starts, or check that the clocks are right.",
+          "code": "outside_validity_window",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -281,6 +310,7 @@
           "meaning": "The credential's time window starts before or ends after its grant's window.",
           "fix": "Sign with a window inside the grant's.",
           "help": "The credential's time window starts before or ends after its grant's window. Sign again with a time window inside the grant's.",
+          "code": "scope_exceeds_parent",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -290,6 +320,7 @@
           "meaning": "The credential lasts longer than credential.maxLifetime.",
           "fix": "Sign a shorter credential, or raise credential.maxLifetime (at most 12h).",
           "help": "The credential stays valid for longer than this server accepts. Sign again with a shorter lifetime.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -299,6 +330,7 @@
           "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource. An OpenAI tool call gets this too when it names an argument twice, or its arguments are not JSON, or are nested more than 64 levels deep.",
           "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys. Send them as JSON text, name each argument once, and nest them at most 64 levels deep.",
           "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -308,6 +340,7 @@
           "meaning": "The credential is not valid JSON. A request that sends two credentials gets this too.",
           "fix": "Send the credential exactly as the signer returned it, as JSON text, in one header.",
           "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -317,6 +350,7 @@
           "meaning": "The credential is JSON, but not an object.",
           "fix": "Send the whole credential object.",
           "help": "The credential is JSON, but not one object. Send the whole credential object the signer gave you.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -326,6 +360,7 @@
           "meaning": "The credential names no issuer.",
           "fix": "Send a credential made by a signer: it always names its issuer.",
           "help": "The credential does not say who signed it. Send the credential exactly as the signer made it, since a signer always names itself.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -335,6 +370,7 @@
           "meaning": "The guard was asked about a call, and its policy has no target. Only an MCP server may leave it out, because it uses its own name.",
           "fix": "Set target at the top of vouch-policy.json, to the name callers sign for.",
           "help": "This server's policy does not name what callers sign for, so no call can be checked. Ask the owner of this server to set the target in its policy.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -344,6 +380,7 @@
           "meaning": "The call names the workspace it came from, but the guard was given no SPIFFE bindings to check it against.",
           "fix": "Give the guard its bindings: Guard(spiffe=SpiffeBindings(\"bindings.json\")), in TypeScript new Guard(undefined, { spiffe: new SpiffeBindings('bindings.json') }), in Go signer.WithGuardPeerCheck(bindings). vouch bind writes that file.",
           "help": "This call names the workspace it comes from, and this server is not set up to check workspaces, so it refuses. Ask the owner of this server to give its guard the workspace bindings.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -353,6 +390,7 @@
           "meaning": "The MCP tool has an argument called credential. The guard reads the caller's credential from that name, so the two would clash.",
           "fix": "Remove the tool's credential argument, or give it another name.",
           "help": "This tool has its own argument named credential, which clashes with where callers send their credential. Ask the owner of this server to rename that argument.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -362,6 +400,7 @@
           "meaning": "The credential's resource is not the resource these call arguments make.",
           "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments.",
           "help": "The credential's resource is not the one these arguments make. Sign a new credential for exactly these arguments.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -371,6 +410,7 @@
           "meaning": "The server's owner stopped this agent, or an agent whose grant it works under, with vouch revoke.",
           "fix": "Ask the server's owner. They let the agent in again with vouch revoke --undo and its DID.",
           "help": "The owner of this server has blocked this agent, or an agent it works under. Only the owner of this server can lift the block.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -380,6 +420,7 @@
           "meaning": "The server's owner stopped this credential, or a grant in its chain, with vouch revoke.",
           "fix": "Ask the grant's issuer for a new grant, or the server's owner to take it off the list with vouch revoke --undo.",
           "help": "The owner of this server has blocked this credential or a grant it was signed under. Ask whoever gave the grant for a new one, or ask the owner of this server to lift the block.",
+          "code": "delegation_revoked",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -389,6 +430,7 @@
           "meaning": "The server keeps a list of stopped agents (vouch-revoked.json, or the file checks.revokedList names), and that file is missing, damaged or not readable. Every call is refused until it is back.",
           "fix": "The server's log says what is wrong with the file. Put it back, or repair it. vouch revoke, in the server's folder, shows the list when it can be read.",
           "help": "This server's own list of blocked agents is missing or damaged, so it refuses every request. Ask the owner of this server to restore that list.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -398,6 +440,7 @@
           "meaning": "The credential asks for more than its grant gives: another action, a wider resource, or a longer time.",
           "fix": "Sign inside what the grant allows.",
           "help": "The credential asks for more than its grant allows. Sign for only what the grant covers, or ask whoever gave the grant whether it should cover this.",
+          "code": "scope_exceeds_parent",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -407,6 +450,7 @@
           "meaning": "The guard could not reach its replay store (network.replayStore), so it cannot tell whether the credential was used.",
           "fix": "Check the Redis or socket the replay store names is up, then try again.",
           "help": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -416,6 +460,7 @@
           "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
           "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`.",
           "help": "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -425,6 +470,7 @@
           "meaning": "The credential nests objects and lists more than 64 levels.",
           "fix": "Send a real credential: none nests that deeply.",
           "help": "The credential nests more levels than any real credential does. Send the credential the signer gave you, unchanged.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -434,6 +480,7 @@
           "meaning": "The credential is larger than credential.maxBytes.",
           "fix": "Send a smaller credential, or raise credential.maxBytes.",
           "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -442,7 +489,8 @@
           "reason": "an address in the card is not a plain https address",
           "meaning": "An address in the agent card does not read one way. With `credential not readable` it is the card's `url`, the `url` of an interface or an interface's `tenant`, whoever signed the card. With `untrusted issuer` it is an address in a member of the card's own that is not https, from a signer your policy does not list. The guard's log names the member.",
           "fix": "Write each address as `https://`, a host, and maybe a port and a path, such as `https://agents.example.com/a2a`, and the tenant as one plain name. A card for your own computer can use `http://localhost` when the policy lists its signer.",
-          "help": null,
+          "help": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again.",
+          "code": null,
           "sources": [
             "vouch/guard/a2a.py"
           ]
@@ -452,6 +500,7 @@
           "meaning": "The agent card is not the card its credential was signed for. Something in the card changed after it was signed, or the credential comes from another card.",
           "fix": "Sign the card again with `sign_agent_card` after every change, and send the card exactly as it was signed.",
           "help": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
+          "code": null,
           "sources": [
             "vouch/guard/a2a.py"
           ]
@@ -460,7 +509,8 @@
           "reason": "an address in the card does not belong to the agent that signed it",
           "meaning": "The card is signed by a `did:web`, or under a grant, and one of its addresses is on another host, outside the path the `did:web` names, or outside the grant's `target`. The guard's log names the member.",
           "fix": "Ask the sender to take that address out, to sign with a DID you list, or to get a grant whose `target` lists every address in the card. If you trust the signer for all its addresses, list its DID in `trust.issuers` or `trust.keys`.",
-          "help": null,
+          "help": "An address in the agent card belongs to someone other than the agent that signed it, or is outside its grant. Ask the agent's owner to list only their own addresses, or to get a grant that covers them.",
+          "code": null,
           "sources": [
             "vouch/guard/a2a.py"
           ]
@@ -470,6 +520,7 @@
           "meaning": "The guard has SPIFFE bindings to check, but the call came without the SPIFFE ID of its mTLS peer.",
           "fix": "Serve the call over mutual TLS and pass the peer's SPIFFE ID with the call (Call(peer_spiffe_id=...), GuardCall.PeerSpiffeID).",
           "help": "This server checks which workspace each call comes from, and this call came without a verified workspace identity. Send the call over mutual TLS from the workspace the agent is bound to.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -479,6 +530,7 @@
           "meaning": "The SPIFFE ID read from the peer's certificate is not a valid workload SPIFFE ID.",
           "fix": "Read the ID with peer_spiffe_id (Go PeerID) from the verified peer certificate, and check what SPIRE issued.",
           "help": "The workspace identity in this connection's certificate cannot be read. Check the certificate the calling workspace was issued, then call again.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -488,6 +540,7 @@
           "meaning": "The calling workload is in a trust domain the guard's bindings do not accept.",
           "fix": "Add the trust domain to the bindings' trust domains, if you mean to accept it.",
           "help": "This call comes from a workspace domain this server does not accept. Call from a workspace this server accepts, or ask the owner of this server to decide whether to accept this one.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -497,6 +550,7 @@
           "meaning": "No binding names the credential's verified issuer, so the guard cannot tell which workload it runs as.",
           "fix": "Have the agent sign a binding (issue_binding) and load it into the guard's SpiffeBindings, or send it with the call when presented bindings are accepted.",
           "help": "This server has no record of which workspace this agent runs in. Sign a workspace binding for the agent, and send it with the call or give it to the owner of this server.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -506,6 +560,7 @@
           "meaning": "The issuer's bindings have expired, or a binding sent with the call is forged or edited.",
           "fix": "Have the agent sign a new binding from its current SVID.",
           "help": "The agent's workspace binding has run out, or it was changed after signing. Have the agent sign a new binding from its current workspace identity.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -515,6 +570,7 @@
           "meaning": "The agent is bound to another workload than the one calling. A credential copied off the agent's machine and sent from elsewhere looks like this.",
           "fix": "Send the agent's calls from the workload it bound itself to, or bind it to this workload too.",
           "help": "This call comes from a different workspace than the one the agent is bound to. Send the agent's calls from the workspace it is bound to.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -531,6 +587,7 @@
           "meaning": "The policy has no rules block for this issuer and no \"*\" block.",
           "fix": "Add a rules block for the issuer's DID (or a \"*\" block) that allows the call.",
           "help": "This server's rules name nothing this identity may do. Ask the owner of this server to decide whether it should be allowed.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -540,6 +597,7 @@
           "meaning": "A rules block covers this issuer, but no entry allows this action on this target.",
           "fix": "Add an allow entry with this action and target, or check the spelling of both.",
           "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -549,6 +607,7 @@
           "meaning": "An entry allows this action and target, but its resource pattern does not cover this resource.",
           "fix": "Widen the entry's resource pattern (\"*\" is one segment, \"**\" any number), or sign for a resource inside it.",
           "help": "The rules allow this action, but not on this resource. Ask only for a resource you are allowed, or ask the owner of this server to decide whether to allow this one.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -558,6 +617,7 @@
           "meaning": "The call's resource cannot be read as a path: for example it has an empty segment, \".\" or \"..\".",
           "fix": "Use a plain path such as reports/2026/q3.",
           "help": "The resource is not a plain path: it has an empty part, or a part that is one or two dots. Ask for the resource by its plain path.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -567,6 +627,7 @@
           "meaning": "The rules could not be loaded, so every call is refused.",
           "fix": "Run vouch policy check on the policy file and fix what it lists.",
           "help": "This server's rules could not be loaded, so it refuses every call. Ask the owner of this server to fix the policy file, which vouch policy check reports on.",
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -583,6 +644,7 @@
           "meaning": "The verifier found no key for the issuer: not given, not pinned, not in a DID document it may fetch.",
           "fix": "Give the verifier the issuer's key (trust.keys), let it resolve the DID (network.didResolution), or sign with a did:key.",
           "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -592,6 +654,7 @@
           "meaning": "The credential carries a delegation chain, and no trusted roots were given, so nothing says where a chain may start.",
           "fix": "Trust the chain's root: run the vouch trust command shown, or add the root to trust.roots.",
           "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
+          "code": "untrusted_principal",
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -601,6 +664,7 @@
           "meaning": "The chain starts at a root the verifier does not trust.",
           "fix": "If you trust that root, run the vouch trust command shown or add it to trust.roots. Otherwise the refusal is right.",
           "help": "The grant chain starts with an identity that is not one of this verifier's trusted starting points. Get a credential whose chain starts with one of them, or ask the verifier's owner to decide whether to trust this one.",
+          "code": "untrusted_principal",
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -610,6 +674,7 @@
           "meaning": "The delegation chain is larger than the verifier's budget allows.",
           "fix": "Use a shorter chain. Each link narrows the grant, so a long chain is rarely needed.",
           "help": "The grant chain is larger or deeper than the verifier will read. Use a shorter chain, since each step only narrows the grant.",
+          "code": "verifier_budget_exceeded",
           "sources": [
             "core/vouch-core/src/decision.rs",
             "core/vouch-core/src/delegation.rs"
@@ -620,6 +685,7 @@
           "meaning": "Trusted roots are set, the issuer is not one of them, and the credential carries no chain.",
           "fix": "Sign under a grant chain that starts at a trusted root.",
           "help": "The verifier only accepts this issuer under a grant chain from a trusted starting point, and the credential has no chain. Sign under a grant chain that starts with someone the verifier trusts.",
+          "code": "delegation_chain_required",
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -629,6 +695,7 @@
           "meaning": "The replay store already holds this credential. Each credential works once.",
           "fix": "Sign a new credential for each call.",
           "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
+          "code": "nonce_replay",
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -638,6 +705,7 @@
           "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
           "fix": "Sign again with sign_hybrid (signHybrid): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
           "help": "The credential's set of signatures is not in the right shape: it needs one standard signature and at most one of each post-quantum kind. Sign it again with the SDK's post-quantum signing, which builds the set for you.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -647,6 +715,7 @@
           "meaning": "What was given is not a JSON object.",
           "fix": "Pass the whole credential object.",
           "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -656,6 +725,7 @@
           "meaning": "The first @context entry is not https://www.w3.org/ns/credentials/v2.",
           "fix": "Sign with a current SDK: it writes the VC 2.0 context first.",
           "help": "The credential is not in the standard credential format this verifier reads. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -665,6 +735,7 @@
           "meaning": "The credential's @context lacks the Vouch Protocol context URL, which every Vouch Protocol credential carries.",
           "fix": "Issue the credential with an SDK, which writes both the VC 2.0 and the Vouch Protocol contexts.",
           "help": "The credential does not say it is a Vouch Protocol credential. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -674,6 +745,7 @@
           "meaning": "The credential's type list is missing one of the two types.",
           "fix": "Sign with a current SDK, which sets both types.",
           "help": "The credential does not carry the types every Vouch Protocol credential carries. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -683,6 +755,7 @@
           "meaning": "The issuer is not a DID.",
           "fix": "Sign with an identity that has a DID (vouch init makes one).",
           "help": "The credential's issuer is not a valid identity, so its key cannot be found. Sign with an identity made by vouch init.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -692,6 +765,7 @@
           "meaning": "The credential has no credentialSubject object.",
           "fix": "Sign with a current SDK.",
           "help": "The credential has no subject section, so there is nothing to check. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -701,6 +775,7 @@
           "meaning": "The credential names no protocol version, or one this verifier does not read.",
           "fix": "Sign with a current SDK, or update the verifier.",
           "help": "The credential names no protocol version, or one this verifier does not read. Sign with a current Vouch Protocol SDK, or update the verifier.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -710,6 +785,7 @@
           "meaning": "The credential carries no intent object.",
           "fix": "Sign an intent with an action, a target and a resource.",
           "help": "The credential does not say what action it allows. Sign an intent with an action, a target and a resource.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -719,6 +795,7 @@
           "meaning": "The intent has no resource.",
           "fix": "Sign with a resource, such as the path or URL the call is about.",
           "help": "The credential does not name the resource it acts on. Sign again with a resource, such as the file or address the call is about.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -728,6 +805,7 @@
           "meaning": "The verifier was told which resource to expect, and the credential names another.",
           "fix": "Sign for the resource the verifier expects.",
           "help": "The credential was signed for a different resource from the one expected here. Sign a new credential for this resource.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -737,6 +815,7 @@
           "meaning": "validFrom or validUntil is missing.",
           "fix": "Sign with a current SDK: it always sets both.",
           "help": "The credential does not say when it starts and ends. Sign it again with a current Vouch Protocol SDK, which always sets both.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -746,6 +825,7 @@
           "meaning": "validFrom or validUntil is not a time the protocol reads.",
           "fix": "Write times as UTC, such as 2026-12-04T09:00:00Z.",
           "help": "The credential's start or end time cannot be read. Sign it again with times written in UTC, as the SDKs do.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -755,6 +835,7 @@
           "meaning": "validUntil is earlier than validFrom.",
           "fix": "Sign again with a window that ends after it starts.",
           "help": "The credential's end time is earlier than its start time. Sign it again with a window that ends after it starts.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -764,6 +845,7 @@
           "meaning": "Now is past validUntil, clock skew included.",
           "fix": "Sign a fresh credential. If it should not have expired, check the clocks.",
           "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -773,6 +855,7 @@
           "meaning": "Now is before validFrom, clock skew included.",
           "fix": "Wait until validFrom, or check the signer's clock.",
           "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -782,6 +865,7 @@
           "meaning": "An entry in proof is not an object.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential cannot be read. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -791,6 +875,7 @@
           "meaning": "A proof's type is not DataIntegrityProof.",
           "fix": "Sign with eddsa-jcs-2022 Data Integrity proofs, as the SDKs do.",
           "help": "A signature on the credential is not of the kind this verifier checks. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -800,6 +885,7 @@
           "meaning": "A proof's proofPurpose is not assertionMethod.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential was not made for signing statements. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -809,6 +895,7 @@
           "meaning": "A proof names a key of someone other than the issuer.",
           "fix": "Sign with the issuer's own key.",
           "help": "A signature on the credential was made with a key that is not the issuer's. Sign it again with the issuer's own key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -818,6 +905,7 @@
           "meaning": "A proof carries no signature.",
           "fix": "Sign the credential again.",
           "help": "A signature section on the credential holds no signature. Sign the credential again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -827,6 +915,7 @@
           "meaning": "A proof on the credential has no created time, which every proof of a Vouch Protocol credential carries.",
           "fix": "Sign the credential with an SDK, which writes created on every proof.",
           "help": "A signature on the credential does not say when it was made. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -836,6 +925,7 @@
           "meaning": "A proof's created time cannot be read.",
           "fix": "Sign with a current SDK.",
           "help": "The time a signature was made cannot be read. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -845,6 +935,7 @@
           "meaning": "A proof's expires time cannot be read.",
           "fix": "Sign with a current SDK.",
           "help": "The time a signature runs out cannot be read. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -854,6 +945,7 @@
           "meaning": "A proof's expires time is in the past.",
           "fix": "Sign the credential again.",
           "help": "A signature on the credential has run out. Sign the credential again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -863,6 +955,7 @@
           "meaning": "The credential carries an slhdsa128-jcs-2024 proof on its own. A post-quantum proof is accepted only next to the Ed25519 proof.",
           "fix": "Sign again with sign_hybrid and the SLH-DSA key, so the proof set holds both proofs.",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -872,6 +965,7 @@
           "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
           "fix": "Sign with both proofs (signing.hybrid, or sign_hybrid).",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -881,6 +975,7 @@
           "meaning": "The credential is not signed.",
           "fix": "Sign it.",
           "help": "The credential is not signed. Sign it, then send it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -890,6 +985,7 @@
           "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
           "fix": "Sign with both proofs: set signing.hybrid, or use sign_hybrid.",
           "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -899,6 +995,7 @@
           "meaning": "The credential carries a post-quantum proof, and the verifier has no ML-DSA-44 key for the issuer.",
           "fix": "Publish the ML-DSA-44 key in the issuer's DID document, or pin it in trust.keys under mldsa44.",
           "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -908,6 +1005,7 @@
           "meaning": "The credential carries an SLH-DSA proof that must be checked, and no SLH-DSA key for the issuer was found.",
           "fix": "Pass the issuer's SLH-DSA key (slhdsa128_public_key, a pin in trust.keys or a key resolver), or publish it in the issuer's DID document.",
           "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -917,6 +1015,7 @@
           "meaning": "The signature does not match the credential and the issuer's key. The credential was changed after signing, or signed with another key.",
           "fix": "Send the credential unchanged, signed with the issuer's current key.",
           "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -926,6 +1025,7 @@
           "meaning": "The last link of the chain hands authority to someone other than the credential's issuer.",
           "fix": "Sign the credential as the delegatee the last grant names.",
           "help": "The last grant in the chain hands authority to someone other than the one who signed this credential. Sign the credential as the holder the last grant names.",
+          "code": "subject_issuer_mismatch",
           "sources": [
             "core/vouch-core/src/decision.rs",
             "core/vouch-core/src/delegation.rs"
@@ -936,6 +1036,7 @@
           "meaning": "The chain starts at an issuer that is not a trusted root.",
           "fix": "Get a chain that starts at a trusted root, or trust its root.",
           "help": "The grant chain starts with an identity the verifier does not trust. Get a chain that starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
+          "code": "untrusted_principal",
           "sources": [
             "core/vouch-core/src/decision.rs",
             "core/vouch-core/src/delegation.rs"
@@ -946,6 +1047,7 @@
           "meaning": "The verifier was given a fixed set of trusted issuers, and this one is not in it.",
           "fix": "Add the issuer to the trusted issuers (trust.issuers or trust.keys).",
           "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -955,6 +1057,7 @@
           "meaning": "The key passed to the verifier is not a valid Ed25519 public key.",
           "fix": "Pass the issuer's Ed25519 public key as a Multikey (z6Mk...) or a JWK.",
           "help": "The public key passed to the verifier is not a valid key. Pass the issuer's public key exactly as it was published.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -964,6 +1067,7 @@
           "meaning": "The issuer is a did:key, and the key passed is a different key from the one the DID holds.",
           "fix": "Leave the key out for a did:key issuer, or pass its own key.",
           "help": "The key passed to the verifier is not the key the issuer's identity already holds. Leave the key out for this kind of issuer, or pass the right one.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -973,6 +1077,7 @@
           "meaning": "The ML-DSA-44 key passed is not the right size.",
           "fix": "Pass the issuer's ML-DSA-44 public key, which is 1,312 bytes.",
           "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -982,6 +1087,7 @@
           "meaning": "The SLH-DSA-SHA2-128s key handed to the verifier is not a 32-byte public key.",
           "fix": "Pass the issuer's SLH-DSA public key as its Multikey (vouch keys convert prints it).",
           "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -991,6 +1097,7 @@
           "meaning": "Part of the credential cannot be read; the error name in brackets says what kind of problem it is.",
           "fix": "Sign the credential again with a current SDK, and send it unchanged.",
           "help": "Part of the credential cannot be read. Sign it again with a current Vouch Protocol SDK, and send it unchanged.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -1000,6 +1107,7 @@
           "meaning": "A proof's cryptosuite is not eddsa-jcs-2022 or mldsa44-jcs-2024.",
           "fix": "Sign with a current SDK.",
           "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "test-vectors"
           ]
@@ -1009,6 +1117,7 @@
           "meaning": "A suite the verifier requires (requireSuites, a pinned or resolved post-quantum key, or one the issuer's DID document publishes) is missing from the credential's proofs.",
           "fix": "Sign with every required suite (sign_hybrid with the right suites), or check the verifier's requireSuites and pinned keys.",
           "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
+          "code": null,
           "sources": [
             "test-vectors"
           ]
@@ -1025,6 +1134,7 @@
           "meaning": "A grant in the chain is revoked in its issuer's status list.",
           "fix": "Ask the grant's issuer for a new grant.",
           "help": "A grant in the chain is revoked in its issuer's status list. Ask whoever gave the grant whether you should have a new one.",
+          "code": "delegation_revoked",
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -1034,6 +1144,7 @@
           "meaning": "A grant in the chain is suspended.",
           "fix": "Wait until the suspension is lifted, or get a new grant.",
           "help": "A grant in the chain is on hold. Wait until the hold is lifted, or ask for a new grant.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -1043,6 +1154,7 @@
           "meaning": "A grant's status list could not be fetched or trusted.",
           "fix": "Make sure every grant's status list is reachable and signed by its issuer.",
           "help": "A grant's status list could not be fetched or trusted, so the grant's status is unknown. Try again later, and if it keeps happening, ask whoever gave the grant whether its status list is online.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
           ]
@@ -1052,6 +1164,7 @@
           "meaning": "A delegation chain was checked without any trusted roots.",
           "fix": "Pass the trusted roots to the chain check (trusted_roots in Python, trustedRoots in TypeScript).",
           "help": "A grant chain was checked with no trusted starting points given, so it cannot be accepted. Pass the starting points you already trust to the chain check.",
+          "code": "untrusted_principal",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1061,6 +1174,7 @@
           "meaning": "The delegation chain cannot be read: a link is missing a field or has one of the wrong kind.",
           "fix": "Build the chain with an SDK (vouch delegate, or signing with a parent grant).",
           "help": "The grant chain cannot be read: a step is missing a field or has one of the wrong kind. Build the chain with a Vouch Protocol SDK, such as vouch delegate, and send it unchanged.",
+          "code": "malformed_delegation",
           "sources": [
             "core/vouch-core/src/delegation.rs",
             "core/vouch-core/src/grant_chain.rs"
@@ -1071,6 +1185,7 @@
           "meaning": "A link in the chain carries no signed grant.",
           "fix": "Build the chain from signed grants, as vouch delegate writes them.",
           "help": "A step in the grant chain carries no signed grant. Build the chain from signed grants, as vouch delegate makes them.",
+          "code": "link_signature_invalid",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1080,6 +1195,7 @@
           "meaning": "A link names one issuer, and the grant in it was signed by another.",
           "fix": "Rebuild the chain from the grants as issued.",
           "help": "A step in the chain names one signer, and its grant was signed by another. Rebuild the chain from the grants exactly as they were issued.",
+          "code": "subject_issuer_mismatch",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1089,6 +1205,7 @@
           "meaning": "A grant's signature does not verify under its issuer's key.",
           "fix": "Use the grant exactly as issued, signed with its issuer's current key.",
           "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
+          "code": "link_signature_invalid",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1098,6 +1215,7 @@
           "meaning": "No key was found for a grant's issuer.",
           "fix": "Make the grant issuer's key available: pin it, let the verifier resolve the DID, or use a did:key issuer.",
           "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
+          "code": "link_signature_invalid",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1107,6 +1225,7 @@
           "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
           "fix": "Rebuild the chain from the grants as issued.",
           "help": "A step in the chain does not match its grant, so the grant was changed or swapped. Rebuild the chain from the grants exactly as they were issued.",
+          "code": "delegation_parent_mismatch",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1116,6 +1235,7 @@
           "meaning": "A grant in the chain names no delegatee, so it hands authority to no one.",
           "fix": "Issue grants with a delegatee (vouch delegate --to).",
           "help": "A grant in the chain does not say whom it is for, so it hands authority to no one. Ask for a grant that names its holder, such as one made with vouch delegate --to.",
+          "code": "malformed_delegation",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1125,6 +1245,7 @@
           "meaning": "A link names a subject other than the grant's delegatee.",
           "fix": "Rebuild the chain from the grants as issued.",
           "help": "A step in the chain names a different holder from the one its grant names. Rebuild the chain from the grants exactly as they were issued.",
+          "code": "subject_issuer_mismatch",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1134,6 +1255,7 @@
           "meaning": "A grant in the chain has expired.",
           "fix": "Ask for a new grant and sign under it.",
           "help": "A grant in the chain has expired. Ask whoever gave it for a new grant, and sign under that.",
+          "code": "outside_validity_window",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1143,6 +1265,7 @@
           "meaning": "A grant in the chain starts later than now.",
           "fix": "Wait until the grant's validFrom, or check the clocks.",
           "help": "A grant in the chain does not start yet. Wait until it starts, or check that the clocks are right.",
+          "code": "outside_validity_window",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1152,6 +1275,7 @@
           "meaning": "A step in the chain asks for more than the grant above it gives. The part after the colon says which: the action, the resource, the target, the time window or another limit.",
           "fix": "Narrow that step to fit inside the grant above it.",
           "help": "A step in the chain asks for more than the grant above it gives, and the part after the colon says which limit. Narrow that step so it fits inside the grant above it.",
+          "code": "scope_exceeds_parent",
           "sources": [
             "core/vouch-core/src/delegation.rs"
           ]
@@ -1161,6 +1285,7 @@
           "meaning": "A grant in a grant chain does not name the grant above it (its parent grant digest is wrong or missing).",
           "fix": "Pass on authority with the SDK, which records the parent grant's digest.",
           "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
+          "code": "delegation_parent_mismatch",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
           ]
@@ -1170,6 +1295,7 @@
           "meaning": "A replica grant appears before the end of a chain. A replica may act, and it cannot hand its authority on.",
           "fix": "Issue grants from the original identity, not from a replica.",
           "help": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+          "code": "malformed_delegation",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
           ]
@@ -1179,6 +1305,7 @@
           "meaning": "The delegation chain names the same DID twice: it delegates back to someone already in the chain.",
           "fix": "Issue a chain in which every delegate is a different DID, each grant going to a new principal.",
           "help": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
+          "code": "delegation_cycle",
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
           ]
@@ -1195,6 +1322,7 @@
           "meaning": "The SessionVoucher cannot be read. The part after the colon says what is wrong.",
           "fix": "Send the voucher exactly as the validator issued it.",
           "help": "The session voucher cannot be read, and the part after the colon says why. Send the voucher exactly as the validator issued it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1204,6 +1332,7 @@
           "meaning": "The SessionVoucher is past its validUntil.",
           "fix": "Keep the heartbeat going and send the newest voucher.",
           "help": "The session voucher has run out. Keep the heartbeat going and send the newest voucher.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1213,6 +1342,7 @@
           "meaning": "The SessionVoucher starts later than now.",
           "fix": "Check the clocks of the validator and the verifier.",
           "help": "The session voucher starts later than now. Check the clocks of the validator and this machine.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1222,6 +1352,7 @@
           "meaning": "The voucher's signature could not be checked: the part after the colon says why (no validator key, or a key of the wrong kind).",
           "fix": "List the validator in heartbeat.trustedValidators, and pin its Ed25519 key in trust.keys if its DID does not resolve.",
           "help": "The voucher's signature could not be checked, and the part after the colon says why. Get the voucher from a validator this server already trusts, or ask the owner of this server to decide whether to trust this validator.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1231,6 +1362,7 @@
           "meaning": "The voucher's signature does not verify under the validator's key.",
           "fix": "Send the voucher unchanged, issued by a trusted validator.",
           "help": "The voucher's signature does not match it. Send the voucher unchanged, as a trusted validator issued it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1240,6 +1372,7 @@
           "meaning": "The voucher was issued by the agent to itself.",
           "fix": "Get vouchers from a separate validator.",
           "help": "The agent issued this voucher to itself, which does not count. Get vouchers from a separate validator.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1249,6 +1382,7 @@
           "meaning": "In a quorum, the copies of the voucher from different validators do not say the same thing.",
           "fix": "Send copies of one voucher from each quorum member.",
           "help": "The copies of the voucher from different validators do not say the same thing. Send copies of one voucher from each validator.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1258,6 +1392,7 @@
           "meaning": "The agent signed two different heartbeats for the same moment, and the voucher carries the proof.",
           "fix": "Treat the agent as compromised: revoke its key and investigate.",
           "help": "The agent signed two different heartbeats for the same moment, which suggests its key was copied. Its owner should revoke the key and look into it before it is trusted again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1267,6 +1402,7 @@
           "meaning": "The voucher names an equivocation by an agent whose key the verifier does not know.",
           "fix": "Give the verifier the agent's key, or treat the voucher as refused.",
           "help": "The voucher reports a double signing by an agent whose key this server does not know. Give the verifier that agent's key so it can check the report, or treat the voucher as refused.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1276,6 +1412,7 @@
           "meaning": "Fewer trusted validators signed the voucher than heartbeat.quorum needs. The part after the colon gives the count and the need.",
           "fix": "Send the voucher copies from enough trusted validators, or lower heartbeat.quorum.",
           "help": "Fewer trusted validators signed the voucher than this server needs. Send copies of the voucher from enough trusted validators.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/session_voucher.rs"
           ]
@@ -1292,6 +1429,7 @@
           "meaning": "The status list marks this credential as revoked.",
           "fix": "Use a credential that is not revoked.",
           "help": "The issuer's status list marks this credential as revoked. Ask the issuer whether you should have a new credential.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1301,6 +1439,7 @@
           "meaning": "The status list marks this credential as suspended.",
           "fix": "Wait for the suspension to be lifted, or use another credential.",
           "help": "The issuer's status list puts this credential on hold. Wait until the issuer lifts the hold, or use another credential.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1310,6 +1449,7 @@
           "meaning": "The status list could not be fetched or trusted (the reason under it says why).",
           "fix": "Make sure the status list is reachable, signed by the credential's issuer and fresh.",
           "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1319,6 +1459,7 @@
           "meaning": "The verifier does not know the key of the status list's issuer, so it cannot check who signed the list.",
           "fix": "Publish the issuer's key in its DID document, or give the verifier the key (trust.keys in the policy, or the key argument of the call).",
           "help": "The verifier does not know the key of the status list's signer. Let the verifier look up the issuer's identity document, or pass the issuer's key from a source you trust.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1328,6 +1469,7 @@
           "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
           "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys.",
           "help": "The status list carries a post-quantum signature whose key this verifier does not know, so the list is not used. Ask the issuer to publish that key in its identity document.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1337,6 +1479,7 @@
           "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
           "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default.",
           "help": "The verifier needs a post-quantum signature on the status list, and the list has only the standard one. Ask the issuer to sign the list with both signatures.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1346,6 +1489,7 @@
           "meaning": "The status list is not signed with a proof the verifier reads.",
           "fix": "Publish a status list signed by the issuer (build_status_list_credential).",
           "help": "The status list is not signed in a way this verifier reads. Ask the issuer to sign and publish it with a Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1355,6 +1499,7 @@
           "meaning": "The status list's proof cannot be read.",
           "fix": "Sign the status list again with the SDK.",
           "help": "The status list's signature cannot be read. Ask the issuer to sign the list again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1364,6 +1509,7 @@
           "meaning": "Someone other than the credential's issuer signed the status list.",
           "fix": "The issuer signs its own status list.",
           "help": "The status list was signed by someone other than the credential's issuer. Ask the issuer to publish a list it signs itself.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1373,6 +1519,7 @@
           "meaning": "The status list's proof cannot be read, or has expired.",
           "fix": "Sign the status list again.",
           "help": "The status list's signature cannot be read, or it has run out. Ask the issuer to sign the list again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1382,6 +1529,7 @@
           "meaning": "The status list's proof is dated later than now.",
           "fix": "Check the clock of the machine that signs the status list.",
           "help": "The status list's signature is dated in the future. Ask the issuer to check the clock of the machine that signs it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1391,6 +1539,7 @@
           "meaning": "The status list's proof is past its expires time.",
           "fix": "Sign the status list again.",
           "help": "The status list's signature has run out. Ask the issuer to sign and publish the list again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1400,6 +1549,7 @@
           "meaning": "The status list's proof has its times the wrong way round.",
           "fix": "Sign the status list again.",
           "help": "The status list's signature has its times the wrong way round. Ask the issuer to sign the list again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1409,6 +1559,7 @@
           "meaning": "The status list's signature does not match its content and the issuer's key.",
           "fix": "Publish the status list unchanged, signed with the issuer's current key.",
           "help": "The status list's signature does not match the list. Ask the issuer to publish the list unchanged, signed with its current key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1418,6 +1569,7 @@
           "meaning": "A status list's proof set must hold one Ed25519 proof and at most one proof of each post-quantum kind.",
           "fix": "Sign the status list with the issuer's keys as one proof set, as the SDK does.",
           "help": "The status list's set of signatures is not in the right shape. Ask the issuer to sign the list again with a Vouch Protocol SDK.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1427,6 +1579,7 @@
           "meaning": "What was fetched is not a status list credential.",
           "fix": "Point credentialStatus at the status list credential's URL.",
           "help": "What was fetched is not a status list. Check that the credential's status entry points at the list's address.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1436,6 +1589,7 @@
           "meaning": "The status list was issued by someone other than the credential's issuer.",
           "fix": "Point credentialStatus at the issuer's own status list.",
           "help": "The status list belongs to someone other than the credential's issuer. Point the status entry at the issuer's own list.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1445,6 +1599,7 @@
           "meaning": "The status list's validFrom or validUntil cannot be read.",
           "fix": "Publish the status list again with the SDK.",
           "help": "The status list's start or end time cannot be read. Ask the issuer to publish the list again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1454,6 +1609,7 @@
           "meaning": "The status list is past its validUntil.",
           "fix": "Publish a fresh status list.",
           "help": "The status list has run out. Ask the issuer to publish a fresh one.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1463,6 +1619,7 @@
           "meaning": "The status list starts later than now.",
           "fix": "Check the clock of the machine that signs the status list.",
           "help": "The status list starts in the future. Ask the issuer to check the clock of the machine that signs it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1472,6 +1629,7 @@
           "meaning": "The status list's validUntil is earlier than its validFrom.",
           "fix": "Publish the status list again with a window that ends after it starts.",
           "help": "The status list ends before it starts. Ask the issuer to publish it again with the right times.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1481,6 +1639,7 @@
           "meaning": "A status entry or status list names a statusPurpose that is not revocation, suspension or message.",
           "fix": "Issue the entry and the list with one of the three purposes.",
           "help": "A status entry or list names a purpose that is not revocation, suspension or message. Ask the issuer to use one of those three.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1490,6 +1649,7 @@
           "meaning": "The credential's status entry and the status list name different statusPurpose values.",
           "fix": "Point the entry at a list made for the same purpose.",
           "help": "The credential's status entry and the status list are for different purposes. Point the entry at a list made for the same purpose.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1499,6 +1659,7 @@
           "meaning": "The status entry or list uses more than one bit per credential, which this profile does not read.",
           "fix": "Issue the list with one bit per credential (the default of StatusList).",
           "help": "The status list uses more than one bit per credential, which this verifier does not read. Ask the issuer to use one bit per credential, the SDK default.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1508,6 +1669,7 @@
           "meaning": "The fetched object does not say it is a BitstringStatusListCredential, so its signature is not checked as a status list.",
           "fix": "Publish the list with a type array that includes BitstringStatusListCredential.",
           "help": "What was fetched does not say it is a status list. Ask the issuer to publish the list with the right type.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1517,6 +1679,7 @@
           "meaning": "The status list credential has no issuer DID (as text or as an object with an id), so no key can check its signature.",
           "fix": "Set the list's issuer to the DID that signs it.",
           "help": "The status list does not say who signed it, so no key can check it. Ask the issuer to publish the list with its issuer set.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1526,6 +1689,7 @@
           "meaning": "The fetched status list's type is not an array that holds BitstringStatusListCredential.",
           "fix": "Publish the list as built by build_status_list_credential and signed by sign_status_list.",
           "help": "The fetched list does not say it is a status list in the expected way. Ask the issuer to publish the list as the SDK builds it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1535,6 +1699,7 @@
           "meaning": "The status list's credentialSubject has the wrong type.",
           "fix": "Publish the list as built by build_status_list_credential, whose subject is a BitstringStatusList.",
           "help": "The status list's subject is of the wrong type. Ask the issuer to publish the list as the SDK builds it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]
@@ -1551,6 +1716,7 @@
           "meaning": "A credential's proof does not verify under the key given: a reasoned action, or an announced action or its announcement.",
           "fix": "Send the credential unchanged, signed with the agent's key, and pass the key that signed it.",
           "help": "The reasoned-action credential's signature does not match it. Send it unchanged, signed with the agent's key.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs",
             "vouch/profiles/reasoning/deliberation.py"
@@ -1561,6 +1727,7 @@
           "meaning": "The credential is not a ReasonedActionCredential.",
           "fix": "Check reasoned actions with a credential made for them.",
           "help": "This is not a reasoned-action credential. Check reasoned actions with a credential made for them.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1570,6 +1737,7 @@
           "meaning": "The credential carries no justification commitment.",
           "fix": "Seal a justification before acting and sign with it.",
           "help": "The credential carries no sealed justification for the action. Seal a justification before acting, and sign with it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1579,6 +1747,7 @@
           "meaning": "The verifier needs an escrow receipt and the credential has none.",
           "fix": "Deposit the justification with an escrow before acting.",
           "help": "This action needs a receipt from an escrow, and none came. Deposit the justification with the escrow before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1588,6 +1757,7 @@
           "meaning": "The escrow receipt's signature does not verify.",
           "fix": "Use the receipt exactly as the escrow issued it.",
           "help": "The escrow receipt's signature does not match it. Use the receipt exactly as the escrow issued it.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1597,6 +1767,7 @@
           "meaning": "The escrow receipt is for another justification.",
           "fix": "Deposit this justification and use its receipt.",
           "help": "The escrow receipt is for a different justification. Deposit this justification and use its own receipt.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1606,6 +1777,7 @@
           "meaning": "The justification was deposited after the action ran.",
           "fix": "Deposit the justification before acting.",
           "help": "The justification was deposited after the action ran. Deposit it before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1615,6 +1787,7 @@
           "meaning": "The justification does not match the commitment in the credential.",
           "fix": "Send the justification the credential was sealed with.",
           "help": "The justification sent is not the one the credential was sealed with. Send the original justification.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1624,6 +1797,7 @@
           "meaning": "An evidence anchor names an artifact the verifier could not fetch.",
           "fix": "Make every artifact the justification cites reachable.",
           "help": "Evidence the justification cites could not be fetched. Make every cited item reachable, then check again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1633,6 +1807,7 @@
           "meaning": "An artifact's hash differs from the one the justification records.",
           "fix": "Cite the artifact as it was when the justification was sealed.",
           "help": "Evidence the justification cites has changed since it was sealed. Cite the evidence as it was when it was sealed.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1642,6 +1817,7 @@
           "meaning": "A claim in the justification is not tied to any artifact.",
           "fix": "Give every claim an evidence anchor.",
           "help": "A claim in the justification is not tied to any evidence. Give every claim a piece of evidence.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1651,6 +1827,7 @@
           "meaning": "The justification is for another action. Its intent is not the intent in the credential.",
           "fix": "Build the justification with the same intent you sign: the same action, target, resource and other fields.",
           "help": "The justification is for another action. Build it with the same intent you sign, then sign again.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1660,6 +1837,7 @@
           "meaning": "The intent was sealed before the last heartbeat, so it may not be current.",
           "fix": "Re-seal the intent after the last heartbeat, before acting.",
           "help": "The intent was sealed before the agent's last heartbeat, so it may be out of date. Seal the intent again after the last heartbeat, before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1669,6 +1847,7 @@
           "meaning": "The intent seal is older than the tier allows (freshness.tiers.<tier>.intentSealMaxAge).",
           "fix": "Re-seal the intent just before acting.",
           "help": "The intent seal is older than this action allows. Seal the intent again just before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1678,6 +1857,7 @@
           "meaning": "The action's tier needs an intent seal and none came.",
           "fix": "Seal the intent before acting.",
           "help": "This action needs a sealed intent, and none came. Seal the intent before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1687,6 +1867,7 @@
           "meaning": "The escrow receipt names a different agent from the credential's issuer.",
           "fix": "Deposit as the agent that acts.",
           "help": "The escrow receipt names a different agent from the one acting. Deposit as the agent that acts.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1696,6 +1877,7 @@
           "meaning": "The agent's seal time is later than the escrow's deposit time.",
           "fix": "Seal first, then deposit.",
           "help": "The seal is dated after the escrow deposit. Seal first, then deposit.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1705,6 +1887,7 @@
           "meaning": "The agent's seal time is later than the action.",
           "fix": "Seal before acting.",
           "help": "The seal is dated after the action. Seal before acting.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1714,6 +1897,7 @@
           "meaning": "A seal is dated later than now.",
           "fix": "Check the agent's clock.",
           "help": "A seal is dated in the future. Check the agent's clock.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1723,6 +1907,7 @@
           "meaning": "A time cannot be read: in a credential, an announcement, a seal or a receipt.",
           "fix": "Write times as UTC, such as 2026-12-04T09:00:00Z.",
           "help": "A time in the credential, the seal or the receipt cannot be read. Write times in UTC, as the SDKs do.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs",
             "vouch/profiles/reasoning/deliberation.py"
@@ -1733,6 +1918,7 @@
           "meaning": "The witnessed seal is dated later than now.",
           "fix": "Check the escrow's and the verifier's clocks.",
           "help": "The witnessed seal is dated in the future. Check the clocks of the escrow and this machine.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1742,6 +1928,7 @@
           "meaning": "The action's time is not close to now.",
           "fix": "Check the action now, or check the clocks.",
           "help": "The action's time is not close to now. Check the action now, or check the clocks.",
+          "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
           ]
@@ -1758,6 +1945,7 @@
           "meaning": "The credential is not a VouchExecuteCredential.",
           "fix": "Send the credential that execute() returns.",
           "help": "This is not an execution credential. Send the credential that `execute()` returns.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1767,6 +1955,7 @@
           "meaning": "The execution is not for this announcement, or not for the action it announced.",
           "fix": "Pass the announcement the execution was made from, and execute exactly the announced action.",
           "help": "The execution does not match this announcement or the action it announced. Pass the announcement it was made from, and execute exactly the announced action.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1776,6 +1965,7 @@
           "meaning": "Another agent signed the execution than the one that announced the action.",
           "fix": "Let the agent that announced the action execute it.",
           "help": "Another agent signed the execution than the one that announced the action. Let the agent that announced it execute it.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1785,6 +1975,7 @@
           "meaning": "The announced wait is not over yet. It starts at the opening time, or at the witness time when that is later, and it must be over on your clock and in the closing time the agent wrote.",
           "fix": "Wait for the rest of the window, then execute.",
           "help": "The announced wait is not over yet. Wait for the rest of the window, then execute.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1794,6 +1985,7 @@
           "meaning": "A person who may object said no.",
           "fix": "Do not run the action. Talk to that person first.",
           "help": "A person who may object said no. Do not run the action, and talk to that person first.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1803,6 +1995,7 @@
           "meaning": "The key you gave did not sign the announcement, so nobody checked it.",
           "fix": "Pass intent_public_key, the key that signed the announcement, and use the announcement exactly as it was signed.",
           "help": "The key you gave did not sign the announcement, so nobody checked it. Pass the key that signed it as `intent_public_key`, with the announcement exactly as signed.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1812,6 +2005,7 @@
           "meaning": "The action is of a risky class and its announcement sets no wait, or the wait cannot be read.",
           "fix": "Announce the action again with min_seconds above zero.",
           "help": "This risky action was announced with no wait that can be read. Announce it again with `min_seconds` above zero.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1821,6 +2015,7 @@
           "meaning": "The closing time in the execution is later than the clock of the one who checks.",
           "fix": "Wait until the window is over, then call execute(). Check the agent's clock if it runs ahead.",
           "help": "The closing time of the execution is later than your clock. Wait until the window is over and call `execute()`, and check the agent's clock if it runs ahead.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1830,6 +2025,7 @@
           "meaning": "Nobody other than the agent says when the wait began. Either a witness is needed and none was given (by default, for an action that is risky or sets a wait, unless you pass require_witness=False), or the escrow or log given is the agent itself.",
           "fix": "Pass seen_at (when you first saw the announcement), or a receipt for it from an escrow or a log run by somebody other than the agent.",
           "help": "Nobody other than the agent says when the wait began. Pass `seen_at`, or a receipt from an escrow or log run by somebody other than the agent.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1839,6 +2035,7 @@
           "meaning": "A veto names a person who may object as its issuer, and this action, but the key you gave for that person does not verify it. You gave no key, the veto names another key (for example a newer one), or something in the veto was changed after it was signed, its type or its decision too. A veto with a proof set counts when its Ed25519 proof verifies. The reason names the person when that is a plain DID.",
           "fix": "Fetch that person's current key from a source you trust, such as their DID document, and pass it in veto_public_keys. If the veto still does not verify with their current key, it is not theirs: leave it out of vetoes.",
           "help": "A veto for this action does not verify with the key you gave for its sender. Get that person's current key from a source you trust and pass it in `veto_public_keys`; if it still fails, leave the veto out.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1848,6 +2045,7 @@
           "meaning": "The announcement gives the action a safer class than your own rule for it (min_class).",
           "fix": "Do not run the action. Ask the agent to announce it again with the class your rule asks for, and wait out that wait.",
           "help": "The announcement gives the action a safer class than your own rule. Do not run it, and ask the agent to announce it again with your class and wait out that wait.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1857,6 +2055,7 @@
           "meaning": "The same agent also announced this action with a riskier class, a longer wait or more people who may object, or with a wait or people that cannot be read.",
           "fix": "Use the announcement that takes more care.",
           "help": "The same agent also announced this action with more care. Use the announcement that takes more care.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1866,6 +2065,7 @@
           "meaning": "An announcement you passed in other_intents takes more care for the same action, or its wait or its people cannot be read, and the agent's key you gave does not verify it, so it was not checked here. For example, the agent signed it before it changed its key.",
           "fix": "Check that announcement yourself with the key that signed it. If it holds, the action was announced with more care, so do not run it. If it does not, leave it out of other_intents.",
           "help": "Another announcement of this action takes more care, and the agent's key you gave does not verify it. Check it with the key that signed it; if it holds, do not run the action.",
+          "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
           ]
@@ -1882,6 +2082,7 @@
           "meaning": "The text is not a valid SPIFFE ID: it must be spiffe://<trust domain>/<path>, with a path for a workload, no query or fragment, and only the allowed characters.",
           "fix": "Pass the SPIFFE ID exactly as SPIRE or your mesh issues it, for example spiffe://example.org/ns/prod/sa/agent.",
           "help": "The text is not a valid SPIFFE ID. Pass the ID exactly as SPIRE or your service mesh issued it.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1891,6 +2092,7 @@
           "meaning": "The X.509-SVID or JWT-SVID cannot be read as an SVID: for example its leaf is a CA, its key may not sign, or it carries no single SPIFFE ID.",
           "fix": "Fetch the SVID from the Workload API (fetch_svid, FetchX509) instead of building it by hand, and check the certificate SPIRE issued.",
           "help": "The workload certificate or token cannot be read as a workload identity. Fetch it from the Workload API instead of building it by hand.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1900,6 +2102,7 @@
           "meaning": "The SVID's validity has ended, so the agent cannot bind itself to it.",
           "fix": "Fetch a fresh SVID from the Workload API and sign the binding again.",
           "help": "The workload identity has run out. Fetch a fresh one from the Workload API and sign the binding again.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1909,6 +2112,7 @@
           "meaning": "The SVID is dated in the future.",
           "fix": "Check the clocks of this machine and of the SPIRE server, then fetch the SVID again.",
           "help": "The workload identity is dated in the future. Check the clocks of this machine and the SPIRE server, then fetch it again.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1918,6 +2122,7 @@
           "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it.",
           "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it.",
           "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1927,6 +2132,7 @@
           "meaning": "The Workload API gave no SVID: the socket is not reachable, or it has nothing for this workload.",
           "fix": "Set SPIFFE_ENDPOINT_SOCKET (or pass the address) and register the workload with SPIRE.",
           "help": "The Workload API gave no workload identity. Check that its socket can be reached and that this workload is registered with SPIRE.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1936,6 +2142,7 @@
           "meaning": "The SVID or binding belongs to a trust domain that is not accepted, or a bare certificate bundle was given without saying which trust domain it is for.",
           "fix": "List the trust domain (trust_domain= or trust_domains=), or use a bundle that names its trust domain.",
           "help": "The workload belongs to a trust domain that is not accepted here. Use a workload from an accepted trust domain, or ask the owner to decide whether to accept this one.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1945,6 +2152,7 @@
           "meaning": "The SPIFFE binding is not a well-formed VouchSpiffeBinding credential: a field is missing or of the wrong kind, or its subject is not its issuer.",
           "fix": "Make the binding with issue_binding (Go IssueBinding) and pass it unchanged.",
           "help": "The workspace binding is not in the right form. Make it with issue_binding and pass it unchanged.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1954,6 +2162,7 @@
           "meaning": "The key of the binding's issuer could not be found. A did:web or other DID needs its key from you.",
           "fix": "Pass a key resolver, or the issuer's public key, for an issuer that is not a did:key.",
           "help": "The key of the binding's signer could not be found. Pass a key resolver, or the signer's public key from a source you trust.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1963,6 +2172,7 @@
           "meaning": "The binding's proof does not verify under its issuer's key: it was signed with another key, or edited after signing.",
           "fix": "Have the agent sign the binding again with its own key, and do not edit it afterwards.",
           "help": "The binding's signature does not match it: it was signed with another key or changed afterwards. Have the agent sign the binding again with its own key.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1972,6 +2182,7 @@
           "meaning": "The binding's validity window has ended.",
           "fix": "Have the agent sign a new binding from its current SVID.",
           "help": "The binding has run out. Have the agent sign a new binding from its current workload identity.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1981,6 +2192,7 @@
           "meaning": "The binding's validity window has not started.",
           "fix": "Check the clocks, or wait until the binding's validFrom.",
           "help": "The binding does not start yet. Check the clocks, or wait until it starts.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1990,6 +2202,7 @@
           "meaning": "The binding is valid for longer than 30 days, the most a binding may last.",
           "fix": "Sign the binding with a shorter lifetime (one day by default).",
           "help": "The binding is valid for longer than the 30 days a binding may last. Sign it again with a shorter lifetime.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -1999,6 +2212,7 @@
           "meaning": "The binding names a different agent than the one asked about.",
           "fix": "Use the binding the credential's issuer signed for itself.",
           "help": "The binding is for a different agent than the one asked about. Use the binding the credential's signer made for itself.",
+          "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
           ]
@@ -2015,6 +2229,7 @@
           "meaning": "The request's grant chain does not start at an operator the robot lists.",
           "fix": "List the operator in request.trusted_operators_json, or have a listed operator sign the grant.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2024,6 +2239,7 @@
           "meaning": "The grant chain, or one of its grants, cannot be read.",
           "fix": "Send the grant chain as sign_action_request(..., parent=grant) builds it.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2033,6 +2249,7 @@
           "meaning": "A grant in the chain has run out.",
           "fix": "Have the operator sign a new grant.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2042,6 +2259,7 @@
           "meaning": "A grant is valid for longer than request.max_grant_valid_seconds (one day by default).",
           "fix": "Have the operator sign a shorter grant, or raise the limit on the robot if you mean it.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2051,6 +2269,7 @@
           "meaning": "A grant names a different robot.",
           "fix": "Have the operator sign a grant for this robot's DID (the gate's identity.did).",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2060,6 +2279,7 @@
           "meaning": "The chain check failed: a bad signature, a broken link, or a step that asks for more than the step above it. The black box records the detail.",
           "fix": "Rebuild the chain from the operator's grant down, with each grant naming the next signer and asking for no more than its parent.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2069,6 +2289,7 @@
           "meaning": "A grant's physicalScope or allowedTasks cannot be read.",
           "fix": "Give physicalScope in the robot scope's shape and allowedTasks as a list of task names.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2078,6 +2299,7 @@
           "meaning": "A grant asks for more than the robot's scope or a grant above it allows.",
           "fix": "Have the grant ask only for limits at or inside the robot's scope and every grant above it.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2087,6 +2309,7 @@
           "meaning": "The grant's status list says it is revoked or suspended.",
           "fix": "Have the operator issue a new grant, if the planner should still drive.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2096,6 +2319,7 @@
           "meaning": "The grant's status list was found, but it is not signed by the grant's issuer or cannot be read.",
           "fix": "Sync the status list the operator signed into request.status_list_dir, or let the gate fetch it.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2105,6 +2329,7 @@
           "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",
           "fix": "Keep the action inside every grant's limits and tasks, or ask the operator for a wider grant.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/grants.py"
           ]
@@ -2114,6 +2339,7 @@
           "meaning": "The gate has a throwaway identity and no replay store, and the request was signed before the gate started.",
           "fix": "Give the robot a fixed identity.did, or a replay store, or send a request signed after the gate started.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/core.py"
           ]
@@ -2123,11 +2349,62 @@
           "meaning": "A limit applies to a field the action left out, for example no speed_mps under a speed cap.",
           "fix": "Send every field a limit applies to: force_n, speed_mps, near_humans and zone when the scope or a grant caps them.",
           "help": null,
+          "code": null,
           "sources": [
             "integrations/ros2/vouch_ros2/core.py"
           ]
         }
       ]
+    }
+  ],
+  "codes": [
+    {
+      "code": "link_signature_invalid",
+      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found."
+    },
+    {
+      "code": "delegation_parent_mismatch",
+      "meaning": "A grant does not point to the grant above it, or the grants above it were left out."
+    },
+    {
+      "code": "subject_issuer_mismatch",
+      "meaning": "A grant was used, or passed on, by someone other than the one it was given to."
+    },
+    {
+      "code": "delegation_cycle",
+      "meaning": "The chain comes back to someone who is already in it."
+    },
+    {
+      "code": "untrusted_principal",
+      "meaning": "The chain does not start with someone the server trusts."
+    },
+    {
+      "code": "scope_exceeds_parent",
+      "meaning": "A grant, or the call itself, asks for more than the grant above it gives."
+    },
+    {
+      "code": "outside_validity_window",
+      "meaning": "A grant in the chain has expired, or is not valid yet."
+    },
+    {
+      "code": "delegation_revoked",
+      "meaning": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked."
+    },
+    {
+      "code": "verifier_budget_exceeded",
+      "meaning": "The chain passes a limit on its size, its number of steps or its total time."
+    },
+    {
+      "code": "malformed_delegation",
+      "meaning": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for."
+    },
+    {
+      "code": "delegation_chain_required",
+      "meaning": "The server needs a chain of grants, and the call came without one."
+    },
+    {
+      "code": "nonce_replay",
+      "meaning": "The credential was already accepted once, and each credential works only once."
     }
   ]
 }

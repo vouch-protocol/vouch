@@ -19,6 +19,7 @@ import { vi } from 'vitest';
 
 import { core } from '../src/core';
 import { didWebToUrl } from '../src/did-resolve';
+import { codeFor } from '../src/help';
 import { MISSING_MLDSA_KEY, Verifier, type VerifyOptions } from '../src/verifier';
 import { Signer } from '../src/signer';
 import { INVALID_VALID_SECONDS } from '../src/lifetime';
@@ -190,6 +191,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
       expect(c.expect.error, `answered ${JSON.stringify(result.error)}`).toBeUndefined();
       expect(result.isValid).toBe(c.expect.valid);
       expect(result.error ?? null).toBe(c.expect.reason);
+      expect(result.code).toBe(codeFor(c.expect.reason));
       expect(comparable(result.passport as unknown as Obj)).toEqual(c.expect.passport);
       const replay = c.expect.replay as Obj | null;
       if (replay && replay.singleUse) {

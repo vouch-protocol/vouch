@@ -67,6 +67,8 @@ exported directly if you prefer them over the `Vouch` namespace.
 
 A `CoreError` has a `help` property that says what to do next, in one or two plain sentences, or `nil` when there is none. The error message is the same as before. `Vouch.help(forReason:detail:)` looks up the help for a reason you already have.
 
+When a chain of grants is refused, or a credential was already used, there is also a `code`: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it on `CoreError` and on the result of `VouchFleet.verifyDelegatedChain`, and `Vouch.code(forReason:detail:)` looks it up. It is `nil` when there is none.
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in

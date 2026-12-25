@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using VouchProtocol.Core;
@@ -10,16 +12,16 @@ namespace VouchProtocol.Core.Tests;
 /// <summary>Refusal help: one lookup in the core's table, shared by every language.</summary>
 public class VouchHelpTests
 {
-    private static JsonObject Cases()
+    private static JsonObject Cases(string file = "cases.json")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {
-            var path = Path.Combine(dir.FullName, "test-vectors", "refusal-help", "cases.json");
+            var path = Path.Combine(dir.FullName, "test-vectors", "refusal-help", file);
             if (File.Exists(path)) return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             dir = dir.Parent;
         }
-        throw new FileNotFoundException("test-vectors/refusal-help/cases.json");
+        throw new FileNotFoundException("test-vectors/refusal-help/" + file);
     }
 
     [Fact]
@@ -37,6 +39,7 @@ public class VouchHelpTests
             var detail = row["detail"]?.GetValue<string>();
             var want = row["help"]?.GetValue<string>();
             Assert.Equal(want, Vouch.HelpFor(reason, detail));
+            Assert.Equal(row["code"]?.GetValue<string>(), Vouch.CodeFor(reason, detail));
             checkedRows++;
         }
         Assert.True(checkedRows > rows.Count - 10, $"only {checkedRows} of {rows.Count} cases were checked");
@@ -44,6 +47,45 @@ public class VouchHelpTests
 
     private static bool IsText(JsonNode? value) =>
         value is null || value.GetValueKind() == JsonValueKind.String;
+
+    [Fact]
+    public void SharedFleetCasesHaveTheirCode()
+    {
+        var cases = Cases("fleet-codes.json")["cases"]!.AsArray();
+        Assert.True(cases.Count >= 17);
+        foreach (var c in cases)
+        {
+            var name = c!["name"]!.GetValue<string>();
+            var creds = c["credentials"]!.AsArray().Select(x => x!.ToJsonString()).ToList();
+            var roots = c["trustedRoots"]!.AsObject().ToDictionary(r => r.Key, r => VouchAgent.PublicKeyForIssuer(r.Key)!);
+            var revoked = c!["revoked"]?.AsArray().Select(x => x!.GetValue<string>()).ToHashSet() ?? new HashSet<string>();
+            var result = VouchFleet.VerifyDelegatedChain(creds, roots, id => revoked.Contains(id));
+            Assert.False(result.Ok, name);
+            // A two-fault case carries the core's own answer.
+            var core = c.AsObject().ContainsKey("coreReason");
+            Assert.Equal(c[core ? "coreReason" : "reason"]!.GetValue<string>(), result.Reason);
+            Assert.True(c[core ? "coreCode" : "code"]?.GetValue<string>() == result.Code, $"{name}: {result.Code}");
+        }
+    }
+
+    [Fact]
+    public void UnknownReasonHasNoCode()
+    {
+        Assert.Null(Vouch.CodeFor("no such reason anywhere"));
+        Assert.Null(Vouch.CodeFor(""));
+        Assert.Null(Vouch.CodeFor("credential already used\0 extra"));
+        Assert.Null(Vouch.CodeFor("credential did not verify", "delegation chain required\0"));
+        Assert.Equal("nonce_replay", Vouch.CodeFor("credential already used"));
+    }
+
+    [Fact]
+    public void CoreErrorCarriesTheCodeOfItsMessage()
+    {
+        var e = new VouchException("Delegation refused: the parent grant has expired");
+        Assert.Equal("Delegation refused: the parent grant has expired", e.Message);
+        Assert.Equal("outside_validity_window", e.Code);
+        Assert.Null(new VouchException("something nobody planned for").Code);
+    }
 
     [Fact]
     public void UnknownReasonHasNoHelp()

@@ -57,6 +57,27 @@ final class VouchDecisionTests: XCTestCase {
         XCTAssertTrue(refusal.contains("the parent grant's signature does not verify"), refusal)
     }
 
+    func testARealCoreRefusalHasItsCode() throws {
+        let boss = try Vouch.generateEd25519()
+        let agent = try Vouch.generateEd25519()
+        let other = try Vouch.generateEd25519()
+        let grant = try Vouch.issueCredential("""
+            {"issuer":"\(boss.didKey)","intent":{"action":"read","target":"t","resource":"files",\
+            "delegatee":"\(other.didKey)"},"now":"\(now())","validSeconds":300,\
+            "ed25519Seed":"\(boss.seed.base64EncodedString())"}
+            """)
+        let request = """
+            {"issuer":"\(agent.didKey)","intent":{"action":"read","target":"t","resource":"files"},\
+            "now":"\(now())","validSeconds":60,"ed25519Seed":"\(agent.seed.base64EncodedString())",\
+            "parentCredential":\(grant)}
+            """
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        XCTAssertThrowsError(try Vouch.issueCredential(request)) { error in
+            guard let refused = error as? CoreError else { return XCTFail("\(error)") }
+            XCTAssertEqual(refused.code, "subject_issuer_mismatch")
+        }
+    }
+
     func testMalformedRequestsThrow() {
         XCTAssertThrowsError(try Vouch.verifyDecision("{\"now\": 1}"))
         XCTAssertThrowsError(try Vouch.issueCredential("not json"))

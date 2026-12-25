@@ -22,6 +22,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
@@ -572,6 +573,12 @@ type VerifyOutcome struct {
 	// RevokedEntry is the DID or the grant's digest on the server's own
 	// revoked list that refused it (WithRevokedList).
 	RevokedEntry string
+	// Code is one fixed word for a refused chain of grants or a credential
+	// used again, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists
+	// them). "" when the credential verified, or when the refusal has no
+	// code. It is for showing, logging and testing: read Valid to decide.
+	Code string
 }
 
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
@@ -582,14 +589,16 @@ func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyO
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
 	})
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
+	code := ""
 	if ok {
 		limit, cause = "", ""
 	} else {
 		key = ""
+		code, _ = help.CodeFor(reason, "")
 	}
 	return VerifyOutcome{
 		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
-		IssuerKey: key, RevokedEntry: entry,
+		IssuerKey: key, RevokedEntry: entry, Code: code,
 	}, err
 }
 

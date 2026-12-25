@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,12 +21,16 @@ import org.junit.jupiter.api.Test;
 /** Refusal help: one lookup in the core's table, shared by every language. */
 class VouchHelpTest {
 
+    private static Map<String, Object> shared(String file) throws Exception {
+        Path module = Paths.get("").toAbsolutePath();
+        Path p = module.resolve(Paths.get("..", "..", "test-vectors", "refusal-help", file)).normalize();
+        return Json.parseObject(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void sharedReasonCasesMatch() throws Exception {
-        Path module = Paths.get("").toAbsolutePath();
-        Path p = module.resolve(Paths.get("..", "..", "test-vectors", "refusal-help", "cases.json")).normalize();
-        Map<String, Object> doc = Json.parseObject(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+        Map<String, Object> doc = shared("cases.json");
         List<Object> rows = (List<Object>) doc.get("reasons");
         assertFalse(rows.isEmpty());
         int checked = 0;
@@ -36,6 +42,7 @@ class VouchHelpTest {
             String reason = (String) row.get("reason");
             String detail = (String) row.get("detail");
             assertEquals(row.get("help"), Vouch.helpFor(reason, detail), reason + " / " + detail);
+            assertEquals(row.get("code"), Vouch.codeFor(reason, detail), reason + " / " + detail);
             checked++;
         }
         assertTrue(checked > rows.size() - 10, "only " + checked + " of " + rows.size() + " cases were checked");
@@ -43,6 +50,52 @@ class VouchHelpTest {
 
     private static boolean isText(Object value) {
         return value == null || value instanceof String;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void sharedFleetCasesHaveTheirCode() throws Exception {
+        List<Object> cases = (List<Object>) shared("fleet-codes.json").get("cases");
+        assertTrue(cases.size() >= 17);
+        for (Object o : cases) {
+            Map<String, Object> c = (Map<String, Object>) o;
+            String name = (String) c.get("name");
+            List<String> creds = new ArrayList<>();
+            for (Object cred : (List<Object>) c.get("credentials")) {
+                creds.add(Json.write(cred));
+            }
+            Map<String, String> roots = new HashMap<>();
+            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
+                roots.put(did, VouchAgent.publicKeyForIssuer(did));
+            }
+            List<Object> revoked = c.containsKey("revoked") ? (List<Object>) c.get("revoked") : new ArrayList<>();
+            VouchFleet.ChainResult result =
+                    VouchFleet.verifyDelegatedChain(creds, roots, revoked::contains, 30, null, null, null);
+            assertFalse(result.ok, name);
+            // A two-fault case carries the core's own answer.
+            boolean core = c.containsKey("coreReason");
+            assertEquals(c.get(core ? "coreReason" : "reason"), result.reason, name);
+            assertEquals(c.get(core ? "coreCode" : "code"), result.code, name);
+        }
+    }
+
+    @Test
+    void unknownReasonHasNoCode() {
+        assertNull(Vouch.codeFor("no such reason anywhere", null));
+        assertNull(Vouch.codeFor("", null));
+        assertNull(Vouch.codeFor(null, null));
+        assertNull(Vouch.codeFor("credential already used\0 extra", null));
+        assertNull(Vouch.codeFor("credential did not verify", "delegation chain required\0"));
+        assertEquals("nonce_replay", Vouch.codeFor("credential already used", null));
+    }
+
+    @Test
+    void coreErrorCarriesTheCodeOfItsMessage() {
+        Vouch.VouchException e = new Vouch.VouchException("Delegation refused: the parent grant has expired");
+        assertEquals("Delegation refused: the parent grant has expired", e.getMessage());
+        assertEquals("outside_validity_window", e.code());
+        assertEquals(e.code(), e.getCode());
+        assertNull(new Vouch.VouchException("something nobody planned for").code());
     }
 
     @Test

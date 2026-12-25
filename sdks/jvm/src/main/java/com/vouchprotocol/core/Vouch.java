@@ -22,6 +22,8 @@ public final class Vouch {
         Pointer vouch_version();
         /** Fixed string owned by the library (never freed), or null. */
         Pointer vouch_help_for(String reason, String detail);
+        /** Fixed string owned by the library (never freed), or null. */
+        Pointer vouch_code_for(String reason, String detail);
         Pointer vouch_canonicalize(String json, PointerByReference err);
         Pointer vouch_generate_ed25519(PointerByReference err);
         Pointer vouch_sign(String cred, String seedB64, String vm, String created, PointerByReference err);
@@ -87,16 +89,27 @@ public final class Vouch {
     /** Thrown when the core reports an error. */
     public static final class VouchException extends RuntimeException {
         private final String help;
+        private final String code;
 
         public VouchException(String message) {
             super(message);
             this.help = helpFor(message, null);
+            this.code = codeFor(message, null);
         }
 
         /** What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. */
         public String help() { return help; }
 
         public String getHelp() { return help; }
+
+        /**
+         * One fixed word when a chain of grants was refused or a credential was
+         * already used, such as {@code scope_exceeds_parent}, or null when there
+         * is none. It is spelled the same in every language.
+         */
+        public String code() { return code; }
+
+        public String getCode() { return code; }
     }
 
     /**
@@ -105,18 +118,32 @@ public final class Vouch {
      * repeats what the caller sent.
      */
     public static String helpFor(String reason, String detail) {
+        return fixedText(LIB::vouch_help_for, reason, detail);
+    }
+
+    /**
+     * The fixed code for a refusal reason (and its detail), such as
+     * {@code scope_exceeds_parent} or {@code nonce_replay}: one word, spelled the
+     * same in every language, or null when the refusal has none. Use it to show,
+     * log or test a refusal. The check itself decides whether a call may run.
+     */
+    public static String codeFor(String reason, String detail) {
+        return fixedText(LIB::vouch_code_for, reason, detail);
+    }
+
+    private static String fixedText(java.util.function.BiFunction<String, String, Pointer> lookup, String reason, String detail) {
         if (reason == null || reason.isEmpty()) return null;
-        // The core reads text up to a zero byte. Text holding one gets no help,
+        // The core reads text up to a zero byte. Text holding one gets no answer,
         // as in every other language, so a cut-off prefix is never looked up.
         if (reason.indexOf('\0') >= 0 || (detail != null && detail.indexOf('\0') >= 0)) return null;
         Pointer p;
         try {
-            p = LIB.vouch_help_for(reason, (detail == null || detail.isEmpty()) ? null : detail);
+            p = lookup.apply(reason, (detail == null || detail.isEmpty()) ? null : detail);
         } catch (VouchException refused) {
             // Text that is not valid Unicode is never sent to the core, so it gets no help.
             return null;
         } catch (UnsatisfiedLinkError older) {
-            // A core library built before help existed. The error itself still reaches the caller.
+            // A core library built before this lookup existed. The error itself still reaches the caller.
             return null;
         }
         return p == null ? null : NativeText.read(p);

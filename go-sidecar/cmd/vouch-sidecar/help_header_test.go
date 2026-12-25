@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -51,6 +52,57 @@ func TestRefusalHelpHeader(t *testing.T) {
 		if len(got) != 1 || got[0] != want {
 			t.Errorf("%s: header %q, want %q", p.name, got, want)
 		}
+	}
+}
+
+// The code header is the code of the body's own text, and only when that text
+// has one.
+func TestRefusalCodeHeader(t *testing.T) {
+	h := localHandler(t, newTestSigner(t), serverConfig{})
+	for _, p := range refusalProbes() {
+		rec := do(t, h, p.method, p.path, p.body, p.edit...)
+		if got := rec.Header().Values("Vouch-Code"); len(got) != 0 {
+			t.Errorf("%s: code header %q on a refusal that is not about a grant", p.name, got)
+		}
+	}
+	p := newGrantParties(t)
+	h = localHandler(t, p.agent, serverConfig{})
+	unsigned := readGrant(t, p.root, testDID, nil)
+	delete(unsigned, "proof")
+	for _, tc := range []struct {
+		name   string
+		grant  map[string]any
+		intent map[string]any
+		code   string
+	}{
+		{"another action", readGrant(t, p.root, testDID, nil), intentFor("update", grantRS), "scope_exceeds_parent"},
+		{"another resource", readGrant(t, p.root, testDID, nil), intentFor("read", "https://api.example.com/payroll"), "scope_exceeds_parent"},
+		{"somebody else's grant", readGrant(t, p.root, "did:web:other.example.com", nil), intentFor("read", grantRS), "subject_issuer_mismatch"},
+		{"a grant with no proof", unsigned, intentFor("read", grantRS), "link_signature_invalid"},
+	} {
+		body, err := json.Marshal(map[string]any{"intent": tc.intent, "parentCredential": tc.grant})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := do(t, h, http.MethodPost, "/sign", string(body))
+		if rec.Code < 400 {
+			t.Fatalf("%s: status %d", tc.name, rec.Code)
+		}
+		text := strings.TrimSuffix(rec.Body.String(), "\n")
+		if got := rec.Header().Values("Vouch-Code"); len(got) != 1 || got[0] != tc.code {
+			t.Errorf("%s: code header %q, want %q for %q", tc.name, got, tc.code, text)
+		}
+		if want, _ := help.CodeFor(text, ""); want != tc.code {
+			t.Errorf("%s: the body's own code is %q, want %q", tc.name, want, tc.code)
+		}
+	}
+	// A signed answer has no code.
+	body, err := json.Marshal(map[string]any{"intent": intentFor("read", grantRS), "parentCredential": readGrant(t, p.root, testDID, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(t, h, http.MethodPost, "/sign", string(body)); rec.Code != http.StatusOK || len(rec.Header().Values("Vouch-Code")) != 0 {
+		t.Errorf("status %d, code header %q", rec.Code, rec.Header().Values("Vouch-Code"))
 	}
 }
 

@@ -241,6 +241,10 @@ Reasons are stable strings you can alert on: `no credential`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
 
+When a chain of grants is refused, or a credential was already used, the answer can also have a `code`: one fixed word,
+such as `nonce_replay`, spelled the same in every language of Vouch Protocol. For your own log, `.decision.code` holds
+the exact code.
+
 One structured line goes to stderr per decision:
 
 ```

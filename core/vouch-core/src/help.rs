@@ -1,14 +1,21 @@
-//! Help for refusals and errors: one or two plain sentences on what to do next.
+//! Help and codes for refusals and errors.
 //!
-//! The wording lives in one table (`scripts/reference/help.json`), copied into
+//! Help is one or two plain sentences on what to do next ([`help_for`]). A code
+//! is one fixed word for a refused chain of grants or a credential used again
+//! ([`code_for`], [`REFUSAL_CODES`]), spelled the same in every language, so a
+//! program can match on it.
+//!
+//! Both live in one table (`scripts/reference/help.json`), copied into
 //! `help_data.rs` by `scripts/reference/gen_help.py`. This file is the lookup. It
 //! gives the same answer as the Python, TypeScript and Go lookups for the same
 //! text, which the shared cases in `test-vectors/refusal-help/cases.json` check.
 //!
-//! Help is fixed text. It never repeats what the caller sent, and it is never
-//! part of anything that is signed or canonicalized.
+//! Help and codes are fixed text. They never repeat what the caller sent, they
+//! are never part of anything that is signed or canonicalized, and nothing reads
+//! a code to decide whether a call may run.
 //!
-//! How a text finds its help, in this order:
+//! How a text finds its row, in this order. The help and the code are both read
+//! from that one row:
 //!
 //! 1. The exact reason. A detail with its own row wins over the reason's row.
 //! 2. A reason written as a template, such as `credential <index> failed
@@ -17,12 +24,21 @@
 //!    wrapper that fits decides, and the text inside is looked up.
 //! 4. A code with a `root_`, `recognized_issuer_` or `identity_` prefix uses the
 //!    code after the prefix.
-//! 5. A core error uses its kind, the text before the first colon.
+//! 5. A core error, such as `json error: <text>`, uses the row of the text
+//!    after its kind (one space after the colon is skipped) when that text has
+//!    one, and else the row of its kind, the text before the first colon.
+//!
+//! A detail with a row of its own gives that row's help. The detail row is the
+//! exact detail, or else the detail template it fits. A code comes from an
+//! exact detail only.
 //!
 //! Steps 2 to 5 run only on texts of at most `MAX_LOOKUP_BYTES` bytes of UTF-8.
 
 use crate::help_data as d;
 use crate::prelude::*;
+
+/// The fixed codes a refusal can carry, spelled the same in every language.
+pub static REFUSAL_CODES: &[&str] = d::REFUSAL_CODES;
 
 /// True for the characters Python's `str.strip()` removes.
 fn is_py_space(c: char) -> bool {
@@ -119,27 +135,27 @@ fn detail_help(key: &str, detail: &str) -> Option<&'static str> {
     None
 }
 
-fn lookup(reason: &str, detail: Option<&str>, depth: usize) -> Option<&'static str> {
+/// The table row a text belongs to: its key, and the detail that still counts.
+type Row<'a> = (&'static str, Option<&'a str>);
+
+/// The one walk through the table. Help and code both start from the row it
+/// finds, so they never disagree on which row a text belongs to.
+fn find<'a>(reason: &'a str, detail: Option<&'a str>, depth: usize) -> Option<Row<'a>> {
     let small = reason.len() <= d::MAX_LOOKUP_BYTES;
     if let Some(key) = reason_key(reason, small) {
-        if let Some(detail) = detail {
-            if let Some(found) = detail_help(key, detail) {
-                return Some(found);
-            }
-        }
-        return reason_help(key);
+        return Some((key, detail));
     }
     if !small || depth >= d::MAX_DEPTH {
         return None;
     }
     for (parts, inner) in d::WRAPPERS {
         if let Some(gaps) = fit(parts, reason) {
-            return lookup(gaps[*inner], None, depth + 1);
+            return find(gaps[*inner], None, depth + 1);
         }
     }
     for prefix in d::PREFIXES {
         if reason.starts_with(prefix) && reason.len() > prefix.len() {
-            return lookup(&reason[prefix.len()..], None, depth + 1);
+            return find(&reason[prefix.len()..], None, depth + 1);
         }
     }
     if let Some(colon) = reason.find(':') {
@@ -149,11 +165,29 @@ fn lookup(reason: &str, detail: Option<&str>, depth: usize) -> Option<&'static s
             .find(|(a, _)| *a == head)
             .map(|(_, k)| *k)
             .unwrap_or(head);
-        if d::KINDS.contains(&head) {
-            return reason_help(head);
+        if let Some(kind) = d::KINDS.iter().find(|k| **k == head) {
+            // The text after the kind has the row when it has one.
+            let rest = &reason[colon + 1..];
+            let rest = rest.strip_prefix(' ').unwrap_or(rest);
+            if !rest.is_empty() {
+                if let Some((key, _)) = find(rest, None, depth + 1) {
+                    return Some((key, None));
+                }
+            }
+            return Some((*kind, None));
         }
     }
     None
+}
+
+/// [`find`] for what a caller gives: an empty reason has no row, and an empty
+/// detail counts as none. A reason or detail that holds a zero byte has no row,
+/// because the C ABI reads a text only up to a zero byte.
+fn row<'a>(reason: &'a str, detail: Option<&'a str>) -> Option<Row<'a>> {
+    if reason.is_empty() || reason.contains('\0') || detail.is_some_and(|d| d.contains('\0')) {
+        return None;
+    }
+    find(reason, detail.filter(|d| !d.is_empty()), 0)
 }
 
 /// The help for a refusal reason, and its detail when there is one.
@@ -161,11 +195,61 @@ fn lookup(reason: &str, detail: Option<&str>, depth: usize) -> Option<&'static s
 /// Returns `None` when the table has no help for the text. A refusal is never
 /// held back for want of help. An empty reason or detail counts as none.
 pub fn help_for(reason: &str, detail: Option<&str>) -> Option<&'static str> {
+    let (key, detail) = row(reason, detail)?;
+    detail
+        .and_then(|detail| detail_help(key, detail))
+        .or_else(|| reason_help(key))
+}
+
+/// The fixed code for a refusal reason, and its detail when there is one: one
+/// of [`REFUSAL_CODES`], or `None` when the refusal has no code.
+///
+/// A code names a problem with a chain of grants, or a credential that was
+/// already used. It is for showing, logging and testing. Never decide on it
+/// whether a call may run. An empty reason or detail counts as none.
+///
+/// ```
+/// use vouch_core::help::code_for;
+///
+/// assert_eq!(code_for("scope_exceeds_parent:resource", None), Some("scope_exceeds_parent"));
+/// assert_eq!(code_for("credential already used", None), Some("nonce_replay"));
+/// assert_eq!(code_for("no credential", None), None);
+/// ```
+pub fn code_for(reason: &str, detail: Option<&str>) -> Option<&'static str> {
+    let (key, detail) = row(reason, detail)?;
+    detail
+        .and_then(|detail| {
+            d::DETAIL_CODES
+                .iter()
+                .find(|(k, text, _)| *k == key && *text == detail)
+                .map(|(_, _, code)| *code)
+        })
+        .or_else(|| reason_code(key))
+}
+
+fn reason_code(key: &str) -> Option<&'static str> {
+    d::CODES.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
+/// The fixed code when `reason` refuses a grant handed over as part of a
+/// chain.
+///
+/// A text that says nothing about chains on its own, such as "the signature
+/// does not verify", has a code here because the credential it refuses is a
+/// grant. The few reasons no code fits stay without one. A text the table does
+/// not list is about the grant's shape. An empty reason has none.
+pub(crate) fn grant_code_for(reason: &str) -> Option<&'static str> {
     if reason.is_empty() {
         return None;
     }
-    let detail = detail.filter(|d| !d.is_empty());
-    lookup(reason, detail, 0)
+    let key = row(reason, None).map(|(key, _)| key);
+    if let Some(code) = key.and_then(reason_code) {
+        return Some(code);
+    }
+    match key.and_then(|key| d::GRANT_CODES.iter().find(|(k, _)| *k == key)) {
+        Some((_, code)) => *code,
+        None => Some("malformed_delegation"),
+    }
 }
 
 fn message(text: &str, exit_code: Option<i32>, depth: usize) -> Option<&'static str> {
@@ -256,7 +340,7 @@ mod tests {
         for row in rows {
             let Some(reason) = row["reason"].as_str() else {
                 // Not text: the other languages answer none, and a Rust caller cannot pass it.
-                assert!(row["help"].is_null(), "{row}");
+                assert!(row["help"].is_null() && row["code"].is_null(), "{row}");
                 continue;
             };
             let detail = row.get("detail").and_then(|v| v.as_str());
@@ -268,7 +352,67 @@ mod tests {
                 reason,
                 detail
             );
+            assert!(row.get("code").is_some(), "{row}");
+            assert_eq!(
+                code_for(reason, detail),
+                row["code"].as_str(),
+                "reason {:?} detail {:?}",
+                reason,
+                detail
+            );
         }
+    }
+
+    #[test]
+    fn shared_code_list_and_grant_cases() {
+        let c = cases();
+        let words: Vec<&str> = c["refusalCodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap())
+            .collect();
+        assert_eq!(REFUSAL_CODES, &words[..]);
+        assert_eq!(words.len(), 12);
+        let rows = c["grantCodes"].as_array().unwrap();
+        assert!(rows.len() > d::GRANT_CODES.len());
+        for row in rows {
+            let want = row["code"].as_str();
+            match row["reason"].as_str() {
+                Some(reason) => assert_eq!(grant_code_for(reason), want, "{reason:?}"),
+                None => assert_eq!(want, None, "{row}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_code_is_always_a_word_of_the_list() {
+        for (key, _) in d::REASONS {
+            for code in [code_for(key, None), grant_code_for(key)]
+                .into_iter()
+                .flatten()
+            {
+                assert!(REFUSAL_CODES.contains(&code), "{key}: {code}");
+            }
+        }
+        // What a caller sent never becomes a code, and never adds to one.
+        for text in [
+            "INJECT",
+            "credential INJECT failed verification",
+            "link 0: resource 'INJECT\n' is not within the granted 'x'",
+            "scope_exceeds_parent:INJECT",
+            "nonce_replay INJECT",
+        ] {
+            for code in [code_for(text, Some("INJECT")), grant_code_for(text)]
+                .into_iter()
+                .flatten()
+            {
+                assert!(REFUSAL_CODES.contains(&code), "{text}: {code}");
+            }
+        }
+        assert_eq!(code_for("", Some("not valid JSON")), None);
+        assert_eq!(code_for("no such reason anywhere", None), None);
+        assert_eq!(grant_code_for(""), None);
     }
 
     #[test]
@@ -309,6 +453,9 @@ mod tests {
     fn long_text_gets_only_exact_lookups() {
         let long = format!("REJECTED: {}", "a".repeat(d::MAX_LOOKUP_BYTES + 10));
         assert_eq!(help_for(&long, None), None);
+        assert_eq!(code_for(&long, None), None);
+        let wrapped = format!("REJECTED: {}", "credential already used");
+        assert_eq!(code_for(&wrapped, None), Some("nonce_replay"));
         let exact = d::REASONS[0].0;
         assert!(help_for(exact, None).is_some());
     }
@@ -337,6 +484,8 @@ mod tests {
         ] {
             let _ = help_for(s, None);
             let _ = help_for_message(s, Some(125));
+            let _ = code_for(s, Some(s));
+            let _ = grant_code_for(s);
         }
     }
 }

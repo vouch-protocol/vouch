@@ -116,7 +116,7 @@ except ImportError:
 
 from pydantic import BeforeValidator
 
-from vouch._help import help_for
+from vouch._help import code_for, help_for
 
 from vouch._operator_grant import (
     GRANT_ENV,
@@ -669,11 +669,12 @@ def _answer(text: str, reason: Optional[str] = None) -> str:
 def with_help(answer: Any) -> Any:
     """A tool's answer, with what to do next added when it is a refusal.
 
-    A JSON refusal (``{"error": ...}``) gets ``"help"`` as its last key; the
-    keys before it, ``fix`` among them, stay exactly as they were. A refusal
+    A JSON refusal (``{"error": ...}``) gets ``"help"`` as its last key, and
+    ``"code"`` right before it when a grant is the reason; the keys before
+    them, ``fix`` among them, stay exactly as they were. A refusal
     in plain words (``REJECTED: ...``, ``DENY ...``) gets one more line,
-    ``What to do: <help>``. The help is fixed text from the help table, found
-    from the reason, so it never repeats what the caller sent. An answer the
+    ``What to do: <help>``. Both are fixed text from the help table, found
+    from the reason, so they never repeat what the caller sent. An answer the
     table has no help for, one that already ends with what to do, or one that
     is no refusal, is given back as it was.
     """
@@ -688,10 +689,16 @@ def with_help(answer: Any) -> Any:
             return answer
         if not isinstance(value, dict) or "error" not in value or "help" in value:
             return answer
-        found = help_for(value.get("reason"), value.get("detail"))
-        if found is None or not answer.endswith("}"):
+        said = value.get("reason"), value.get("detail")
+        added = {"code": code_for(*said), "help": help_for(*said)}
+        extra = "".join(
+            f",{json.dumps(key)}:{json.dumps(text)}"
+            for key, text in added.items()
+            if text is not None and key not in value
+        )
+        if not extra or not answer.endswith("}"):
             return answer
-        return f"{answer[:-1]},{json.dumps('help')}:{json.dumps(found)}}}"
+        return f"{answer[:-1]}{extra}}}"
     if not answer.startswith(_REFUSAL_STARTS):
         # A success answer, or a JSON list such as a grant chain, carries the
         # caller's own fields; it is given back exactly as it was.

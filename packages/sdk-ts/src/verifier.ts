@@ -64,7 +64,7 @@ import {
   showableText,
   telemetryEnabled,
 } from './telemetry';
-import { helpFor } from './help';
+import { codeFor, helpFor } from './help';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 
@@ -392,6 +392,8 @@ function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   // What to do next: fixed text from the table, never built from the credential.
   const help = helpFor(error);
   if (help !== undefined) out.help = help;
+  const code = codeFor(error);
+  if (code !== undefined) out.code = code;
   return out;
 }
 

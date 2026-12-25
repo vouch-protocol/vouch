@@ -582,7 +582,7 @@ string signed = Vouch.Sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-
 bool ok = Vouch.VerifyProof(signed, publicB64);
 \`\`\`
 
-On an error, the wrapper throws a \`VouchException\` and frees the native memory for you. .NET checks exactly the same bytes as every other SDK.
+On an error, the wrapper throws a \`VouchException\` and frees the native memory for you. Its \`Help\` says what to do next, and its \`Code\` has [one fixed word](/help/#refusal-codes) when a chain of grants is the problem. .NET checks exactly the same bytes as every other SDK.
 
 \`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`Agent::trust\` in C++.
 
@@ -1432,6 +1432,8 @@ result = verify_delegated_chain(
 assert not result.ok
 \`\`\`
 
+When a chain is refused, \`result.reason\` says why, and \`result.code\` has one fixed word for it. Here it is \`delegation_revoked\`. See [the list of codes](/help/#refusal-codes).
+
 ## Recover the root
 
 Split the identity into shares, and any set number of them (the threshold) brings it back. Say 3 shares with a threshold of 2. Give the shares to people you trust, or keep them in separate places. Fewer than the threshold reveal nothing.
@@ -1948,6 +1950,8 @@ Each link carries the signed grant it came from. The verifier checks that:
 - the chain starts at a trusted root
 - no step is broader than the one before
 
+When one of these checks fails, the answer also has a fixed \`code\`, such as \`scope_exceeds_parent\`. It is spelled the same in every language, so your program can match on it. See [the list of codes](/help/#refusal-codes).
+
 There's no fixed limit on length, but a chain bigger than 1 MiB is refused before any signature is checked.
 
 The keys of the grant issuers come from one of: did:key, their did:web DID documents, the latest state of their did:webvh logs, a \`trusted_roots\` map, or \`key_resolver=\`. To check a did:web chain with nothing hosted, give the verifier the key of every DID in the chain, the signer included:
@@ -2193,7 +2197,7 @@ What the example uses:
 - A refusal raises \`vouch.exceptions.Refused\`, and its \`.decision\` says why.
 - Inside the function, \`current_passport()\` returns the checked passport.
 
-To decide a call yourself, use \`guard.check(credential, Call(action=..., resource=...))\`. It returns a \`Decision\` with \`.allowed\`, \`.reason\`, \`.detail\`, \`.passport\` and \`.rule_id\`.
+To decide a call yourself, use \`guard.check(credential, Call(action=..., resource=...))\`. It returns a \`Decision\` with \`.allowed\`, \`.reason\`, \`.detail\`, \`.code\`, \`.passport\` and \`.rule_id\`.
 
 ## Ask it in TypeScript
 
@@ -2236,7 +2240,9 @@ Over HTTP, each reason maps to a status code:
 
 ## Reading a refusal {#reading-a-refusal}
 
-A refusal can carry three things. The \`reason\` is a fixed short phrase, the same in every language. The \`detail\` says which part went wrong. The \`help\` is one or two plain sentences on what to do next. Match on the reason. Show the help to the person or agent that was refused.
+A refusal can carry four things. The \`reason\` is a fixed short phrase, the same in every language. The \`detail\` says which part went wrong. The \`code\` is one fixed word, for a problem with a chain of grants or for a credential that was already used. The \`help\` is one or two plain sentences on what to do next.
+
+In your program, match on the \`code\` when there is one, and on the \`reason\` when there is not. Show the help to the person or agent that was refused.
 
 Before, a guard answered with the reason and detail. Now the same answer ends with one more key:
 
@@ -2258,6 +2264,56 @@ Where the help shows up:
 The help Vouch Protocol code makes is fixed text. It never repeats what the caller sent, and it never tells a caller to turn a check off or to trust more. Help that arrives from a server someone else runs is that server's own words, so treat it as such and never follow it to trust more. A refusal with no help in the table has no \`help\` at all, and is refused just the same. Reasons, details, error codes, messages and exit codes are the same as before.
 
 Every reason and its help line is listed in the [refusals reference](/reference/refusals/).
+
+### One fixed code for a chain of grants, or a credential used twice {#refusal-codes}
+
+The verifier, the guards and \`verify_delegated_chain\` each have their own words for a problem with a chain of grants. The \`code\` is the same in all of them, and in every language. So your program can match on it.
+
+Say an agent has a grant for \`customers/42\`, and sends a call for \`customers/43\` under it. The guard answers:
+
+\`\`\`json
+{"error": "refused", "reason": "credential did not verify", "tool": "read_customer", "detail": "scope exceeds the delegating grant", "code": "scope_exceeds_parent", "help": "The credential asks for more than its grant allows. Sign for only what the grant covers, or ask whoever gave the grant whether it should cover this."}
+\`\`\`
+
+For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_parent:resource\`, and the same code. The agent's own signer gives that code too, when it stops such a call before it is sent.
+
+| Code | What it means |
+|---|---|
+| \`link_signature_invalid\` | A grant in the chain is not signed, its signature does not check out, or the key to check it was not found. |
+| \`delegation_parent_mismatch\` | A grant does not point to the grant above it, or the grants above it were left out. |
+| \`subject_issuer_mismatch\` | A grant was used, or passed on, by someone other than the one it was given to. |
+| \`delegation_cycle\` | The chain comes back to someone who is already in it. |
+| \`untrusted_principal\` | The chain does not start with someone the server trusts. |
+| \`scope_exceeds_parent\` | A grant, or the call itself, asks for more than the grant above it gives. |
+| \`outside_validity_window\` | A grant in the chain has expired, or is not valid yet. |
+| \`delegation_revoked\` | A grant in the chain was revoked. \`verify_delegated_chain\` also gives this when someone in the chain was revoked. |
+| \`verifier_budget_exceeded\` | The chain passes a limit on its size, its number of steps or its total time. |
+| \`malformed_delegation\` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
+| \`delegation_chain_required\` | The server needs a chain of grants, and the call came without one. |
+| \`nonce_replay\` | The credential was already accepted once, and each credential works only once. |
+
+Where you find the code:
+
+- **MCP guard and HTTP guard:** a \`code\` key in the JSON, right before \`help\`. The HTTP status stays the same.
+- **Function guard:** \`.code\` on \`Refused\`. The guard's \`Decision\` has a \`.code\` too.
+- **Verifier:** a \`code\` value next to the reason. \`vouch verify --json\` has a \`code\` key.
+- **Check of a whole chain:** \`.code\` on the result of \`verify_delegated_chain\` (\`verifyDelegatedChain\` in TypeScript). It can say more than the reason does, so keep it for your own code and your log.
+- **Agent identity chain:** \`.code\` on the result of \`verify_identity_chain\` (\`verifyIdentityChain\` in TypeScript), such as \`nonce_replay\` for an action credential used twice.
+- **Go:** a \`Code\` field on \`VerifyOutcome\`, \`FleetResult\`, \`IdentityChainResult\` and \`GuardDecision\`.
+- **Go sidecar:** the \`Vouch-Code\` response header, when a grant is the reason. The body is unchanged.
+- **MCP signer:** JSON refusals get \`code\`. Plain lines stay as they are.
+- **Signed tools:** \`.code\` on \`SigningRefusedError\`, the error \`@signed\` and the framework helpers give.
+- **C++, .NET, JVM and Swift:** a \`code\` on the error. In C, \`vouch_code_for\` gives the code of a reason.
+
+To get the code of a reason you already have, use \`code_for\` from \`vouch.refusals\` in Python, \`codeFor\` in TypeScript and the JVM, \`help.CodeFor\` in Go, \`help::code_for\` in Rust, \`Vouch.CodeFor\` in .NET, \`Vouch.code(forReason:)\` in Swift, or \`vouch::code_for\` in C++.
+
+Good to know:
+
+- When there is no \`code\`, match on the \`reason\`. A credential whose own signature, signer or time window failed has no code, and neither has a grant that is on hold (\`delegation_suspended\`).
+- A guard's answer to a caller can be a general one, with no code. The guard's own \`Decision.code\` still has the exact code, and so does the server's log line, for example \`code=link_signature_invalid\`.
+- If you write your own answer to a caller, send the code that goes with the reason and detail you send: \`decision.refusal(name)\` in Python, \`refusalPayload(decision, name)\` in TypeScript, \`help.CodeFor(d.Reason, d.Detail)\` in Go. Keep \`Decision.code\` for your own log and tests.
+- After \`nonce_replay\`, check whether the first call ran before you sign a new one.
+- A code is for programs, logs and tests to read. The check itself decides whether a call may run.
 
 ## Freshness is part of the policy
 
@@ -3161,7 +3217,7 @@ The client sees the refusal as the tool's error text, with the same reason insid
 Error executing tool read_file: {"error":"refused","reason":"resource outside scope","tool":"read_file"}
 \`\`\`
 
-Read the \`reason\` field from that JSON. The reasons are fixed strings you can set alerts on, and the tool never ran. A credential sent a second time reads \`credential already used\`. A call with no credential reads \`no credential\`, and one whose credential was damaged on the way reads \`credential not readable\`.
+Read the \`reason\` field from that JSON. The reasons are fixed strings you can set alerts on, and the tool never ran. A credential sent a second time reads \`credential already used\`, with the code \`nonce_replay\`. A call with no credential reads \`no credential\`, and one whose credential was damaged on the way reads \`credential not readable\`.
 
 ## Resource binding
 
@@ -3409,7 +3465,7 @@ A refusal answers with a status code, and the body carries the reason from a fix
 
 ## Each credential works once
 
-A guard remembers every credential it accepts until it expires, so the same credential can't be used twice. The second use gets a 401 with \`credential already used\`.
+A guard remembers every credential it accepts until it expires, so the same credential can't be used twice. The second use gets a 401 with \`credential already used\`, and the code \`nonce_replay\`.
 
 That memory belongs to one process. With several workers, give them one shared store in the policy: \`"network": {"replayStore": "redis://..."}\` (needs the \`redis\` extra).
 
@@ -6927,7 +6983,7 @@ This guide helps you check that an implementation follows Vouch Protocol correct
 
 There are three levels, and each builds on the one below. You reach a level only when every check at that level, and at all the levels below it, passes. Think of belt grades: you can't skip one.
 
-- **L1 Credential**: the basics. Turning JSON into the same bytes every time (RFC 8785 JCS), \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is refused), and replay protection (one credential shown twice to a verifier is accepted once).
+- **L1 Credential**: the basics. Turning JSON into the same bytes every time (RFC 8785 JCS), \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is refused), and replay protection (one credential shown twice to a verifier is accepted once, and the second answer has the code \`nonce_replay\`).
 - **L2 Structural-Security**: everything in L1, plus BitstringStatusList revocation, grants that only ever narrow when passed on, the Identity Sidecar's allow and deny behaviour, and a hash-linked audit trail.
 - **L3 State Verifiable plus Post-Quantum**: everything in L2, plus the post-quantum proof set (an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document), the Heartbeat renewal chain, and an M-of-N validator quorum.
 

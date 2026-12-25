@@ -55,16 +55,20 @@ public static class VouchFleet
         public VouchCredentials.Credential? Leaf { get; }
         public string? RootDid { get; }
 
-        private ChainResult(bool ok, string? reason, VouchCredentials.Credential? leaf, string? rootDid)
+        /// <summary>One fixed word for the refusal, such as <c>scope_exceeds_parent</c>, spelled the same in every language. Null when the chain was accepted, or when the refusal has none. It can say more than <see cref="Reason"/> does, so it is for your own code and your log. Read <see cref="Ok"/> to decide.</summary>
+        public string? Code { get; }
+
+        private ChainResult(bool ok, string? reason, VouchCredentials.Credential? leaf, string? rootDid, string? code)
         {
             Ok = ok;
             Reason = reason;
             Leaf = leaf;
             RootDid = rootDid;
+            Code = code;
         }
 
-        internal static ChainResult Fail(string reason, VouchCredentials.Credential? leaf = null) => new(false, reason, leaf, null);
-        internal static ChainResult Success(VouchCredentials.Credential leaf, string rootDid) => new(true, null, leaf, rootDid);
+        internal static ChainResult Fail(string reason, VouchCredentials.Credential? leaf, string? code) => new(false, reason, leaf, null, code);
+        internal static ChainResult Success(VouchCredentials.Credential leaf, string rootDid) => new(true, null, leaf, rootDid, null);
     }
 
     /// <summary>
@@ -145,7 +149,8 @@ public static class VouchFleet
         {
             return ChainResult.Success(leaf!, result.GetProperty("rootDid").GetString()!);
         }
-        return ChainResult.Fail(result.GetProperty("reason").GetString()!, leaf);
+        string? code = result.TryGetProperty("code", out JsonElement word) ? word.GetString() : null;
+        return ChainResult.Fail(result.GetProperty("reason").GetString()!, leaf, code);
     }
 
     /// <summary>

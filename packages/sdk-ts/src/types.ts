@@ -5,6 +5,7 @@
 import type { VouchCredential, Intent, DelegationLink } from './vc';
 import type { GrantKeySource } from './parent-check';
 import type { DidLogFetcher, VersionRecord } from './did-webvh';
+import type { RefusalCode } from './help';
 
 export type { VouchCredential, Intent, DelegationLink };
 
@@ -105,6 +106,11 @@ export interface CredentialVerificationResult {
   revokedEntry?: string;
   /** What to do next, in one or two plain sentences, when the credential was refused and the table has help for it. */
   help?: string;
+  /**
+   * One fixed word for `error`, the same in every language, when a chain of grants was refused or the credential was
+   * already used (see `REFUSAL_CODES`). Left out when the credential is valid or the refusal has no code.
+   */
+  code?: RefusalCode;
 }
 
 /**

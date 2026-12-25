@@ -11,7 +11,16 @@ Each example is sent to the real handler by that Go test
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, Dict, List
+
+#: The fixed codes a refusal can carry, from the one help table.
+REFUSAL_CODES: List[str] = list(
+    json.loads((Path(__file__).resolve().parent / "help.json").read_text(encoding="utf-8"))[
+        "refusalCodes"
+    ]
+)
 
 INTENT = {"action": "read", "target": "reports-api", "resource": "reports/2026/q3"}
 
@@ -121,7 +130,7 @@ SIGNED = {
 
 TEXT_ERROR = {"text/plain": {"schema": {"type": "string"}}}
 
-#: The header a refusal may carry. It is sent only when there is help for the
+#: The headers a refusal may carry. Each is sent only when there is one for the
 #: refusal, so a client must not rely on it being there.
 HELP_HEADER: Dict[str, Any] = {
     "Vouch-Help": {
@@ -129,7 +138,13 @@ HELP_HEADER: Dict[str, Any] = {
         "characters. Fixed text; it never repeats what the request sent. Present only when there is "
         "help for this refusal. The body is the same with or without it.",
         "schema": {"type": "string", "maxLength": 300},
-    }
+    },
+    "Vouch-Code": {
+        "description": "One fixed word for the refusal, spelled the same in every Vouch Protocol SDK. "
+        "Present only when a grant, or a chain of grants, is the reason. The body is the same with or "
+        "without it.",
+        "schema": {"type": "string", "enum": REFUSAL_CODES},
+    },
 }
 
 SIGN_ERRORS: Dict[str, Dict[str, Any]] = {

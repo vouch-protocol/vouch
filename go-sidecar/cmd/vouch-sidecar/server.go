@@ -441,11 +441,19 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	if text := helpHeader(reason); text != "" {
 		w.Header().Set(helpHeaderName, text)
 	}
+	if code, ok := help.CodeFor(reason, ""); ok {
+		w.Header().Set(codeHeaderName, code)
+	}
 	http.Error(w, reason, status)
 }
 
 // helpHeaderName is the response header that carries the help for a refusal.
 const helpHeaderName = "Vouch-Help"
+
+// codeHeaderName is the response header that carries the fixed code of a
+// refusal that has one: the code of the body's own text, always a word of
+// help.RefusalCodes and never built from what the caller sent.
+const codeHeaderName = "Vouch-Code"
 
 // helpHeaderMax is the longest help a header carries.
 const helpHeaderMax = 300
