@@ -1591,7 +1591,6 @@ public final class VouchRobotics {
         return text;
     }
 
-    // A JSON string holding v.
     /** {@link #mintIdentity}: the robot signs its own identity credential. */
     public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
         return mintIdentity(robotSeedB64, paramsJson);
