@@ -160,3 +160,23 @@ fn scope_vector_matches_python() {
     }
     assert!(ran >= 60);
 }
+
+/// The vector's typed actions through the JSON action API the bindings use: a
+/// value the case leaves out is left out of the action, so a left-out
+/// nearHumans is checked as a person near.
+#[test]
+fn scope_vector_typed_actions_match_python() {
+    let doc = vector();
+    let typed = doc["typedActions"].as_array().expect("typedActions");
+    assert!(!typed.is_empty());
+    for c in typed {
+        let name = c["name"].as_str().unwrap();
+        let out = vouch_core::robotics_json::check_physical_action_scope(
+            &c["scope"].to_string(),
+            &c["action"].to_string(),
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let got: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(got, c["expect"], "{name}");
+    }
+}

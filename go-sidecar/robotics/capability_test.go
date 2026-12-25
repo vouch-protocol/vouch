@@ -54,11 +54,11 @@ func TestBuildVerifyPhysicalScope(t *testing.T) {
 func TestCheckPhysicalAction(t *testing.T) {
 	scope := buildScope(t)
 
-	if r := CheckPhysicalAction(scope, PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30"}); !r.OK {
+	if r := CheckPhysicalAction(scope, PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30", NoHumansNear: true}); !r.OK {
 		t.Fatalf("expected within-scope action to pass: %v", r.Reasons)
 	}
 	base := func() PhysicalAction {
-		return PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30"}
+		return PhysicalAction{ForceN: fptr(50), SpeedMps: fptr(1.5), Zone: "warehouse-a", TimeHm: "09:30", NoHumansNear: true}
 	}
 	over := base()
 	over.ForceN = fptr(120)

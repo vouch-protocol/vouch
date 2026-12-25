@@ -16,7 +16,6 @@ package robotics
 
 import (
 	"math"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -28,12 +27,18 @@ const PhysicalScopeType = "PhysicalCapabilityScope"
 // PhysicalAction is a proposed actuation to check against a scope. Pointer
 // numerics distinguish "not specified" from a meaningful zero (0 N is a real
 // force bound).
+//
+// NearHumans true says a person is near. NoHumansNear true says no person is
+// near. With neither set the action does not say, and it is checked as if a
+// person were near, so the lower near-human speed cap applies. With both set
+// it is checked as near.
 type PhysicalAction struct {
-	ForceN     *float64
-	SpeedMps   *float64
-	NearHumans bool
-	Zone       string // "" = not specified
-	TimeHm     string // "HH:MM" local; "" = not specified
+	ForceN       *float64
+	SpeedMps     *float64
+	NearHumans   bool
+	Zone         string // "" = not specified
+	TimeHm       string // "HH:MM" local; "" = not specified
+	NoHumansNear bool
 }
 
 // CheckResult is the outcome of CheckPhysicalAction.
@@ -142,36 +147,19 @@ func VerifyPhysicalScopeCredential(cred map[string]any, keys Keys, subjectDID st
 		return false, nil
 	}
 	if subjectDID != "" {
-		req["robotDid"] = subjectDID
+		req["subjectDid"] = subjectDID
 	}
-	res, err := rcallObject("check_physical_action", with(req,
-		"scopeCredential", cred, "action", map[string]any{}, "now", nowArg(now)))
-	if err != nil || !scopeVerified(res) {
+	verified, err := rcallObject("verify_physical_scope_credential", with(req,
+		"credential", cred, "now", nowArg(now)))
+	if err != nil || verified == nil {
 		return false, nil
 	}
+	// The core verified this credential's own scope; hand back the caller's map.
 	subject, _ := cred["credentialSubject"].(map[string]any)
-	scope, _ := subject["physicalScope"].(map[string]any)
-	return scope != nil, scope
-}
-
-// scopeVerified reports whether a signed check of the empty action got past
-// verification: the empty action gives no value, so a credential that
-// verifies answers with only field_missing reasons.
-func scopeVerified(res map[string]any) bool {
-	if res["ok"] == true {
-		return true
+	if scope, ok := subject["physicalScope"].(map[string]any); ok {
+		return true, scope
 	}
-	reasons, ok := res["reasons"].([]any)
-	if !ok || len(reasons) == 0 {
-		return false
-	}
-	for _, r := range reasons {
-		s, ok := r.(string)
-		if !ok || !strings.HasPrefix(s, "field_missing:") {
-			return false
-		}
-	}
-	return true
+	return true, verified
 }
 
 // CheckPhysicalAction checks a proposed physical action against a physical
@@ -181,9 +169,10 @@ func scopeVerified(res map[string]any) bool {
 // value that is not a finite non-negative number or not a strict HH:MM. The
 // action must give every value the scope limits (ForceN for maxForceN,
 // SpeedMps for either speed cap, Zone for allowedZones, TimeHm for
-// shiftWindows); a value left out is refused as field_missing. An empty zone
-// or shift-window list allows nothing. Near humans, the speed cap is the
-// lower of maxSpeedMps and maxSpeedNearHumansMps.
+// shiftWindows); a value left out is refused as field_missing. An action
+// that sets neither NearHumans nor NoHumansNear is checked as if a person
+// were near. An empty zone or shift-window list allows nothing. Near humans,
+// the speed cap is the lower of maxSpeedMps and maxSpeedNearHumansMps.
 func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResult {
 	a, reasons := actionJSON(action)
 	if len(reasons) > 0 {
@@ -206,7 +195,13 @@ func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResul
 // actionJSON is action as the core reads it. A force or speed that is NaN or
 // infinite has no JSON form, so it is reported here, with the core's words.
 func actionJSON(action PhysicalAction) (map[string]any, []string) {
-	a := map[string]any{"nearHumans": action.NearHumans}
+	a := map[string]any{}
+	// Left out, nearHumans counts as true in the core.
+	if action.NearHumans {
+		a["nearHumans"] = true
+	} else if action.NoHumansNear {
+		a["nearHumans"] = false
+	}
 	var reasons []string
 	for _, f := range []struct {
 		name, key string

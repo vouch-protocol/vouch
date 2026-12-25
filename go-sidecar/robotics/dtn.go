@@ -478,9 +478,9 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 }
 
 // VerifyGeoscopedGrant verifies the proof, the validity window (a grant with no
-// validUntil is refused) and (when parentRegion != nil) that the region
-// narrows the parent's. parentRegion checks the region only: to check a
-// sub-grant against everything its parent limits, use VerifyGeoscopedSubGrant.
+// validUntil is refused), a credentialSubject with no member besides id,
+// grantId, region, physicalScope and parentGrantId, and (when parentRegion !=
+// nil) a region inside parentRegion.
 func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
 	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parentRegion": jsonOrEmpty(parentRegion),
@@ -495,16 +495,17 @@ func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[strin
 }
 
 // VerifyGeoscopedSubGrant verifies a geoscoped sub-grant against its parent
-// grant's verified subject: everything VerifyGeoscopedGrant checks, a region
-// inside the parent's region, and, when the parent carries a physicalScope, a
-// physicalScope of its own that is no broader. A sub-grant that drops or
-// widens the parent's physical limits is refused (nil).
+// grant credential (the signed parent grant). Both must verify under keys. The
+// sub-grant must name the parent's grantId as its parentGrantId, end no later
+// than the parent, sit inside the parent's region, and, when the parent
+// carries a physicalScope, carry one of its own that is no broader. Anything
+// else gives nil.
 func VerifyGeoscopedSubGrant(cred map[string]any, keys Keys, parent map[string]any, now time.Time) map[string]any {
-	if parent == nil {
+	if cred == nil || parent == nil {
 		return nil
 	}
-	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
-		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parent": parent,
+	out, err := rcallObject("verify_geoscoped_sub_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"credential": cred, "parent": parent, "publicKeys": keyMap(keys, cred, parent),
 	}})
 	if err != nil || out == nil {
 		return nil

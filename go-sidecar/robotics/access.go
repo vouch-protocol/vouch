@@ -211,8 +211,10 @@ func AuthorizeAccess(grant, request map[string]any, operatorKeys, robotKeys Keys
 
 // AttenuatesGrant reports whether child is a valid attenuation of parent: the
 // same resource, a subset of the operations, and the same zone (or the parent had
-// no zone). A zone that is present but not a non-empty string is never an
-// attenuation. A sub-grant may only narrow, never widen, the access it inherits.
+// no zone). Both must be grant credentials whose credentialSubject names a
+// resource and a list of string operations (the child's not empty). A zone
+// that is present but not a non-empty string is never an attenuation. A
+// sub-grant may only narrow, never widen, the access it inherits.
 func AttenuatesGrant(parent, child map[string]any) bool {
 	res, err := rcallObject("attenuates_grant", map[string]any{"params": map[string]any{"parent": parent, "child": child}})
 	return err == nil && res["ok"] == true

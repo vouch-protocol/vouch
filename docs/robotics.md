@@ -177,8 +177,10 @@ live = is_live(hb)                                    # fresh AND in-envelope
 ```
 
 The digest also says `scopeChecked`: true when the samples were checked against
-a scope. Only a checked digest counts as monitoring evidence in the ISO/TS 15066
-conformance profile.
+a scope the check can read in full. Only a checked digest with at least one
+sample counts as monitoring evidence in the ISO/TS 15066 conformance profile.
+A sample that does not say whether a person is near is checked against the
+near-humans cap; pass `near_humans=False` to say no person is near.
 
 ## 5.8 Credential revocation (`vouch.profiles.robotics.revocation`)
 
@@ -539,8 +541,10 @@ Two further primitives harden trust for moving nodes at the edge:
   by the holder against its own navigation state, instead of a wall-clock window a
   long-disconnected node cannot trust. `build_geoscoped_grant` / `verify_geoscoped_grant`
   / `geoscope_permits` verify offline and enforce shrink-only nesting over regions.
-  `verify_geoscoped_sub_grant` checks a sub-grant against its parent grant: a region
-  inside the parent's, and the parent's physical limits kept or narrowed.
+  `verify_geoscoped_sub_grant` checks a sub-grant against its signed parent grant: it
+  names the parent's grantId, ends no later than the parent, has a region inside the
+  parent's, and keeps or narrows the parent's physical limits. A grant holds only
+  `id`, `grantId`, `region`, `physicalScope` and `parentGrantId`.
 
 Both are disclosed as PAD-108 and PAD-109.
 

@@ -156,3 +156,61 @@ func TestScopeVectorMatchesPython(t *testing.T) {
 		}
 	}
 }
+
+// The typed PhysicalAction gives the same answer as the core JSON check for
+// the vector's typedActions: a value the case leaves out stays unset, and a
+// left-out nearHumans sets neither NearHumans nor NoHumansNear.
+func TestScopeVectorTypedActions(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "scope_vector.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Typed []struct {
+			Name   string         `json:"name"`
+			Scope  map[string]any `json:"scope"`
+			Action map[string]any `json:"action"`
+			Expect struct {
+				OK      bool     `json:"ok"`
+				Reasons []string `json:"reasons"`
+			} `json:"expect"`
+		} `json:"typedActions"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Typed) == 0 {
+		t.Fatal("the vector has no typed actions")
+	}
+	for _, c := range doc.Typed {
+		var a PhysicalAction
+		if v, ok := c.Action["forceN"].(float64); ok {
+			a.ForceN = f64(v)
+		}
+		if v, ok := c.Action["speedMps"].(float64); ok {
+			a.SpeedMps = f64(v)
+		}
+		if v, ok := c.Action["nearHumans"].(bool); ok {
+			a.NearHumans = v
+			a.NoHumansNear = !v
+		}
+		if v, ok := c.Action["zone"].(string); ok {
+			a.Zone = v
+		}
+		if v, ok := c.Action["timeHm"].(string); ok {
+			a.TimeHm = v
+		}
+		got := CheckPhysicalAction(c.Scope, a)
+		reasons := got.Reasons
+		if reasons == nil {
+			reasons = []string{}
+		}
+		want := c.Expect.Reasons
+		if want == nil {
+			want = []string{}
+		}
+		if got.OK != c.Expect.OK || !reflect.DeepEqual(reasons, want) {
+			t.Errorf("%s: got %+v, want %+v", c.Name, got, c.Expect)
+		}
+	}
+}

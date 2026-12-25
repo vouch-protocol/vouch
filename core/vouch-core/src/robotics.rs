@@ -2532,8 +2532,10 @@ pub struct MotionSample {
 ///
 /// With `scope` set to `None` the digest still reports observed maxima but cannot
 /// judge conformance: it reports a zero breach count and `scopeChecked` false,
-/// mirroring the Python `MotionCollector`. Only a digest with `scopeChecked`
-/// true counts as monitoring evidence in a conformance check.
+/// mirroring the Python `MotionCollector`. A scope the check cannot read in
+/// full also gives `scopeChecked` false (and every sample counts as a breach).
+/// Only a digest with `scopeChecked` true and at least one sample counts as
+/// monitoring evidence in a conformance check.
 #[derive(Debug, Clone, Default)]
 pub struct MotionCollector {
     scope: Option<Value>,
@@ -2619,8 +2621,16 @@ impl MotionCollector {
             "zoneBreaches": self.zone_breaches,
             "breachCount": self.breaches,
             "withinEnvelope": self.breaches == 0,
-            "scopeChecked": self.scope.is_some(),
+            "scopeChecked": self.scope_readable(),
         })
+    }
+
+    /// True only when a scope was given and the check can read it in full
+    /// (see [`scope_problems`]). A scope it cannot read was never checked.
+    fn scope_readable(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|s| scope_problems(s).is_empty())
     }
 
     /// Clear all state. Call after submitting a heartbeat to start fresh.
@@ -5183,6 +5193,15 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
     {
         return false;
     }
+    // Monitoring evidence must have watched something: a motion digest with
+    // no samples checked nothing, whatever its flags say.
+    if requirement.fields.contains(&"motionDigest")
+        && path_value(subject, "motionDigest.samples")
+            .and_then(|v| v.as_u64())
+            .is_none_or(|n| n < 1)
+    {
+        return false;
+    }
     for path in requirement.fields {
         match path_value(subject, path) {
             Some(v) if value_present(v) => {}
@@ -6759,9 +6778,10 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
 /// (`operator_keys` is a `{did: key}` source, or the bare key of a did:key
 /// operator), validFrom and validUntil present strict protocol times with
 /// `now_iso` inside, a non-empty string `resource`, a non-empty list of string
-/// `operations`, a `zone` that (when present) is a non-empty string, and (when
-/// given) the operator in `trusted_operators`. Returns the credentialSubject on
-/// success, `None` if invalid.
+/// `operations`, a `zone` that (when present) is a non-empty string, no
+/// credentialSubject member besides `id`, `resource`, `operations` and `zone`,
+/// and (when given) the operator in `trusted_operators`. Returns the
+/// credentialSubject on success, `None` if invalid.
 pub fn verify_access_grant(
     credential: &Value,
     operator_keys: Keys<'_>,
@@ -6793,6 +6813,13 @@ pub fn verify_access_grant(
     }
     if v.subject.get("zone").is_some() && non_empty_str(&v.subject, "zone").is_none() {
         return Ok(None);
+    }
+    // A member the grant does not define (a misspelt "zones") would be
+    // skipped, and the grant would allow more than its issuer wrote.
+    const ACCESS_GRANT_MEMBERS: [&str; 4] = ["id", "resource", "operations", "zone"];
+    match v.subject.as_object() {
+        Some(o) if o.keys().all(|k| ACCESS_GRANT_MEMBERS.contains(&k.as_str())) => {}
+        _ => return Ok(None),
     }
     Ok(Some(v.subject))
 }
@@ -6999,35 +7026,42 @@ pub fn authorize_access(
 }
 
 /// Return true if `child` is a valid attenuation of `parent`: the same resource, a
-/// subset of the operations, and the same zone (or the parent had no zone). A
-/// zone that is present but not a non-empty string is never an attenuation. A
-/// sub-grant may only narrow, never widen, the access it inherits.
+/// subset of the operations, and the same zone (or the parent had no zone). Both
+/// must be grant credentials with a `credentialSubject` object that names a
+/// non-empty string resource and a list of string operations (the child's not
+/// empty). A zone that is present but not a non-empty string is never an
+/// attenuation. A sub-grant may only narrow, never widen, the access it
+/// inherits.
 pub fn attenuates_grant(parent: &Value, child: &Value) -> bool {
     crate::nesting::deep_guard!(false; parent, child);
-    let p = parent.get("credentialSubject");
-    let c = child.get("credentialSubject");
-    let p_resource = p.and_then(|s| s.get("resource")).and_then(|v| v.as_str());
-    let c_resource = c.and_then(|s| s.get("resource")).and_then(|v| v.as_str());
-    if p_resource != c_resource {
-        return false;
+    let (p, c) = match (
+        parent.get("credentialSubject").filter(|s| s.is_object()),
+        child.get("credentialSubject").filter(|s| s.is_object()),
+    ) {
+        (Some(p), Some(c)) => (p, c),
+        _ => return false,
+    };
+    match (non_empty_str(p, "resource"), non_empty_str(c, "resource")) {
+        (Some(pr), Some(cr)) if pr == cr => {}
+        _ => return false,
     }
-    let p_ops: HashSet<&str> = p
-        .and_then(|s| s.get("operations"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|o| o.as_str()).collect())
-        .unwrap_or_default();
-    let c_ops: HashSet<&str> = c
-        .and_then(|s| s.get("operations"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|o| o.as_str()).collect())
-        .unwrap_or_default();
+    // Every operation must be a string: one that is not would be skipped and
+    // read as "nothing asked for".
+    fn ops_of(s: &Value) -> Option<HashSet<&str>> {
+        let list = s.get("operations")?.as_array()?;
+        list.iter().map(|o| o.as_str()).collect()
+    }
+    let (p_ops, c_ops) = match (ops_of(p), ops_of(c)) {
+        (Some(p_ops), Some(c_ops)) if !c_ops.is_empty() => (p_ops, c_ops),
+        _ => return false,
+    };
     if !c_ops.is_subset(&p_ops) {
         return false;
     }
     // A zone that is present must be a non-empty string; any other value
     // would read as "no zone" and let the child widen to everywhere.
-    fn zone_of(s: Option<&Value>) -> core::result::Result<Option<&str>, ()> {
-        match s.and_then(|s| s.get("zone")) {
+    fn zone_of(s: &Value) -> core::result::Result<Option<&str>, ()> {
+        match s.get("zone") {
             None => Ok(None),
             Some(Value::String(z)) if !z.is_empty() => Ok(Some(z.as_str())),
             Some(_) => Err(()),

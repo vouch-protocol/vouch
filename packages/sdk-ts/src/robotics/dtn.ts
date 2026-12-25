@@ -21,7 +21,7 @@ import { coreMessage } from '../core';
 
 import type { Signer } from '../signer';
 
-import type { PhysicalAction } from './capability';
+import { type PhysicalAction, scopeProblems } from './capability';
 import {
   defined,
   isoSeconds,
@@ -411,6 +411,10 @@ export async function buildGeoscopedGrant(
   if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
     throw new RoboticsError('validSeconds must be a positive whole number of seconds');
   }
+  if (opts.physicalScope !== undefined) {
+    const problems = scopeProblems(opts.physicalScope);
+    if (problems.length > 0) throw new RoboticsError(problems.join('; '));
+  }
   return dbuild('build_geoscoped_grant', signer, {
     issuerDid: signer.getDid(),
     holderDid: opts.holderDid,
@@ -424,25 +428,28 @@ export async function buildGeoscopedGrant(
 }
 
 /**
- * Verify an ephemeris-scoped grant (a grant with no validUntil is refused;
- * and, with `parentRegion`, that its region narrows it). `parentRegion` checks
- * the region only: to check a sub-grant against everything its parent limits,
- * use verifyGeoscopedSubGrant. The rules run in the core.
+ * Verify an ephemeris-scoped grant: its proof, a validUntil (a grant with none
+ * is refused), a credentialSubject with no member besides id, grantId, region,
+ * physicalScope and parentGrantId, and, with `parentRegion`, a region inside
+ * it. The rules run in the core.
  */
 export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
   return dverify('geoscoped_grant', credential, keys, { parentRegion }, now);
 }
 
 /**
- * Verify a geoscoped sub-grant against its parent grant's verified subject
- * `parent`: everything verifyGeoscopedGrant checks, a region inside the
- * parent's region, and, when the parent carries a physicalScope, a
- * physicalScope of its own that is no broader. A sub-grant that drops or
- * widens the parent's physical limits is refused. The rules run in the core.
+ * Verify a geoscoped sub-grant against its parent grant credential `parent`
+ * (the signed parent grant). Both must verify under `keys`. The sub-grant must
+ * name the parent's grantId as its parentGrantId, end no later than the
+ * parent, sit inside the parent's region, and, when the parent carries a
+ * physicalScope, carry one of its own that is no broader. The rules run in the
+ * core.
  */
 export function verifyGeoscopedSubGrant(credential: Obj, keys: Keys, parent: Obj, now?: Date | string): Obj | undefined {
   if (!parent || typeof parent !== 'object' || Array.isArray(parent)) return undefined;
-  return dverify('geoscoped_grant', credential, keys, { parent }, now);
+  return rverify('verify_geoscoped_sub_grant', {
+    params: defined({ credential, parent, publicKeys: keyMap(keys, [credential, parent]), now: nowArg(now) }),
+  });
 }
 
 /** True when a verified grant's region contains `position`. Decided by the core. */

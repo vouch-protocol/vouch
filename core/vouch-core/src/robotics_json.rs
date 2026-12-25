@@ -195,6 +195,20 @@ fn wrong_type(k: &str, want: &str) -> CoreError {
 fn present<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     v.get(k).filter(|x| !x.is_null())
 }
+/// Refuse a builder's params object with a member outside `known`. A member
+/// the builder does not read (a misspelt limit) would be left out of the
+/// signed credential, which would then allow more than was asked for.
+fn known_params(p: &Value, what: &str, known: &[&str]) -> Result<()> {
+    let o = p
+        .as_object()
+        .ok_or_else(|| CoreError::Json(format!("{what} params must be an object")))?;
+    let mut unknown: Vec<&String> = o.keys().filter(|k| !known.contains(&k.as_str())).collect();
+    unknown.sort();
+    match unknown.first() {
+        None => Ok(()),
+        Some(k) => Err(CoreError::Json(format!("{what}: unknown parameter {k:?}"))),
+    }
+}
 fn gs(v: &Value, k: &str) -> Result<String> {
     Ok(gos(v, k)?.unwrap_or_default())
 }
@@ -436,6 +450,21 @@ pub fn verify_provenance_attestation(
 
 pub fn build_physical_scope_credential(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_physical_scope_credential",
+        &[
+            "issuerDid",
+            "subjectDid",
+            "maxForceN",
+            "maxSpeedMps",
+            "maxSpeedNearHumansMps",
+            "allowedZones",
+            "shiftWindows",
+            "validFrom",
+            "validUntil",
+        ],
+    )?;
     let params = r::BuildPhysicalScope {
         issuer_did: gs(&p, "issuerDid")?,
         subject_did: gs(&p, "subjectDid")?,
@@ -481,6 +510,25 @@ pub fn check_physical_action(
     };
     let res = r::check_physical_action(&scope, &action);
     Ok(json!({"ok": res.ok, "reasons": res.reasons}).to_string())
+}
+
+/// Verify a `PhysicalCapabilityScope` credential and answer its physicalScope,
+/// or the JSON literal `null` when it does not verify (see
+/// [`r::verify_physical_scope_credential`]). The key is trusted as
+/// [`check_physical_action`] trusts it.
+pub fn verify_physical_scope_credential(
+    credential_json: &str,
+    public_key: &[u8],
+    issuer_did: Option<&str>,
+    subject_did: Option<&str>,
+    now_iso: &str,
+) -> Result<String> {
+    Ok(subj(r::verify_physical_scope_credential(
+        &parse(credential_json)?,
+        keys_for(public_key, issuer_did),
+        subject_did.filter(|d| !d.is_empty()),
+        now_iso,
+    )?))
 }
 
 /// Check an action against an already-verified physicalScope object (no
@@ -1873,6 +1921,19 @@ pub fn locate_condition_change(params_json: &str) -> Result<String> {
 
 pub fn build_access_grant(operator_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_access_grant",
+        &[
+            "operatorDid",
+            "robotDid",
+            "resource",
+            "operations",
+            "zone",
+            "grantedAt",
+            "validUntil",
+        ],
+    )?;
     let params = r::BuildAccessGrant {
         operator_did: gs(&p, "operatorDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -1918,6 +1979,18 @@ pub fn verify_access_grant(
 
 pub fn build_access_request(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_access_request",
+        &[
+            "robotDid",
+            "resource",
+            "operation",
+            "requestedAt",
+            "nonce",
+            "zone",
+        ],
+    )?;
     let params = r::BuildAccessRequest {
         robot_did: gs(&p, "robotDid")?,
         resource: gs(&p, "resource")?,
@@ -3347,6 +3420,20 @@ pub fn region_attenuates(params_json: &str, _host_now: &str) -> Result<String> {
 /// many seconds after `created`.
 pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_geoscoped_grant",
+        &[
+            "issuerDid",
+            "holderDid",
+            "grantId",
+            "region",
+            "physicalScope",
+            "parentGrantId",
+            "created",
+            "validSeconds",
+        ],
+    )?;
     let created = created_or(&p, host_now)?;
     let seconds = p
         .get("validSeconds")
@@ -3374,30 +3461,38 @@ pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> 
     .to_string())
 }
 
-/// `{credential, publicKeys?, parentRegion?, parent?, now?}` -> subject or
-/// null. With `parent` (the verified parent grant subject) the grant is checked
-/// as a sub-grant: region and physicalScope both no broader than the parent's.
-/// `parent` and `parentRegion` together are an error.
+/// `{credential, publicKeys?, parentRegion?, now?}` -> subject or null.
 pub fn verify_geoscoped_grant(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_geoscoped_grant",
+        &["credential", "publicKeys", "parentRegion", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
-    if let Some(parent) = present(&p, "parent") {
-        if present(&p, "parentRegion").is_some() {
-            return Err(CoreError::Json(
-                "give parent or parentRegion, not both".into(),
-            ));
-        }
-        return Ok(subj(dtn::verify_geoscoped_sub_grant(
-            &rval(&p, "credential")?,
-            k.keys(),
-            parent,
-            &now_or(&p, host_now)?,
-        )?));
-    }
     Ok(subj(dtn::verify_geoscoped_grant(
         &rval(&p, "credential")?,
         k.keys(),
         present(&p, "parentRegion"),
+        &now_or(&p, host_now)?,
+    )?))
+}
+
+/// `{credential, parent, publicKeys?, now?}` -> the sub-grant's subject or
+/// null. `parent` is the parent grant credential; both are verified under
+/// `publicKeys` (see [`dtn::verify_geoscoped_sub_grant`]).
+pub fn verify_geoscoped_sub_grant(params_json: &str, host_now: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_geoscoped_sub_grant",
+        &["credential", "parent", "publicKeys", "now"],
+    )?;
+    let k = KeyIn::from(&p, "publicKeys")?;
+    Ok(subj(dtn::verify_geoscoped_sub_grant(
+        &rval(&p, "credential")?,
+        k.keys(),
+        &rval(&p, "parent")?,
         &now_or(&p, host_now)?,
     )?))
 }

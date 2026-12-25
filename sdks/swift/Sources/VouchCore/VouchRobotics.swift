@@ -1031,6 +1031,22 @@ public enum VouchRobotics {
         try VouchCore.roboticsVerifyGeoscopedGrant(paramsJson: paramsJson)
     }
 
+    /// Verify a geoscoped sub-grant against its signed parent grant (core
+    /// `verify_geoscoped_sub_grant`). `paramsJson` is
+    /// `{credential, parent, publicKeys?, now?}`; the answer is the sub-grant's
+    /// subject, or `null`.
+    public static func verifyGeoscopedSubGrant(paramsJson: String) throws -> String {
+        try call(name: "verify_geoscoped_sub_grant", requestJson: "{\"params\":" + paramsJson + "}")
+    }
+
+    /// Verify a PhysicalCapabilityScope credential (core
+    /// `verify_physical_scope_credential`). `requestJson` is
+    /// `{credential, publicKey, issuerDid?, subjectDid?, now?}` with the key as
+    /// standard base64; the answer is its physicalScope, or `null`.
+    public static func verifyPhysicalScopeCredential(requestJson: String) throws -> String {
+        try call(name: "verify_physical_scope_credential", requestJson: requestJson)
+    }
+
     /// Core `robotics_geoscope_permits` through the UniFFI binding.
     public static func geoscopePermits(paramsJson: String) throws -> String {
         try VouchCore.roboticsGeoscopePermits(paramsJson: paramsJson)

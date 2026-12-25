@@ -39,7 +39,12 @@ from datetime import datetime, timezone
 from threading import Lock
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action, finite_number
+from vouch.profiles.robotics.capability import (
+    PhysicalAction,
+    check_physical_action,
+    finite_number,
+    scope_problems,
+)
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
@@ -60,7 +65,7 @@ class MotionSample:
 
     force_n: Optional[float]
     speed_mps: Optional[float]
-    near_humans: bool
+    near_humans: Optional[bool]
     zone: Optional[str]
     timestamp_ns: int
 
@@ -88,9 +93,10 @@ class MotionCollector:
         from a PhysicalCapabilityScope credential). When supplied, each recorded
         sample is checked against it and breaches are counted. When omitted, the
         digest still reports observed maxima but cannot judge conformance: it
-        reports a zero breach count and scopeChecked false, and only a digest
-        with scopeChecked true counts as monitoring evidence in a conformance
-        check.
+        reports a zero breach count and scopeChecked false. A scope the check
+        cannot read in full also gives scopeChecked false (and every sample
+        counts as a breach). Only a digest with scopeChecked true and at
+        least one sample counts as monitoring evidence in a conformance check.
     """
 
     scope: Optional[Dict[str, Any]] = None
@@ -108,7 +114,7 @@ class MotionCollector:
         *,
         force_n: Optional[float] = None,
         speed_mps: Optional[float] = None,
-        near_humans: bool = False,
+        near_humans: Optional[bool] = None,
         zone: Optional[str] = None,
         time_hm: Optional[str] = None,
     ) -> None:
@@ -118,7 +124,9 @@ class MotionCollector:
         Args:
           force_n: Force exerted in this sample, newtons.
           speed_mps: Speed in this sample, m/s.
-          near_humans: Whether a human was within the safety distance.
+          near_humans: Whether a human was within the safety distance. None
+            means the sample does not say, and it is checked as if a human
+            were near. Pass False to say no human was near.
           zone: Zone id the robot was operating in.
           time_hm: Local "HH:MM" the sample occurred, for shift-window checks.
         """
@@ -133,7 +141,8 @@ class MotionCollector:
                 self._max_force = max(self._max_force, float(force_n))
             if speed_mps is not None:
                 self._max_speed = max(self._max_speed, float(speed_mps))
-                if near_humans:
+                # A sample that does not say counts as near a human.
+                if near_humans is not False:
                     self._max_speed_near = max(self._max_speed_near, float(speed_mps))
 
             if self.scope is not None:
@@ -177,7 +186,7 @@ class MotionCollector:
                 "zoneBreaches": self._zone_breaches,
                 "breachCount": self._breaches,
                 "withinEnvelope": self._breaches == 0,
-                "scopeChecked": self.scope is not None,
+                "scopeChecked": self.scope is not None and not scope_problems(self.scope),
             }
 
     def reset(self) -> None:

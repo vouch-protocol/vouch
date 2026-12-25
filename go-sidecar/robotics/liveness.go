@@ -42,8 +42,10 @@ func (e *MotionError) Error() string { return e.Msg }
 // MotionCollector accumulates per-interval motion telemetry. When given the
 // robot's physical scope, each recorded sample is checked against it and
 // breaches are counted. When the scope is nil, the digest still reports observed
-// maxima with a zero breach count and scopeChecked false; only a digest with
-// scopeChecked true counts as monitoring evidence in a conformance check.
+// maxima with a zero breach count and scopeChecked false. A scope the check
+// cannot read in full also gives scopeChecked false (and every sample counts
+// as a breach). Only a digest with scopeChecked true and at least one sample
+// counts as monitoring evidence in a conformance check.
 //
 // The zero value is not usable; build one with NewMotionCollector.
 type MotionCollector struct {
@@ -60,12 +62,16 @@ func NewMotionCollector(scope map[string]any) *MotionCollector {
 
 // MotionRecord is one observed motion sample. Pointer numerics distinguish "not
 // specified" from a meaningful zero, matching capability.PhysicalAction.
+//
+// NearHumans and NoHumansNear work as in PhysicalAction: with neither set the
+// sample does not say, and it is checked as if a person were near.
 type MotionRecord struct {
-	ForceN     *float64
-	SpeedMps   *float64
-	NearHumans bool
-	Zone       string // "" = not specified
-	TimeHm     string // "HH:MM" local; "" = not specified
+	ForceN       *float64
+	SpeedMps     *float64
+	NearHumans   bool
+	Zone         string // "" = not specified
+	TimeHm       string // "HH:MM" local; "" = not specified
+	NoHumansNear bool
 }
 
 // Record records a single observed motion sample. The core checks it now and

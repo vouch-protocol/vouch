@@ -223,8 +223,10 @@ export function authorizeAccess(
 
 /**
  * True when `child` is a valid attenuation of `parent`: the same resource, a
- * subset of its operations, and the parent's zone kept. A zone that is present
- * but not a non-empty string is never an attenuation. Decided by the core.
+ * subset of its operations, and the parent's zone kept. Both must be grant
+ * credentials whose credentialSubject names a resource and a list of string
+ * operations (the child's not empty). A zone that is present but not a
+ * non-empty string is never an attenuation. Decided by the core.
  */
 export function attenuatesGrant(
   parent: Record<string, unknown>,

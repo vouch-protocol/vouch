@@ -620,6 +620,23 @@ static std::string with_members(const std::string& o, const std::vector<std::pai
   return out + "}";
 }
 
+// The named scope and sub-grant wrappers reach the core: an empty credential
+// verifies to nothing, and a misspelt parameter is refused, never skipped.
+static void scope_wrapper_checks() {
+  namespace r = vouch::robotics;
+  check(r::verify_physical_scope_credential("{\"credential\":{},\"publicKey\":\"\"}") == "null",
+        "an empty scope credential verifies to nothing");
+  check(r::verify_geoscoped_sub_grant("{\"credential\":{},\"parent\":{}}") == "null",
+        "an empty sub-grant verifies to nothing");
+  bool refused = false;
+  try {
+    r::verify_geoscoped_sub_grant("{\"credential\":{},\"parent\":{},\"parnet\":{}}");
+  } catch (const std::exception&) {
+    refused = true;
+  }
+  check(refused, "a sub-grant check with a misspelt parameter is refused");
+}
+
 static void segment_vector_checks() {
   std::ifstream in("../../../test-vectors/robotics/segment_vector.json", std::ios::binary);
   if (!in) {
@@ -978,6 +995,7 @@ int main() {
   parity_checks();
   edge_and_binding_checks();
   segment_vector_checks();
+  scope_wrapper_checks();
 
   if (failures == 0) {
     std::printf("ALL C++ ROBOTICS TESTS PASSED\n");

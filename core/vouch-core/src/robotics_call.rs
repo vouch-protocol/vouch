@@ -113,6 +113,7 @@ pub const NAMES: &[&str] = &[
     "build_provenance_attestation",
     "verify_provenance_attestation",
     "build_physical_scope_credential",
+    "verify_physical_scope_credential",
     "check_physical_action",
     "check_physical_action_scope",
     "attenuates",
@@ -270,6 +271,7 @@ pub const NAMES: &[&str] = &[
     "region_attenuates",
     "build_geoscoped_grant",
     "verify_geoscoped_grant",
+    "verify_geoscoped_sub_grant",
     "geoscope_permits",
     "build_range_observation",
     "verify_range_observation",
@@ -444,6 +446,19 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
                 &public_key,
                 issuer_did.as_deref(),
                 robot_did.as_deref(),
+                &now,
+            )
+        }
+        "verify_physical_scope_credential" => {
+            let credential_json = json_arg(req, "credential")?;
+            let public_key = bytes_arg(req, "publicKey")?;
+            let issuer_did = opt_str_arg(req, "issuerDid")?;
+            let subject_did = opt_str_arg(req, "subjectDid")?;
+            rj::verify_physical_scope_credential(
+                &credential_json,
+                &public_key,
+                issuer_did.as_deref(),
+                subject_did.as_deref(),
                 &now,
             )
         }
@@ -1357,6 +1372,10 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_geoscoped_grant" => {
             let params_json = json_arg(req, "params")?;
             rj::verify_geoscoped_grant(&params_json, &now)
+        }
+        "verify_geoscoped_sub_grant" => {
+            let params_json = json_arg(req, "params")?;
+            rj::verify_geoscoped_sub_grant(&params_json, &now)
         }
         "geoscope_permits" => {
             let params_json = json_arg(req, "params")?;

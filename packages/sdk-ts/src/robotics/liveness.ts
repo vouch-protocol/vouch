@@ -21,7 +21,7 @@
 
 import type { Signer } from '../signer';
 
-import { checkPhysicalAction, type PhysicalAction } from './capability';
+import { checkPhysicalAction, type PhysicalAction, scopeProblems } from './capability';
 import { RoboticsError } from './identity';
 import { coreMessage } from '../core';
 
@@ -38,7 +38,8 @@ export const DEFAULT_GRACE_INTERVALS = 2;
 export interface MotionSample {
   forceN?: number;
   speedMps?: number;
-  nearHumans: boolean;
+  /** Left out when the sample did not say (it was checked as near a person). */
+  nearHumans?: boolean;
   zone?: string;
   timestampNs: number;
 }
@@ -70,8 +71,10 @@ export interface RecordMotionOptions {
  * heartbeat interval and, when given the robot's physical scope, counts how many
  * samples fell outside the declared envelope. When the scope is omitted, the
  * digest still reports observed maxima but cannot judge conformance: it
- * reports a zero breach count and scopeChecked false, and only a digest with
- * scopeChecked true counts as monitoring evidence in a conformance check.
+ * reports a zero breach count and scopeChecked false. A scope the check cannot
+ * read in full also gives scopeChecked false (and every sample counts as a
+ * breach). Only a digest with scopeChecked true and at least one sample counts
+ * as monitoring evidence in a conformance check.
  */
 export class MotionCollector {
   private scope?: Record<string, unknown>;
@@ -89,7 +92,9 @@ export class MotionCollector {
 
   /** Record a single observed motion sample. */
   record(opts: RecordMotionOptions = {}): void {
-    const { forceN, speedMps, nearHumans = false, zone, timeHm } = opts;
+    // nearHumans is passed on as given: left out, the core checks the sample
+    // as if a person were near, the same as checkPhysicalAction.
+    const { forceN, speedMps, nearHumans, zone, timeHm } = opts;
     if (forceN !== undefined && !(typeof forceN === 'number' && Number.isFinite(forceN) && forceN >= 0)) {
       throw new RoboticsError(`forceN must be a finite non-negative number, got ${forceN}`);
     }
@@ -103,7 +108,7 @@ export class MotionCollector {
     }
     if (speedMps !== undefined) {
       this._maxSpeed = Math.max(this._maxSpeed, speedMps);
-      if (nearHumans) {
+      if (nearHumans !== false) {
         this._maxSpeedNear = Math.max(this._maxSpeedNear, speedMps);
       }
     }
@@ -145,7 +150,7 @@ export class MotionCollector {
       zoneBreaches: this._zoneBreaches,
       breachCount: this._breaches,
       withinEnvelope: this._breaches === 0,
-      scopeChecked: this.scope !== undefined,
+      scopeChecked: this.scope !== undefined && scopeProblems(this.scope).length === 0,
     };
   }
 

@@ -137,10 +137,9 @@ def verify_geoscoped_grant(
     Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
     to the issuer (``public_key`` is a ``{did: key}`` map, a resolver, or the bare
     key of a did:key issuer), its validity window at ``now`` (a grant with no
-    ``validUntil`` is refused), and
-    (when `parent_region` is supplied) that this grant's region attenuates the
-    parent. `parent_region` checks the region only: to check a sub-grant
-    against everything its parent limits, use :func:`verify_geoscoped_sub_grant`.
+    ``validUntil`` is refused), a credentialSubject with no member besides
+    id, grantId, region, physicalScope and parentGrantId, and (when
+    `parent_region` is supplied) that this grant's region lies inside it.
     Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
     """
@@ -168,23 +167,24 @@ def verify_geoscoped_sub_grant(
     now: Optional[datetime] = None,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
-    Verify a geoscoped sub-grant against its parent grant's verified
-    credentialSubject (`parent`). Everything :func:`verify_geoscoped_grant`
-    checks, plus: the region must sit inside the parent's region, and when the
-    parent carries a physicalScope the sub-grant must carry one that is no
-    broader (see :func:`vouch.profiles.robotics.capability.attenuates`). A
-    sub-grant that drops or widens the parent's physical limits is refused.
+    Verify a geoscoped sub-grant against its parent grant credential
+    (`parent`, the signed parent grant). Both must verify under `public_key`
+    (see :func:`verify_geoscoped_grant`). The sub-grant must then name the
+    parent's grantId as its parentGrantId, end no later than the parent, sit
+    inside the parent's region, and, when the parent carries a physicalScope,
+    carry one that is no broader (see
+    :func:`vouch.profiles.robotics.capability.attenuates`).
     Returns (ok, credentialSubject). No network call.
     """
-    if not isinstance(parent, dict):
+    if not isinstance(credential, dict) or not isinstance(parent, dict):
         return False, None
     subject = _core.check(
-        "verify_geoscoped_grant",
+        "verify_geoscoped_sub_grant",
         {
             "params": {
                 "credential": credential,
-                "publicKeys": _core.key_map(public_key, _core.issuers_of([credential])),
                 "parent": parent,
+                "publicKeys": _core.key_map(public_key, _core.issuers_of([credential, parent])),
             }
         },
         now,

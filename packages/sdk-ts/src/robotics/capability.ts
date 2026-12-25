@@ -21,6 +21,7 @@ export const PHYSICAL_SCOPE_TYPE = 'PhysicalCapabilityScope';
 export interface PhysicalAction {
   forceN?: number;
   speedMps?: number;
+  /** Left out, the action is checked as if a person were near. Send false to say no one is near. */
   nearHumans?: boolean;
   zone?: string;
   timeHm?: string; // "HH:MM" local
@@ -131,8 +132,14 @@ export function scopeProblems(scope: unknown): string[] {
   if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) {
     return ['scope_malformed: not an object'];
   }
-  if (!jsonable(scope)) return ['scope_malformed: a value has no JSON form'];
-  return rcall<string[]>('scope_problems', { params: { scope } });
+  // A member whose value is undefined would vanish on the way to the core,
+  // so a cap written {maxForceN: undefined} would read as "not set". Send it
+  // as null, so the core reads it as Python and Go send it.
+  const sent = Object.fromEntries(
+    Object.entries(scope).map(([k, v]) => [k, v === undefined ? null : v])
+  );
+  if (!jsonable(sent)) return ['scope_malformed: a value has no JSON form'];
+  return rcall<string[]>('scope_problems', { params: { scope: sent } });
 }
 
 /**
@@ -149,29 +156,20 @@ export function verifyPhysicalScopeCredential(
 ): { ok: boolean; scope?: Record<string, unknown> } {
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
-  let r: CheckResult;
+  let scope: Record<string, unknown> | null;
   try {
-    r = rcall<CheckResult>('check_physical_action', {
-      scopeCredential: credential,
-      action: {},
+    scope = rcall<Record<string, unknown> | null>('verify_physical_scope_credential', {
+      credential,
       publicKey: k.publicKey,
       issuerDid: k.issuerDid,
-      robotDid: opts.subjectDid,
+      subjectDid: opts.subjectDid,
       now: nowArg(opts.now),
     });
   } catch {
     return { ok: false };
   }
-  // The empty action gives no value, so a credential that verifies answers
-  // with only field_missing reasons; any other answer means it did not.
-  const verified =
-    r.ok ||
-    (Array.isArray(r.reasons) &&
-      r.reasons.length > 0 &&
-      r.reasons.every((x) => typeof x === 'string' && x.startsWith('field_missing:')));
-  if (!verified) return { ok: false };
-  const subject = credential.credentialSubject as Record<string, unknown>;
-  return { ok: true, scope: subject.physicalScope as Record<string, unknown> };
+  if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) return { ok: false };
+  return { ok: true, scope };
 }
 
 /**
@@ -213,6 +211,6 @@ export function attenuates(
   parent: Record<string, unknown>,
   child: Record<string, unknown>
 ): boolean {
-  if (!jsonable(parent) || !jsonable(child)) return false;
+  if (scopeProblems(parent).length > 0 || scopeProblems(child).length > 0) return false;
   return rbool('attenuates', { parent, child });
 }

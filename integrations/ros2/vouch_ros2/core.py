@@ -317,11 +317,12 @@ class ProposedAction:
         return out
 
     def to_physical_action(self) -> PhysicalAction:
-        """The ``PhysicalAction`` the scope gate checks."""
+        """The ``PhysicalAction`` the scope gate checks. A payload that left
+        ``near_humans`` out is checked as if a person were near."""
         return PhysicalAction(
             force_n=self.force_n,
             speed_mps=self.speed_mps,
-            near_humans=self.near_humans,
+            near_humans=self.near_humans if self.near_humans_given else None,
             zone=self.zone,
             time_hm=self.time_hm,
         )
@@ -500,6 +501,8 @@ _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
 
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
+#: The scope check gives that reason for every field but ``near_humans``;
+#: the gate adds that one (see :func:`missing_fields`).
 SCOPE_FIELDS = (
     ("maxForceN", "force_n"),
     ("maxSpeedMps", "speed_mps"),
@@ -515,24 +518,18 @@ FIELD_MISSING = "field_missing"
 
 def missing_fields(scopes: Sequence[Dict[str, Any]], action: ProposedAction) -> List[str]:
     """
-    The ``field_missing`` reasons for ``action`` against every scope in ``scopes``.
+    The ``field_missing`` reason the gate adds to the scope check for ``action``.
 
-    A scope that sets a dimension needs the action to say the value it limits:
-    an action with no speed is not "slow enough", it is unchecked.
+    The scope check already refuses an action that leaves out a force, speed,
+    zone or time a scope limits. The gate is stricter about one more field: a
+    payload that leaves ``near_humans`` out, under a scope with a near-humans
+    speed cap, is refused here, where the plain check would treat it as near.
     """
-    needed: List[str] = []
-    for scope in scopes:
-        for dimension, name in SCOPE_FIELDS:
-            if dimension in scope and name not in needed:
-                needed.append(name)
-    reasons = []
-    for name in needed:
-        if name == "near_humans":
-            if not action.near_humans_given:
-                reasons.append(f"{FIELD_MISSING}: near_humans")
-        elif getattr(action, name) is None:
-            reasons.append(f"{FIELD_MISSING}: {name}")
-    return reasons
+    if action.near_humans_given:
+        return []
+    if any("maxSpeedNearHumansMps" in scope for scope in scopes if isinstance(scope, dict)):
+        return [f"{FIELD_MISSING}: near_humans"]
+    return []
 
 
 def build_scope(
@@ -1259,22 +1256,11 @@ class ActionGateCore:
         physical = action.to_physical_action()
         grant_scopes = list(info.get("grantScopes") or [])
         reasons = missing_fields([self.scope] + grant_scopes, action)
-        # The scope check names a missing field too; list each reason once.
-        reasons.extend(
-            reason
-            for reason in check_physical_action(self.scope, physical).reasons
-            if reason not in reasons
-        )
+        reasons.extend(check_physical_action(self.scope, physical).reasons)
         # Under an operator grant, the action must also fit every grant's limits.
         grant_reasons: List[str] = []
-        # A field a grant limits but the action leaves out is already listed
-        # by missing_fields above.
         for scope in grant_scopes:
-            grant_reasons.extend(
-                reason
-                for reason in check_physical_action(scope, physical).reasons
-                if not reason.startswith(FIELD_MISSING)
-            )
+            grant_reasons.extend(check_physical_action(scope, physical).reasons)
         for tasks in info.get("grantTasks") or []:
             if action.task not in tasks:
                 grant_reasons.append(f"task_not_allowed: {action.task}")

@@ -3157,7 +3157,8 @@ def robot_check_action(
     value the scope limits (forceN for a force cap, speedMps for a speed cap,
     zone for allowed zones, timeHm for shift windows); a value left out is
     denied as field_missing. Leaving out nearHumans counts as a person near,
-    so the lower near-human speed cap applies.
+    so the lower near-human speed cap applies; send "nearHumans": false to
+    say no person is near.
 
     Args:
         scope_json: The signed PhysicalCapabilityScope credential as JSON.
@@ -3206,9 +3207,15 @@ def robot_check_action(
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
             "robot, a malformed or unknown scope field, or a scope that sets no limit)."
         )
+        # The credential has not verified, so its member names are the
+        # sender's words: count them, never repeat them.
         problems = scope_problems(_statement(credential).get("physicalScope"))
-        if problems:
-            text += " The scope: " + "; ".join(problems) + "."
+        unknown = [p for p in problems if p.startswith("scope_malformed: unknown member")]
+        known = [p for p in problems if p not in unknown]
+        if unknown:
+            known.insert(0, f"the scope has {len(unknown)} member(s) the check does not know")
+        if known:
+            text += " The scope: " + "; ".join(known) + "."
         return text
     robot = _statement(credential).get("id")
     if not _is_did(robot):
@@ -3226,9 +3233,10 @@ def robot_check_action(
     unknown = set(raw) - {"forceN", "speedMps", "nearHumans", "zone", "timeHm"}
     if unknown:
         return f"REJECTED: unknown action field(s): {', '.join(sorted(unknown))}"
-    # Not saying whether a person is near counts as one being near.
-    near = raw.get("nearHumans", True)
-    if type(near) is not bool:
+    # Leaving nearHumans out counts as a person being near; a value that is
+    # given must be true or false.
+    near = raw.get("nearHumans")
+    if "nearHumans" in raw and type(near) is not bool:
         return "REJECTED: nearHumans must be true or false"
 
     action = PhysicalAction(

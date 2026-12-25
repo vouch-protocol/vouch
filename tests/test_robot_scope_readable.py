@@ -366,3 +366,19 @@ def test_the_lease_window_in_the_vector_is_still_open():
     now = datetime.fromisoformat(_vector()["now"].replace("Z", "+00:00"))
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     assert start <= now < start + timedelta(hours=1)
+
+
+@pytest.mark.parametrize("case", _vector()["typedActions"], ids=lambda c: c["name"])
+def test_scope_vector_typed_action(case):
+    # The same move through the typed PhysicalAction, with any value the case
+    # leaves out left unset.
+    a = case["action"]
+    action = PhysicalAction(
+        force_n=a.get("forceN"),
+        speed_mps=a.get("speedMps"),
+        near_humans=a.get("nearHumans"),
+        zone=a.get("zone"),
+        time_hm=a.get("timeHm"),
+    )
+    res = check_physical_action(case["scope"], action)
+    assert {"ok": res.ok, "reasons": res.reasons} == case["expect"]

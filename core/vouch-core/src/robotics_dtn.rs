@@ -899,11 +899,17 @@ pub fn build_geoscoped_grant(
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// Verify a geoscoped grant: proof, a region that can be read in full, any
-/// physicalScope readable in full, and (when `parent_region` is given) that
-/// this grant's region attenuates the parent. `parent_region` checks the
-/// region only; to check a sub-grant against everything its parent limits,
-/// use [`verify_geoscoped_sub_grant`]. Does not evaluate holder position.
+/// The members a geoscoped grant's credentialSubject may have. Any other
+/// member (a misspelt "physicalScopee") would be skipped, and the grant would
+/// allow more than its issuer wrote.
+const GEOSCOPED_GRANT_MEMBERS: [&str; 5] =
+    ["id", "grantId", "region", "physicalScope", "parentGrantId"];
+
+/// Verify a geoscoped grant: proof, a credentialSubject with no member besides
+/// id, grantId, region, physicalScope and parentGrantId, a region that can be
+/// read in full, any physicalScope readable in full, and (when
+/// `parent_region` is given) that this grant's region lies inside the
+/// parent's region. Does not evaluate holder position.
 pub fn verify_geoscoped_grant(
     credential: &Value,
     public_key: Keys<'_>,
@@ -924,7 +930,12 @@ pub fn verify_geoscoped_grant(
         None => return Ok(None),
     };
     let subject = match credential.get("credentialSubject") {
-        Some(Value::Object(_)) => credential.get("credentialSubject").cloned().unwrap(),
+        Some(Value::Object(o))
+            if o.keys()
+                .all(|k| GEOSCOPED_GRANT_MEMBERS.contains(&k.as_str())) =>
+        {
+            credential.get("credentialSubject").cloned().unwrap()
+        }
         _ => return Ok(None),
     };
     let region = match subject.get("region") {
@@ -942,12 +953,13 @@ pub fn verify_geoscoped_grant(
     Ok(Some(subject))
 }
 
-/// Verify a geoscoped sub-grant against its verified parent grant subject
-/// `parent`: everything [`verify_geoscoped_grant`] checks, a region inside the
-/// parent's region, and, when the parent carries a physicalScope, a
-/// physicalScope of its own that is no broader (see
-/// [`crate::robotics::attenuates`]). A sub-grant that drops or widens the
-/// parent's physical limits is refused. Does not evaluate holder position.
+/// Verify a geoscoped sub-grant against its parent grant credential `parent`.
+/// Both must verify under `public_key` at `now_iso` (see
+/// [`verify_geoscoped_grant`]). The sub-grant must then name the parent's
+/// grantId as its parentGrantId, end no later than the parent ends, have a
+/// region inside the parent's region, and, when the parent carries a
+/// physicalScope, carry one of its own that is no broader (see
+/// [`crate::robotics::attenuates`]). Does not evaluate holder position.
 pub fn verify_geoscoped_sub_grant(
     credential: &Value,
     public_key: Keys<'_>,
@@ -955,19 +967,37 @@ pub fn verify_geoscoped_sub_grant(
     now_iso: &str,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent);
-    let parent_region = match parent.get("region") {
-        Some(r) if parent.is_object() && region_contains(r, [0.0, 0.0, 0.0]).is_ok() => r,
-        _ => return Ok(None),
+    let parent_subject = match verify_geoscoped_grant(parent, public_key, None, now_iso)? {
+        Some(s) => s,
+        None => return Ok(None),
     };
-    if !geoscope_scope_ok(parent) {
-        return Ok(None);
-    }
+    let parent_region = match parent_subject.get("region") {
+        Some(r) => r,
+        None => return Ok(None),
+    };
     let subject =
         match verify_geoscoped_grant(credential, public_key, Some(parent_region), now_iso)? {
             Some(s) => s,
             None => return Ok(None),
         };
-    if let Some(parent_scope) = parent.get("physicalScope") {
+    // The sub-grant names this parent, not some other grant.
+    match (
+        parent_subject.get("grantId").and_then(|v| v.as_str()),
+        subject.get("parentGrantId").and_then(|v| v.as_str()),
+    ) {
+        (Some(p), Some(c)) if !p.is_empty() && p == c => {}
+        _ => return Ok(None),
+    }
+    // A sub-grant never outlives its parent. Both verified, so both have a
+    // validUntil in protocol time.
+    match (
+        rv::time_ns(parent.get("validUntil")),
+        rv::time_ns(credential.get("validUntil")),
+    ) {
+        (Some(p), Some(c)) if c <= p => {}
+        _ => return Ok(None),
+    }
+    if let Some(parent_scope) = parent_subject.get("physicalScope") {
         match subject.get("physicalScope") {
             Some(child_scope) if crate::robotics::attenuates(parent_scope, child_scope) => {}
             _ => return Ok(None),

@@ -7401,6 +7401,8 @@ A scope sets at least one limit, and uses only these names: \`maxForceN\`, \`max
 
 The move has to give every value the scope limits. If the scope caps force, the move says its force. If it lists zones, the move says its zone. A value left out comes back as \`field_missing: zone\` (or \`force_n\`, \`speed_mps\`, \`time_hm\`), and the move is refused. A limit the scope doesn't name isn't checked, by design.
 
+A move that doesn't say whether a person is near is checked against the slower near-people speed. To say no one is near, set it to false: \`near_humans=False\` in Python, \`NoHumansNear: true\` in Go, \`nearHumans: false\` in TypeScript.
+
 When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks. A child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
@@ -7414,7 +7416,7 @@ Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summ
 - the peak speed near people
 - any zone breaches
 - one flag, \`withinEnvelope\`: did it stay inside its limits?
-- one flag, \`scopeChecked\`: was there a scope to check against?
+- one flag, \`scopeChecked\`: was there a scope it could read in full to check against?
 
 \`\`\`python
 from vouch.profiles.robotics import liveness

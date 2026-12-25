@@ -28,7 +28,10 @@ a violation, never "no limit". An empty zone or window list allows nothing.
 An action must give every value the scope limits: a force for a force cap, a
 speed for either speed cap, a zone for allowed zones and a time for shift
 windows. A value left out is refused as "field_missing", because an action
-with no speed is unchecked, never "slow enough".
+with no speed is unchecked, never "slow enough". An action that does not say
+whether a person is near (``near_humans`` left as None) is checked as if one
+were, so the lower near-human speed cap applies. Set ``near_humans=False`` to
+say no person is near.
 
 A scope must be a plain object with only the members above, and it must set
 at least one of them. A scope with a member the check does not know (a
@@ -59,11 +62,15 @@ class PhysicalScopeError(Exception):
 
 @dataclass
 class PhysicalAction:
-    """A proposed physical action to check against a scope."""
+    """A proposed physical action to check against a scope.
+
+    ``near_humans`` left as None means the action does not say, and it is
+    checked as if a person were near. Pass False to say no person is near.
+    """
 
     force_n: Optional[float] = None
     speed_mps: Optional[float] = None
-    near_humans: bool = False
+    near_humans: Optional[bool] = None
     zone: Optional[str] = None
     time_hm: Optional[str] = None  # "HH:MM" local
 
@@ -214,36 +221,19 @@ def verify_physical_scope_credential(
     key = _core.issuer_key(credential, public_key)
     if key is None:
         return False, None
-    res = _core.check(
-        "check_physical_action",
+    scope = _core.check(
+        "verify_physical_scope_credential",
         {
-            "scopeCredential": credential,
-            "action": {},
+            "credential": credential,
             "publicKey": key[0],
             "issuerDid": key[1],
-            "robotDid": subject_did,
+            "subjectDid": subject_did,
         },
         now,
     )
-    # The empty action gives no value, so a credential that verifies answers
-    # with only field_missing reasons; any other answer means it did not.
-    if not _verified(res):
+    if not isinstance(scope, dict):
         return False, None
-    return True, credential["credentialSubject"]["physicalScope"]
-
-
-def _verified(res: Any) -> bool:
-    """True when a signed check of the empty action got past verification."""
-    if not isinstance(res, dict):
-        return False
-    reasons = res.get("reasons")
-    if not isinstance(reasons, list):
-        return False
-    if res.get("ok") is True:
-        return True
-    return bool(reasons) and all(
-        isinstance(r, str) and r.startswith("field_missing:") for r in reasons
-    )
+    return True, scope
 
 
 def _action_problems(action: PhysicalAction) -> List[str]:
@@ -252,7 +242,7 @@ def _action_problems(action: PhysicalAction) -> List[str]:
     for name, value in (("force_n", action.force_n), ("speed_mps", action.speed_mps)):
         if value is not None and (not finite_number(value) or value < 0):
             reasons.append(f"action_malformed: {name} is not a finite non-negative number")
-    if type(action.near_humans) is not bool:
+    if action.near_humans is not None and type(action.near_humans) is not bool:
         reasons.append("action_malformed: near_humans is not a boolean")
     return reasons
 
@@ -267,7 +257,8 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
     give every value the scope limits (``force_n`` for ``maxForceN``,
     ``speed_mps`` for either speed cap, ``zone`` for ``allowedZones`` and
     ``time_hm`` for ``shiftWindows``); a value left out is refused as
-    ``field_missing``. An empty zone or shift-window list allows nothing.
+    ``field_missing``. An action whose ``near_humans`` is None is checked as
+    if a person were near. An empty zone or shift-window list allows nothing.
     """
     reasons: List[str] = scope_problems(scope)
     if reasons:

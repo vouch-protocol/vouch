@@ -256,6 +256,50 @@ def main():
         bad["credentialSubject"]["physicalScope"] = scope
         signed_case(name, resign(bad, authority), refused)
     add(
+        "build: a scope credential with a misspelt limit is refused",
+        "build_physical_scope_credential",
+        {
+            "signerSeed": std(bytes([0x71]) * 32),
+            "params": {
+                "issuerDid": authority.did,
+                "subjectDid": robot.did,
+                "maxForceNN": 20,
+                "maxSpeedMps": 0.5,
+                "validFrom": "2026-01-01T00:00:00Z",
+            },
+        },
+        "error",
+    )
+
+    # --- verifying a scope credential --------------------------------------
+    def verify_scope(name, credential, want, key=None, subject=None):
+        add(
+            f"verify scope: {name}",
+            "verify_physical_scope_credential",
+            {
+                "credential": credential,
+                "publicKey": std(key or authority.raw),
+                "issuerDid": authority.did,
+                "subjectDid": subject or robot.did,
+            },
+            want,
+        )
+
+    verify_scope("a signed real scope gives its scope", cred, lambda a: a == SCOPE)
+    verify_scope("a wrong key gives nothing", cred, lambda a: a is None, key=robot.raw)
+    verify_scope(
+        "another robot gives nothing", cred, lambda a: a is None, subject="did:web:other.example"
+    )
+    tampered = copy.deepcopy(cred)
+    tampered["credentialSubject"]["physicalScope"]["maxForceN"] = 1000.0
+    verify_scope("a tampered scope gives nothing", tampered, lambda a: a is None)
+    misspelt = copy.deepcopy(cred)
+    misspelt["credentialSubject"]["physicalScope"] = {"maxForceNN": 20}
+    verify_scope(
+        "a signed misspelt scope gives nothing", resign(misspelt, authority), lambda a: a is None
+    )
+
+    add(
         "build: a scope credential with no limit is refused",
         "build_physical_scope_credential",
         {
@@ -447,20 +491,20 @@ def main():
         )
 
     # A sub-grant checked against its parent grant keeps the parent's limits.
-    def geo_grant(grant_id, region, physical_scope):
+    def geo_grant(grant_id, region, physical_scope, parent_id="g-parent", seconds=3600):
         return geoscope.build_geoscoped_grant(
             authority.signer,
             holder_did=robot.did,
             grant_id=grant_id,
             region=region,
             physical_scope=physical_scope,
-            valid_seconds=3600,
+            parent_grant_id=parent_id,
+            valid_seconds=seconds,
             valid_from=T0,
         )
 
     inner = {"type": "sphere", "centerM": [0.0, 0.0, 0.0], "radiusM": 10.0}
-    parent_grant = geo_grant("g-parent", sphere, {"maxForceN": 10.0})
-    parent_subject = parent_grant["credentialSubject"]
+    parent_grant = geo_grant("g-parent", sphere, {"maxForceN": 10.0}, parent_id=None)
     for name, child, want in (
         (
             "a sub-grant that keeps a lower force cap verifies",
@@ -482,32 +526,78 @@ def main():
             geo_grant("g-far", {**sphere, "radiusM": 500.0}, {"maxForceN": 5.0}),
             lambda a: a is None,
         ),
+        (
+            "a sub-grant that outlives its parent is refused",
+            geo_grant("g-long", inner, {"maxForceN": 5.0}, seconds=30 * 24 * 3600),
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant that names another parent is refused",
+            geo_grant("g-other", inner, {"maxForceN": 5.0}, parent_id="OTHER"),
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant that names no parent is refused",
+            geo_grant("g-orphan", inner, {"maxForceN": 5.0}, parent_id=None),
+            lambda a: a is None,
+        ),
     ):
         add(
             f"geoscope sub-grant: {name}",
-            "verify_geoscoped_grant",
+            "verify_geoscoped_sub_grant",
             {
                 "params": {
                     "credential": child,
                     "publicKeys": {authority.did: authority.x},
-                    "parent": parent_subject,
+                    "parent": parent_grant,
                 }
             },
             want,
         )
+    tampered_parent = copy.deepcopy(parent_grant)
+    tampered_parent["credentialSubject"]["physicalScope"]["maxForceN"] = 1000.0
     add(
-        "geoscope sub-grant: a parent and a parent region together are refused",
+        "geoscope sub-grant: a parent that does not verify is refused",
+        "verify_geoscoped_sub_grant",
+        {
+            "params": {
+                "credential": geo_grant("g-under-tamper", inner, {"maxForceN": 50.0}),
+                "publicKeys": {authority.did: authority.x},
+                "parent": tampered_parent,
+            }
+        },
+        lambda a: a is None,
+    )
+    add(
+        "geoscope grant: a parent given to the plain verify is refused",
         "verify_geoscoped_grant",
         {
             "params": {
                 "credential": geo_grant("g-both", inner, {"maxForceN": 5.0}),
                 "publicKeys": {authority.did: authority.x},
-                "parent": parent_subject,
-                "parentRegion": sphere,
+                "parent": parent_grant,
             }
         },
         "error",
     )
+    # A subject member the grant does not define is refused, signed or not.
+    for name, member in (
+        ("a misspelt physicalScope", {"physicalScopee": {"maxForceN": 20.0}}),
+        ("an unknown member", {"note": "x"}),
+    ):
+        odd_grant = copy.deepcopy(geo_grant("g-odd", inner, None, parent_id=None))
+        odd_grant["credentialSubject"].update(member)
+        add(
+            f"geoscope grant: a subject with {name} is refused",
+            "verify_geoscoped_grant",
+            {
+                "params": {
+                    "credential": resign(odd_grant, authority),
+                    "publicKeys": {authority.did: authority.x},
+                }
+            },
+            lambda a: a is None,
+        )
     add(
         "build: a geoscoped grant with a misspelt scope is refused",
         "build_geoscoped_grant",
@@ -519,6 +609,24 @@ def main():
                 "grantId": "g-1",
                 "region": sphere,
                 "physicalScope": {"maxForceNN": 20},
+                "created": "2026-01-01T00:00:00Z",
+                "validSeconds": 3600,
+            },
+        },
+        "error",
+    )
+
+    add(
+        "build: a geoscoped grant with a misspelt parameter is refused",
+        "build_geoscoped_grant",
+        {
+            "seed": std(bytes([0x71]) * 32),
+            "params": {
+                "issuerDid": authority.did,
+                "holderDid": robot.did,
+                "grantId": "g-1",
+                "region": sphere,
+                "physicalScopee": {"maxForceN": 1},
                 "created": "2026-01-01T00:00:00Z",
                 "validSeconds": 3600,
             },
@@ -730,8 +838,107 @@ def main():
             lambda a, w=want: w({"ok": a["ok"], "reasons": a["reasons"]}),
         )
 
+    add(
+        "build: an access grant with a misspelt parameter is refused",
+        "build_access_grant",
+        {
+            "operatorSeed": std(bytes([0x73]) * 32),
+            "params": {
+                "operatorDid": operator.did,
+                "robotDid": robot.did,
+                "resource": "door-7",
+                "operations": ["open"],
+                "zonee": "bay-A",
+                "grantedAt": "2026-01-01T00:00:00Z",
+                "validUntil": "2026-01-01T01:00:00Z",
+            },
+        },
+        "error",
+    )
+    add(
+        "build: an access request with a misspelt parameter is refused",
+        "build_access_request",
+        {
+            "robotSeed": std(bytes([0x72]) * 32),
+            "params": {
+                "robotDid": robot.did,
+                "resource": "door-7",
+                "operation": "open",
+                "requestedAt": "2026-01-01T00:01:30Z",
+                "nonce": "n-1",
+                "zonee": "lab-1",
+            },
+        },
+        "error",
+    )
+    loose = copy.deepcopy(door_grant)
+    del loose["credentialSubject"]["zone"]
+    loose["credentialSubject"]["zones"] = "lab-1"
+    loose = resign(loose, operator)
+    add(
+        "access grant: a subject with a member it does not define gives nothing",
+        "verify_access_grant",
+        {
+            "credential": {"grant": loose, "operatorDid": operator.did},
+            "operatorPublicKey": std(operator.raw),
+        },
+        lambda a: a is None,
+    )
+    elsewhere = access.build_access_request(
+        robot.signer,
+        robot_did=robot.did,
+        resource="door-7",
+        operation="open",
+        requested_at=asked,
+        nonce="door-loose",
+        zone="anywhere",
+    )
+    add(
+        "access zone: a grant with a misspelt zone allows nothing",
+        "authorize_access",
+        {
+            "operatorPublicKey": std(operator.raw),
+            "robotPublicKey": std(robot.raw),
+            "params": {
+                "grant": loose,
+                "request": elsewhere,
+                "operatorDid": operator.did,
+                "robotDid": robot.did,
+                "seenNonces": [],
+            },
+        },
+        lambda a: a["ok"] is False and a["reasons"] == ["grant invalid or out of window"],
+    )
+
     def grant_subject(**members):
         return {"credentialSubject": {"resource": "door-7", "operations": ["open"], **members}}
+
+    door = {"resource": "door-7", "operations": ["open"]}
+    for name, parent, child in (
+        ("two objects with no subject", {}, {}),
+        ("two subjects in place of grants", {**door, "zone": "lab-1"}, door),
+        (
+            "a parent with no resource",
+            {"credentialSubject": {"operations": ["open"]}},
+            grant_subject(),
+        ),
+        (
+            "an operation that is not a string",
+            grant_subject(),
+            {"credentialSubject": {"resource": "door-7", "operations": [7]}},
+        ),
+        (
+            "a child with no operations",
+            grant_subject(),
+            {"credentialSubject": {"resource": "door-7", "operations": []}},
+        ),
+    ):
+        add(
+            f"access attenuates: {name} do not attenuate",
+            "attenuates_grant",
+            {"params": {"parent": parent, "child": child}},
+            lambda a: a == {"ok": False},
+        )
 
     for name, parent, child, want in (
         ("a child keeping the zone attenuates", {"zone": "lab-1"}, {"zone": "lab-1"}, True),
@@ -788,6 +995,26 @@ def main():
         lambda a: a["scopeChecked"] is True and a["withinEnvelope"] is False,
     )
 
+    for name, scope in (("a misspelt", {"maxForceNN": 1}), ("an empty", {})):
+        add(
+            f"motion: a digest with {name} scope says it was not checked",
+            "motion_digest",
+            {"params": {"scope": scope, "samples": [{"forceN": 1.0, "speedMps": 0.1}]}},
+            lambda a: a["scopeChecked"] is False and a["withinEnvelope"] is False,
+        )
+    add(
+        "motion: a digest with an unreadable scope and no samples is not checked",
+        "motion_digest",
+        {"params": {"scope": {"maxForceNN": 1}, "samples": []}},
+        lambda a: a["scopeChecked"] is False and a["samples"] == 0,
+    )
+    add(
+        "motion: a sample that does not say whether a person is near gets the near-human cap",
+        "motion_digest",
+        {"params": {"scope": {"maxSpeedNearHumansMps": 0.1}, "samples": [{"speedMps": 3.0}]}},
+        lambda a: a["breachCount"] == 1 and a["maxSpeedNearHumansMps"] == 3.0,
+    )
+
     def heartbeat(digest):
         return {
             "type": ["VerifiableCredential", "RobotHeartbeatCredential"],
@@ -804,6 +1031,11 @@ def main():
         (
             "a checked digest with a breach is not",
             {**clean, "breachCount": 1, "withinEnvelope": False, "scopeChecked": True},
+            False,
+        ),
+        (
+            "a checked digest with no samples is not",
+            {**clean, "samples": 0, "scopeChecked": True},
             False,
         ),
     ):
@@ -824,6 +1056,66 @@ def main():
     for bad in ({"maxForceNN": 20, "maxSpeedMsp": 0.5}, {}, cred, [], "x", None):
         assert capability.check_physical_action(bad, fast).ok is False, bad
 
+    # --- the typed action APIs ----------------------------------------------
+    # Each language builds its own typed action from these fields and checks
+    # it with its own check_physical_action. "nearHumans" left out means the
+    # typed action leaves it unset (Python None, Go neither NearHumans nor
+    # NoHumansNear, TypeScript no member).
+    typed = []
+    for name, scope, action, want_ok in (
+        (
+            "an action that does not say whether a person is near gets the near-human cap",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"speedMps": 3.0},
+            False,
+        ),
+        (
+            "an action that says no person is near gets the plain cap",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"speedMps": 3.0, "nearHumans": False},
+            True,
+        ),
+        (
+            "an action that says a person is near gets the near-human cap",
+            {"maxSpeedNearHumansMps": 0.1},
+            {"speedMps": 3.0, "nearHumans": True},
+            False,
+        ),
+        (
+            "an unsaid person near uses the lower cap of two",
+            {"maxSpeedMps": 20.0, "maxSpeedNearHumansMps": 8.0, "allowedZones": ["downtown"]},
+            {"speedMps": 15.0, "zone": "downtown"},
+            False,
+        ),
+        (
+            "a slow move with nothing said is allowed",
+            {"maxSpeedMps": 20.0, "maxSpeedNearHumansMps": 8.0, "allowedZones": ["downtown"]},
+            {"speedMps": 5.0, "zone": "downtown"},
+            True,
+        ),
+    ):
+        typed_action = PhysicalAction(
+            force_n=action.get("forceN"),
+            speed_mps=action.get("speedMps"),
+            near_humans=action.get("nearHumans"),
+            zone=action.get("zone"),
+            time_hm=action.get("timeHm"),
+        )
+        res = capability.check_physical_action(scope, typed_action)
+        raw = _corecall.robotics(
+            "check_physical_action_scope", {"scope": scope, "action": action, "now": NOW}
+        )
+        assert res.ok is want_ok and raw["ok"] is want_ok, (name, res, raw)
+        assert res.reasons == raw["reasons"], (name, res, raw)
+        typed.append(
+            {
+                "name": name,
+                "scope": scope,
+                "action": action,
+                "expect": {"ok": res.ok, "reasons": res.reasons},
+            }
+        )
+
     doc = {
         "description": (
             "Robotics scope vector: how the plain robotics checks read the limits they are given. "
@@ -831,12 +1123,13 @@ def main():
         ),
         "now": NOW,
         "cases": cases,
+        "typedActions": typed,
     }
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scope_vector.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=1, ensure_ascii=False)
         f.write("\n")
-    print(f"wrote {out} with {len(cases)} cases")
+    print(f"wrote {out} with {len(cases)} cases and {len(typed)} typed actions")
 
 
 if __name__ == "__main__":

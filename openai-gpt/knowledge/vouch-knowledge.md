@@ -8699,7 +8699,9 @@ How it works:
   the action's force, a speed cap needs its speed, `allowedZones` needs its
   zone, and `shiftWindows` needs its time. A value left out is refused with
   `field_missing: <name>`. An action that does not say whether a person is near
-  is checked against the near-humans cap.
+  is checked against the near-humans cap. To say no person is near, set it to
+  false: `near_humans=False` in Python, `NoHumansNear: true` in Go,
+  `nearHumans: false` in TypeScript and JSON.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,
@@ -8945,10 +8947,12 @@ How it works:
 
 A heartbeat that's fresh but out of envelope doesn't count as live.
 
-The digest also says whether it was checked against a scope
-(`scopeChecked`). A sample that leaves out a value the scope limits counts as
-a breach. The ISO/TS 15066 monitoring clause needs a digest that was checked
-against a scope and stayed inside it.
+The digest also says whether it was checked against a scope it could read in
+full (`scopeChecked`). A sample that leaves out a value the scope limits counts
+as a breach, and a sample that does not say whether a person is near is
+checked against the near-humans cap. The ISO/TS 15066 monitoring clause needs
+a digest with at least one sample that was checked against a scope and stayed
+inside it.
 
 The API: `MotionCollector` (records per-sample force/speed/near_humans/zone and
 produces the digest), `build_robot_heartbeat`, `verify_robot_heartbeat`, `is_live`
@@ -10524,6 +10528,10 @@ All of these are implemented as open-layer formats and verifier checks. Getting 
 - `vouch.profiles.robotics.freshness`: presenter freshness token + graded trust decay (107, 119)
 - `vouch.profiles.robotics.presence`: channel-geometry (range/Doppler) proof of presence (108)
 - `vouch.profiles.robotics.geoscope`: ephemeris/geometric-scoped authority (109)
+  - A grant holds only `id`, `grantId`, `region`, `physicalScope` and
+    `parentGrantId`. `verify_geoscoped_sub_grant` checks a sub-grant against its
+    signed parent grant: it names the parent, ends no later, sits inside the
+    parent's region and keeps or narrows the parent's limits.
 - `vouch.profiles.robotics.quorum_trust`: swarm quarantine, quorum-of-orbits, key continuity (110, 111, 116)
 - `vouch.profiles.robotics.dtn_revocation`: dead-man revocation, carried validity witness (112, 120)
 - `vouch.profiles.robotics.localization`: proof-of-location, kinematic plausibility, beam presence (113, 114, 121)

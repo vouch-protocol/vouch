@@ -410,9 +410,16 @@ describe('geoscoped grants end in time', () => {
     const keys = { [m.did]: m.pub };
     const inner = { type: 'sphere', centerM: [0, 0, 0], radiusM: 10 };
     const grant = (grantId: string, r: Obj, physicalScope?: Obj) =>
-      dtn.buildGeoscopedGrant(m.signer, { holderDid: ROBOT, grantId, region: r, physicalScope, validSeconds: 3600 });
-    const parent = dtn.verifyGeoscopedGrant(await grant('p', region, { maxForceN: 10 }), keys)!;
-    expect(parent).toBeDefined();
+      dtn.buildGeoscopedGrant(m.signer, {
+        holderDid: ROBOT,
+        grantId,
+        region: r,
+        physicalScope,
+        parentGrantId: grantId === 'p' ? undefined : 'p',
+        validSeconds: 3600,
+      });
+    const parent = await grant('p', region, { maxForceN: 10 });
+    expect(dtn.verifyGeoscopedGrant(parent, keys)).toBeDefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('a', inner, { maxForceN: 5 }), keys, parent)).toBeDefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('b', inner, { maxForceN: 1000 }), keys, parent)).toBeUndefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('c', inner), keys, parent)).toBeUndefined();

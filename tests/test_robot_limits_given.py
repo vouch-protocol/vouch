@@ -11,6 +11,7 @@ members, and a motion digest says whether it was checked against a scope.
 
 from __future__ import annotations
 
+import copy
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -82,10 +83,12 @@ def test_a_zone_or_time_scope_refuses_a_motion_that_leaves_it_out(scope):
     assert all(r.startswith("field_missing:") for r in res.reasons)
 
 
-def test_the_typed_action_states_whether_a_person_is_near():
-    # The Python action is a yes or no: False says no person is near.
+def test_the_typed_action_left_unsaid_is_checked_as_near():
+    # Left as None the action does not say, and it gets the near-human cap.
+    # False says no person is near.
     scope = {"maxSpeedNearHumansMps": 0.1}
-    assert check_physical_action(scope, PhysicalAction(speed_mps=3.0)).ok is True
+    assert check_physical_action(scope, PhysicalAction(speed_mps=3.0)).ok is False
+    assert check_physical_action(scope, PhysicalAction(speed_mps=3.0, near_humans=False)).ok
     assert check_physical_action(scope, PhysicalAction(speed_mps=3.0, near_humans=True)).ok is False
 
 
@@ -311,18 +314,17 @@ class TestGeoscopedSubGrant:
     def setup_method(self):
         self.kp, self.signer = _party("authority.example.com")
         self.keys = {self.kp.did: self.kp.public_key_jwk}
-        parent = self._grant("g-parent", SPHERE, {"maxForceN": 10.0})
-        ok, self.parent = geoscope.verify_geoscoped_grant(parent, self.keys)
-        assert ok
+        self.parent = self._grant("g-parent", SPHERE, {"maxForceN": 10.0}, parent_id=None)
 
-    def _grant(self, grant_id, region, scope):
+    def _grant(self, grant_id, region, scope, parent_id="g-parent", seconds=600):
         return geoscope.build_geoscoped_grant(
             self.signer,
             holder_did="did:web:r",
             grant_id=grant_id,
             region=region,
             physical_scope=scope,
-            valid_seconds=600,
+            parent_grant_id=parent_id,
+            valid_seconds=seconds,
         )
 
     def test_a_narrower_sub_grant_verifies(self):
@@ -343,22 +345,45 @@ class TestGeoscopedSubGrant:
         child = self._grant("g-2", region, scope)
         assert geoscope.verify_geoscoped_sub_grant(child, self.keys, self.parent) == (False, None)
 
+    def test_a_sub_grant_that_outlives_its_parent_is_refused(self):
+        child = self._grant("g-long", INNER, {"maxForceN": 5.0}, seconds=30 * 24 * 3600)
+        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, self.parent) == (False, None)
+
+    @pytest.mark.parametrize("parent_id", ["OTHER", None, "g-1"])
+    def test_a_sub_grant_must_name_its_parent(self, parent_id):
+        child = self._grant("g-1", INNER, {"maxForceN": 5.0}, parent_id=parent_id)
+        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, self.parent) == (False, None)
+
     def test_the_region_only_check_is_unchanged(self):
         child = self._grant("g-3", INNER, None)
-        ok, _ = geoscope.verify_geoscoped_grant(
-            child, self.keys, parent_region=self.parent["region"]
-        )
+        ok, parent = geoscope.verify_geoscoped_grant(self.parent, self.keys)
+        assert ok
+        ok, _ = geoscope.verify_geoscoped_grant(child, self.keys, parent_region=parent["region"])
         assert ok is True
 
-    def test_a_parent_that_is_not_an_object_refuses(self):
+    def test_a_parent_that_is_not_a_verified_grant_refuses(self):
         child = self._grant("g-4", INNER, {"maxForceN": 5.0})
-        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, None) == (False, None)
-        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, {}) == (False, None)
+        subject = self.parent["credentialSubject"]
+        for parent in (None, {}, subject, "g-parent"):
+            assert geoscope.verify_geoscoped_sub_grant(child, self.keys, parent) == (False, None)
 
-    def test_a_tampered_sub_grant_is_refused(self):
+    def test_a_parent_under_a_wrong_key_refuses(self):
+        other, other_signer = _party("other.example.com")
         child = self._grant("g-5", INNER, {"maxForceN": 5.0})
-        child["credentialSubject"]["physicalScope"]["maxForceN"] = 1.0
-        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, self.parent) == (False, None)
+        keys = {other.did: other.public_key_jwk}
+        assert geoscope.verify_geoscoped_sub_grant(child, keys, self.parent) == (False, None)
+
+    def test_a_tampered_parent_or_child_is_refused(self):
+        child = self._grant("g-6", INNER, {"maxForceN": 5.0})
+        bad_child = copy.deepcopy(child)
+        bad_child["credentialSubject"]["physicalScope"]["maxForceN"] = 1.0
+        assert geoscope.verify_geoscoped_sub_grant(bad_child, self.keys, self.parent) == (
+            False,
+            None,
+        )
+        bad_parent = copy.deepcopy(self.parent)
+        bad_parent["credentialSubject"]["physicalScope"]["maxForceN"] = 1000.0
+        assert geoscope.verify_geoscoped_sub_grant(child, self.keys, bad_parent) == (False, None)
 
 
 # --------------------------------------------------------------------------- #

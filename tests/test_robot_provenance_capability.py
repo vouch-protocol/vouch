@@ -84,7 +84,9 @@ class TestPhysicalScope:
     }
 
     def test_within_scope(self):
-        a = PhysicalAction(force_n=50, speed_mps=1.5, zone="zone-A", time_hm="10:00")
+        a = PhysicalAction(
+            force_n=50, speed_mps=1.5, near_humans=False, zone="zone-A", time_hm="10:00"
+        )
         assert check_physical_action(self.SCOPE, a).ok is True
 
     def test_force_exceeded(self):
@@ -93,7 +95,7 @@ class TestPhysicalScope:
         assert any("force_exceeded" in x for x in r.reasons)
 
     def _action(self, **change):
-        values = dict(force_n=50, speed_mps=1.5, zone="zone-A", time_hm="10:00")
+        values = dict(force_n=50, speed_mps=1.5, near_humans=False, zone="zone-A", time_hm="10:00")
         values.update(change)
         return PhysicalAction(**values)
 
@@ -103,6 +105,10 @@ class TestPhysicalScope:
         r = check_physical_action(self.SCOPE, self._action(near_humans=True))
         assert r.ok is False
         assert any("near_humans" in x for x in r.reasons)
+        # Not saying whether a person is near is checked as if one were.
+        r = check_physical_action(self.SCOPE, self._action(near_humans=None))
+        assert r.ok is False
+        assert r.reasons == ["near_humans speed_exceeded: 1.5 m/s > 0.5 m/s"]
 
     def test_zone_and_shift(self):
         r = check_physical_action(self.SCOPE, self._action(zone="zone-C"))

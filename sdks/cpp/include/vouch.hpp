@@ -2210,6 +2210,21 @@ inline std::string verify_geoscoped_grant(const std::string& params_json) {
   return detail::take(vouch_robotics_verify_geoscoped_grant(params_json.c_str(), &err), err);
 }
 
+// Verify a geoscoped sub-grant against its signed parent grant (core
+// `verify_geoscoped_sub_grant`). `params_json` is {credential, parent,
+// publicKeys?, now?}; the answer is the sub-grant's subject, or `null`.
+inline std::string verify_geoscoped_sub_grant(const std::string& params_json) {
+  return call("verify_geoscoped_sub_grant", "{\"params\":" + params_json + "}");
+}
+
+// Verify a PhysicalCapabilityScope credential (core
+// `verify_physical_scope_credential`). `request_json` is {credential,
+// publicKey, issuerDid?, subjectDid?, now?} with the key as standard base64;
+// the answer is its physicalScope, or `null`.
+inline std::string verify_physical_scope_credential(const std::string& request_json) {
+  return call("verify_physical_scope_credential", request_json);
+}
+
 // Core `robotics_geoscope_permits` over the C ABI.
 inline std::string geoscope_permits(const std::string& params_json) {
   char* err = nullptr;

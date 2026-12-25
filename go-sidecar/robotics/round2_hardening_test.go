@@ -351,14 +351,18 @@ func TestGeoscopedSubGrantKeepsTheParentLimits(t *testing.T) {
 	inner := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 10.0}
 	far := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 500.0}
 	grant := func(id string, region, scope map[string]any) map[string]any {
-		g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: id, Region: region, PhysicalScope: scope, ValidSeconds: 3600})
+		parentID := "p"
+		if id == "p" {
+			parentID = ""
+		}
+		g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: id, Region: region, PhysicalScope: scope, ParentGrantID: parentID, ValidSeconds: 3600})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return g
 	}
-	parent := VerifyGeoscopedGrant(grant("p", outer, map[string]any{"maxForceN": 10.0}), keys, nil, time.Time{})
-	if parent == nil {
+	parent := grant("p", outer, map[string]any{"maxForceN": 10.0})
+	if VerifyGeoscopedGrant(parent, keys, nil, time.Time{}) == nil {
 		t.Fatal("the parent grant did not verify")
 	}
 	if VerifyGeoscopedSubGrant(grant("a", inner, map[string]any{"maxForceN": 5.0}), keys, parent, time.Time{}) == nil {
