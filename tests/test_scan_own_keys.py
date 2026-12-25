@@ -17,6 +17,11 @@ from typing import List, Tuple
 
 import pytest
 
+# Coverage measuring makes Python code many times slower, so a time limit
+# that fits a plain run is stretched when coverage is on. A slow-down that
+# grows with the input (minutes, not seconds) still fails.
+_SLOW = 20 if ("coverage" in sys.modules or sys.gettrace() is not None) else 1
+
 from vouch import generate_identity
 from vouch.crypto import multikey
 from vouch.keys import KeyManager, keyfile, new_post_quantum_key, new_slhdsa128_key
@@ -1569,7 +1574,7 @@ def test_many_typed_keys_split_by_slashes_are_hidden_quickly():
     keys, answer, typed = _slashed_keys_case(9_000)
     small, _ = _fastest_hide(small_answer, small_typed, tries=3)
     large, shown = _fastest_hide(answer, typed, tries=2)
-    assert large < 10
+    assert large < 10 * _SLOW
     assert large < 8 * max(small, 0.01), (small, large)
     for key in keys[:300]:
         for piece in key.rstrip("=").split("/"):
@@ -1653,7 +1658,7 @@ def test_many_keys_that_start_alike_are_hidden_quickly():
     began = time.monotonic()
     shown = hide_keys(" ".join(keys) + " " + "A" * 1_000_000, keys)
     # Trying each key in turn took 9 s.
-    assert time.monotonic() - began < 2
+    assert time.monotonic() - began < 2 * _SLOW
     assert not any(key in shown for key in keys)
 
 
