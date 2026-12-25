@@ -176,7 +176,8 @@ def vouch_headers(
     }
     if valid_seconds is not None:
         request["validSeconds"] = valid_seconds
-    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0)
+    # Straight to the sidecar: trust_env=False uses no proxy from the environment.
+    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0, trust_env=False)
     response.raise_for_status()
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:

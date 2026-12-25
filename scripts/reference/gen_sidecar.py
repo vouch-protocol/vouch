@@ -51,6 +51,8 @@ def curl(path: str, route: Dict[str, Any], example: Dict[str, Any]) -> str:
         parts.append("-X POST")
         parts.append('-H "Content-Type: application/json"')
         if route.get("auth"):
+            # Straight to the sidecar, also when the environment names a proxy.
+            parts.append("--noproxy '*'")
             parts.append('-H "Authorization: Bearer $VOUCH_SIDECAR_TOKEN"')
         body = json.dumps(example.get("body", {}), ensure_ascii=False)
         parts.append("-d '" + body.replace("'", "'\\''") + "'")
