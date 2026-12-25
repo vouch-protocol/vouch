@@ -19,14 +19,50 @@ on:
       - "sdks/cpp/include/vouch_core.h"
       - ".github/workflows/publish-sidecar-image.yml"
   push:
+    branches: [main]
     tags: ["sidecar-v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the older run. Runs on main and
+# on tags each get their own group, so they are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Pull requests and main build the image without publishing it, each platform
+  # on a runner of its own kind (much faster than emulation).
+  check:
+    name: check (${{ matrix.arch }})
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Layers are cached by main and read by pull requests. Publishing builds
+      # use no cache.
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: go-sidecar/Dockerfile
+          push: false
+          cache-from: type=gha,scope=sidecar-${{ matrix.arch }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=sidecar-${{ matrix.arch }}' || '' }}
+
   image:
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
