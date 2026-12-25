@@ -71,6 +71,10 @@ type Decision struct {
 	// resource is not written plain (see plainProblem), which that except needs,
 	// and false when the except covers it.
 	NotPlain bool
+	// PlainProblem, with NotPlain, is why the resource is not plain, in a few
+	// words that start with "it" or "its" (see PlainCallProblem), for the
+	// server's own log and the owner only.
+	PlainProblem string
 }
 
 // FenceNote is, for the server's log, the entry whose except refused the call
@@ -80,7 +84,15 @@ func (d Decision) FenceNote() string {
 	case d.Fence == "":
 		return ""
 	case d.NotPlain:
-		return "the resource is not written plain, which the except in rule " + d.Fence + " needs"
+		note := "the resource is not written plain, which the except in rule " + d.Fence + " needs"
+		if d.PlainProblem == "" {
+			return note
+		}
+		why := d.PlainProblem
+		if len(why) > 200 {
+			why = why[:197] + "..."
+		}
+		return note + ": " + why
 	default:
 		return "an except in rule " + d.Fence
 	}
@@ -1481,12 +1493,14 @@ var endsInDollar = regexp.MustCompile(`\$(?:[/:?#]|$)`)
 // optionColon is, in a name that is not a web address, an option word and a
 // ":", as in "/out:x" or "-Path:x", which a tool reads as the name after the
 // ":".
-var optionColon = regexp.MustCompile(`(?:^|[ =@])[-/]+[A-Za-z0-9][A-Za-z0-9-]*:`)
+var optionColon = regexp.MustCompile(`(?:^|[ =@])[-/]+[A-Za-z0-9][A-Za-z0-9_.-]*:`)
 
 // fileSchemes are schemes that read a file on this computer whatever host they
-// name, as PHP reads "phar://x/y" and "zip://x#y".
+// name, as PHP reads "phar://x/y" and "zip://x#y", and fsspec reads
+// "local://x/y" as the file "x/y".
 var fileSchemes = map[string]bool{
-	"expect": true, "glob": true, "netdoc": true, "ogg": true, "phar": true, "php": true, "rar": true, "zip": true,
+	"expect": true, "glob": true, "local": true, "netdoc": true, "ogg": true, "phar": true, "php": true,
+	"rar": true, "zip": true,
 }
 
 // In a name that is not a web address: a "~" that a shell or a file tool reads
@@ -1498,6 +1512,9 @@ var (
 	nameWildcard = regexp.MustCompile(`[*?]`)
 	nameHash     = regexp.MustCompile(`[^/]#`)
 	nameScheme   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):`)
+	// nameLocal is "local:" with no letter, digit or "_" before it, as fsspec
+	// reads "local:x/y" as the file "x/y".
+	nameLocal = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])local:`)
 )
 
 // twoColons is why a name whose first part, or an address whose host, has two
@@ -1525,17 +1542,17 @@ const twoColons = `its first part or host holds two or more ":", as an IPv6 addr
 //     space or "=", as in "~/x", no "*", no "?", a "#" only at the start of a
 //     part, as in "slack/#general", no "://", as in "--url=https://host" or
 //     "jdbc:mysql://host", no web scheme after anything but a letter, a digit
-//     or "_", as in "https:host/path", no first part with two or more ":", as
-//     an IPv6 address has, and no option word with a ":", as in "/out:x" or
-//     "-Path:x";
+//     or "_", as in "https:host/path", no "local:" there either, no first
+//     part with two or more ":", as an IPv6 address has, and no option word
+//     with a ":", as in "/out:x", "-Path:x" or "-out_file:x";
 //   - no part that ends in a "$", as in "//localhost/c$/x", which Windows reads
 //     as the drive "c:";
 //   - in a web address, no "*" in its path, no "+" or "." in its scheme, as in
 //     "git+https" or "compress.zlib", no scheme that reads a file whatever its
-//     host (php, phar, zip, glob, rar, ogg, expect, netdoc), no host with two
-//     or more ":", no "~" in the host of a "file:" address, no host with an
-//     empty label, as in "a..example", and none that is a number written
-//     another way than an IPv4 address is, as in "ssh://127.1".
+//     host (php, phar, zip, glob, rar, ogg, expect, netdoc, local), no host
+//     with two or more ":", no "~" in the host of a "file:" address, no host
+//     with an empty label, as in "a..example", and none that is a number
+//     written another way than an IPv4 address is, as in "ssh://127.1".
 //
 // With pattern the text is an except, which may also hold "*". The checks run
 // in this order in every language, so each names the same cause. Same as
@@ -1590,6 +1607,9 @@ func plainProblem(resource string, pattern bool) string {
 		}
 		if nameScheme.MatchString(text) {
 			return `it holds a web scheme without its "//"; write a web address in full, as in https://host/path`
+		}
+		if nameLocal.MatchString(text) {
+			return `it holds "local:", which a file tool reads as a file on this computer`
 		}
 		if first, _, _ := strings.Cut(text, "/"); strings.Count(first, ":") > 1 {
 			return twoColons
@@ -1717,35 +1737,123 @@ var numberLike = regexp.MustCompile(`^[+-]?[0-9][0-9_]*$`)
 // last one may follow it in the same word, as in "-xf/etc/x" or "-xfreports".
 var shortOptions = regexp.MustCompile(`^-[a-z0-9]+`)
 
+// Why a name is not plain when it cannot be read as an address with no scheme
+// (see noSchemeProblem).
+const (
+	signedPort  = `it has a port written with a sign or a "_", which some tools read as a number`
+	portRange   = "its port is not a number from 1 to 65535"
+	zeroInFront = "its host is an IP address with a 0 in front of a number, which some tools read as " +
+		"octal and others as decimal; write it as four numbers from 0 to 255 with no 0 in front"
+)
+
+// decimalIPv4 is the IPv4 address a reader that takes every number as
+// decimal, with any zeros in front, takes a host's labels for, or "". Older
+// readers do this, so "0127.0.0.1" is "127.0.0.1" to them and "87.0.0.1" to a
+// URL reader (see ipv4). Same as Python's _decimal_ipv4.
+func decimalIPv4(labels []string) string {
+	if len(labels) > 1 && labels[len(labels)-1] == "" {
+		labels = labels[:len(labels)-1]
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	plain := make([]string, len(labels))
+	for i, label := range labels {
+		if label == "" || strings.Trim(label, "0123456789") != "" {
+			return ""
+		}
+		plain[i] = strings.TrimLeft(label, "0")
+		if plain[i] == "" {
+			plain[i] = "0"
+		}
+	}
+	return ipv4(plain)
+}
+
+// hostAndAfter is the host and what follows its ":" in the first part of a
+// name read as an address with no scheme.
+func hostAndAfter(first string) (host, after string) {
+	word := first[strings.LastIndexByte(first, ' ')+1:]
+	host, after, _ = strings.Cut(word[strings.LastIndexByte(word, '@')+1:], ":")
+	return host, after
+}
+
+// noSchemeProblem is why the first part of a name (or an except) cannot be
+// read as an address with no scheme (see noSchemeAddress), or "": its port is
+// written with a sign or a "_", as in "+8080" or "80_80", which some readers
+// take as 8080, or is not one from 1 to 65535, or its host is a number that a
+// URL reader and a decimal reader take for two addresses (see decimalIPv4).
+// Same as Python's _no_scheme_problem.
+func noSchemeProblem(first string) string {
+	host, after := hostAndAfter(first)
+	digitsOnly := after != "" && strings.Trim(after, "0123456789") == ""
+	if numberLike.MatchString(after) && !digitsOnly {
+		return signedPort
+	}
+	if digitsOnly {
+		digits := strings.TrimLeft(after, "0")
+		if digits == "" || len(digits) > 5 {
+			return portRange
+		}
+		if port, _ := strconv.Atoi(digits); port > 65535 {
+			return portRange
+		}
+	}
+	labels := strings.Split(host, ".")
+	if decimal := decimalIPv4(labels); decimal != "" && decimal != ipv4(labels) {
+		return zeroInFront
+	}
+	return ""
+}
+
 // noSchemeAddress is the first part of a name (or an except) read as an
 // address with no scheme, as curl reads "api.example:8443/x" and git reads
 // "git@h.example:org/x": its host, an IPv4 address in its one form, with its
 // port as a URL reader takes it ("08443" is 8443), or else what follows the
-// ":". nil when its port is not one from 1 to 65535, or is written with a
-// sign or a "_", as in "+8080" or "80_80", which some readers take as 8080.
+// ":". nil when noSchemeProblem names a problem.
 func noSchemeAddress(first string) []string {
-	word := first[strings.LastIndexByte(first, ' ')+1:]
-	host, after, _ := strings.Cut(word[strings.LastIndexByte(word, '@')+1:], ":")
+	if noSchemeProblem(first) != "" {
+		return nil
+	}
+	host, after := hostAndAfter(first)
 	if number := ipv4(strings.Split(host, ".")); number != "" {
 		host = number
 	}
-	if numberLike.MatchString(after) && strings.Trim(after, "0123456789") != "" {
-		return nil
+	if after == "" {
+		return []string{host}
 	}
-	if after == "" || strings.Trim(after, "0123456789") != "" {
-		if after == "" {
-			return []string{host}
-		}
+	if strings.Trim(after, "0123456789") != "" {
 		return []string{host, after}
 	}
-	digits := strings.TrimLeft(after, "0")
-	if digits == "" || len(digits) > 5 {
-		return nil
+	return []string{host + ":" + strings.TrimLeft(after, "0")}
+}
+
+// isLocal reports whether a host name (with no port, in lower case) is this
+// computer: empty, "localhost", "localhost.localdomain", a name that ends in
+// ".localhost", or a number a URL reader takes for "0.0.0.0" or an address
+// from "127.0.0.0" to "127.255.255.255". Same as Python's _is_local.
+func isLocal(name string) bool {
+	if name == "" || name == "localhost" || name == "localhost.localdomain" || strings.HasSuffix(name, ".localhost") {
+		return true
 	}
-	if port, _ := strconv.Atoi(digits); port > 65535 {
-		return nil
+	address := ipv4(strings.Split(name, "."))
+	return address == "0.0.0.0" || strings.HasPrefix(address, "127.")
+}
+
+// localPaths is an address on this computer (see isLocal) read as the name of
+// its path and as a "file:" address, with and without a first part that
+// starts with "~", as ssh reads "localhost/~/x" as "x" in the home folder.
+// Same as Python's _local_paths.
+func localPaths(path []string) [][]string {
+	paths := [][]string{path}
+	if len(path) > 0 && strings.HasPrefix(path[0], "~") {
+		paths = append(paths, path[1:])
 	}
-	return []string{host + ":" + digits}
+	out := withDrives(paths)
+	for _, one := range paths {
+		out = append(out, append([]string{" file://", ""}, one...))
+	}
+	return out
 }
 
 // hostLike reports whether the first part of an except that is a name looks
@@ -1795,11 +1903,11 @@ func withDrives(names [][]string) [][]string {
 // "-", as in "@x" (the file at x). A group of short options is also read from
 // each place inside it, without any "@" there, as "-T/etc/x" names "/etc/x",
 // "-xf/etc/x" names "/etc/x" and "-d@x" names "x". Each form is read the same
-// way again, as in "x=-x169.254.169.254". Each one differs from word. ok is
-// false when a group of short options is longer than 64 signs or there are
-// more than 64 forms, as no call written plain has that many. Same as
-// Python's _named_by.
-func namedBy(word string) (out []string, ok bool) {
+// way again, as in "x=-x169.254.169.254". Each one differs from word. With
+// them, why the word is not plain, or "": a group of short options is longer
+// than 64 signs or there are more than 64 forms, as no call written plain has
+// that many. Same as Python's _named_by.
+func namedBy(word string) (out []string, problem string) {
 	out = []string{}
 	seen := map[string]bool{word: true}
 	todo := []string{word}
@@ -1811,7 +1919,7 @@ func namedBy(word string) (out []string, ok bool) {
 		options := strings.TrimLeft(value, "@")
 		group := shortOptions.FindString(options)
 		if len(group) > maxForms {
-			return nil, false
+			return nil, tooManyOptions
 		}
 		if group != "" {
 			for at := 2; at <= len(group); at++ {
@@ -1823,15 +1931,24 @@ func namedBy(word string) (out []string, ok bool) {
 				continue
 			}
 			if len(out) == maxForms {
-				return nil, false
+				return nil, tooManyForms
 			}
 			seen[form] = true
 			out = append(out, form)
 			todo = append(todo, form)
 		}
 	}
-	return out, true
+	return out, ""
 }
+
+// Why a name is not plain when a word in it gives too many names, or when it
+// names a Windows web folder.
+const (
+	tooManyOptions = "it has a group of more than 64 short options"
+	tooManyForms   = "it can be read as more than 64 names"
+	aWebFolder     = "it names a Windows web folder, as in host@SSL or host@8080, which Windows reaches over " +
+		"the web"
+)
 
 // withoutWebRoot is an address with no scheme, and the same without a first
 // part that is a web folder's root, as Windows reads "//host/DavWWWRoot/x" as
@@ -1844,7 +1961,8 @@ func withoutWebRoot(reading []string) [][]string {
 }
 
 // readings is a call (from fenceParts), and what else a tool may read it as,
-// or nil when a tool may read it as an address on a port no rule can name. A
+// with ""; or no readings and why the call is not plain, as a tool may read it
+// as an address no rule can name. A
 // name may be a path on this computer, as "/etc/x" is "file:///etc/x", a name
 // after a method word, an option sign or a drive, as in "GET reports",
 // "--file=reports", "@reports", "-freports" or "c:reports" (see namedBy and
@@ -1854,15 +1972,16 @@ func withoutWebRoot(reading []string) [][]string {
 // or without its host and its drive: "file://reports/x" is "reports/x" to some.
 // One with a host other than localhost is also an address with no scheme, as
 // Windows reads "file://host/share/x" as the network path \\host\share\x. A
-// web address on another scheme with no host or the host localhost is also the
-// name of its path, as PHP reads "compress.zlib:///etc/x" as the file
-// "/etc/x". A web address whose path starts with a "~" part is also read
+// web address on another scheme, and an address with no scheme, whose host is
+// this computer (see isLocal) is also the name of its path (see localPaths), as
+// PHP reads "compress.zlib:///etc/x" as the file "/etc/x" and scp reads
+// "u@localhost:/etc/x" as "/etc/x". A web address whose path starts with a "~" part is also read
 // without it, as ssh and scp read "host/~/x" as "x" in the home folder. An
 // address with no scheme is also read without a web folder's root (see
 // withoutWebRoot), and one whose host names a web folder, as in "host@SSL/x"
-// or "host@8080/x", gives nil. An empty reading is the root, which everything
+// or "host@8080/x", is not plain. An empty reading is the root, which everything
 // is under.
-func readings(call []string, host string) [][]string {
+func readings(call []string, host string) ([][]string, string) {
 	if strings.HasSuffix(call[0], "://") {
 		out := [][]string{call}
 		if len(call) > 2 && strings.HasPrefix(call[2], "~") {
@@ -1870,11 +1989,10 @@ func readings(call []string, host string) [][]string {
 		}
 		path := call[2:]
 		if !strings.HasSuffix(call[0], " file://") {
-			if name, _, _ := hostAndPort(call[1]); name == "" || name == "localhost" {
-				out = append(out, withDrives([][]string{path})...)
-				out = append(out, append([]string{" file://", ""}, path...))
+			if name, _, _ := hostAndPort(call[1]); isLocal(name) {
+				out = append(out, localPaths(path)...)
 			}
-			return out
+			return out, ""
 		}
 		names := [][]string{path}
 		if host != "" {
@@ -1888,16 +2006,16 @@ func readings(call []string, host string) [][]string {
 			}
 			out = append(out, withoutWebRoot(append([]string{anAddress, name}, path...))...)
 		}
-		return out
+		return out, ""
 	}
 	names := [][]string{call}
 	word := call[0][strings.LastIndexByte(call[0], ' ')+1:]
 	if word != call[0] {
 		names = append(names, append([]string{word}, call[1:]...))
 	}
-	forms, ok := namedBy(word)
-	if !ok {
-		return nil
+	forms, problem := namedBy(word)
+	if problem != "" {
+		return nil, problem
 	}
 	// What follows an option sign and an empty value, as in --url=//host/x, is
 	// surely an address.
@@ -1920,20 +2038,54 @@ func readings(call []string, host string) [][]string {
 	var addresses [][]string
 	for _, one := range starts {
 		first := one.parts[0][strings.LastIndexByte(one.parts[0], ' ')+1:]
-		address := noSchemeAddress(first)
-		if address == nil || webFolder.MatchString(first) {
-			return nil
+		why := noSchemeProblem(first)
+		if why == "" && webFolder.MatchString(first) {
+			why = aWebFolder
 		}
+		if why != "" {
+			return nil, why
+		}
+		address := noSchemeAddress(first)
 		mark := noScheme
 		if one.sure || strings.LastIndexByte(first, '@') > 0 {
 			mark = anAddress
 		}
 		reading := append(append([]string{mark}, address...), one.parts[1:]...)
 		addresses = append(addresses, withoutWebRoot(reading)...)
+		if name, _, _ := hostAndPort(address[0]); isLocal(name) {
+			addresses = append(addresses, localPaths(append(append([]string{}, address[1:]...), one.parts[1:]...))...)
+		}
 	}
 	names = withDrives(names)
 	names = append(names, append([]string{" file://", ""}, call...))
-	return append(names, addresses...)
+	return append(names, addresses...), ""
+}
+
+// callReadings is a call's resource as readings reads it, from the resource as
+// sent: its readings and "", or none and why it is not plain. Same as Python's
+// _call_readings.
+func callReadings(resource string) ([][]string, string) {
+	normalised, ok := NormalizeResource(resource)
+	if !ok {
+		return nil, "it is not a resource the rules can read"
+	}
+	if problem := plainProblem(resource, false); problem != "" {
+		return nil, problem
+	}
+	if problem := plainProblem(normalised, false); problem != "" {
+		return nil, problem
+	}
+	return readings(fenceParts(normalised, false), fileHost(normalised))
+}
+
+// PlainCallProblem is why a call's resource is not written plain, as an except
+// needs it to be, in a few words that start with "it" or "its", or "" when it
+// is plain. These are the words for the server's log and for the owner. A
+// caller is told only "resource outside scope". Same as Python's
+// plain_call_problem.
+func PlainCallProblem(resource string) string {
+	_, problem := callReadings(resource)
+	return problem
 }
 
 // schemesFit reports whether a fence's scheme ("scheme://") fits a call's:
@@ -2123,8 +2275,8 @@ func firstPartProblem(first string) string {
 	if driveStart.MatchString(folded) && len(first) > 2 {
 		return "it names a drive with no / after it; write " + first[:2] + "/" + first[2:]
 	}
-	if hostLike(folded) && noSchemeAddress(folded) == nil {
-		return "its port is not a number from 1 to 65535"
+	if hostLike(folded) {
+		return noSchemeProblem(folded)
 	}
 	return ""
 }
@@ -2363,7 +2515,8 @@ func webDIDProblem(parts []string, at int) string {
 // counts as fenced. Same as Python's RuleSet.fence_hit with the chain left
 // out.
 func (rs *RuleSet) FenceHit(did, action, target, resource string, under bool) (id string, notPlain bool) {
-	return rs.fencedIn(rs.everyBlock(did), action, target, resource, under)
+	id, problem := rs.fencedIn(rs.everyBlock(did), action, target, resource, under)
+	return id, problem != ""
 }
 
 // FenceHitChain is FenceHit for a caller whose delegation chain is known: chain
@@ -2371,7 +2524,8 @@ func (rs *RuleSet) FenceHit(did, action, target, resource string, under bool) (i
 // excepts in the caller's block, the "*" block and the blocks of those DIDs
 // hold, for a call the entry's own action and target cover.
 func (rs *RuleSet) FenceHitChain(did string, chain []string, action, target, resource string, under bool) (id string, notPlain bool) {
-	return rs.fencedIn(append([]string{did, Any}, chain...), action, target, resource, under)
+	id, problem := rs.fencedIn(append([]string{did, Any}, chain...), action, target, resource, under)
+	return id, problem != ""
 }
 
 // everyBlock is every DID whose block has an except, the caller's and the "*"
@@ -2385,10 +2539,12 @@ func (rs *RuleSet) everyBlock(did string) []string {
 	return append([]string{did, Any}, others...)
 }
 
-// fencedIn is FenceHit for the excepts of the blocks of these DIDs.
-func (rs *RuleSet) fencedIn(names []string, action, target, resource string, under bool) (string, bool) {
+// fencedIn is FenceHit for the excepts of the blocks of these DIDs, with why
+// the resource is not plain (see PlainCallProblem), or "" when the except
+// covers it.
+func (rs *RuleSet) fencedIn(names []string, action, target, resource string, under bool) (id, problem string) {
 	if !rs.HasExcepts() {
-		return "", false
+		return "", ""
 	}
 	var entries []Rule
 	seen := map[string]bool{}
@@ -2404,15 +2560,11 @@ func (rs *RuleSet) fencedIn(names []string, action, target, resource string, und
 		}
 	}
 	if len(entries) == 0 {
-		return "", false
+		return "", ""
 	}
-	normalised, ok := NormalizeResource(resource)
-	if !ok || plainProblem(resource, false) != "" || plainProblem(normalised, false) != "" {
-		return entries[0].ID, true
-	}
-	calls := readings(fenceParts(normalised, false), fileHost(normalised))
-	if calls == nil {
-		return entries[0].ID, true
+	calls, problem := callReadings(resource)
+	if problem != "" {
+		return entries[0].ID, problem
 	}
 	for _, rule := range entries {
 		for _, except := range rule.Except {
@@ -2425,13 +2577,13 @@ func (rs *RuleSet) fencedIn(names []string, action, target, resource string, und
 						continue
 					}
 					if fenceCovers(fence, call, under) {
-						return rule.ID, false
+						return rule.ID, ""
 					}
 				}
 			}
 		}
 	}
-	return "", false
+	return "", ""
 }
 
 // HasExcepts reports whether any entry has an except list.
@@ -2538,8 +2690,10 @@ func (rs *RuleSet) decide(fencedBy []string, did, action, target, resource strin
 		}
 		actMatched = true
 		if ResourceMatches(rule.Resource, normalised) {
-			if fence, notPlain := rs.fencedIn(fencedBy, action, target, resource, false); fence != "" {
-				return Decision{Reason: ReasonResourceOutsideScope, Fence: fence, NotPlain: notPlain}
+			if fence, problem := rs.fencedIn(fencedBy, action, target, resource, false); fence != "" {
+				return Decision{
+					Reason: ReasonResourceOutsideScope, Fence: fence, NotPlain: problem != "", PlainProblem: problem,
+				}
 			}
 			return Decision{Allow: true, Reason: Allowed, RuleID: rule.ID, Tier: rule.Tier}
 		}

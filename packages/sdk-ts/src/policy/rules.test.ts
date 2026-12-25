@@ -31,6 +31,7 @@ interface Expectation {
   reason: string;
   rule_id?: string;
   under_fence?: string | null;
+  plain_problem?: string;
 }
 
 interface Case {
@@ -80,6 +81,10 @@ describe('Policy rules decision vectors', () => {
       expect(decision.reason).toBe(testCase.expect.reason);
       if (testCase.expect.rule_id !== undefined) {
         expect(decision.ruleId).toBe(testCase.expect.rule_id);
+      }
+      if (testCase.expect.plain_problem !== undefined) {
+        // The words the server's log gets when the resource is not plain.
+        expect(decision.plainProblem).toBe(testCase.expect.plain_problem);
       }
       if (testCase.expect.under_fence !== undefined) {
         // For a grant: the entry whose except reaches anywhere under the resource.

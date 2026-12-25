@@ -1115,7 +1115,7 @@ class Guard:
             if decision.detail:
                 detail += f" ({_loggable(_cut(decision.detail))})"
             if decision.note:
-                detail += f" [{_loggable(_cut(decision.note))}]"
+                detail += f" [{_loggable(_cut(decision.note, 400), 400)}]"
         shown = call.log_resource
         if shown is None:
             r = call.resource
@@ -1141,7 +1141,9 @@ def _fence_note(rules: Any) -> Optional[str]:
     if not rules.fence:
         return None
     if getattr(rules, "not_plain", False):
-        return f"the resource is not written plain, which the except in rule {rules.fence} needs"
+        note = f"the resource is not written plain, which the except in rule {rules.fence} needs"
+        why = getattr(rules, "plain_problem", None)
+        return f"{note}: {_cut(why, 200)}" if why else note
     return f"an except in rule {rules.fence}"
 
 

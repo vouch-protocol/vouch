@@ -430,6 +430,32 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
+        q: 'How do I let an agent into a folder but keep a few files out?',
+        a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\`. It can't read either file in the list. You can write the same rule from the command line:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+For the same action and target, no other rule can open those files again. Not another rule in the file, not a rule for everyone (\`"*"\`), and not the rules of an agent you hand authority to. A signer won't sign a call for them either.
+
+An \`except\` closes the files to the action its own rule names. The rule above stops \`read_file\`, but it does not stop \`delete_file\`. To keep the files closed to every tool, write the \`except\` on a rule whose action is \`*\`, or on each rule that reaches the folder.
+
+Where an \`except\` holds, a call must write its file name plainly. A name with an escape such as \`%70\`, a wildcard or a shell sign such as \`$HOME\` is refused there. This holds for every call the rule's action and target cover, also outside the folder. So with the rule above, every \`read_file\` call must name a plain file, and a tool that signs only its arguments needs a resource of its own, such as \`resource="reports/{path}"\`. The caller gets the usual \`resource outside scope\`, with no detail. Only the server's log names the \`except\`.`,
+        helpLinks: [{ label: 'Keep part of it out', href: '/help/#policy-except' }],
+        meta: 'Specification 10.7.',
+      },
+      {
         q: 'How do I give an agent its grant without changing its code?',
         a: `Save the grant in a file, and name the file when you start the agent:
 

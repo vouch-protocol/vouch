@@ -972,6 +972,8 @@ def test_the_log_says_when_a_resource_is_not_written_plain(world, caplog):
         credential = call(world["root"], "reports/$x/q3")
         assert not guard.check(credential, Call("read", "reports/$x/q3")).allowed
     assert "not written plain, which the except in rule root-fence needs" in caplog.text
+    # The log says why, and the caller is told only resource outside scope.
+    assert 'needs: it holds "$x", which is a variable to a shell' in caplog.text
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="vouch.guard"):
         credential = call(world["root"], "reports/private/q3")
@@ -986,6 +988,18 @@ def test_the_rules_say_which_kind_of_fence_refused():
     assert (covered.fence, covered.not_plain) == ("root-fence", False)
     unplain = rules.check(*asked, "reports/$x/q3", ())
     assert (unplain.fence, unplain.not_plain) == ("root-fence", True)
+    assert unplain.plain_problem == 'it holds "$x", which is a variable to a shell'
+    assert covered.plain_problem is None
+
+
+def test_the_caller_is_never_told_why_a_resource_is_not_plain(world):
+    """The words are for the server's log and the owner. The caller gets the
+    same refusal as for any resource outside what is allowed."""
+    credential = call(world["root"], "reports/$x/q3")
+    decision = world["guard"].check(credential, Call("read", "reports/$x/q3"))
+    assert not decision.allowed
+    assert "variable" not in (decision.detail or "")
+    assert "variable" not in str(decision.reason)
 
 
 @pytest.mark.parametrize("any_action", [False, True])
@@ -1013,6 +1027,11 @@ def test_a_signer_refused_by_an_except_offers_no_command(any_action):
     unplain = problem('{"path": "notes.txt"}')
     assert "vouch policy init" not in unplain
     assert "needs a resource of its own" in unplain
+    # The owner is told why the resource is not plain.
+    shell = problem("reports/a&b")
+    assert '(it holds "&", which ends a command in a shell)' in shell
+    folder = problem("//fs.example@SSL/hr")
+    assert "Windows web folder" in folder
     assert problem("reports/q3") is None
 
 

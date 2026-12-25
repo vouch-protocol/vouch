@@ -151,18 +151,23 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 // software, so the words name the entry, as vouch connect does.
 func advice(p *policy.Policy, did, action, target, resource string, subtree bool, fence string, notPlain bool) string {
 	if fence != "" {
-		return fenceWords(fence, notPlain)
+		return fenceWords(fence, notPlain, resource)
 	}
 	return allowIt(p, did, action, target, resource, subtree)
 }
 
 // fenceWords says what is true when an except in the policy refuses the call:
-// no rule added can open it, so it names the entry and what the owner can do.
-// Same words as the Python signer's.
-func fenceWords(fence string, notPlain bool) string {
+// no rule added can open it, so it names the entry and what the owner can do,
+// and why the resource is not plain (see policy.PlainCallProblem). Same words
+// as the Python signer's.
+func fenceWords(fence string, notPlain bool, resource string) string {
 	if notPlain {
+		why := ""
+		if problem := policy.PlainCallProblem(resource); problem != "" {
+			why = " (" + problem + ")"
+		}
 		return "The except in rule " + fence + " needs a resource written plain: one path or web address that " +
-			"every tool reads the same way. This one is not, so this tool needs a resource of its own"
+			"every tool reads the same way. This one is not" + why + ", so this tool needs a resource of its own"
 	}
 	return "An except in rule " + fence + " leaves this resource out. To allow it, the owner narrows that except"
 }

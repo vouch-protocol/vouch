@@ -391,7 +391,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--except PATTERN": (
             "Use it with --resource to keep one part of it closed, for example reports/private. "
-            "No other rule and no grant can open that part again. Give it more than once to "
+            "No other rule and no grant can open that part again for the actions --action "
+            "names, or for any action when you leave --action out. Give it more than once to "
             "keep more parts closed."
         ),
         "--target TARGET": (

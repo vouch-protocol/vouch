@@ -276,8 +276,12 @@ describe('what the log says, and rules made by hand', () => {
     const lines: Array<[string, Decision]> = [];
     const g = guardFor({ roots: [root.did] }, [fenced(root.did)], lines);
     const odd = await root.sign(intent('reports/$x/q3') as never);
-    expect((await g.check(odd, { action: 'read', resource: 'reports/$x/q3' })).allowed).toBe(false);
+    const refused = await g.check(odd, { action: 'read', resource: 'reports/$x/q3' });
+    expect(refused.allowed).toBe(false);
     expect(lines[0][0]).toContain('not written plain, which the except in rule root-fence needs');
+    // The log says why. The caller is told only what any refusal says.
+    expect(lines[0][0]).toContain('needs: it holds "$x", which is a variable to a shell');
+    expect(refused.detail ?? '').not.toContain('variable');
     const covered = await root.sign(intent('reports/private/q3') as never);
     expect((await g.check(covered, { action: 'read', resource: 'reports/private/q3' })).allowed).toBe(false);
     expect(lines[1][0]).toContain('an except in rule root-fence');
