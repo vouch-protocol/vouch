@@ -505,8 +505,8 @@ var errSchema = errors.New("the tool's input schema is not a JSON object")
 type inputSchema struct {
 	defaults map[string]any // of each argument that has one
 	names    []string       // of them all, nil when the schema lists none
-	// ownCredential: the tool takes an argument named "credential" for itself. A
-	// guard's own is text that may be left out.
+	// ownCredential: the tool takes an argument named "credential" for itself,
+	// as any schema that lists one says, as in Python and the core.
 	ownCredential bool
 	problem       error
 }
@@ -524,12 +524,11 @@ func readSchema(schema any) inputSchema {
 		return inputSchema{problem: errSchema}
 	}
 	properties, _ := whole["properties"].(map[string]any)
-	required, _ := whole["required"].([]any)
 	out := inputSchema{defaults: map[string]any{}}
 	for name, value := range properties {
 		field, _ := value.(map[string]any)
 		if name == credentialArgument {
-			out.ownCredential = field["type"] != "string" || slices.Contains(required, any(credentialArgument))
+			out.ownCredential = true
 			continue
 		}
 		out.names = append(out.names, name)

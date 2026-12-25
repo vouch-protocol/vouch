@@ -319,15 +319,19 @@ func TestAToolWithACredentialOfItsOwn(t *testing.T) {
 		return g.CheckToolCall(params(t, "read", args, credential(t, agent, "read", "c/7")),
 			signer.ToolCallOptions{Resource: "c/{id}", InputSchema: schema})
 	}
+	// Any schema that lists "credential" counts, as in Python and the core,
+	// whatever its type and whether or not it is required.
 	for _, schema := range []string{
 		`{"properties":{"id":{},"credential":{"type":"object"}}}`,
 		`{"properties":{"id":{},"credential":{"type":"string"}},"required":["credential"]}`,
+		`{"properties":{"id":{},"credential":{"type":"string"}}}`,
+		`{"properties":{"id":{},"credential":{}}}`,
 	} {
 		refusedWith(t, schema, check(schema), signer.GuardReasonNotProtected, signer.GuardDetailOwnCredential)
 	}
-	// Text that may be left out is where a client without _meta puts the caller's.
-	if d := check(`{"properties":{"id":{},"credential":{"type":"string"}}}`); !d.Allowed || string(d.Arguments) != `{"id":7}` {
-		t.Errorf("the guard's own: %+v", d)
+	// A schema that does not list it leaves the argument to the caller.
+	if d := check(`{"properties":{"id":{}}}`); !d.Allowed || string(d.Arguments) != `{"id":7}` {
+		t.Errorf("no credential of its own: %+v", d)
 	}
 }
 
