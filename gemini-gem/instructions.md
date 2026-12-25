@@ -113,6 +113,9 @@ One line each:
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
+- Session lineage: each heartbeat session names the one before it; two sessions
+  with the same key naming the same earlier one prove a copied key, and the agent
+  is frozen everywhere.
 - Grant epochs: each grant carries `intent.delegateeEpoch`; raising the number
   ends all of that agent's grants at once (Python, TypeScript, Go).
 - Python: by default a risky action that waits needs a witness, such as `seen_at=`, and a
