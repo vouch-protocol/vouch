@@ -6,9 +6,12 @@ hold: what is outside it is refused and does not run.
 """
 
 import asyncio
+import gc
 import json
 import logging
 import os
+import random
+import signal
 import sys
 import threading
 import time
@@ -862,10 +865,17 @@ def test_a_plain_grant_path_is_still_logged(monkeypatch, caplog, tmp_path):
     assert path in caplog.text
 
 
-def _take_with_ctrl_c_on(step, said):
-    """Fill a list of three, then take one more, as Ctrl-C lands on the
-    ``step``-th step of taking it in; then take the next one."""
-    taking = {_operator_grant._Given.take.__code__, _operator_grant._Given._make_room.__code__}
+def _steps_of_taking():
+    """The code that takes a credential in, step by step."""
+    names = ("take", "_turn", "_wait_for", "_check", "_make_room")
+    given = _operator_grant._Given
+    return {getattr(given, name).__code__ for name in names if hasattr(given, name)}
+
+
+def _on_step(step, act):
+    """A trace that counts the steps of taking a credential in, and calls
+    ``act`` on the ``step``-th one. ``seen[0]`` is the count so far."""
+    taking = _steps_of_taking()
     seen = [0]
 
     def each(frame, event, arg):
@@ -873,12 +883,37 @@ def _take_with_ctrl_c_on(step, said):
         if event == "opcode":
             seen[0] += 1
             if seen[0] == step:
-                raise KeyboardInterrupt
+                act()
         return each
 
     def trace(frame, event, arg):
         return each if frame.f_code in taking else None
 
+    return trace, seen
+
+
+def _ctrl_c():
+    raise KeyboardInterrupt
+
+
+def _taken_elsewhere(given, name, starts):
+    """Whether another thread takes in ``name`` within five seconds."""
+    said = {}
+
+    def take():
+        given.take(name, starts, 10**12, None, 0)
+        said["taken"] = True
+
+    other = threading.Thread(target=take, daemon=True)
+    other.start()
+    other.join(5)
+    return said.get("taken", False)
+
+
+def _take_with_ctrl_c_on(step, said):
+    """Fill a list of three, then take one more, as Ctrl-C lands on the
+    ``step``-th step of taking it in; then take the next one."""
+    trace, _ = _on_step(step, _ctrl_c)
     given = said["given"] = _operator_grant._Given(3)
     for n in range(3):
         given.take(f"old{n}", n, 10**12, None, 0)
@@ -910,11 +945,181 @@ def test_ctrl_c_on_any_step_of_taking_a_credential_leaves_the_next_one_taken_at_
         assert not worker.is_alive(), f"after a Ctrl-C on step {step} the next one waits for good"
         assert said.get("taken") and time.monotonic() - started < 5
         given = said["given"]
-        assert given.lock.acquire(timeout=1), "another thread would wait for good"
-        given.lock.release()
+        assert _taken_elsewhere(given, "other", 300), "another thread would wait for good"
         for gone in ("old0", "old1", "old2", "next"):
             with pytest.raises(_operator_grant.NoCredentialError):
                 given.take(gone, 0 if gone.startswith("old") else 200, 10**12, None, 0)
         if not said.get("interrupted"):
             break
     assert step > 30, "the trace never reached the steps"
+
+
+def test_ctrl_c_on_any_step_of_taking_a_credential_never_holds_up_another_thread():
+    """A real Ctrl-C reaches only the main thread. It lands on each step of
+    taking in a credential there, and the main thread takes no other. A
+    second thread takes the next one at once, and no credential that went
+    is taken again. Before: only the thread that was interrupted could take
+    one again, so a server that caught the Ctrl-C left every other thread
+    waiting for good."""
+    step = 0
+    while True:
+        step += 1
+        given = _operator_grant._Given(3)
+        for n in range(3):
+            given.take(f"old{n}", n, 10**12, None, 0)
+        trace, _ = _on_step(step, _ctrl_c)
+        interrupted = False
+        sys.settrace(trace)
+        try:
+            given.take("new", 100, 10**12, None, 0)  # the list is full: it makes room
+        except KeyboardInterrupt:
+            interrupted = True
+        finally:
+            sys.settrace(None)
+        assert _taken_elsewhere(given, "next", 200), (
+            f"after a Ctrl-C on step {step} another thread waits for good"
+        )
+        for gone in ("old0", "old1", "old2", "next"):
+            with pytest.raises(_operator_grant.NoCredentialError):
+                given.take(gone, 0 if gone.startswith("old") else 200, 10**12, None, 0)
+        if not interrupted:
+            break
+    assert step > 30, "the trace never reached the steps"
+
+
+def _check_inside_a_check(comes_from, step):
+    """Check a credential, and on its ``step``-th step check another on the
+    same thread from ``comes_from``, then start a thread that replays the
+    first. What each one did."""
+    given = _operator_grant._Given(100)
+    said = {"accepts": []}
+
+    def replay():
+        try:
+            given.take("outer", 100, 10**12, None, 0)
+            said["accepts"].append("replay")
+        except _operator_grant.NoCredentialError:
+            pass
+
+    def inside(*_):
+        try:
+            given.take("inner", 150, 10**12, None, 0)
+            said["inner"] = "taken"
+        except _operator_grant.NoCredentialError as e:
+            said["inner"] = str(e)
+        other = said["other"] = threading.Thread(target=replay, daemon=True)
+        other.start()
+        other.join(0.2)
+        said["other ended inside"] = not other.is_alive()
+
+    class Litter:
+        def __del__(self):
+            inside()
+
+    def act():
+        if comes_from == "signal handler":
+            signal.raise_signal(signal.SIGUSR1)
+        else:
+            litter = Litter()
+            litter.me = litter  # only the collector frees it
+            del litter
+            gc.collect()
+
+    before = signal.signal(signal.SIGUSR1, inside) if comes_from == "signal handler" else None
+    trace, _ = _on_step(step, act)
+    sys.settrace(trace)
+    try:
+        given.take("outer", 100, 10**12, None, 0)
+        said["accepts"].append("outer")
+    except _operator_grant.NoCredentialError as e:
+        assert str(e) == _operator_grant.GIVEN_BEFORE, str(e)
+    finally:
+        sys.settrace(None)
+        if before is not None:
+            signal.signal(signal.SIGUSR1, before)
+    return said
+
+
+@pytest.mark.parametrize("comes_from", ["signal handler", "cleanup as memory is freed"])
+def test_a_check_started_inside_a_check_on_the_same_thread_is_refused(comes_from):
+    """A signal handler, or cleanup code run as memory is freed, checks a
+    credential while this thread is on each step of checking another. Inside
+    the check it is refused, and a second thread that replays the one being
+    checked waits for that check to end: the credential is taken in once.
+    Before: the inner check let go of the outer one's hold, so the second
+    thread ran beside it."""
+    if comes_from == "signal handler" and not hasattr(signal, "SIGUSR1"):
+        pytest.skip("no SIGUSR1 here")
+    refused = 0
+    step = 0
+    while True:
+        step += 1
+        said = _check_inside_a_check(comes_from, step)
+        if "inner" not in said:
+            break
+        said["other"].join(5)
+        assert not said["other"].is_alive(), f"step {step}: the replay waits for good"
+        assert len(said["accepts"]) == 1, f"step {step}: taken in by {said['accepts']}"
+        if said["inner"] == getattr(_operator_grant, "CHECKING", "refused inside"):
+            refused += 1
+            assert not said["other ended inside"], f"step {step}: two checks ran at once"
+        else:
+            assert said["inner"] == "taken", said["inner"]
+    assert step > 30, "the trace never reached the steps"
+    assert refused > 20, "a check inside a check was never refused"
+
+
+def test_many_threads_replaying_one_credential_as_ctrl_c_lands_take_it_in_once():
+    """Eight threads each take in new credentials, with a Ctrl-C landing on
+    a random step of half of them and on one of the last steps of each
+    thread's final one, and replay one credential between. It is taken in
+    exactly once, every thread ends, and one more thread takes one at once.
+    Before: a thread interrupted as its last check ended left every other
+    thread waiting for good."""
+    given = _operator_grant._Given(50)
+    trace, seen = _on_step(0, None)
+    sys.settrace(trace)
+    try:
+        given.take("count the steps", 10, 10**12, None, 0)
+    finally:
+        sys.settrace(None)
+    steps = seen[0]
+    starts = iter(range(1000, 10**9))
+    lock = threading.Lock()
+    said = {"accepts": 0, "ended": 0}
+
+    def fresh(name, step):
+        with lock:
+            start = next(starts)
+        trace, _ = _on_step(step, _ctrl_c)
+        sys.settrace(trace)
+        try:
+            given.take(name, start, 10**12, None, 0)
+        except (KeyboardInterrupt, _operator_grant.NoCredentialError):
+            pass
+        finally:
+            sys.settrace(None)
+
+    def work(n):
+        rng = random.Random(n)
+        for k in range(60):
+            fresh(f"{n}-{k}", rng.randint(1, steps + 3) if rng.random() < 0.5 else 0)
+            try:
+                given.take("replayed", 500, 10**12, None, 0)
+                with lock:
+                    said["accepts"] += 1
+            except _operator_grant.NoCredentialError:
+                pass
+        fresh(f"{n}-last", steps - n % 6)
+        with lock:
+            said["ended"] += 1
+
+    workers = [threading.Thread(target=work, args=(n,), daemon=True) for n in range(8)]
+    for worker in workers:
+        worker.start()
+    give_up = time.monotonic() + 60
+    for worker in workers:
+        worker.join(max(0.0, give_up - time.monotonic()))
+    assert said["ended"] == 8, "a thread waits for good"
+    assert said["accepts"] == 1, f"taken in {said['accepts']} times"
+    assert _taken_elsewhere(given, "after", 10**9), "another thread would wait for good"

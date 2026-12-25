@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from typing import (
     TYPE_CHECKING,
@@ -33,6 +34,7 @@ from typing import (
     Callable,
     Deque,
     Dict,
+    Iterator,
     List,
     NamedTuple,
     NoReturn,
@@ -95,6 +97,12 @@ NOT_NOW = "the signer gave back a credential that is not valid now"
 #: What a signer is told when more credentials are still valid than a process
 #: keeps, and this one is no newer than the newest it had to let go of.
 TOO_OLD = "the signer gave back a credential too old to tell whether it gave it before"
+#: What a credential checked inside another check on the same thread (in a
+#: signal handler, or in cleanup code that runs as memory is freed) is told.
+CHECKING = (
+    "this thread is already checking a credential: a signal handler or cleanup code "
+    "cannot check another one inside that check"
+)
 #: How far ahead of this clock a credential may start: the most skew a verifier allows.
 _SKEW_NS = timefmt.MAX_CLOCK_SKEW_SECONDS * 1_000_000_000
 
@@ -118,6 +126,18 @@ class _Kept:
         self.handed = handed
 
 
+class _Turn:
+    """One check's place in the line of :class:`_Given`: the thread it runs
+    on, and ``run``, the generator that runs it. The generator never pauses,
+    so while the turn is in the line it either runs or has ended."""
+
+    __slots__ = ("thread", "run")
+
+    def __init__(self) -> None:
+        self.thread = threading.get_ident()
+        self.run: Any = None
+
+
 class _Given:
     """The ids of the credentials signers gave back in this process.
 
@@ -127,6 +147,12 @@ class _Given:
     from then on every credential that starts no later than the last of
     those is refused (:data:`TOO_OLD`): a full list refuses, it never lets
     a credential through twice.
+
+    One check runs at a time: the one first in ``line``. There is no lock,
+    so a Ctrl-C can never leave one held. A check joins the line from
+    inside its own generator, which never pauses, so a turn whose generator
+    no longer runs belongs to a check that has ended: it can never run
+    again, and any check waiting behind it takes it out of the line.
     """
 
     def __init__(self, most: int) -> None:
@@ -138,11 +164,10 @@ class _Given:
         #: The newest credentials an Agent's own check handed on, at most
         #: :data:`_MOST_HANDED`: only those keep their copy.
         self.handing: Deque[_Kept] = collections.deque()
-        #: Held only inside :meth:`take`, which calls nothing that comes
-        #: back to it. On Python 3.9 a Ctrl-C that lands as the ``with``
-        #: block ends can leave it held: the next take in that thread then
-        #: finds it already holds it, and lets it go (see :meth:`take`).
-        self.lock = threading.RLock()
+        #: The checks running or waiting, in order. Only the first one runs.
+        #: Adding to and taking out of a list are each one step that a
+        #: Ctrl-C cannot split, and taking out compares turns by identity.
+        self.line: List[_Turn] = []
 
     def take(
         self,
@@ -170,33 +195,94 @@ class _Given:
         second use, even when the two calls overlap, and a credential a
         helper's own check took in is never used again.
 
+        A check that starts inside another one on the same thread (a signal
+        handler, or cleanup code run as memory is freed) is refused: it
+        never runs beside the check it interrupted.
+
         Raises:
           NoCredentialError: it was given before, it is a copy of the one
-            the Agent gave, or it is too old to tell.
+            the Agent gave, it is too old to tell, or this thread is
+            already checking one (:data:`CHECKING`).
         """
-        if self.lock._is_owned():  # left held here by a Ctrl-C as a take ended
-            self.lock._release_save()  # lets go of it at once, however deep
-        with self.lock:
-            kept = self.ids.get(given)
-            if kept is not None:
-                waiting = since is not None and kept.stamp > since and kept.handed is not None
-                if waiting and made is not kept.handed:
-                    raise NoCredentialError(COPY_GIVEN)
-                if not waiting:
-                    raise NoCredentialError(GIVEN_BEFORE)
-                kept.handed = None  # its one use above the check that took it in
+        turn = _Turn()
+        turn.run = self._turn(turn, given, starts, ends, since, now, made, ours, hand_on)
+        for _ in turn.run:  # it yields nothing: it runs once, start to end
+            pass
+
+    def _turn(
+        self,
+        turn: _Turn,
+        given: str,
+        starts: int,
+        ends: int,
+        since: Optional[int],
+        now: int,
+        made: Any,
+        ours: Any,
+        hand_on: bool,
+    ) -> Iterator[None]:
+        """Run one check in the line: wait to be first, check, leave."""
+        for other in self.line[:]:
+            if other.thread == turn.thread and other.run.gi_running:
+                raise NoCredentialError(CHECKING)  # it runs below this one, on this thread
+        self.line.append(turn)
+        try:
+            self._wait_for(turn)
+            self._check(given, starts, ends, since, now, made, ours, hand_on)
+        finally:
+            self.line.remove(turn)
+        return
+        yield  # never reached: it makes this a generator, which never pauses
+
+    def _wait_for(self, turn: _Turn) -> None:
+        """Wait until ``turn`` is first in the line. A turn ahead whose check
+        has ended (a Ctrl-C landed as it began or ended) is taken out."""
+        pause = 0.0
+        while True:
+            first = self.line[0]
+            if first is turn:
                 return
-            if self.floor is not None and starts <= self.floor:
-                raise NoCredentialError(TOO_OLD)
-            self.checks += 1
-            entry = _Kept(starts, ends, self.checks, ours if hand_on else None)
-            self.ids[given] = entry
-            if hand_on:
-                self.handing.append(entry)
-                if len(self.handing) > _MOST_HANDED:
-                    self.handing.popleft().handed = None
-            if len(self.ids) > self.most:
-                self._make_room(now)
+            if first.run.gi_running:
+                time.sleep(pause)
+                pause = min(pause * 2 or 0.00001, 0.001)
+                continue
+            try:
+                self.line.remove(first)  # its check ended: nothing can run it again
+            except ValueError:
+                pass  # another check took it out first
+
+    def _check(
+        self,
+        given: str,
+        starts: int,
+        ends: int,
+        since: Optional[int],
+        now: int,
+        made: Any,
+        ours: Any,
+        hand_on: bool,
+    ) -> None:
+        """The check itself, run only by the turn first in the line."""
+        kept = self.ids.get(given)
+        if kept is not None:
+            waiting = since is not None and kept.stamp > since and kept.handed is not None
+            if waiting and made is not kept.handed:
+                raise NoCredentialError(COPY_GIVEN)
+            if not waiting:
+                raise NoCredentialError(GIVEN_BEFORE)
+            kept.handed = None  # its one use above the check that took it in
+            return
+        if self.floor is not None and starts <= self.floor:
+            raise NoCredentialError(TOO_OLD)
+        self.checks += 1
+        entry = _Kept(starts, ends, self.checks, ours if hand_on else None)
+        self.ids[given] = entry
+        if hand_on:
+            self.handing.append(entry)
+            if len(self.handing) > _MOST_HANDED:
+                self.handing.popleft().handed = None
+        if len(self.ids) > self.most:
+            self._make_room(now)
 
     def _make_room(self, now: int) -> None:
         """Let go of the credentials that ran out; when that is not enough,
