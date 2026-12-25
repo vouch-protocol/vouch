@@ -406,7 +406,7 @@ In production, swap in one of these:
 
 ## Sizing
 
-The minimum bitstring length in BitstringStatusList §4.2 is 131,072 bits
+The minimum bitstring length in W3C BitstringStatusList §4.2 is 131,072 bits
 (16 KiB uncompressed, ~50 bytes compressed when empty). So one status list
 holds 131,072 credentials.
 
