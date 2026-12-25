@@ -41,6 +41,7 @@ from vouch.profiles.robotics.capability import (
     build_physical_scope_credential,
     check_physical_action,
     check_signed_physical_action,
+    SCOPE_NOT_VERIFIED,
 )
 from vouch.profiles.robotics.identity import (
     HardwareRootOfTrust,
@@ -101,6 +102,7 @@ from vouch.profiles.robotics.revocation import (
     build_status_list_entry,
     check_credential_status,
     check_robot_credential_status,
+    KEYS_NEEDED,
 )
 from vouch.profiles.robotics.safety_record import (
     EVENT_TYPES,
@@ -375,6 +377,7 @@ from vouch.profiles.robotics.handover import (
 )
 from vouch.profiles.robotics.root_identity import (
     ACTION_ISSUE_ROBOT_IDENTITY,
+    PINNED_KEYS_TWICE,
     RobotIdentityChainResult,
     build_robot_identity,
     build_robot_identity_credential,
@@ -418,6 +421,7 @@ __all__ = [
     "build_physical_scope_credential",
     "check_physical_action",
     "check_signed_physical_action",
+    "SCOPE_NOT_VERIFIED",
     "attenuates",
     # handshake
     "TrustPolicy",
@@ -456,6 +460,7 @@ __all__ = [
     "attach_credential_status",
     "check_credential_status",
     "check_robot_credential_status",
+    "KEYS_NEEDED",
     "build_status_list_credential",
     "build_status_list_entry",
     # perception provenance (signed sensor-frame provenance)
@@ -690,6 +695,7 @@ __all__ = [
     "verify_handover_ack",
     # root-of-trust robot identity (hardware-rooted robot bound to a recognized manufacturer)
     "ACTION_ISSUE_ROBOT_IDENTITY",
+    "PINNED_KEYS_TWICE",
     "RobotIdentityChainResult",
     "build_robot_identity",
     "build_robot_identity_credential",

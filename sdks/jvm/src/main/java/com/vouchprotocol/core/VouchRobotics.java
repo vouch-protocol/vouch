@@ -1592,18 +1592,6 @@ public final class VouchRobotics {
     }
 
     // A JSON string holding v.
-    private static String stringPart(String v) {
-        StringBuilder b = new StringBuilder(v.length() + 2).append('"');
-        for (int i = 0; i < v.length(); i++) {
-            char c = v.charAt(i);
-            if (c == '"') b.append("\\\"");
-            else if (c == '\\') b.append("\\\\");
-            else if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
-            else b.append(c);
-        }
-        return b.append('"').toString();
-    }
-
     /** {@link #mintIdentity}: the robot signs its own identity credential. */
     public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
         return mintIdentity(robotSeedB64, paramsJson);
@@ -1722,8 +1710,8 @@ public final class VouchRobotics {
         String params = "{\"credential\":" + objectPart(credentialJson, "credentialJson")
             + ",\"statusList\":" + objectPart(statusListCredentialJson, "statusListCredentialJson")
             + ",\"publicKeys\":" + objectPart(publicKeysJson, "publicKeysJson")
-            + ",\"statusPurpose\":" + stringPart(statusPurpose)
-            + (nowIso == null || nowIso.isEmpty() ? "" : ",\"now\":" + stringPart(nowIso))
+            + ",\"statusPurpose\":" + VouchCredentials.str(statusPurpose)
+            + (nowIso == null || nowIso.isEmpty() ? "" : ",\"now\":" + VouchCredentials.str(nowIso))
             + "}";
         String answer = checkCredentialStatusSigned(params);
         if ("{\"result\":true}".equals(answer)) return true;

@@ -87,7 +87,7 @@ export interface VerifyRobotIdentityChainOptions {
    * Keys you already hold: a map of DID -> public key (JWK JSON or Multikey),
    * so nothing is fetched for those DIDs. Use it for an issuer whose DID is
    * not a did:key. It goes together with `trustedRoot`, which names the one
-   * root you trust. This option has the same name in every Vouch Protocol SDK.
+   * root you trust. Python (`pinned_keys`), TypeScript and Go use this name.
    */
   pinnedKeys?: Record<string, string>;
   /**

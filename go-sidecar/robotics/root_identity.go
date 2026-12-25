@@ -154,8 +154,8 @@ type VerifyRobotIdentityChainOptions struct {
 	Now time.Time
 	// PinnedKeys gives keys you already hold: a map from a DID to its
 	// Ed25519 public key, so nothing has to be fetched for that DID. It is
-	// optional. Use it for an issuer whose DID is not a did:key. This is the
-	// name every Vouch Protocol SDK uses (pinnedKeys, pinned_keys).
+	// optional. Use it for an issuer whose DID is not a did:key. Python
+	// (pinned_keys), TypeScript (pinnedKeys) and Go use this name.
 	//
 	// TrustedRoots is the same field under its first name. Set one of the
 	// two. When both are set (not nil), the check is refused before anything

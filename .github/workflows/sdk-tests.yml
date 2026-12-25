@@ -266,9 +266,11 @@ jobs:
         # vector by a path relative to that folder.
         working-directory: sdks/cpp/test
         run: |
-          g++ -O2 -Wall -Wextra -std=c++17 -I../include test_agent.cpp -o test_agent \
-            -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
-          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./test_agent
+          for t in test_agent test_help test_robotics test_robotics_names; do
+            g++ -O2 -Wall -Wextra -std=c++17 -I../include "$t.cpp" -o "$t" \
+              -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
+            LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" "./$t"
+          done
 
   dotnet:
     name: .NET SDK

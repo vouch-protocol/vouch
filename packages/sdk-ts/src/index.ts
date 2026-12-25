@@ -472,6 +472,7 @@ export {
   attachCredentialStatus,
   checkCredentialStatus,
   checkRobotCredentialStatus,
+  KEYS_NEEDED,
 } from './robotics/revocation';
 export type {
   AttachCredentialStatusOptions,
@@ -887,6 +888,7 @@ export {
   buildRobotIdentity,
   buildRobotIdentityCredential,
   verifyRobotIdentityChain,
+  PINNED_KEYS_TWICE,
 } from './robotics/root-identity';
 export type {
   RobotIdentityChainResult,
