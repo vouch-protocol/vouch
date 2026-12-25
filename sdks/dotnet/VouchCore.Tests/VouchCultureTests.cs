@@ -25,7 +25,7 @@ public class VouchCultureTests
         CultureInfo before = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = new CultureInfo(region);
+            CultureInfo.CurrentCulture = InItsOwnCalendar(region);
             var moment = new DateTimeOffset(2026, 12, 4, 13, 5, 9, TimeSpan.Zero);
             // This computer does know how that region writes a date.
             Assert.NotEqual("2026-12-04T13:05:09Z", moment.UtcDateTime.ToString(Format));
@@ -52,6 +52,25 @@ public class VouchCultureTests
         {
             CultureInfo.CurrentCulture = before;
         }
+    }
+
+    /// <summary>
+    /// The region with its own calendar in use. Newer ICU data (the runners
+    /// on GitHub have it) gives Saudi Arabia the Gregorian calendar first,
+    /// so the region's own calendar is chosen here, wherever it is offered.
+    /// </summary>
+    private static CultureInfo InItsOwnCalendar(string region)
+    {
+        var culture = new CultureInfo(region);
+        foreach (Calendar calendar in culture.OptionalCalendars)
+        {
+            if (calendar is not GregorianCalendar)
+            {
+                culture.DateTimeFormat.Calendar = calendar;
+                break;
+            }
+        }
+        return culture;
     }
 
     private static void IsNow(string? written, int secondsLater)
