@@ -224,7 +224,7 @@ const credential = await sidecar.sign({
 });
 ```
 
-The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The `timeout` counts for the whole call, from the name lookup to the end of the answer, and `timeout: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
@@ -252,7 +252,7 @@ const result = await verify(credential, keys.publicKeyJwk, {
 });
 ```
 
-Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. The Python SDK takes the same key as `mldsa44_public_key=`.
+Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` built like this makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: `const agent = await Agent.fromStore(did, store)`, then `agent.signer.signHybrid(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too. A new `Agent` holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as `mldsa44_public_key=`.
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 

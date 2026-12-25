@@ -85,7 +85,9 @@ A: Each sidecar signs as one DID, so run one per identity.
 **Q: Can the sidecar run in a container or a Kubernetes pod?**
 A: Yes. The container image holds the one binary and runs as a non-root user.
 In a pod where the agent shares localhost with the sidecar, leave `--host` and
-the token out. On any other address the sidecar needs `VOUCH_SIDECAR_TOKEN`.
+the token out. On any other address the sidecar needs `VOUCH_SIDECAR_TOKEN`. The
+SDK clients send that token over plain http only to a private address or a
+one-word service name such as `vouch-sidecar`, and over https anywhere else.
 
 ---
 
