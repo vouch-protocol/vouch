@@ -3,9 +3,14 @@
 package robotics
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
+	"math"
+	"reflect"
 	"testing"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 func TestAnUnsaidPersonNearGetsTheNearHumanCap(t *testing.T) {
@@ -138,4 +143,114 @@ func deepCopyMap(t *testing.T, m map[string]any) map[string]any {
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestOnlyTheParentHolderOrIssuerCanSignASubGrant(t *testing.T) {
+	auth := didKeySigner(t, 0x68)
+	holder := didKeySigner(t, 0x69)
+	mallory := didKeySigner(t, 0x6a)
+	keys := KeyMap(map[string]ed25519.PublicKey{
+		auth.DID(): auth.PublicKeyEd25519(), holder.DID(): holder.PublicKeyEd25519(), mallory.DID(): mallory.PublicKeyEd25519(),
+	})
+	outer := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 50.0}
+	inner := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 10.0}
+	parent, err := BuildGeoscopedGrant(auth, BuildGeoscopedGrantOptions{HolderDID: holder.DID(), GrantID: "g1", Region: outer, PhysicalScope: map[string]any{"maxForceN": 10.0}, ValidSeconds: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := func(s *signer.Signer, holderDID string) map[string]any {
+		g, err := BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: holderDID, GrantID: "g2", Region: inner, PhysicalScope: map[string]any{"maxForceN": 5.0}, ParentGrantID: "g1", ValidSeconds: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	if got := VerifyGeoscopedSubGrant(sub(holder, "did:web:helper"), keys, parent, time.Time{}); got == nil || got["id"] != "did:web:helper" {
+		t.Fatalf("the holder's sub-grant was refused: %v", got)
+	}
+	if VerifyGeoscopedSubGrant(sub(auth, holder.DID()), keys, parent, time.Time{}) == nil {
+		t.Fatal("the parent issuer's sub-grant was refused")
+	}
+	forged := sub(mallory, mallory.DID())
+	if VerifyGeoscopedSubGrant(forged, keys, parent, time.Time{}) != nil {
+		t.Fatal("a third key in the key map made a sub-grant")
+	}
+	if VerifyGeoscopedGrant(forged, keys, nil, time.Time{}) == nil {
+		t.Fatal("the forged grant's own signature should still verify")
+	}
+	if VerifyGeoscopedSubGrant(sub(mallory, holder.DID()), keys, parent, time.Time{}) != nil {
+		t.Fatal("a third key made a sub-grant for the holder")
+	}
+}
+
+func TestAReissueComparesValuesAsJSONValues(t *testing.T) {
+	base := func(sub map[string]any) map[string]any {
+		return map[string]any{"type": []any{"VerifiableCredential", "X"}, "issuer": "did:web:a", "credentialSubject": sub}
+	}
+	original := base(map[string]any{"id": "did:web:r", "tier": 1.0, "ops": []any{"a", "b"}})
+	if !PreservesOrNarrows(original, base(map[string]any{"id": "did:web:r", "tier": 1.0, "ops": []any{"a"}}), "") {
+		t.Fatal("a narrower list was refused")
+	}
+	if PreservesOrNarrows(original, base(map[string]any{"id": "did:web:r", "tier": true, "ops": []any{"a"}}), "") {
+		t.Fatal("true stood in for 1")
+	}
+}
+
+func TestTheCollectorDigestIsTheCoreDigest(t *testing.T) {
+	samples := []MotionRecord{
+		{ForceN: f64(5), SpeedMps: f64(0.2), NearHumans: true, Zone: "a"},
+		{ForceN: f64(30), SpeedMps: f64(0.5), Zone: "b"},
+		{SpeedMps: f64(0.8), NoHumansNear: true, Zone: "a", TimeHm: "10:00"},
+		{},
+	}
+	for _, scope := range []map[string]any{
+		nil,
+		{"maxForceN": 20.0, "maxSpeedMps": 1.0, "maxSpeedNearHumansMps": 0.25, "allowedZones": []any{"a"}},
+		{"maxForceNN": 20.0},
+		{},
+	} {
+		c := NewMotionCollector(scope)
+		var sent []any
+		for _, r := range samples {
+			if err := c.Record(r); err != nil {
+				t.Fatal(err)
+			}
+			s, _ := actionJSON(PhysicalAction(r))
+			sent = append(sent, s)
+		}
+		want, err := rcallObject("motion_digest", map[string]any{"params": map[string]any{"scope": jsonOrEmpty(scope), "samples": sent}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonRoundTrip(t, c.Digest()); !reflect.DeepEqual(got, jsonRoundTrip(t, want)) {
+			t.Fatalf("scope %v: got %v, want %v", scope, got, want)
+		}
+	}
+}
+
+func TestALongIntervalStillGivesADigest(t *testing.T) {
+	c := NewMotionCollector(map[string]any{"maxForceN": 20.0, "maxSpeedMps": 1.0, "allowedZones": []any{"a"}})
+	for i := 0; i < 30000; i++ {
+		if err := c.Record(MotionRecord{ForceN: f64(5), SpeedMps: f64(0.5), NoHumansNear: true, Zone: "a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Record(MotionRecord{ForceN: f64(50), SpeedMps: f64(0.5), NoHumansNear: true, Zone: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	d := c.Digest()
+	if d == nil || d["samples"] != 30001 || d["breachCount"] != 1 || d["zoneBreaches"] != 1 || d["scopeChecked"] != true || d["maxForceN"] != 50.0 {
+		t.Fatalf("a long interval gave %v", d)
+	}
+}
+
+func TestAScopeWithNoJSONFormIsNotChecked(t *testing.T) {
+	c := NewMotionCollector(map[string]any{"maxForceN": math.NaN()})
+	if err := c.Record(MotionRecord{ForceN: f64(1)}); err != nil {
+		t.Fatal(err)
+	}
+	d := c.Digest()
+	if d["scopeChecked"] != false || d["breachCount"] != 1 {
+		t.Fatalf("a scope with no JSON form gave %v", d)
+	}
 }

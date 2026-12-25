@@ -169,10 +169,12 @@ def verify_geoscoped_sub_grant(
     """
     Verify a geoscoped sub-grant against its parent grant credential
     (`parent`, the signed parent grant). Both must verify under `public_key`
-    (see :func:`verify_geoscoped_grant`). The sub-grant must then name the
-    parent's grantId as its parentGrantId, end no later than the parent, sit
-    inside the parent's region, and, when the parent carries a physicalScope,
-    carry one that is no broader (see
+    (see :func:`verify_geoscoped_grant`). The sub-grant must be signed by the
+    party the parent grants to (its credentialSubject id) or by the parent's
+    own issuer; any other key in `public_key` never makes a sub-grant. It must
+    name the parent's grantId as its parentGrantId, end no later than the
+    parent, sit inside the parent's region, and, when the parent carries a
+    physicalScope, carry one that is no broader (see
     :func:`vouch.profiles.robotics.capability.attenuates`).
     Returns (ok, credentialSubject). No network call.
     """

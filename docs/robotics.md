@@ -542,8 +542,9 @@ Two further primitives harden trust for moving nodes at the edge:
   long-disconnected node cannot trust. `build_geoscoped_grant` / `verify_geoscoped_grant`
   / `geoscope_permits` verify offline and enforce shrink-only nesting over regions.
   `verify_geoscoped_sub_grant` checks a sub-grant against its signed parent grant: it
-  names the parent's grantId, ends no later than the parent, has a region inside the
-  parent's, and keeps or narrows the parent's physical limits. A grant holds only
+  is signed by the party the parent goes to (or by the parent's issuer), names the
+  parent's grantId, ends no later than the parent, has a region inside the parent's,
+  and keeps or narrows the parent's physical limits. A grant holds only
   `id`, `grantId`, `region`, `physicalScope` and `parentGrantId`.
 
 Both are disclosed as PAD-108 and PAD-109.

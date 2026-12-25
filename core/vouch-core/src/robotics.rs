@@ -672,13 +672,31 @@ pub struct ShiftWindow {
 
 /// A proposed actuation to check against a scope. `None` numerics mean "not
 /// specified" (a meaningful zero is still `Some(0.0)`).
-#[derive(Debug, Clone, Default)]
+///
+/// `PhysicalAction::default()` has `near_humans: true`, so an action that does
+/// not say whether a person is near is checked against the near-humans speed
+/// cap, the same as the JSON calls and every SDK.
+#[derive(Debug, Clone)]
 pub struct PhysicalAction {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
+    /// Whether a person is near. `true` (the default) applies the lower
+    /// near-humans speed cap; `false` says no person is near.
     pub near_humans: bool,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
+}
+
+impl Default for PhysicalAction {
+    fn default() -> Self {
+        Self {
+            force_n: None,
+            speed_mps: None,
+            near_humans: true,
+            zone: None,
+            time_hm: None,
+        }
+    }
 }
 
 /// The outcome of [`check_physical_action`].
@@ -904,7 +922,8 @@ pub fn verify_physical_scope_credential(
 /// `field_missing`, because an action with no speed is unchecked, never
 /// "slow enough". An empty zone or shift-window list allows nothing. Near
 /// humans, the speed cap is the lower of `maxSpeedMps` and
-/// `maxSpeedNearHumansMps`.
+/// `maxSpeedNearHumansMps`. `near_humans: false` says no person is near;
+/// [`PhysicalAction::default()`] counts as near.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
     crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
@@ -2516,13 +2535,30 @@ pub const DEFAULT_GRACE_INTERVALS: i64 = 2;
 
 /// One observed motion sample. `None` numerics mean "not specified" (a meaningful
 /// zero is still `Some(0.0)`), matching [`PhysicalAction`].
-#[derive(Debug, Clone, Default)]
+///
+/// `MotionSample::default()` has `near_humans: true`: a sample that does not
+/// say whether a person was near counts as near.
+#[derive(Debug, Clone)]
 pub struct MotionSample {
     pub force_n: Option<f64>,
     pub speed_mps: Option<f64>,
+    /// Whether a person was near. `true` (the default) counts the sample
+    /// against the near-humans speed cap; `false` says no person was near.
     pub near_humans: bool,
     pub zone: Option<String>,
     pub time_hm: Option<String>,
+}
+
+impl Default for MotionSample {
+    fn default() -> Self {
+        Self {
+            force_n: None,
+            speed_mps: None,
+            near_humans: true,
+            zone: None,
+            time_hm: None,
+        }
+    }
 }
 
 /// Collector for per-interval motion telemetry. It accumulates aggregates of what
@@ -3707,6 +3743,17 @@ pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease)
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.lease_id.is_empty() {
         return Err(CoreError::Json("lease_id is required".into()));
+    }
+    // A lease with no readable window would never verify: say so here.
+    for (name, value) in [
+        ("valid_from", &params.valid_from),
+        ("valid_until", &params.valid_until),
+    ] {
+        if crate::time::parse_protocol_time_ns(value).is_err() {
+            return Err(CoreError::Json(format!(
+                "{name} must be a protocol time, got {value:?}"
+            )));
+        }
     }
     if !params.scope.is_object() {
         return Err(CoreError::Json(
@@ -8287,6 +8334,7 @@ mod tests {
                 speed_mps: Some(1.5),
                 zone: Some("warehouse-a".into()),
                 time_hm: Some("09:30".into()),
+                near_humans: false,
                 ..Default::default()
             },
         );
@@ -8299,6 +8347,7 @@ mod tests {
                     speed_mps: Some(1.5),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -8341,6 +8390,7 @@ mod tests {
                     force_n: Some(50.0),
                     speed_mps: Some(1.5),
                     time_hm: Some("09:30".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -8354,6 +8404,7 @@ mod tests {
                     force_n: Some(50.0),
                     speed_mps: Some(1.5),
                     zone: Some("warehouse-a".into()),
+                    near_humans: false,
                     ..Default::default()
                 }
             )
@@ -9457,6 +9508,7 @@ mod tests {
                 force_n: Some(50.0),
                 zone: Some("warehouse-a".into()),
                 speed_mps: Some(1.0),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -9471,6 +9523,7 @@ mod tests {
                 force_n: Some(120.0),
                 speed_mps: Some(1.0),
                 zone: Some("warehouse-a".into()),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -9495,6 +9548,7 @@ mod tests {
             &subject,
             &PhysicalAction {
                 force_n: Some(50.0),
+                near_humans: false,
                 ..Default::default()
             },
             Some(&lease),
@@ -11554,6 +11608,7 @@ mod port_hardening_tests {
     fn malformed_scope_fields_are_violations() {
         let force = PhysicalAction {
             force_n: Some(5000.0),
+            near_humans: false,
             ..Default::default()
         };
         for cap in [json!("100"), json!(null), json!(true), json!([100])] {
@@ -11572,6 +11627,7 @@ mod port_hardening_tests {
         assert!(!r.ok);
         let zone = PhysicalAction {
             zone: Some("A".into()),
+            near_humans: false,
             ..Default::default()
         };
         for zones in [json!("A"), json!({"A": true}), json!(7)] {
@@ -11579,6 +11635,7 @@ mod port_hardening_tests {
         }
         let late = PhysicalAction {
             time_hm: Some("23:00".into()),
+            near_humans: false,
             ..Default::default()
         };
         for ws in [
@@ -11595,6 +11652,7 @@ mod port_hardening_tests {
         // Native NaN in an action never passes a cap.
         let nan = PhysicalAction {
             force_n: Some(f64::NAN),
+            near_humans: false,
             ..Default::default()
         };
         assert!(!check_physical_action(&json!({"maxForceN": 10.0}), &nan).ok);

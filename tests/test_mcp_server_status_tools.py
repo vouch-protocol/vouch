@@ -1185,7 +1185,7 @@ def test_an_action_that_leaves_out_a_limited_value_is_denied(own):
 
 
 def test_an_action_that_does_not_say_whether_a_person_is_near_gets_the_near_cap(own):
-    """Leaving nearHumans out is checked as a person near; false gets the plain cap."""
+    """Leaving nearHumans out (or null) is checked as a person near; false gets the plain cap."""
     from vouch.profiles.robotics.capability import build_physical_scope_credential
 
     _, did, signer = own
@@ -1201,7 +1201,13 @@ def test_an_action_that_does_not_say_whether_a_person_is_near_gets_the_near_cap(
     assert "near_humans speed_exceeded: 3 m/s > 0.1 m/s" in said, said
     said = notary.robot_check_action(scope, '{"speedMps": 3.0, "nearHumans": false}', key)
     assert said.startswith("ALLOW"), said
+    # An explicit null is read as "not said", the same as the JSON calls.
     said = notary.robot_check_action(scope, '{"speedMps": 3.0, "nearHumans": null}', key)
+    assert said.startswith("DENY"), said
+    assert "near_humans speed_exceeded: 3 m/s > 0.1 m/s" in said, said
+    said = notary.robot_check_action(scope, '{"speedMps": 0.05, "nearHumans": null}', key)
+    assert said.startswith("ALLOW"), said
+    said = notary.robot_check_action(scope, '{"speedMps": 0.05, "nearHumans": "no"}', key)
     assert said.startswith("REJECTED"), said
 
 

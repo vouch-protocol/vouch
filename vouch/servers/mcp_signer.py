@@ -3152,11 +3152,11 @@ def robot_check_action(
 
     The action must be a JSON object with only the keys forceN, speedMps,
     nearHumans, zone and timeHm. Numbers must be finite (NaN and Infinity are
-    refused), nearHumans must be true or false, and timeHm must be "HH:MM".
+    refused), nearHumans must be true, false or null, and timeHm must be "HH:MM".
     Anything else is refused rather than ignored. The action must give every
     value the scope limits (forceN for a force cap, speedMps for a speed cap,
     zone for allowed zones, timeHm for shift windows); a value left out is
-    denied as field_missing. Leaving out nearHumans counts as a person near,
+    denied as field_missing. Leaving out nearHumans (or null) counts as a person near,
     so the lower near-human speed cap applies; send "nearHumans": false to
     say no person is near.
 
@@ -3233,11 +3233,11 @@ def robot_check_action(
     unknown = set(raw) - {"forceN", "speedMps", "nearHumans", "zone", "timeHm"}
     if unknown:
         return f"REJECTED: unknown action field(s): {', '.join(sorted(unknown))}"
-    # Leaving nearHumans out counts as a person being near; a value that is
-    # given must be true or false.
+    # Leaving nearHumans out, or sending null, counts as a person being near,
+    # the same as the JSON calls; any other value must be true or false.
     near = raw.get("nearHumans")
-    if "nearHumans" in raw and type(near) is not bool:
-        return "REJECTED: nearHumans must be true or false"
+    if near is not None and type(near) is not bool:
+        return "REJECTED: nearHumans must be true, false or null"
 
     action = PhysicalAction(
         force_n=raw.get("forceN"),

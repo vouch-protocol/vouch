@@ -2212,7 +2212,8 @@ inline std::string verify_geoscoped_grant(const std::string& params_json) {
 
 // Verify a geoscoped sub-grant against its signed parent grant (core
 // `verify_geoscoped_sub_grant`). `params_json` is {credential, parent,
-// publicKeys?, now?}; the answer is the sub-grant's subject, or `null`.
+// publicKeys?, now?}; the answer is the sub-grant's subject, or `null`. Only
+// the parent's holder or the parent's issuer can sign a sub-grant.
 inline std::string verify_geoscoped_sub_grant(const std::string& params_json) {
   return call("verify_geoscoped_sub_grant", "{\"params\":" + params_json + "}");
 }

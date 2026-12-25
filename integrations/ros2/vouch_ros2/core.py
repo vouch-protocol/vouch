@@ -278,15 +278,29 @@ class ProposedAction:
     task: str = ""
     force_n: Optional[float] = None
     speed_mps: Optional[float] = None
-    near_humans: bool = False
+    #: True or False when the planner said; None when it did not, which is
+    #: checked as if a person were near.
+    near_humans: Optional[bool] = None
     zone: Optional[str] = None
     time_hm: Optional[str] = None
     #: The payload as it arrived. Keys the gate does not read pass through to
     #: the actuators; the fields it checks are republished in their checked form.
     raw: Dict[str, Any] = field(default_factory=dict)
-    #: False when a parsed payload left ``near_humans`` out, so a scope with a
-    #: near-humans speed cap can tell "said no" from "said nothing".
-    near_humans_given: bool = True
+    #: Whether the planner said ``near_humans``, so a scope with a near-humans
+    #: speed cap can tell "said no" from "said nothing". Left as None, it is
+    #: worked out from ``near_humans``: given when that is True or False.
+    near_humans_given: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        if self.near_humans is None:
+            self.near_humans_given = False
+        elif self.near_humans_given is None:
+            self.near_humans_given = True
+
+    def checked_near_humans(self) -> Optional[bool]:
+        """The ``near_humans`` the gate checked: the planner's value, or None
+        when it did not say (checked as near)."""
+        return self.near_humans if self.near_humans_given else None
 
     def normalised(self) -> Dict[str, Any]:
         """
@@ -322,7 +336,7 @@ class ProposedAction:
         return PhysicalAction(
             force_n=self.force_n,
             speed_mps=self.speed_mps,
-            near_humans=self.near_humans if self.near_humans_given else None,
+            near_humans=self.checked_near_humans(),
             zone=self.zone,
             time_hm=self.time_hm,
         )
@@ -372,7 +386,7 @@ class Decision:
             "zone": shown(self.action.zone),
             "speedMps": self.action.speed_mps,
             "forceN": self.action.force_n,
-            "nearHumans": self.action.near_humans,
+            "nearHumans": self.action.checked_near_humans(),
             "reasons": list(self.reasons),
             "vouchEntryHash": self.entry["entryHash"],
         }
@@ -451,7 +465,7 @@ def parse_action(payload: Any) -> ProposedAction:
         task=_str("task") or "",
         force_n=_num("force_n"),
         speed_mps=_num("speed_mps"),
-        near_humans=bool(near) if given_near else False,
+        near_humans=bool(near) if given_near else None,
         zone=_str("zone"),
         time_hm=_str("time_hm"),
         raw=dict(payload),
@@ -1286,7 +1300,7 @@ class ActionGateCore:
             "zone": text(action.zone),
             "forceN": action.force_n,
             "speedMps": action.speed_mps,
-            "nearHumans": action.near_humans,
+            "nearHumans": action.checked_near_humans(),
             "timeHm": text(action.time_hm),
             "reasons": list(reasons),
         }

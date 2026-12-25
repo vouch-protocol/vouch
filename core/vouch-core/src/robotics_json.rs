@@ -1242,6 +1242,19 @@ pub fn verify_perception_segment(
 
 pub fn build_delegation_lease(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_delegation_lease",
+        &[
+            "issuerDid",
+            "robotDid",
+            "leaseId",
+            "scope",
+            "parentLeaseId",
+            "validFrom",
+            "validUntil",
+        ],
+    )?;
     let params = r::BuildDelegationLease {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,

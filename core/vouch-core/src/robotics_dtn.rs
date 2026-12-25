@@ -916,10 +916,23 @@ pub fn verify_geoscoped_grant(
     parent_region: Option<&Value>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    Ok(
+        verify_geoscoped_grant_bound(credential, public_key, parent_region, now_iso)?
+            .map(|(_, subject)| subject),
+    )
+}
+
+/// [`verify_geoscoped_grant`], returning the verified issuer with the subject.
+fn verify_geoscoped_grant_bound(
+    credential: &Value,
+    public_key: Keys<'_>,
+    parent_region: Option<&Value>,
+    now_iso: &str,
+) -> Result<Option<(String, Value)>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent_region);
     // Authority tied to a place must also end in time: a grant without a
     // validUntil is refused.
-    let _bound = match bound_typed_window(
+    let bound = match bound_typed_window(
         credential,
         public_key,
         GEOSCOPED_GRANT_TYPE,
@@ -950,16 +963,19 @@ pub fn verify_geoscoped_grant(
             return Ok(None);
         }
     }
-    Ok(Some(subject))
+    Ok(Some((bound.issuer, subject)))
 }
 
 /// Verify a geoscoped sub-grant against its parent grant credential `parent`.
 /// Both must verify under `public_key` at `now_iso` (see
-/// [`verify_geoscoped_grant`]). The sub-grant must then name the parent's
-/// grantId as its parentGrantId, end no later than the parent ends, have a
-/// region inside the parent's region, and, when the parent carries a
-/// physicalScope, carry one of its own that is no broader (see
-/// [`crate::robotics::attenuates`]). Does not evaluate holder position.
+/// [`verify_geoscoped_grant`]). The sub-grant must be signed by the parent's
+/// holder (its credentialSubject.id) or by the parent's own issuer: a key in
+/// `public_key` for any other party never makes a sub-grant. The sub-grant
+/// must then name the parent's grantId as its parentGrantId, end no later
+/// than the parent ends, have a region inside the parent's region, and, when
+/// the parent carries a physicalScope, carry one of its own that is no
+/// broader (see [`crate::robotics::attenuates`]). Does not evaluate holder
+/// position.
 pub fn verify_geoscoped_sub_grant(
     credential: &Value,
     public_key: Keys<'_>,
@@ -967,19 +983,26 @@ pub fn verify_geoscoped_sub_grant(
     now_iso: &str,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent);
-    let parent_subject = match verify_geoscoped_grant(parent, public_key, None, now_iso)? {
-        Some(s) => s,
-        None => return Ok(None),
-    };
+    let (parent_issuer, parent_subject) =
+        match verify_geoscoped_grant_bound(parent, public_key, None, now_iso)? {
+            Some(v) => v,
+            None => return Ok(None),
+        };
     let parent_region = match parent_subject.get("region") {
         Some(r) => r,
         None => return Ok(None),
     };
-    let subject =
-        match verify_geoscoped_grant(credential, public_key, Some(parent_region), now_iso)? {
-            Some(s) => s,
+    let (issuer, subject) =
+        match verify_geoscoped_grant_bound(credential, public_key, Some(parent_region), now_iso)? {
+            Some(v) => v,
             None => return Ok(None),
         };
+    // Only the party the parent grants to, or the parent's own issuer, may
+    // hand part of it on.
+    let holder = parent_subject.get("id").and_then(|v| v.as_str());
+    if holder != Some(issuer.as_str()) && issuer != parent_issuer {
+        return Ok(None);
+    }
     // The sub-grant names this parent, not some other grant.
     match (
         parent_subject.get("grantId").and_then(|v| v.as_str()),

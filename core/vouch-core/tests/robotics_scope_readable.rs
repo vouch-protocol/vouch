@@ -6,7 +6,9 @@
 //! call, the same entry point every binding uses.
 
 use serde_json::{json, Value};
-use vouch_core::robotics::{check_physical_action, scope_problems, PhysicalAction};
+use vouch_core::robotics::{
+    check_physical_action, scope_problems, MotionCollector, MotionSample, PhysicalAction,
+};
 use vouch_core::robotics_call;
 
 fn fast() -> PhysicalAction {
@@ -39,6 +41,37 @@ fn a_real_scope_refuses_a_fast_motion_with_two_reasons() {
     assert!(res.reasons[0].starts_with("force_exceeded"));
     assert!(res.reasons[1].starts_with("near_humans speed_exceeded"));
     assert!(check_physical_action(&scope(), &gentle()).ok);
+}
+
+#[test]
+fn an_action_that_does_not_say_who_is_near_counts_as_near() {
+    let near_cap = json!({"maxSpeedNearHumansMps": 0.1});
+    let unsaid = PhysicalAction {
+        speed_mps: Some(3.0),
+        ..Default::default()
+    };
+    let res = check_physical_action(&near_cap, &unsaid);
+    assert!(!res.ok);
+    assert_eq!(
+        res.reasons,
+        vec!["near_humans speed_exceeded: 3 m/s > 0.1 m/s"]
+    );
+    let no_one = PhysicalAction {
+        near_humans: false,
+        ..unsaid.clone()
+    };
+    assert!(check_physical_action(&near_cap, &no_one).ok);
+
+    // A motion sample that does not say counts as near too.
+    let mut c = MotionCollector::new(Some(near_cap));
+    c.record(&MotionSample {
+        speed_mps: Some(3.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let d = c.digest();
+    assert_eq!(d["breachCount"], json!(1));
+    assert_eq!(d["maxSpeedNearHumansMps"], json!(3.0));
 }
 
 #[test]

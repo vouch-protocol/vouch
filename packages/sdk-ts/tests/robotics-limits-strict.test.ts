@@ -20,8 +20,11 @@ import {
   buildPhysicalScopeCredential,
   checkPhysicalAction,
   scopeProblems,
+  undefinedAsNull,
   verifyPhysicalScopeCredential,
 } from '../src/robotics/capability';
+import { buildHumanHandover, handoverInEnvelope, verifyHumanHandover } from '../src/robotics/domain';
+import { RoboticsError } from '../src/robotics/identity';
 import { MotionCollector } from '../src/robotics/liveness';
 import { rcall } from '../src/robotics/core-bridge';
 import { buildDelegationLease } from '../src/robotics/lease';
@@ -178,5 +181,146 @@ describe('a geoscoped sub-grant is checked against its signed parent', () => {
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-3', { parentGrantId: 'OTHER' }), keys, parent)).toBeUndefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-4', { parentGrantId: undefined }), keys, parent)).toBeUndefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-5'), keys, parent.credentialSubject)).toBeUndefined();
+  });
+});
+
+describe('every scope sent to the core keeps its undefined members', () => {
+  const HANDOVER = { maxForceN: 10, maxSpeedNearHumansMps: 0.2 };
+
+  it('the handover envelope refuses a scope with an undefined cap', () => {
+    expect(handoverInEnvelope(5, 0.1, HANDOVER)).toBe(true);
+    expect(handoverInEnvelope(5, 0.1, { ...HANDOVER, maxSpeedMps: undefined })).toBe(false);
+  });
+
+  it('a handover built against such a scope is not inside the envelope', async () => {
+    const robot = party();
+    const build = (scope: Obj) =>
+      buildHumanHandover(robot.signer, { recipient: 'did:web:p', objectId: 'cup', forceN: 5, speedMps: 0.1, scope });
+    expect(((await build(HANDOVER)).credentialSubject as Obj).inEnvelope).toBe(true);
+    expect(((await build({ ...HANDOVER, maxSpeedMps: undefined })).credentialSubject as Obj).inEnvelope).toBe(false);
+    const good = await build(HANDOVER);
+    const keys = { [robot.did]: robot.key };
+    expect(verifyHumanHandover(good, keys, { scope: HANDOVER }).ok).toBe(true);
+    expect(verifyHumanHandover(good, keys, { scope: { ...HANDOVER, maxSpeedMps: undefined } }).ok).toBe(false);
+  });
+
+  it('an autonomy schedule step with an undefined cap allows nothing', () => {
+    const step = (physicalScope: Obj) => ({ steps: [{ maxStalenessEpochs: 0, physicalScope }] });
+    expect(dtn.autonomyPermits(step({ maxForceN: 10 }), 0, { forceN: 5 })).toBe(true);
+    expect(dtn.autonomyPermits(step({ maxForceN: 10, maxSpeedMps: undefined }), 0, { forceN: 5 })).toBe(false);
+    expect(dtn.selectEnvelope(step({ maxForceN: 10 }), 0)).toEqual({ maxForceN: 10 });
+    expect(dtn.selectEnvelope(step({ maxForceN: 10, maxSpeedMps: undefined }), 0)).toBeUndefined();
+    expect(dtn.scheduleProblem([{ maxStalenessEpochs: 0, physicalScope: { maxForceN: 10, maxSpeedMps: undefined } }])).not.toBeNull();
+    expect(dtn.scheduleProblem([{ maxStalenessEpochs: 0, physicalScope: { maxForceN: 10 }, note: undefined }])).not.toBeNull();
+  });
+
+  it('a geoscope subject with an undefined cap permits nothing', () => {
+    const subject = (physicalScope: Obj) => ({ id: 'did:web:r', region: SPHERE, physicalScope });
+    expect(dtn.geoscopePermits(subject({ maxForceN: 10 }), [0, 0, 0])).toBe(true);
+    expect(dtn.geoscopePermits(subject({ maxForceN: 10, maxSpeedMps: undefined }), [0, 0, 0])).toBe(false);
+  });
+
+  it('the helper maps nested members and leaves other values alone', () => {
+    expect(undefinedAsNull({ a: undefined, b: [{ c: undefined }], d: 1 })).toEqual({ a: null, b: [{ c: null }], d: 1 });
+    expect(undefinedAsNull(undefined)).toBeUndefined();
+    expect(undefinedAsNull('x')).toBe('x');
+    let deep: Obj = {};
+    for (let i = 0; i < 100; i++) deep = { n: deep };
+    expect(() => undefinedAsNull(deep)).toThrow(RangeError);
+    expect(dtn.geoscopePermits(deep, [0, 0, 0])).toBe(false);
+  });
+});
+
+describe('only the parent holder or issuer can sign a sub-grant', () => {
+  it('a third key in the key map cannot', async () => {
+    const auth = party();
+    const holder = party();
+    const mallory = party();
+    const keys = { [auth.did]: auth.key, [holder.did]: holder.key, [mallory.did]: mallory.key };
+    const parent = await dtn.buildGeoscopedGrant(auth.signer, {
+      holderDid: holder.did,
+      grantId: 'g1',
+      region: SPHERE,
+      physicalScope: { maxForceN: 10 },
+      validSeconds: 600,
+    });
+    const sub = (who: { signer: Signer }, holderDid: string) =>
+      dtn.buildGeoscopedGrant(who.signer, {
+        holderDid,
+        grantId: 'g2',
+        region: INNER,
+        physicalScope: { maxForceN: 5 },
+        parentGrantId: 'g1',
+        validSeconds: 300,
+      });
+    expect(dtn.verifyGeoscopedSubGrant(await sub(holder, 'did:web:helper'), keys, parent)?.id).toBe('did:web:helper');
+    expect(dtn.verifyGeoscopedSubGrant(await sub(auth, holder.did), keys, parent)?.id).toBe(holder.did);
+    const forged = await sub(mallory, mallory.did);
+    expect(dtn.verifyGeoscopedSubGrant(forged, keys, parent)).toBeUndefined();
+    expect(dtn.verifyGeoscopedGrant(forged, keys)).toBeDefined();
+    expect(dtn.verifyGeoscopedSubGrant(await sub(mallory, holder.did), keys, parent)).toBeUndefined();
+  });
+});
+
+describe('a re-issue compares values as JSON values', () => {
+  const base = { type: ['VerifiableCredential', 'X'], issuer: 'did:web:a', validUntil: '2026-02-01T00:00:00Z' };
+  const original = { ...base, credentialSubject: { id: 'did:web:r', tier: 1, ops: ['a', 'b'] } };
+  it('true never stands in for 1', () => {
+    expect(dtn.preservesOrNarrows(original, { ...base, credentialSubject: { id: 'did:web:r', tier: 1, ops: ['a'] } })).toBe(true);
+    expect(dtn.preservesOrNarrows(original, { ...base, credentialSubject: { id: 'did:web:r', tier: true, ops: ['a'] } })).toBe(false);
+  });
+});
+
+describe('the collector digest is the core digest', () => {
+  const samples: Obj[] = [
+    { forceN: 5, speedMps: 0.2, nearHumans: true, zone: 'a' },
+    { forceN: 30, speedMps: 0.5, zone: 'b' },
+    { speedMps: 0.8, nearHumans: false, zone: 'a', timeHm: '10:00' },
+    {},
+  ];
+  const scopes: Array<Obj | undefined> = [
+    undefined,
+    { maxForceN: 20, maxSpeedMps: 1, maxSpeedNearHumansMps: 0.25, allowedZones: ['a'] },
+    { maxForceNN: 20 },
+    {},
+  ];
+  for (const scope of scopes) {
+    it(`matches for scope ${JSON.stringify(scope)}`, () => {
+      const c = new MotionCollector(scope);
+      for (const s of samples) c.record(s);
+      expect(c.digest()).toEqual(rcall('motion_digest', { params: { scope: scope ?? null, samples } }));
+      c.reset();
+      expect(c.digest()).toEqual(rcall('motion_digest', { params: { scope: scope ?? null, samples: [] } }));
+    });
+  }
+
+  it('a scope with an undefined cap or no JSON form is not checked', () => {
+    for (const scope of [{ maxForceN: 20, maxSpeedMps: undefined }, { maxForceN: NaN }] as Obj[]) {
+      const c = new MotionCollector(scope);
+      c.record({ forceN: 1 });
+      const d = c.digest();
+      expect(d.scopeChecked).toBe(false);
+      expect(d.breachCount).toBe(1);
+    }
+  });
+
+  it('a long interval still gives the core digest', () => {
+    const c = new MotionCollector({ maxForceN: 20, maxSpeedMps: 1, allowedZones: ['a'] });
+    for (let i = 0; i < 30000; i++) c.record({ forceN: 5, speedMps: 0.5, nearHumans: false, zone: 'a' });
+    c.record({ forceN: 50, speedMps: 0.5, nearHumans: false, zone: 'b' });
+    const d = c.digest();
+    expect(d.samples).toBe(30001);
+    expect(d.breachCount).toBe(1);
+    expect(d.zoneBreaches).toBe(1);
+    expect(d.maxForceN).toBe(50);
+    expect(d.scopeChecked).toBe(true);
+  });
+
+  it('a malformed sample is refused', () => {
+    const c = new MotionCollector({ maxForceN: 20 });
+    for (const bad of [{ nearHumans: 'yes' }, { zone: 7 }, { timeHm: 1000 }, { forceN: Infinity }, { speedMps: -1 }] as Obj[]) {
+      expect(() => c.record(bad)).toThrow(RoboticsError);
+    }
+    expect(c.digest().samples).toBe(0);
   });
 });

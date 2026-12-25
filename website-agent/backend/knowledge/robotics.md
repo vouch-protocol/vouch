@@ -211,9 +211,9 @@ How it works:
   the action's force, a speed cap needs its speed, `allowedZones` needs its
   zone, and `shiftWindows` needs its time. A value left out is refused with
   `field_missing: <name>`. An action that does not say whether a person is near
-  is checked against the near-humans cap. To say no person is near, set it to
-  false: `near_humans=False` in Python, `NoHumansNear: true` in Go,
-  `nearHumans: false` in TypeScript and JSON.
+  is checked against the near-humans cap. To say no person is near, say so:
+  `near_humans=False` in Python, `near_humans: false` in Rust,
+  `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,

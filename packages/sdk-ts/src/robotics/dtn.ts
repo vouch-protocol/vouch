@@ -21,7 +21,7 @@ import { coreMessage } from '../core';
 
 import type { Signer } from '../signer';
 
-import { type PhysicalAction, scopeProblems } from './capability';
+import { type PhysicalAction, scopeProblems, undefinedAsNull } from './capability';
 import {
   defined,
   isoSeconds,
@@ -440,7 +440,9 @@ export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?:
 /**
  * Verify a geoscoped sub-grant against its parent grant credential `parent`
  * (the signed parent grant). Both must verify under `keys`. The sub-grant must
- * name the parent's grantId as its parentGrantId, end no later than the
+ * be signed by the party the parent grants to (its credentialSubject.id) or by
+ * the parent's own issuer; any other key in `keys` never makes a sub-grant. It
+ * must name the parent's grantId as its parentGrantId, end no later than the
  * parent, sit inside the parent's region, and, when the parent carries a
  * physicalScope, carry one of its own that is no broader. The rules run in the
  * core.
@@ -455,7 +457,7 @@ export function verifyGeoscopedSubGrant(credential: Obj, keys: Keys, parent: Obj
 /** True when a verified grant's region contains `position`. Decided by the core. */
 export function geoscopePermits(subject: Obj, position: Vec3): boolean {
   try {
-    return rcall<boolean>('geoscope_permits', { params: { subject, position } });
+    return rcall<boolean>('geoscope_permits', { params: { subject: undefinedAsNull(subject ?? null), position } });
   } catch {
     return false;
   }
@@ -1155,7 +1157,7 @@ export function timeQualityPermits(subject: Obj, tier = CONSEQUENCE_CRITICAL, bu
  */
 export function scheduleProblem(steps: unknown): string | null {
   try {
-    return rcall<string | null>('schedule_problem', { params: { steps: steps === undefined ? null : steps } });
+    return rcall<string | null>('schedule_problem', { params: { steps: undefinedAsNull(steps === undefined ? null : steps) } });
   } catch (e) {
     return coreMessage(e);
   }
@@ -1169,7 +1171,7 @@ export async function buildAutonomySchedule(
   return dbuild('build_autonomy_schedule', authoritySigner, {
     authorityDid: authoritySigner.getDid(),
     subjectDid: opts.subjectDid,
-    steps: opts.steps,
+    steps: undefinedAsNull(opts.steps),
   });
 }
 
@@ -1197,7 +1199,7 @@ export function selectEnvelope(scheduleSubject: Obj, stalenessEpochs: number, ho
   if (!Number.isSafeInteger(stalenessEpochs)) return undefined;
   try {
     const r = rcall<Obj | null>('select_envelope', {
-      params: { subject: scheduleSubject ?? null, stalenessEpochs, holdLast },
+      params: { subject: undefinedAsNull(scheduleSubject ?? null), stalenessEpochs, holdLast },
     });
     return r ?? undefined;
   } catch {
@@ -1210,7 +1212,7 @@ export function autonomyPermits(scheduleSubject: Obj, stalenessEpochs: number, a
   if (!Number.isSafeInteger(stalenessEpochs)) return false;
   try {
     return rcall<boolean>('autonomy_permits', {
-      params: { subject: scheduleSubject ?? null, stalenessEpochs, action, holdLast },
+      params: { subject: undefinedAsNull(scheduleSubject ?? null), stalenessEpochs, action, holdLast },
     });
   } catch {
     return false;

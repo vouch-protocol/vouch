@@ -18,6 +18,7 @@ import type { Signer } from '../signer';
 import { coreMessage } from '../core';
 
 import { defined, isoSeconds, keyMap, nowArg, rbool, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { undefinedAsNull } from './capability';
 import { RoboticsError } from './identity';
 import { type Keys, issuerSet } from './verify';
 
@@ -186,7 +187,13 @@ export function handoverInEnvelope(forceN: unknown, speedMps: unknown, scope: un
   if (typeof forceN !== 'number' || typeof speedMps !== 'number' || !Number.isFinite(forceN) || !Number.isFinite(speedMps)) {
     return false;
   }
-  return rbool('handover_in_envelope', { params: { forceN, speedMps, scope: scope === undefined ? null : scope } });
+  let sent: unknown;
+  try {
+    sent = undefinedAsNull(scope === undefined ? null : scope);
+  } catch {
+    return false;
+  }
+  return rbool('handover_in_envelope', { params: { forceN, speedMps, scope: sent } });
 }
 
 /** Sign a HumanHandoverCredential issued by the robot (laid out by the core). */
@@ -213,7 +220,7 @@ export async function buildHumanHandover(
         objectId: opts.objectId,
         forceN: opts.forceN,
         speedMps: opts.speedMps,
-        scope: opts.scope,
+        scope: opts.scope === undefined ? undefined : undefinedAsNull(opts.scope),
         validFrom: isoSeconds(issued),
         validUntil: untilOf(issued, opts.validSeconds),
       }),
@@ -234,7 +241,10 @@ export function verifyHumanHandover(
   opts: { scope?: Obj | null; now?: Date | string } = {}
 ): { ok: boolean; subject?: Obj } {
   return subjectResult(
-    mapCall('verify_human_handover', credential, robotKeys, { scope: opts.scope ?? undefined, now: opts.now })
+    mapCall('verify_human_handover', credential, robotKeys, {
+      scope: opts.scope == null ? undefined : undefinedAsNull(opts.scope),
+      now: opts.now,
+    })
   );
 }
 

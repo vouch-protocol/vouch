@@ -946,7 +946,8 @@ public static class VouchRobotics
     /// <summary>Verify a geoscoped sub-grant against its signed parent grant (core
     /// <c>verify_geoscoped_sub_grant</c>). <paramref name="paramsJson"/> is
     /// <c>{credential, parent, publicKeys?, now?}</c>; the answer is the sub-grant's
-    /// subject, or <c>null</c>.</summary>
+    /// subject, or <c>null</c>. Only the parent's holder or the parent's issuer can
+    /// sign a sub-grant.</summary>
     public static string VerifyGeoscopedSubGrant(string paramsJson)
         => Call("verify_geoscoped_sub_grant", "{\"params\":" + paramsJson + "}");
 

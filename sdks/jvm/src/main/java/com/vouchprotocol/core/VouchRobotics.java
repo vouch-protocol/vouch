@@ -1391,7 +1391,8 @@ public final class VouchRobotics {
      * Verify a geoscoped sub-grant against its signed parent grant (core
      * {@code verify_geoscoped_sub_grant}). {@code paramsJson} is
      * {@code {credential, parent, publicKeys?, now?}}; the answer is the sub-grant's
-     * subject, or {@code null}.
+     * subject, or {@code null}. Only the parent's holder or the parent's issuer can
+     * sign a sub-grant.
      */
     public static String verifyGeoscopedSubGrant(String paramsJson) {
         return call("verify_geoscoped_sub_grant", "{\"params\":" + paramsJson + "}");

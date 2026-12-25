@@ -496,10 +496,12 @@ func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[strin
 
 // VerifyGeoscopedSubGrant verifies a geoscoped sub-grant against its parent
 // grant credential (the signed parent grant). Both must verify under keys. The
-// sub-grant must name the parent's grantId as its parentGrantId, end no later
-// than the parent, sit inside the parent's region, and, when the parent
-// carries a physicalScope, carry one of its own that is no broader. Anything
-// else gives nil.
+// sub-grant must be signed by the party the parent grants to (its
+// credentialSubject id) or by the parent's own issuer; any other key in keys
+// never makes a sub-grant. It must name the parent's grantId as its
+// parentGrantId, end no later than the parent, sit inside the parent's region,
+// and, when the parent carries a physicalScope, carry one of its own that is no
+// broader. Anything else gives nil.
 func VerifyGeoscopedSubGrant(cred map[string]any, keys Keys, parent map[string]any, now time.Time) map[string]any {
 	if cred == nil || parent == nil {
 		return nil

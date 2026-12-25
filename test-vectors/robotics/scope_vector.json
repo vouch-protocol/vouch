@@ -1590,6 +1590,103 @@
    "error": true
   },
   {
+   "name": "build: a lease with a misspelt validUntil is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceN": 20.0
+     },
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntill": "2026-01-01T01:00:00Z"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "build: a lease with a misspelt parentLeaseId is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceN": 20.0
+     },
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "parentLeaseid": "lease-1"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "build: a lease with a limit outside the scope is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceN": 20.0
+     },
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
+     "maxForceNN": 1
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "build: a lease with an empty validUntil is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceN": 20.0
+     },
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": ""
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "build: a lease with a validFrom that is not a time is refused",
+   "fn": "build_delegation_lease",
+   "request": {
+    "signerSeed": "cXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXE=",
+    "params": {
+     "issuerDid": "did:web:scope-authority.example.com",
+     "robotDid": "did:web:scope-robot.example.com",
+     "leaseId": "lease-2",
+     "scope": {
+      "maxForceN": 20.0
+     },
+     "validFrom": "soon",
+     "validUntil": "2026-01-01T01:00:00Z"
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "error": true
+  },
+  {
    "name": "handover: a real scope holds a gentle handover",
    "fn": "handover_in_envelope",
    "request": {
@@ -2702,6 +2799,316 @@
      },
      "publicKeys": {
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
+     },
+     "parent": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-parent",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zWH9yH2aSoMogQANu8ruH5GYMo6t2exAt5U7uf4eygmMSDdahSayTrrCPLRLnmsdMVWyTWWwMYuUAFmzeYi2EVAF"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant the parent's holder signs verifies",
+   "fn": "verify_geoscoped_sub_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-robot.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-child-robot.example.com",
+       "grantId": "g-handed-on",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       },
+       "parentGrantId": "g-parent"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-robot.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2aNPKWNTU9NhmzF3VoddWLiuWzJpMYZwEk1u4v8cNw1j72Q6cPMdtXcs7jbCLGedKrkveJjWTMovFZS9YGZBxHru"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s",
+      "did:web:scope-robot.example.com": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14",
+      "did:web:scope-mallory.example.com": "VV9GnCIYjpABW92FuIlnjUWfhr349700lxsQubOFhgk"
+     },
+     "parent": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-parent",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zWH9yH2aSoMogQANu8ruH5GYMo6t2exAt5U7uf4eygmMSDdahSayTrrCPLRLnmsdMVWyTWWwMYuUAFmzeYi2EVAF"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": {
+    "id": "did:web:scope-child-robot.example.com",
+    "grantId": "g-handed-on",
+    "region": {
+     "type": "sphere",
+     "centerM": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "radiusM": 10.0
+    },
+    "physicalScope": {
+     "maxForceN": 5.0
+    },
+    "parentGrantId": "g-parent"
+   }
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant signed by a third key in the key map is refused",
+   "fn": "verify_geoscoped_sub_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-mallory.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-mallory.example.com",
+       "grantId": "g-handed-on",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       },
+       "parentGrantId": "g-parent"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-mallory.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z2xEXUSVjJjhiq4ZFPHprk4eivHtdVzyGPn3PNScUAbvUHqRv2aTmvXukDdpNCWJqgq2Pvj3o8QC72WSNtoLBoJqH"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s",
+      "did:web:scope-robot.example.com": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14",
+      "did:web:scope-mallory.example.com": "VV9GnCIYjpABW92FuIlnjUWfhr349700lxsQubOFhgk"
+     },
+     "parent": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-parent",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       }
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-authority.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "zWH9yH2aSoMogQANu8ruH5GYMo6t2exAt5U7uf4eygmMSDdahSayTrrCPLRLnmsdMVWyTWWwMYuUAFmzeYi2EVAF"
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": null
+  },
+  {
+   "name": "geoscope sub-grant: a sub-grant a third key signs for the holder is refused",
+   "fn": "verify_geoscoped_sub_grant",
+   "request": {
+    "params": {
+     "credential": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-mallory.example.com",
+      "validFrom": "2026-01-01T00:00:00Z",
+      "validUntil": "2026-01-01T01:00:00Z",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-handed-on",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 10.0
+       },
+       "physicalScope": {
+        "maxForceN": 5.0
+       },
+       "parentGrantId": "g-parent"
+      },
+      "proof": {
+       "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+       ],
+       "type": "DataIntegrityProof",
+       "cryptosuite": "eddsa-jcs-2022",
+       "created": "2026-01-01T00:00:00Z",
+       "verificationMethod": "did:web:scope-mallory.example.com#key-1",
+       "proofPurpose": "assertionMethod",
+       "proofValue": "z33EnTzy9QEybidhMfP5mx8v4CwoMTy2YLRzqrtzCJ1hawtSeb2ABXg5pihqY3Ws87tbgU2U1JPNiwy3johmzswjH"
+      }
+     },
+     "publicKeys": {
+      "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s",
+      "did:web:scope-robot.example.com": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14",
+      "did:web:scope-mallory.example.com": "VV9GnCIYjpABW92FuIlnjUWfhr349700lxsQubOFhgk"
      },
      "parent": {
       "@context": [
@@ -4654,6 +5061,122 @@
        "physicalScope": {
         "maxForceN": 5.0
        }
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": false
+  },
+  {
+   "name": "reissue: the same tier is kept",
+   "fn": "preserves_or_narrows",
+   "request": {
+    "params": {
+     "original": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       },
+       "tier": 1
+      }
+     },
+     "reissued": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       },
+       "tier": 1
+      }
+     }
+    },
+    "now": "2026-01-01T00:02:00Z"
+   },
+   "expect": true
+  },
+  {
+   "name": "reissue: a tier of true in place of 1 is not",
+   "fn": "preserves_or_narrows",
+   "request": {
+    "params": {
+     "original": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       },
+       "tier": 1
+      }
+     },
+     "reissued": {
+      "type": [
+       "VerifiableCredential",
+       "EphemerisScopedGrantCredential"
+      ],
+      "issuer": "did:web:scope-authority.example.com",
+      "credentialSubject": {
+       "id": "did:web:scope-robot.example.com",
+       "grantId": "g-1",
+       "region": {
+        "type": "sphere",
+        "centerM": [
+         0.0,
+         0.0,
+         0.0
+        ],
+        "radiusM": 50.0
+       },
+       "physicalScope": {
+        "maxForceN": 10.0
+       },
+       "tier": true
       }
      }
     },

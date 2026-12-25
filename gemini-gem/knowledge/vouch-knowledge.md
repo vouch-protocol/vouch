@@ -8699,9 +8699,9 @@ How it works:
   the action's force, a speed cap needs its speed, `allowedZones` needs its
   zone, and `shiftWindows` needs its time. A value left out is refused with
   `field_missing: <name>`. An action that does not say whether a person is near
-  is checked against the near-humans cap. To say no person is near, set it to
-  false: `near_humans=False` in Python, `NoHumansNear: true` in Go,
-  `nearHumans: false` in TypeScript and JSON.
+  is checked against the near-humans cap. To say no person is near, say so:
+  `near_humans=False` in Python, `near_humans: false` in Rust,
+  `nearHumans: false` in TypeScript and JSON, `NoHumansNear: true` in Go.
 - Delegation follows an attenuation rule (attenuation means "can only narrow").
   A child scope is valid only if:
   - every numeric cap is less than or equal to the parent's,
@@ -10530,8 +10530,9 @@ All of these are implemented as open-layer formats and verifier checks. Getting 
 - `vouch.profiles.robotics.geoscope`: ephemeris/geometric-scoped authority (109)
   - A grant holds only `id`, `grantId`, `region`, `physicalScope` and
     `parentGrantId`. `verify_geoscoped_sub_grant` checks a sub-grant against its
-    signed parent grant: it names the parent, ends no later, sits inside the
-    parent's region and keeps or narrows the parent's limits.
+    signed parent grant: it is signed by the party the parent goes to (or by the
+    parent's issuer), names the parent, ends no later, sits inside the parent's
+    region and keeps or narrows the parent's limits.
 - `vouch.profiles.robotics.quorum_trust`: swarm quarantine, quorum-of-orbits, key continuity (110, 111, 116)
 - `vouch.profiles.robotics.dtn_revocation`: dead-man revocation, carried validity witness (112, 120)
 - `vouch.profiles.robotics.localization`: proof-of-location, kinematic plausibility, beam presence (113, 114, 121)

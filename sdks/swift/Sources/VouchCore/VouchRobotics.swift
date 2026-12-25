@@ -1034,7 +1034,8 @@ public enum VouchRobotics {
     /// Verify a geoscoped sub-grant against its signed parent grant (core
     /// `verify_geoscoped_sub_grant`). `paramsJson` is
     /// `{credential, parent, publicKeys?, now?}`; the answer is the sub-grant's
-    /// subject, or `null`.
+    /// subject, or `null`. Only the parent's holder or the parent's issuer can
+    /// sign a sub-grant.
     public static func verifyGeoscopedSubGrant(paramsJson: String) throws -> String {
         try call(name: "verify_geoscoped_sub_grant", requestJson: "{\"params\":" + paramsJson + "}")
     }

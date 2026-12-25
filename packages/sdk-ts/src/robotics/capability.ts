@@ -114,6 +114,28 @@ export function parseZones(v: unknown): string[] | null {
 }
 
 /** True when `v` has a JSON form the core can read. */
+/** How deep {@link undefinedAsNull} goes before it gives up. */
+const UNDEFINED_AS_NULL_DEPTH = 64;
+
+/**
+ * `value` with each object member whose value is undefined sent as null, at
+ * every depth. On the way to the core such a member would vanish, so a cap
+ * written `{maxForceN: undefined}` would read as "not set". As null, the core
+ * reads it the way Python (None) and Go (nil) send it, and refuses it.
+ * Anything that is not a plain object or a list is returned as it is.
+ * Throws RangeError past 64 levels of nesting.
+ */
+export function undefinedAsNull(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= UNDEFINED_AS_NULL_DEPTH) throw new RangeError('the value is nested too deep');
+  if (Array.isArray(value)) return value.map((v) => undefinedAsNull(v, depth + 1));
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, v === undefined ? null : undefinedAsNull(v, depth + 1)])
+  );
+}
+
 function jsonable(v: unknown): boolean {
   try {
     toJsonText(v);
@@ -132,12 +154,12 @@ export function scopeProblems(scope: unknown): string[] {
   if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) {
     return ['scope_malformed: not an object'];
   }
-  // A member whose value is undefined would vanish on the way to the core,
-  // so a cap written {maxForceN: undefined} would read as "not set". Send it
-  // as null, so the core reads it as Python and Go send it.
-  const sent = Object.fromEntries(
-    Object.entries(scope).map(([k, v]) => [k, v === undefined ? null : v])
-  );
+  let sent: unknown;
+  try {
+    sent = undefinedAsNull(scope);
+  } catch {
+    return ['scope_malformed: a value has no JSON form'];
+  }
   if (!jsonable(sent)) return ['scope_malformed: a value has no JSON form'];
   return rcall<string[]>('scope_problems', { params: { scope: sent } });
 }

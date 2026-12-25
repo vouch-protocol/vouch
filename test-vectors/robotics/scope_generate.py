@@ -398,6 +398,33 @@ def main():
         },
         "error",
     )
+    lease_params = {
+        "issuerDid": authority.did,
+        "robotDid": robot.did,
+        "leaseId": "lease-2",
+        "scope": {"maxForceN": 20.0},
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+    }
+    for name, params in (
+        (
+            "a misspelt validUntil",
+            {
+                **{k: v for k, v in lease_params.items() if k != "validUntil"},
+                "validUntill": "2026-01-01T01:00:00Z",
+            },
+        ),
+        ("a misspelt parentLeaseId", {**lease_params, "parentLeaseid": "lease-1"}),
+        ("a limit outside the scope", {**lease_params, "maxForceNN": 1}),
+        ("an empty validUntil", {**lease_params, "validUntil": ""}),
+        ("a validFrom that is not a time", {**lease_params, "validFrom": "soon"}),
+    ):
+        add(
+            f"build: a lease with {name} is refused",
+            "build_delegation_lease",
+            {"signerSeed": std(bytes([0x71]) * 32), "params": params},
+            "error",
+        )
 
     # --- handover envelope --------------------------------------------------
     for name, scope, want in (
@@ -552,6 +579,46 @@ def main():
                     "parent": parent_grant,
                 }
             },
+            want,
+        )
+    # Only the parent's holder (or the parent's own issuer) may sub-grant.
+    child_robot = "did:web:scope-child-robot.example.com"
+    mallory = Party(0x74, "did:web:scope-mallory.example.com")
+
+    def signed_sub_grant(party, holder):
+        return geoscope.build_geoscoped_grant(
+            party.signer,
+            holder_did=holder,
+            grant_id="g-handed-on",
+            region=inner,
+            physical_scope={"maxForceN": 5.0},
+            parent_grant_id="g-parent",
+            valid_seconds=3600,
+            valid_from=T0,
+        )
+
+    three_keys = {authority.did: authority.x, robot.did: robot.x, mallory.did: mallory.x}
+    for name, child, want in (
+        (
+            "a sub-grant the parent's holder signs verifies",
+            signed_sub_grant(robot, child_robot),
+            lambda a: isinstance(a, dict) and a.get("id") == child_robot,
+        ),
+        (
+            "a sub-grant signed by a third key in the key map is refused",
+            signed_sub_grant(mallory, mallory.did),
+            lambda a: a is None,
+        ),
+        (
+            "a sub-grant a third key signs for the holder is refused",
+            signed_sub_grant(mallory, robot.did),
+            lambda a: a is None,
+        ),
+    ):
+        add(
+            f"geoscope sub-grant: {name}",
+            "verify_geoscoped_sub_grant",
+            {"params": {"credential": child, "publicKeys": three_keys, "parent": parent_grant}},
             want,
         )
     tampered_parent = copy.deepcopy(parent_grant)
@@ -977,6 +1044,25 @@ def main():
             f"reissue: {name}",
             "preserves_or_narrows",
             {"params": {"original": original, "reissued": reissued}},
+            lambda a, w=want: a is w,
+        )
+    tiered = reissue(region=sphere, physicalScope={"maxForceN": 10.0}, tier=1)
+    for name, reissued, want in (
+        (
+            "the same tier is kept",
+            reissue(region=sphere, physicalScope={"maxForceN": 10.0}, tier=1),
+            True,
+        ),
+        (
+            "a tier of true in place of 1 is not",
+            reissue(region=sphere, physicalScope={"maxForceN": 10.0}, tier=True),
+            False,
+        ),
+    ):
+        add(
+            f"reissue: {name}",
+            "preserves_or_narrows",
+            {"params": {"original": tiered, "reissued": reissued}},
             lambda a, w=want: a is w,
         )
 

@@ -485,21 +485,6 @@ def verify_key_continuity(
     )
 
 
-# Top-level fields a re-issuance may change, each checked by its own rule.
-_REISSUE_FIELDS = frozenset(
-    {
-        "id",
-        "proof",
-        "issuer",
-        "type",
-        "validFrom",
-        "validUntil",
-        "credentialSubject",
-        "credentialStatus",
-    }
-)
-
-
 def preserves_or_narrows(
     original: Dict[str, Any],
     reissued: Dict[str, Any],
@@ -514,7 +499,7 @@ def preserves_or_narrows(
     - The reissued subject has exactly the original's fields (a dropped
       field could be a dropped limit), each no broader: a physicalScope must
       attenuate the original's, a list must be a subset, anything else must
-      be equal.
+      be the same JSON value (``1`` and ``true`` differ).
     - ``credentialStatus`` is kept unchanged (present with the same value,
       or absent in both), so the re-issued credential stays revocable.
     - When the original has a validFrom, the reissued one has one too, no
@@ -522,58 +507,16 @@ def preserves_or_narrows(
     - When the original has a validUntil, the reissued one has one too, no
       later.
     - No other top-level field is added or changed.
-    """
-    from vouch.profiles.robotics.capability import attenuates
 
+    Decided by the core, the same rule every language uses. Input with no
+    JSON form is never a narrowing.
+    """
     if not isinstance(original, dict) or not isinstance(reissued, dict):
         return False
-    o_sub = original.get("credentialSubject")
-    r_sub = reissued.get("credentialSubject")
-    if not isinstance(o_sub, dict) or not isinstance(r_sub, dict):
-        return False
-    if o_sub.get("id") != r_sub.get("id") or original.get("type") != reissued.get("type"):
-        return False
-    o_issuer = issuer_id(original.get("issuer"))
-    r_issuer = issuer_id(reissued.get("issuer"))
-    if r_issuer != o_issuer and (authority_did is None or r_issuer != authority_did):
-        return False
-    if ("credentialStatus" in original) != ("credentialStatus" in reissued):
-        return False
-    if original.get("credentialStatus") != reissued.get("credentialStatus"):
-        return False
-    for key in set(original) | set(reissued):
-        if key in _REISSUE_FIELDS:
-            continue
-        if key not in original or key not in reissued or original[key] != reissued[key]:
-            return False
-    # A field the reissue drops could be a limit, so it keeps them all.
-    if set(o_sub) != set(r_sub):
-        return False
-    for key, value in r_sub.items():
-        if key not in o_sub:
-            return False
-        base = o_sub[key]
-        if key == "physicalScope":
-            if not isinstance(value, dict) or not isinstance(base, dict):
-                return False
-            if not attenuates(base, value):
-                return False
-        elif isinstance(value, list) and isinstance(base, list):
-            if not set(map(repr, value)).issubset(set(map(repr, base))):
-                return False
-        elif value != base:
-            return False
-    if "validFrom" in original:
-        o_from = time_ns(original.get("validFrom"))
-        r_from = time_ns(reissued.get("validFrom"))
-        if o_from is None or r_from is None or r_from < o_from:
-            return False
-    if "validUntil" in original:
-        o_until = time_ns(original.get("validUntil"))
-        r_until = time_ns(reissued.get("validUntil"))
-        if o_until is None or r_until is None or r_until > o_until:
-            return False
-    return True
+    params: Dict[str, Any] = {"original": original, "reissued": reissued}
+    if authority_did is not None:
+        params["authorityDid"] = authority_did
+    return _core.check("preserves_or_narrows", {"params": params}) is True
 
 
 __all__ = [
