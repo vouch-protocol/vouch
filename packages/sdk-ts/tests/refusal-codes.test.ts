@@ -16,7 +16,6 @@ import {
   MemoryReplayStore,
   REFUSAL_CODES,
   Refused,
-  Verifier,
   buildAgentIdentity,
   buildProof,
   buildRecognizedIssuer,
@@ -38,6 +37,15 @@ import {
 import type { Decision, GuardOptions, RefusalCode, ReplayStore } from '../src';
 import * as d from '../src/help-data';
 import { grantCodeFor } from '../src/help';
+import { logDigest } from '../src/telemetry';
+import * as verifierModule from '../src/verifier';
+
+// The guard verifies with no span of its own (verifyWithoutSpan). The real
+// one runs unless a test gives an answer for one call.
+vi.mock('../src/verifier', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/verifier')>();
+  return { ...real, verifyWithoutSpan: vi.fn(real.verifyWithoutSpan) };
+});
 import { AiSdkSigningRefused } from '../src/integrations/ai-sdk';
 import { SidecarError } from '../src/vouch-client';
 import { untrustedRootReason } from '../src/verifier';
@@ -254,7 +262,8 @@ describe('the guard', () => {
     expect(Object.keys(payload)).toEqual(['error', 'reason', 'tool', 'code', 'help']);
     expect(payload.code).toBe('nonce_replay');
     expect(new Refused(again).code).toBe('nonce_replay');
-    expect(lines[1]).toBe(`DENY   ${agent.did}  read  db/x  credential already used`);
+    // A refused line shows the caller's DID, action and resource as digests.
+    expect(lines[1]).toBe(`DENY   ${logDigest(agent.did)}  ${logDigest('read')}  ${logDigest('db/x')}  credential already used`);
   });
 
   test('a missing chain: the code comes after the detail and before the help', async () => {
@@ -355,7 +364,7 @@ describe('every row of the table, given by the verifier to the guard', () => {
     let finer = 0;
     for (const error of rows) {
       const code = codeFor(error);
-      vi.spyOn(Verifier, 'verify').mockResolvedValueOnce({ isValid: false, passport: null, error, ...(code && { code }) });
+      vi.mocked(verifierModule.verifyWithoutSpan).mockResolvedValueOnce({ isValid: false, passport: null, error, ...(code && { code }) });
       const decision = await guard.check(credential, CALL);
       const sent = refusalPayload(decision, 'read').code;
       if (decision.allowed) wrong.push(`allowed: ${error}`);

@@ -50,6 +50,10 @@ const SKEW = 30;
 /** Two seconds before and one second after the last moment the credential counts. */
 const BEFORE = LIFE + SKEW - 2;
 const AFTER = LIFE + SKEW + 1;
+// Past the time every replay store keeps a key: the credential's end plus the
+// largest clock skew any verifier may allow (120 seconds). A store has let go
+// of the key by then, so only the check after it answers can refuse.
+const FORGOTTEN = LIFE + 120 + 1;
 
 const START = Math.floor(Date.now() / 1000) * 1000;
 const at = (seconds: number): Date => new Date(START + seconds * 1000);
@@ -115,15 +119,19 @@ function signed(key: Key, seconds = LIFE, intent: Obj = INTENT): Obj {
  * The answers for a first use, for the same credential again with the slow
  * look-up running past its end, and for it again afterwards.
  */
-async function twice<T>(check: () => Promise<T>, look: { to?: number; asked: number }): Promise<[T, T, T]> {
+async function twice<T>(
+  check: () => Promise<T>,
+  look: { to?: number; asked: number },
+  to: number = AFTER,
+): Promise<[T, T, T]> {
   const first = await check();
   vi.setSystemTime(at(BEFORE));
   const asked = look.asked;
-  look.to = AFTER;
+  look.to = to;
   const during = await check();
   expect(look.asked).toBeGreaterThan(asked);
   look.to = undefined;
-  vi.setSystemTime(at(AFTER));
+  vi.setSystemTime(at(to));
   return [first, during, await check()];
 }
 
@@ -135,8 +143,14 @@ function guard(trust: Obj, options: ConstructorParameters<typeof Guard>[1] = {},
   return new Guard(policy, { replayStore: new MemoryReplayStore(), log: false, now: () => new Date(), ...options });
 }
 
-async function secondUseRefused(g: Guard, credential: unknown, look: { to?: number; asked: number }, call: Obj = {}) {
-  const [first, during, after] = await twice(() => g.check(credential, { ...CALL, ...call } as never), look);
+async function secondUseRefused(
+  g: Guard,
+  credential: unknown,
+  look: { to?: number; asked: number },
+  call: Obj = {},
+  to: number = AFTER,
+) {
+  const [first, during, after] = await twice(() => g.check(credential, { ...CALL, ...call } as never), look, to);
   expect(first.allowed).toBe(true);
   expect([during.allowed, during.reason, during.note]).toEqual([false, 'credential did not verify', LATE]);
   expect(after.allowed).toBe(false);
@@ -211,7 +225,15 @@ describe('the guard', () => {
     const inner = new MemoryReplayStore();
     const mark = slow((key: string, until: number) => inner.checkAndMark(key, until, Date.now()));
     const store: ReplayStore = { checkAndMark: async (key, until) => mark(key, until) };
-    await secondUseRefused(guard({ issuers: [agent.did] }, { replayStore: store }), signed(agent), mark);
+    const g = guard({ issuers: [agent.did] }, { replayStore: store });
+    // The store still holds the key just past the end: a second use is a replay.
+    const credential = signed(agent);
+    const [one, two] = await twice(() => g.check(credential, CALL), mark);
+    expect(one.allowed).toBe(true);
+    expect([two.allowed, two.reason]).toEqual([false, 'credential already used']);
+    // Once the store has let go of the key, the check after it refuses.
+    vi.setSystemTime(at(0));
+    await secondUseRefused(g, signed(agent), mark, {}, FORGOTTEN);
   });
 
   test('when a grant epoch or the status list is slow', async () => {
@@ -492,8 +514,14 @@ describe('verify and the chains', () => {
     const mark = slow((key: string, until: number) => store.checkAndMark(key, until) as boolean);
     const slowly = { replayStore: { checkAndMark: async (key: string, until: number) => mark(key, until) } };
     const again = signed(plain);
+    // The store still holds the key just past the end: a second use is a replay.
     const [a, b] = await twice(() => verify(again, plain.multikey, slowly), mark);
-    expect([a.isValid, b.isValid, b.error]).toEqual([true, false, EXPIRED]);
+    expect([a.isValid, b.isValid, b.error]).toEqual([true, false, 'this credential was already used']);
+    // Once the store has let go of the key, the check after it refuses.
+    vi.setSystemTime(at(0));
+    const later = signed(plain);
+    const [c, e] = await twice(() => verify(later, plain.multikey, slowly), mark, FORGOTTEN);
+    expect([c.isValid, e.isValid, e.error]).toEqual([true, false, EXPIRED]);
   });
 
   test('with no replay store, a credential that ended is refused', async () => {
