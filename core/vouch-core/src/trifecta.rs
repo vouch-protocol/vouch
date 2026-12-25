@@ -19,7 +19,8 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
-use crate::signed_tool::{parse_text, py_str};
+use crate::rule_text::py_str;
+use crate::signed_tool::parse_text;
 
 /// The part for reading private data.
 pub const PRIVATE_DATA: &str = "private_data";

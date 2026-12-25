@@ -63,17 +63,7 @@ pub(crate) fn text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<&'
     }
 }
 
-/// A member that may be left out or null; else it must be text.
-pub(crate) fn optional_text<'a>(
-    request: &'a Map<String, Value>,
-    name: &str,
-) -> Result<Option<&'a str>> {
-    match request.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.as_str())),
-        Some(_) => refuse(format!("\"{name}\" must be text or null")),
-    }
-}
+pub(crate) use crate::rule_text::optional_text;
 
 /// A member that may be left out or null; else it must be true or false.
 pub(crate) fn optional_bool(request: &Map<String, Value>, name: &str) -> Result<Option<bool>> {
@@ -102,15 +92,8 @@ pub(crate) fn whole_second(request: &Map<String, Value>, name: &str) -> Result<S
 /// The key pair from a 32-byte seed in standard base64. The decoded seed is
 /// wiped when it is no longer needed.
 pub(crate) fn key_pair(request: &Map<String, Value>, name: &str) -> Result<Ed25519KeyPair> {
-    let seed = Zeroizing::new(
-        STANDARD
-            .decode(text(request, name)?)
-            .map_err(|_| CoreError::Json(format!("\"{name}\" must be standard base64")))?,
-    );
-    if seed.len() != crate::keys::ED25519_SEED_LEN {
-        return refuse(format!("\"{name}\" must be a 32-byte Ed25519 seed"));
-    }
-    Ed25519KeyPair::from_seed_slice(&seed)
+    let seed = crate::rule_text::seed_member(request, name)?;
+    Ed25519KeyPair::from_seed_slice(&seed[..])
 }
 
 /// A strict Ed25519 public key from a did:key, a Multikey, or a JWK as an
@@ -303,7 +286,7 @@ pub(crate) fn provenance_sign_json(request: &Value) -> Result<Value> {
             }
             own
         }
-        Some(d) if d.starts_with("did:") && d.len() > 4 && !d.contains('#') => d.to_string(),
+        Some(d) if crate::rule_text::is_did(d) && !d.contains('#') => d.to_string(),
         Some(_) => return refuse("\"did\" must be a DID"),
     };
     let (output, as_bytes) = output_bytes(request)?
@@ -408,7 +391,7 @@ fn verified_subject(credential: &Value, key: &[u8; 32]) -> Option<Map<String, Va
         other => other,
     }
     .and_then(Value::as_str)
-    .filter(|i| i.starts_with("did:") && i.len() > 4)?;
+    .filter(|i| crate::rule_text::is_did(i))?;
     let proof = credential_map.get("proof").and_then(Value::as_object)?;
     if !crate::verification_method::proof_method_names(proof, issuer) {
         return None;

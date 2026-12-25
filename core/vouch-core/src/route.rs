@@ -48,6 +48,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
+use crate::rule_text::hex;
 
 /// The `type` a route record carries.
 pub const ROUTE_RECORD_TYPE: &str = "UdnaRouteRecord";
@@ -329,19 +330,25 @@ fn number_or_null(request: &Value, name: &str) -> Result<Option<u64>> {
     }
 }
 
+/// A member of the request that holds bytes in standard base64.
 fn bytes_member(request: &Value, name: &str) -> Result<Zeroizing<Vec<u8>>> {
-    let text = text_member(request, name)?;
-    STANDARD
-        .decode(text)
-        .map(Zeroizing::new)
-        .map_err(|_| CoreError::Json(format!("\"{name}\" must be standard base64")))
+    let members = request
+        .as_object()
+        .ok_or_else(|| CoreError::Json("the request must be an object".into()))?;
+    crate::rule_text::bytes_member(members, name)
 }
 
-/// Whether `endpoint` starts with `https://`, in any letter case.
+/// Whether `endpoint` is an `https://` address (the scheme in any letter
+/// case) that names a host, written in printable ASCII with no space.
 fn is_https(endpoint: &str) -> bool {
-    endpoint
+    let scheme = endpoint
         .get(..8)
-        .is_some_and(|start| start.eq_ignore_ascii_case("https://"))
+        .is_some_and(|start| start.eq_ignore_ascii_case("https://"));
+    let host = endpoint
+        .get(8..)
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .unwrap_or("");
+    scheme && !host.is_empty() && endpoint.bytes().all(|b| (0x21..0x7f).contains(&b))
 }
 
 /// The record text a lookup service or a sender reads, or the reason it is
@@ -382,8 +389,11 @@ pub(crate) fn route_build_json(request: &Value) -> Result<Value> {
         })?;
     let now = now_us(request)?;
 
+    let members = request
+        .as_object()
+        .ok_or_else(|| CoreError::Json("the request must be an object".into()))?;
     let seed = match request.get("seedB64") {
-        Some(_) => Some(bytes_member(request, "seedB64")?),
+        Some(_) => Some(crate::rule_text::seed_member(members, "seedB64")?),
         None => None,
     };
     let public_key = match (&seed, request.get("publicKeyB64")) {
@@ -392,14 +402,9 @@ pub(crate) fn route_build_json(request: &Value) -> Result<Value> {
                 "give \"seedB64\" or \"publicKeyB64\", not both".into(),
             ))
         }
-        (Some(seed), None) => {
-            if seed.len() != 32 {
-                return Err(CoreError::Json("\"seedB64\" must be 32 bytes".into()));
-            }
-            crate::keys::Ed25519KeyPair::from_seed_slice(seed)?
-                .public_key()
-                .to_vec()
-        }
+        (Some(seed), None) => crate::keys::Ed25519KeyPair::from_seed_slice(&seed[..])?
+            .public_key()
+            .to_vec(),
         (None, Some(_)) => {
             let key = bytes_member(request, "publicKeyB64")?;
             crate::keys::strict_verifying_key(&key)?;
@@ -453,7 +458,7 @@ pub(crate) fn route_build_json(request: &Value) -> Result<Value> {
             "expires": record.expires,
         }));
     };
-    let signature = crate::keys::Ed25519KeyPair::from_seed_slice(&seed)?.sign(&message);
+    let signature = crate::keys::Ed25519KeyPair::from_seed_slice(&seed[..])?.sign(&message);
     record.signature = Some(format!("z{}", bs58::encode(signature).into_string()));
     Ok(json!({
         "record": record.wire_text(),
@@ -491,9 +496,11 @@ pub(crate) fn route_finish_json(request: &Value) -> Result<Value> {
 pub(crate) fn route_verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     object(request, &["fn", "record", "now"])?;
-    let text = text_member(request, "record")?;
+    let text = bounded_record(request)?;
     let now = now_us(request)?;
-    let checked = read_record(text).and_then(|record| record.verify(now).map(|()| record));
+    let checked = text
+        .and_then(read_record)
+        .and_then(|record| record.verify(now).map(|()| record));
     Ok(match checked {
         Ok(record) => json!({
             "valid": true,
@@ -689,16 +696,6 @@ pub(crate) fn route_floor_json(request: &Value) -> Result<Value> {
 
 fn fingerprint(did: &str) -> String {
     hex(&Sha256::digest(did.as_bytes()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(char::from(DIGITS[usize::from(b >> 4)]));
-        out.push(char::from(DIGITS[usize::from(b & 15)]));
-    }
-    out
 }
 
 /// The name a record is looked up by.

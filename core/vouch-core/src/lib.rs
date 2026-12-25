@@ -217,6 +217,8 @@ pub mod route;
 #[cfg(feature = "std")]
 mod rule_request;
 #[cfg(feature = "std")]
+pub mod rule_text;
+#[cfg(feature = "std")]
 pub mod rules;
 #[cfg(feature = "sdk")]
 pub mod sdk;

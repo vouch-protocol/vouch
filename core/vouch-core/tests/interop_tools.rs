@@ -536,8 +536,8 @@ fn a_did_key_answer_needs_that_did_keys_own_key() {
         "id": "urn:uuid:00000000-0000-4000-8000-000000000000",
         "issuer": alice,
         "validFrom": "2026-12-24T10:30:15Z",
-        "credentialSubject": {"id": alice, "nonce": "n-1", "surface": "s", "capability": "c",
-                              "artifactDigest": "u"},
+        "credentialSubject": {"id": alice, "nonce": "n-1", "surface": "https://svc.example/mcp",
+                              "capability": "sign", "artifactDigest": "u"},
     });
     let method = format!("{alice}#{}", multikey(&ALICE));
     let forged = sign(
@@ -575,6 +575,37 @@ fn a_did_key_answer_needs_that_did_keys_own_key() {
         out["reason"],
         json!("the proof does not name a key of the responder's DID")
     );
+}
+
+#[test]
+fn an_answer_signed_for_another_surface_or_capability_is_refused() {
+    let alice = did_key(&ALICE);
+    let question = challenge("n-1");
+    for (surface, capability, reason) in [
+        (
+            "https://elsewhere.example",
+            "sign",
+            "the answer is for another surface",
+        ),
+        (
+            "https://svc.example/mcp",
+            "admin-everything",
+            "the answer is for another capability",
+        ),
+    ] {
+        let other = json!({"nonce": "n-1", "surface": surface, "capability": capability});
+        // The responder signs a real answer, with its own key, to a question
+        // nobody asked.
+        let response = answer(&ALICE, &alice, &other, Value::Null);
+        let out = verify(&response, &question, json!(multikey(&ALICE)), Value::Null);
+        assert_eq!(out["valid"], json!(false), "{surface} {capability}");
+        assert_eq!(out["reason"], json!(reason));
+        assert!(call(
+            json!({"fn": "integrationBlock", "response": response, "challenge": question,
+            "publicKey": multikey(&ALICE), "now": NOW})
+        )
+        .is_err());
+    }
 }
 
 #[test]

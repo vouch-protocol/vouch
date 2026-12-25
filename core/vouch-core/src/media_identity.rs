@@ -27,7 +27,6 @@ use crate::prelude::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use crate::authority_state::parse_json_no_duplicates;
 use crate::decision::{self, DecisionInput, FetchPhase, KeyEntry};
@@ -37,6 +36,7 @@ use crate::grant_chain::{py_repr, py_repr_str};
 use crate::issuance::{self, IssueRequest};
 use crate::manifest_store::{self, SignatureCheck};
 use crate::rule_request::object;
+use crate::rule_text::{bytes_member, optional_text, seed_member, text_member};
 use crate::time::parse_protocol_time_ns;
 
 const IDENTITY_RESOURCE_PREFIX: &str = "media:c2pa-identity:v1:sha256:";
@@ -77,10 +77,15 @@ const NO_SINGLE_IDENTITY: &str = "no single Vouch Protocol identity assertion in
 const NOT_VALIDATED: &str = "the manifest did not validate";
 const PIXELS_UNREAD: &str = "the image pixels could not be read to check the identity";
 const NOT_CHECKED: &str = "the identity credential could not be checked";
-
-/// The most rounds one check may take. Each round asks for something new,
-/// so a real check needs six at most.
-pub const MAX_ROUNDS: usize = 64;
+/// The covenant reason when a later manifest took a covenant out of an
+/// earlier one (a C2PA redaction).
+pub const COVENANT_TAKEN_OUT: &str = "a covenant was taken out of an earlier manifest of the file";
+/// The covenant reason when the covenant is not tied to the file by a
+/// verified identity in the current format.
+pub const COVENANT_NOT_COVERED: &str =
+    "the covenant is not covered by a verified identity of this manifest";
+/// The covenant reason for an image: a covenant is read only from sound.
+pub const COVENANT_NOT_FOR_IMAGES: &str = "a covenant is read only from a sound file";
 
 fn bad(text: impl Into<String>) -> CoreError {
     CoreError::Json(text.into())
@@ -89,22 +94,6 @@ fn bad(text: impl Into<String>) -> CoreError {
 // ---------------------------------------------------------------------------
 // Reading a request
 // ---------------------------------------------------------------------------
-
-fn text_member<'a>(members: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    members
-        .get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| bad(format!("\"{name}\" must be a string")))
-}
-
-/// A member that may be text, null or left out.
-fn optional_text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
-    match members.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(bad(format!("\"{name}\" must be a string or null"))),
-    }
-}
 
 fn flag(members: &Map<String, Value>, name: &str) -> Result<bool> {
     members
@@ -236,7 +225,7 @@ fn digest_resource(prefix: &str, domain: &[u8], claims: &Value) -> String {
     let mut h = Sha256::new();
     h.update(domain);
     h.update(crate::jcs::canonicalize(claims));
-    format!("{prefix}{}", der::hex(&h.finalize()))
+    format!("{prefix}{}", crate::rule_text::hex(&h.finalize()))
 }
 
 /// The resource of a format 1 identity: the identity fields and the image's
@@ -580,14 +569,6 @@ fn intent_for(resource: &str) -> Value {
     json!({"action": "vouch-media", "target": "c2pa-asset", "resource": resource})
 }
 
-fn b64_member(members: &Map<String, Value>, name: &str) -> Result<Zeroizing<Vec<u8>>> {
-    let text = text_member(members, name)?;
-    STANDARD
-        .decode(text)
-        .map(Zeroizing::new)
-        .map_err(|_| bad(format!("\"{name}\" must be standard base64")))
-}
-
 /// What an identity signs, so that it fits one file and one manifest.
 ///
 /// The request names the identity (`did`, `displayName`, and maybe `email`,
@@ -632,11 +613,11 @@ pub(crate) fn identity_bind_json(request: &Value) -> Result<Value> {
                     "\"unsigned\" and \"signatureB64\" go with \"publicKeyB64\"",
                 ));
             }
-            let seed = b64_member(members, "seedB64")?;
-            issuance::issue_credential(&issue, &seed)?
+            let seed = seed_member(members, "seedB64")?;
+            issuance::issue_credential(&issue, &seed[..])?
         }
         (false, true) => {
-            let key = b64_member(members, "publicKeyB64")?;
+            let key = bytes_member(members, "publicKeyB64")?;
             match (has("unsigned"), has("signatureB64")) {
                 (false, false) => {
                     let prepared = issuance::prepare_signing(&issue)?;
@@ -691,7 +672,7 @@ fn finish_signed(
     if proof.contains_key("proofValue") || credential.contains_key("proof") {
         return Err(bad("\"unsigned\" is not what the first call gave"));
     }
-    let signature = b64_member(members, "signatureB64")?;
+    let signature = bytes_member(members, "signatureB64")?;
     if signature.len() != 64 {
         return Err(bad("\"signatureB64\" must be a 64-byte Ed25519 signature"));
     }
@@ -960,12 +941,16 @@ const ANSWER_KINDS: &[&str] = &[
     "content",
     "storeB64",
     "storeReason",
+    "mayHoldManifest",
+    "audioType",
     "secondReport",
     "signatures",
     "documents",
     "statusLists",
 ];
 const MAPPED: &[&str] = &["content", "signatures", "documents", "statusLists"];
+/// The members of the `manifestStore` answer that come with `storeB64`.
+const STORE_FACTS: &[&str] = &["storeReason", "mayHoldManifest", "audioType"];
 
 impl<'a> Answers<'a> {
     fn read(value: Option<&'a Value>) -> Result<Self> {
@@ -1003,7 +988,7 @@ impl<'a> Answers<'a> {
         let here: Vec<&'a Value> = names.iter().filter_map(|n| self.get(kind, n)).collect();
         if here.len() == names.len() {
             self.rounds += 1;
-            if self.rounds > MAX_ROUNDS {
+            if self.rounds > crate::rule_text::MAX_HOST_ROUNDS {
                 return Err(Stop::Error(bad("the check needs too many rounds")));
             }
             self.used.extend(names.iter().map(|n| (kind, n.clone())));
@@ -1026,7 +1011,7 @@ impl<'a> Answers<'a> {
             let used = |name: &str| self.used.iter().any(|(k, n)| *k == kind && n == name);
             let ok = match answer {
                 Value::Object(m) if MAPPED.contains(&kind) => m.keys().all(|n| used(n)),
-                _ if kind == "storeReason" => self.used.iter().any(|(k, _)| *k == "storeB64"),
+                _ if STORE_FACTS.contains(&kind) => self.used.iter().any(|(k, _)| *k == "storeB64"),
                 _ => used(""),
             };
             if !ok {
@@ -1076,6 +1061,7 @@ struct Outcome {
     covered: bool,
     warnings: Vec<&'static str>,
     covenant: Option<String>,
+    earlier_covenants: Vec<String>,
     covenant_reason: Option<String>,
 }
 
@@ -1117,6 +1103,7 @@ impl Outcome {
             "unverifiedFields": unverified,
             "warnings": self.warnings,
             "covenant": self.covenant,
+            "earlierCovenants": self.earlier_covenants,
             "covenantReason": self.covenant_reason,
         })
     }
@@ -1130,8 +1117,9 @@ impl Outcome {
 ///
 /// - `report`: the host's C2PA reader's JSON report of the file, as text, or
 ///   null when it could not read the file. Then `readError` says why, and
-///   `noManifest` says the reader found no manifest at all (so there is no
-///   covenant either).
+///   `noManifest` says the reader looked into the file and found no
+///   manifest. The core then asks for `manifestStore` over the bytes and
+///   counts the file as one with no covenant only when the bytes agree.
 /// - `embedded`: whether the reader read a manifest kept in the file.
 /// - `mime`, `media` ("image" or "audio"), `now`.
 /// - `canFetch`: the host may fetch DID documents. `checkStatus`: check the
@@ -1142,7 +1130,8 @@ impl Outcome {
 ///
 /// `need` asks for one of: `{"content": 3}` or `{"content": 2}` (the image's
 /// pixel digest of that version, in `answers.content["3"]`); `{"store":
-/// true}` (`manifestStore` over the file: its `storeB64` and `storeReason`);
+/// true}` (`manifestStore` over the file: its `storeB64`, `storeReason`,
+/// `mayHoldManifest` and `audioType`, as they are);
 /// `{"readAgain": true}` (the reader's report for the file read together
 /// with that store, in `answers.secondReport`); `{"signature": {"id", "alg",
 /// "leafDerB64", "dataB64", "signatureB64"}}` (check it with the certificate's
@@ -1207,9 +1196,12 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
                 Some(e) => format!("No readable C2PA manifest: {e}"),
                 None => "No readable C2PA manifest".into(),
             };
-            let covenant_reason =
-                (!no_manifest).then(|| format!("the file could not be checked: {reason}"));
-            Ok(Outcome::unread(reason, covenant_reason))
+            if no_manifest {
+                no_manifest_outcome(&req, reason, &mut answers)
+            } else {
+                let covenant_reason = Some(format!("the file could not be checked: {reason}"));
+                Ok(Outcome::unread(reason, covenant_reason))
+            }
         }
         (Some(text), _) => match read_report(text) {
             Err(why) => {
@@ -1233,6 +1225,49 @@ pub(crate) fn c2pa_step_json(request: &Value) -> Result<Value> {
     }
 }
 
+/// A file the reader found no manifest in. The core looks at the bytes
+/// itself (through `manifestStore`) before it counts the file as one with no
+/// covenant: bytes that hold the start of a manifest store, a covenant label
+/// or a reference to a manifest stored at a web address may hold a covenant,
+/// and a sound file whose bytes are of another kind than its name says was
+/// not looked into the right way.
+fn no_manifest_outcome(
+    req: &Request<'_>,
+    reason: String,
+    answers: &mut Answers<'_>,
+) -> Walk<Outcome> {
+    let store = answers.one("storeB64", "", json!({"store": true}))?;
+    let may_hold = match answers.given.get("mayHoldManifest") {
+        Some(Value::Bool(b)) => *b,
+        _ => {
+            return Err(Stop::Error(bad(
+                "\"answers.mayHoldManifest\" must be true or false, as manifestStore gives it",
+            )))
+        }
+    };
+    let audio_type = match answers.given.get("audioType") {
+        Some(Value::String(t)) => Some(t.as_str()),
+        Some(Value::Null) => None,
+        _ => {
+            return Err(Stop::Error(bad(
+                "\"answers.audioType\" must be text or null, as manifestStore gives it",
+            )))
+        }
+    };
+    let covenant_reason = if may_hold || !store.is_null() {
+        Some(format!("the file could not be checked: {reason}"))
+    } else if req.media == "audio" && audio_type != Some(manifest_store::plain_audio_type(req.mime))
+    {
+        Some(format!(
+            "the file is not what its type says (a {} file), so it could not be checked",
+            shown(req.mime, 40)
+        ))
+    } else {
+        None
+    };
+    Ok(Outcome::unread(reason, covenant_reason))
+}
+
 /// The check of a file whose reader gave a report.
 fn check(
     req: &Request<'_>,
@@ -1254,6 +1289,8 @@ fn check(
         .cloned();
     let claimed = extract_identity(active);
     let labelled: Vec<&Map<String, Value>> = assertions_where(active, is_covenant_like);
+    let earlier = earlier_covenants(report);
+    let redacted = redacts_a_covenant(report);
     let mut out = Outcome {
         state: state.cloned().unwrap_or(Value::Null),
         title,
@@ -1273,7 +1310,9 @@ fn check(
         } else {
             reason.push_str(&format!(", failures: {})", failures.join(", ")));
         }
-        out.covenant_reason = if !labelled.is_empty() {
+        out.covenant_reason = if redacted {
+            Some(COVENANT_TAKEN_OUT.into())
+        } else if !labelled.is_empty() || !earlier.is_empty() {
             Some(format!(
                 "the file has a covenant, and its manifest is not valid ({reason}). If you trust \
                  the CA that signed it, pass that CA in trust_anchors"
@@ -1325,41 +1364,115 @@ fn check(
         }
     }
     out.valid = true;
-    covenant_of(&labelled, &mut out);
-
-    let Some(claimed) = claimed else {
-        out.identity_reason = Some(NO_SINGLE_IDENTITY.into());
-        return Ok(out);
-    };
-    let problem = identity_problem(req, report, active, store.as_deref(), &claimed, answers)?;
-    match problem {
-        Some(why) => out.identity_reason = Some(why),
-        None => {
-            let version = claimed.version.known().unwrap_or(1);
-            out.identity_version = Some(version);
-            out.covered = version == IDENTITY_VERSION;
-            if version == 1 {
-                out.warnings.push(WARNING_OLDER_IDENTITY);
+    match claimed {
+        None => out.identity_reason = Some(NO_SINGLE_IDENTITY.into()),
+        Some(claimed) => {
+            let problem =
+                identity_problem(req, report, active, store.as_deref(), &claimed, answers)?;
+            match problem {
+                Some(why) => out.identity_reason = Some(why),
+                None => {
+                    let version = claimed.version.known().unwrap_or(1);
+                    out.identity_version = Some(version);
+                    out.covered = version == IDENTITY_VERSION;
+                    if version == 1 {
+                        out.warnings.push(WARNING_OLDER_IDENTITY);
+                    }
+                    out.identity = Some(claimed);
+                }
             }
-            out.identity = Some(claimed);
         }
     }
+    covenant_of(req, &labelled, &earlier, redacted, &mut out);
     Ok(out)
 }
 
+/// The covenant-like assertions of every manifest in the report other than
+/// the active one: the file's history, for example the owner's covenant in
+/// the file this one was made from.
+fn earlier_covenants(report: &Map<String, Value>) -> Vec<&Map<String, Value>> {
+    let active = report.get("active_manifest").and_then(Value::as_str);
+    let Some(manifests) = report.get("manifests").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    manifests
+        .iter()
+        .filter(|(label, _)| Some(label.as_str()) != active)
+        .flat_map(|(_, manifest)| assertions_where(manifest.as_object(), is_covenant_like))
+        .collect()
+}
+
+/// Whether a manifest in the report takes a covenant out of another one (a
+/// C2PA redaction), or lists a redaction that cannot be read.
+fn redacts_a_covenant(report: &Map<String, Value>) -> bool {
+    let Some(manifests) = report.get("manifests").and_then(Value::as_object) else {
+        return false;
+    };
+    for manifest in manifests.values() {
+        let redactions = match manifest.as_object().and_then(|m| m.get("redactions")) {
+            None | Some(Value::Null) => continue,
+            Some(Value::Array(list)) => list,
+            Some(_) => return true,
+        };
+        for uri in redactions {
+            let Some(uri) = uri.as_str() else {
+                return true;
+            };
+            if percent_decoded(uri).split('/').any(is_covenant_like) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Text with its `%XX` escapes decoded, as Python's `urllib.parse.unquote`
+/// does: bytes that are not UTF-8 become U+FFFD, and a `%` that starts no
+/// escape stays as it is.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let hex = |b: u8| (b as char).to_digit(16);
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// The covenant of a valid manifest, or why there is none to use.
-fn covenant_of(labelled: &[&Map<String, Value>], out: &mut Outcome) {
+///
+/// The file's own covenant is handed over only for a sound file whose
+/// identity is verified in the current format, since only that format ties
+/// the identity to this manifest. The covenants of earlier manifests are
+/// handed over too: their no answers count.
+fn covenant_of(
+    req: &Request<'_>,
+    labelled: &[&Map<String, Value>],
+    earlier: &[&Map<String, Value>],
+    redacted: bool,
+    out: &mut Outcome,
+) {
     let label = |a: &Map<String, Value>| {
         a.get("label")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string()
     };
-    let exact: Vec<&&Map<String, Value>> = labelled
-        .iter()
-        .filter(|a| is_label(&label(a), COVENANT_LABEL, |c| c.is_ascii_digit()))
-        .collect();
-    if labelled.len() > 1 {
+    let exact_label =
+        |a: &Map<String, Value>| is_label(&label(a), COVENANT_LABEL, |c| c.is_ascii_digit());
+    let exact: Vec<&&Map<String, Value>> = labelled.iter().filter(|a| exact_label(a)).collect();
+    if redacted {
+        out.covenant_reason = Some(COVENANT_TAKEN_OUT.into());
+    } else if labelled.len() > 1 {
         out.covenant_reason = Some("the manifest has more than one covenant".into());
     } else if exact.len() < labelled.len() {
         out.covenant_reason = Some(format!(
@@ -1368,13 +1481,49 @@ fn covenant_of(labelled: &[&Map<String, Value>], out: &mut Outcome) {
         ));
     } else if let Some(found) = exact.first() {
         match found.get("data") {
-            Some(data @ Value::Object(_)) => out.covenant = Some(data.to_string()),
+            Some(data @ Value::Object(_)) => {
+                if req.media != "audio" {
+                    out.covenant_reason = Some(COVENANT_NOT_FOR_IMAGES.into());
+                } else if out.identity.is_none() || !out.covered {
+                    out.covenant_reason = Some(COVENANT_NOT_COVERED.into());
+                } else {
+                    out.covenant = Some(data.to_string());
+                }
+            }
             _ => {
                 out.covenant_reason = Some(
                     "the covenant could not be read: the covenant assertion is not an object"
                         .into(),
                 )
             }
+        }
+    }
+    if out.covenant_reason.is_some() {
+        out.covenant = None;
+        return;
+    }
+    for assertion in earlier {
+        if !exact_label(assertion) {
+            out.covenant_reason = Some(format!(
+                "a covenant in an earlier manifest of the file could not be read: its label {} \
+                 is not one this version knows",
+                shown(&label(assertion), 40)
+            ));
+        } else {
+            let data = assertion.get("data").unwrap_or(&Value::Null);
+            match crate::covenant::Covenant::read(data) {
+                Ok(_) => out.earlier_covenants.push(data.to_string()),
+                Err(why) => {
+                    out.covenant_reason = Some(format!(
+                        "a covenant in an earlier manifest of the file could not be read: {why}"
+                    ))
+                }
+            }
+        }
+        if out.covenant_reason.is_some() {
+            out.covenant = None;
+            out.earlier_covenants.clear();
+            return;
         }
     }
 }
@@ -1508,7 +1657,7 @@ fn claim_signer(
                 h.update(part);
             }
             h.update(alg.name());
-            let id = der::hex(&h.finalize()[..16]);
+            let id = crate::rule_text::hex(&h.finalize()[..16]);
             let need = json!({"signature": {
                 "id": id,
                 "alg": alg.name(),
@@ -1626,6 +1775,66 @@ fn verify_credential(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn verified_identity(version: i64) -> Identity {
+        Identity {
+            did: "did:key:z6Mkvictim".into(),
+            display_name: "Asha".into(),
+            email: None,
+            credential_type: "FREE".into(),
+            issued_at: None,
+            expires_at: None,
+            credential: Some(json!({})),
+            version: Version::Number(json!(version)),
+        }
+    }
+
+    fn covenant_for(media: &str, version: Option<i64>) -> Outcome {
+        let req = Request {
+            mime: "audio/wav",
+            media,
+            can_fetch: false,
+            check_status: false,
+            now: "2026-12-24T10:00:00Z",
+        };
+        let covenant = json!({"label": "vouch.covenant", "data": {"policies": {}}});
+        let mut out = Outcome {
+            valid: true,
+            identity: version.map(verified_identity),
+            covered: version == Some(IDENTITY_VERSION),
+            ..Default::default()
+        };
+        covenant_of(&req, &[covenant.as_object().unwrap()], &[], false, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_covenant_needs_a_current_identity_on_a_sound_file() {
+        let out = covenant_for("audio", Some(2));
+        assert!(out.covenant.is_some());
+        assert_eq!(out.covenant_reason, None);
+        // A format 1 identity ties nothing but the pixels, so it vouches for
+        // no covenant, on an image or on sound.
+        for (media, version) in [
+            ("image", Some(1)),
+            ("image", Some(2)),
+            ("image", None),
+            ("audio", Some(1)),
+            ("audio", None),
+        ] {
+            let out = covenant_for(media, version);
+            assert_eq!(out.covenant, None, "{media} {version:?}");
+            assert!(out.covenant_reason.is_some(), "{media} {version:?}");
+        }
+    }
+
+    #[test]
+    fn percent_escapes_are_read_as_python_reads_them() {
+        assert_eq!(percent_decoded("vouch%2Ecovenant"), "vouch.covenant");
+        assert_eq!(percent_decoded("a%2"), "a%2");
+        assert_eq!(percent_decoded("a%zz%41"), "a%zzA");
+        assert_eq!(percent_decoded("%ff"), "\u{fffd}");
+    }
 
     #[test]
     fn isoformat_is_python_s() {

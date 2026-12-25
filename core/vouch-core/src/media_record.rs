@@ -21,12 +21,11 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use crate::error::{CoreError, Result};
-use crate::media_pixels::lower_hex;
 use crate::media_pixels::FILE_DIGEST_VERSION;
 use crate::rule_request::object;
+use crate::rule_text::hex;
 
 /// The record format this module writes.
 pub(crate) const RECORD_VERSION: &str = "3.2";
@@ -166,7 +165,7 @@ impl Record {
 
     /// What the next share of this record carries as its `parent_hash`.
     fn link(&self) -> String {
-        let digest = lower_hex(&Sha256::digest(self.signature.as_bytes()));
+        let digest = hex(&Sha256::digest(self.signature.as_bytes()));
         digest[..16].to_string()
     }
 
@@ -339,7 +338,7 @@ fn record_time(now_ns: i128) -> String {
 fn new_chain_id() -> Result<String> {
     let mut bytes = [0u8; 6];
     crate::random::fill(&mut bytes).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
-    Ok(format!("vouch:chain:{}", lower_hex(&bytes)))
+    Ok(format!("vouch:chain:{}", hex(&bytes)))
 }
 
 // ---------------------------------------------------------------------------
@@ -515,18 +514,9 @@ pub(crate) fn record_sign_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let map = object(request, SIGN_MEMBERS)?;
     let signing_key = match (map.get("seedB64"), map.get("publicKeyB64")) {
-        (Some(seed), None) => {
-            let seed = Zeroizing::new(
-                STANDARD
-                    .decode(seed.as_str().unwrap_or_default())
-                    .map_err(|_| refuse("\"seedB64\" must be 32 bytes in standard base64"))?,
-            );
-            let mut bytes = Zeroizing::new([0u8; 32]);
-            if seed.len() != bytes.len() {
-                return Err(refuse("\"seedB64\" must be 32 bytes in standard base64"));
-            }
-            bytes.copy_from_slice(&seed);
-            Some(ed25519_dalek::SigningKey::from_bytes(&bytes))
+        (Some(_), None) => {
+            let seed = crate::rule_text::seed_member(map, "seedB64")?;
+            Some(ed25519_dalek::SigningKey::from_bytes(&seed))
         }
         (None, Some(_)) => None,
         _ => {

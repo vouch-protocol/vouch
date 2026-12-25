@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::media_identity::COVENANT_TAKEN_OUT;
 use vouch_core::media_rules::{bytes_json, rules_json};
 
 const LABEL: &str = "urn:c2pa:0f6c7c53-1111-4f7a-9a2a-6a7f1f3e9a01";
@@ -363,8 +364,9 @@ impl Host {
             asked.push(need.clone());
             if need.get("store").is_some() {
                 let got = store_of(&self.data, self.mime);
-                answers["storeB64"] = got["storeB64"].clone();
-                answers["storeReason"] = got["storeReason"].clone();
+                for fact in ["storeB64", "storeReason", "mayHoldManifest", "audioType"] {
+                    answers[fact] = got[fact].clone();
+                }
             } else if need.get("readAgain").is_some() {
                 answers["secondReport"] = json!(self.second);
             } else if let Some(v) = need.get("content") {
@@ -712,12 +714,222 @@ fn a_report_that_is_not_valid_or_not_read_is_refused() {
     request["embedded"] = json!(true);
     request["readError"] = json!("ManifestNotFound");
     request["noManifest"] = json!(true);
-    let done = rule(request).unwrap();
+    // The core does not take the host's word: it asks for the bytes' facts.
+    assert_eq!(
+        rule(request.clone()).unwrap()["need"],
+        json!({"store": true})
+    );
+    let plain = wav(&[]);
+    let done = no_manifest_check(&request, &plain, "audio/wav");
     assert_eq!(
         done["reason"],
         json!("No readable C2PA manifest: ManifestNotFound")
     );
     assert_eq!(done["covenantReason"], json!(null));
+    // Bytes that name a manifest stored at a web address, or hold a covenant
+    // label, may hold a covenant: no.
+    let mut remote = plain.clone();
+    remote.extend_from_slice(b"<dcterms:provenance>https://x.example/m</dcterms:provenance>");
+    let done = no_manifest_check(&request, &remote, "audio/wav");
+    assert!(done["covenantReason"]
+        .as_str()
+        .unwrap()
+        .starts_with("the file could not be checked"));
+    let mut labelled = plain.clone();
+    labelled.extend_from_slice(b"vouch.covenant");
+    assert!(no_manifest_check(&request, &labelled, "audio/wav")["covenantReason"].is_string());
+    // A sound file whose bytes are of another kind than its type says.
+    let done = no_manifest_check(&request, b"ID3\x04\x00 not a wave", "audio/wav");
+    assert!(done["covenantReason"]
+        .as_str()
+        .unwrap()
+        .starts_with("the file is not what its type says"));
+    let mut mp3 = request.clone();
+    mp3["mime"] = json!("audio/mpeg");
+    let done = no_manifest_check(&mp3, b"ID3\x04\x00 an mp3", "audio/mpeg");
+    assert_eq!(done["covenantReason"], json!(null));
+    // A store answer without the bytes' facts is an error, never a yes.
+    let mut short = request.clone();
+    short["answers"] = json!({"storeB64": null, "storeReason": "x"});
+    assert!(rule(short).is_err());
+}
+
+/// The answer of `c2paStep` for a file the reader found no manifest in,
+/// after the host hands over `manifestStore` over `data`.
+fn no_manifest_check(request: &Value, data: &[u8], mime: &str) -> Value {
+    let got = store_of(data, mime);
+    let mut request = request.clone();
+    request["answers"] = json!({
+        "storeB64": got["storeB64"], "storeReason": got["storeReason"],
+        "mayHoldManifest": got["mayHoldManifest"], "audioType": got["audioType"],
+    });
+    let done = rule(request).unwrap();
+    assert_eq!(done["next"], json!("done"), "{done}");
+    done
+}
+
+/// A report with the file's own manifest and one earlier manifest
+/// (`urn:A`), as a file made from another one has.
+fn with_earlier(mut report: Value, earlier: Vec<Value>) -> Value {
+    report["manifests"]["urn:A"] = json!({"title": "the owner's", "assertions": earlier});
+    report
+}
+
+fn check_covenant(done: &Value, operation: &str, when_none: bool) -> Value {
+    rule(json!({
+        "fn": "covenantCheck",
+        "covenant": done["covenant"],
+        "earlierCovenants": done["earlierCovenants"],
+        "covenantReason": done["covenantReason"],
+        "verified": done["identityVerified"],
+        "operation": operation,
+        "whenNone": when_none,
+        "now": LATER,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_earlier_manifest_s_covenant_is_read_and_a_redaction_is_a_no() {
+    let (k, store, _) = audio_case();
+    let data = wav(&[store.bytes()]);
+    let identity = bound(&k, &store.leaf, "audio", "voice", None);
+    let preset = |name: &str| -> Value {
+        serde_json::from_str(
+            rule(json!({"fn": "covenant", "preset": name})).unwrap()["covenant"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let owner_no = json!({"label": "vouch.covenant", "data": preset("noAiTraining")});
+    let own_yes = json!({"label": "vouch.covenant", "data": preset("permissive")});
+
+    // (1) The file's own manifest has no covenant; the owner's earlier one
+    // says no.
+    let rep = with_earlier(
+        report(vec![identity.clone()], "voice"),
+        vec![owner_no.clone()],
+    );
+    let done = Host::new(data.clone(), &rep).run();
+    assert_eq!(done["identityVerified"], json!(true), "{done}");
+    assert_eq!(done["covenant"], json!(null));
+    assert_eq!(done["earlierCovenants"].as_array().unwrap().len(), 1);
+    let answer = check_covenant(&done, "ai_training", true);
+    assert_eq!(answer["allowed"], json!(false), "{answer}");
+    assert!(answer["reason"]
+        .as_str()
+        .unwrap()
+        .starts_with("A covenant in an earlier manifest of the file"));
+
+    // (2) The file's own covenant says yes, from a verified signer; the
+    // owner's earlier no still holds.
+    let rep = with_earlier(
+        report(vec![identity.clone(), own_yes.clone()], "voice"),
+        vec![owner_no.clone()],
+    );
+    let done = Host::new(data.clone(), &rep).run();
+    assert!(done["covenant"].is_string(), "{done}");
+    assert_eq!(
+        check_covenant(&done, "ai_training", true)["allowed"],
+        json!(false)
+    );
+    assert_eq!(
+        check_covenant(&done, "commercial_use", true)["allowed"],
+        json!(true)
+    );
+
+    // (3) A later manifest took the owner's covenant out.
+    let mut rep = report(vec![identity.clone(), own_yes.clone()], "voice");
+    rep["manifests"][LABEL]["redactions"] =
+        json!(["self#jumbf=c2pa/urn:A/c2pa.assertions/vouch.covenant"]);
+    rep = with_earlier(rep, vec![]);
+    let done = Host::new(data.clone(), &rep).run();
+    assert_eq!(done["covenantReason"], json!(COVENANT_TAKEN_OUT));
+    assert_eq!(
+        check_covenant(&done, "ai_training", true)["allowed"],
+        json!(false)
+    );
+    // Escaped, in another letter case, or not readable: the same.
+    for redactions in [
+        json!(["self#jumbf=c2pa/urn:A/c2pa.assertions/Vouch%2ECovenant__1"]),
+        json!("self#jumbf=c2pa/urn:A"),
+        json!([7]),
+    ] {
+        let mut rep = report(vec![identity.clone()], "voice");
+        rep["manifests"][LABEL]["redactions"] = redactions.clone();
+        let done = Host::new(data.clone(), &rep).run();
+        assert_eq!(
+            done["covenantReason"],
+            json!(COVENANT_TAKEN_OUT),
+            "{redactions}"
+        );
+    }
+    // A redaction of something else is not a no.
+    let mut rep = report(vec![identity.clone()], "voice");
+    rep["manifests"][LABEL]["redactions"] =
+        json!(["self#jumbf=c2pa/urn:A/c2pa.assertions/c2pa.thumbnail"]);
+    let done = Host::new(data.clone(), &rep).run();
+    assert_eq!(done["covenantReason"], json!(null));
+
+    // An earlier covenant with an odd label, or data that cannot be read.
+    let mut odd = owner_no.clone();
+    odd["label"] = json!("vouch.covenant.v2");
+    let rep = with_earlier(report(vec![identity.clone()], "voice"), vec![odd]);
+    let done = Host::new(data.clone(), &rep).run();
+    assert!(done["covenantReason"]
+        .as_str()
+        .unwrap()
+        .starts_with("a covenant in an earlier manifest of the file could not be read"));
+    let mut broken = owner_no.clone();
+    broken["data"]["policies"]["ai_training"] = json!("maybe");
+    let rep = with_earlier(report(vec![identity.clone()], "voice"), vec![broken]);
+    let done = Host::new(data.clone(), &rep).run();
+    assert!(done["covenantReason"].is_string());
+
+    // A manifest that is not valid, with a covenant only in an earlier one.
+    let mut rep = with_earlier(report(vec![identity], "voice"), vec![owner_no]);
+    rep["validation_state"] = json!("Invalid");
+    let done = Host::new(data, &rep).run();
+    assert!(done["covenantReason"]
+        .as_str()
+        .unwrap()
+        .starts_with("the file has a covenant, and its manifest is not valid"));
+}
+
+#[test]
+fn a_covenant_on_an_image_or_beside_an_unverified_identity_is_a_no() {
+    let (k, store, _) = audio_case();
+    let covenant = json!({"label": "vouch.covenant", "data": {"policies": {}}});
+    // On an image.
+    let image = report(
+        vec![
+            bound(&k, &store.leaf, "image", "voice", Some(&"ab".repeat(32))),
+            covenant.clone(),
+        ],
+        "voice",
+    );
+    let mut host = Host::new(png(&store.bytes()), &image);
+    host.mime = "image/png";
+    host.media = "image";
+    host.pixels = json!("ab".repeat(32));
+    let done = host.run();
+    assert_eq!(done["identityVerified"], json!(true), "{done}");
+    assert_eq!(done["covenant"], json!(null));
+    assert_eq!(
+        check_covenant(&done, "ai_training", true)["allowed"],
+        json!(false)
+    );
+    // On sound, with an identity that does not verify (another key).
+    let other = bound(&key(9), &store.leaf, "audio", "another title", None);
+    let rep = report(vec![other, covenant], "voice");
+    let done = Host::new(wav(&[store.bytes()]), &rep).run();
+    assert_eq!(done["identityVerified"], json!(false));
+    assert_eq!(done["covenant"], json!(null));
+    assert_eq!(
+        check_covenant(&done, "ai_training", true)["allowed"],
+        json!(false)
+    );
 }
 
 #[test]

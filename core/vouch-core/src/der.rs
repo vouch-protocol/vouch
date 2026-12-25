@@ -11,6 +11,8 @@ use crate::prelude::*;
 
 use sha2::{Digest, Sha256};
 
+use crate::rule_text::hex;
+
 /// One DER element: its tag and its content.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tlv<'a> {
@@ -558,20 +560,11 @@ pub(crate) fn fingerprint(der: &[u8]) -> String {
     format!("sha256:{}", hex(&Sha256::digest(der)))
 }
 
-/// Lowercase hex.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(char::from(DIGITS[usize::from(b >> 4)]));
-        out.push(char::from(DIGITS[usize::from(b & 15)]));
-    }
-    out
-}
-
 /// The certificates in PEM text, in order, as DER. Text around the blocks is
-/// allowed and left alone. Each block must be well formed, and each
-/// certificate must read; one that does not makes the whole text refused.
+/// allowed and left alone, and so are blocks of other kinds, which are never
+/// decoded. Each block must be well formed, and each certificate must read;
+/// one that does not makes the whole text refused. A private key block is
+/// refused too: a chain is for certificates.
 ///
 /// Errors: the reason, in plain words.
 pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>, String> {
@@ -599,6 +592,19 @@ pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>
         if &text[end_label_at..end_label_end] != label {
             return Err("a PEM block ends with another label than it starts with".into());
         }
+        if label
+            .windows(b"PRIVATE KEY".len())
+            .any(|w| w == b"PRIVATE KEY")
+        {
+            return Err(
+                "the certificate chain holds a private key; give the certificates only".into(),
+            );
+        }
+        pos = end_label_end + DASHES.len();
+        if label != b"CERTIFICATE" && label != b"X509 CERTIFICATE" {
+            // Any other block is left alone, and never decoded.
+            continue;
+        }
         let body: Vec<u8> = text[body_at..end_at]
             .iter()
             .copied()
@@ -607,13 +613,10 @@ pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>
         let der = STANDARD
             .decode(&body)
             .map_err(|_| String::from("a PEM block is not base64"))?;
-        if label == b"CERTIFICATE" || label == b"X509 CERTIFICATE" {
-            if certificate(&der).is_none() {
-                return Err("a PEM certificate cannot be read".into());
-            }
-            out.push(der);
+        if certificate(&der).is_none() {
+            return Err("a PEM certificate cannot be read".into());
         }
-        pos = end_label_end + DASHES.len();
+        out.push(der);
     }
     Ok(out)
 }
@@ -621,6 +624,22 @@ pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chain_with_a_private_key_is_refused() {
+        for label in ["PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY"] {
+            let text = format!("-----BEGIN {label}-----\nAAAA\n-----END {label}-----\n");
+            let refused = pem_certificates(text.as_bytes()).unwrap_err();
+            assert!(refused.contains("private key"), "{label}: {refused}");
+        }
+        // Other blocks are left alone and never decoded, even when they are
+        // not base64.
+        let text = "-----BEGIN PUBLIC KEY-----\n!!!\n-----END PUBLIC KEY-----\n";
+        assert_eq!(
+            pem_certificates(text.as_bytes()).unwrap(),
+            Vec::<Vec<u8>>::new()
+        );
+    }
 
     #[test]
     fn decimal_matches_hand_values() {

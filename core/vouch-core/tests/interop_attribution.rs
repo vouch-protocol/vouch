@@ -72,7 +72,7 @@ fn record(state: Value, path: &str, before: Option<&str>, after: &str) -> (Value
 fn finalize(state: &Value, files: Value) -> Value {
     let answer = call(json!({
         "fn": "attributionFinalize", "state": state, "files": files,
-        "humanSeedB64": seed(PERSON), "commit": "c1", "now": NOW,
+        "aiKey": pair(AI).did_key(), "humanSeedB64": seed(PERSON), "commit": "c1", "now": NOW,
     }));
     doc(&answer["manifest"])
 }
@@ -80,7 +80,7 @@ fn finalize(state: &Value, files: Value) -> Value {
 fn verify_with(manifest: &Value, ai_key: Value, files: Option<Value>) -> Value {
     let mut request = json!({
         "fn": "attributionVerify", "manifest": manifest.to_string(),
-        "humanKey": jwk(&pair(PERSON)), "aiKey": ai_key,
+        "humanKey": jwk(&pair(PERSON)), "aiKey": ai_key, "files": null,
     });
     if let Some(f) = files {
         request["files"] = f;
@@ -113,7 +113,10 @@ fn honest() -> (Value, Value, Value) {
 fn an_honest_manifest_holds_and_names_each_writer() {
     let (_, manifest, files) = honest();
     let answer = verify_with(&manifest, json!(pair(AI).did_key()), Some(files.clone()));
-    assert_eq!(answer, json!({"valid": true, "reasons": []}));
+    assert_eq!(
+        answer,
+        json!({"valid": true, "reasons": [], "filesCompared": true})
+    );
     let regions = &manifest["files"][0]["regions"];
     let sources: Vec<&str> = regions
         .as_array()
@@ -141,8 +144,10 @@ fn an_honest_manifest_holds_and_names_each_writer() {
     let blame = call(json!({
         "fn": "attributionBlame", "manifest": manifest.to_string(),
         "humanKey": jwk(&pair(PERSON)), "aiKey": pair(AI).did_key(), "path": "app.py",
+        "files": files,
     }));
     assert_eq!(blame["valid"], json!(true));
+    assert_eq!(blame["filesCompared"], json!(true));
     assert_eq!(blame["lines"].as_array().unwrap().len(), 5);
     assert_eq!(blame["lines"][1]["source"], json!("ai-assistant"));
     assert_eq!(
@@ -183,6 +188,8 @@ fn a_state_changed_by_hand_is_refused() {
     let files = json!({"app.py": "x\ny\n"});
     let mut f = json!({"fn": "attributionFinalize", "state": state, "files": files,
                        "humanSeedB64": seed(PERSON), "now": NOW});
+    // Without the pinned key, a state is never taken on its own word.
+    assert!(refused(f.clone()).contains("\"aiKey\""));
     f["aiKey"] = json!(pair(STRANGER).did_key());
     assert!(refused(f.clone()).contains("does not verify"));
     f["aiKey"] = json!(pair(AI).did_key());
@@ -271,6 +278,184 @@ fn the_ai_lines_cannot_be_taken_while_the_attestation_is_there() {
 }
 
 #[test]
+fn a_hash_has_one_spelling_and_every_listed_file_is_compared() {
+    let person = pair(PERSON);
+    let method = format!("{}#vouch", person.did_key());
+    // The AI's lines given to the person in the very text the AI attested,
+    // with the file's hash written in capitals.
+    let ai_text = "a = 1\nb = 2\n";
+    let (_, state) = record(Value::Null, "app.py", None, ai_text);
+    let exact = finalize(&state, json!({"app.py": ai_text}));
+    let mut upper = exact.clone();
+    let sha = upper["files"][0]["sha256"].as_str().unwrap().to_uppercase();
+    upper["files"][0]["sha256"] = json!(sha);
+    let regions = upper["files"][0]["regions"].as_array_mut().unwrap();
+    let digests = regions[0]["lineDigests"].clone();
+    regions[0]["endLine"] = json!(1);
+    regions[0]["lineDigests"] = json!([digests[0]]);
+    regions.push(json!({"startLine": 2, "endLine": 2, "source": "human",
+                        "author": person.did_key(), "model": null}));
+    let answer = verify(&resign(upper.clone(), &person, &method));
+    assert_eq!(
+        answer["reasons"],
+        json!(["app.py: the file has no sha256 (64 lower-case hex letters)"])
+    );
+    for bad in [
+        json!("ab"),
+        json!("zz".repeat(32)),
+        json!(sha.to_lowercase() + "0"),
+    ] {
+        let mut m = upper.clone();
+        m["files"][0]["sha256"] = bad.clone();
+        assert_eq!(
+            verify(&resign(m, &person, &method))["valid"],
+            json!(false),
+            "{bad}"
+        );
+    }
+    // The attestation's own hash is held to the same rule.
+    let mut att_upper = exact.clone();
+    let mut att = att_upper["aiAttestations"][0].clone();
+    att["sha256"] = json!(sha);
+    att_upper["aiAttestations"][0] = resign(att, &pair(AI), "x#attribution");
+    let answer = verify(&resign(att_upper, &person, &method));
+    assert!(reasons(&answer).contains("it names no file"), "{answer}");
+
+    // A listed file the caller did not hand over.
+    let (_, manifest, files) = honest();
+    let mut two = manifest.clone();
+    let mut lib = two["files"][0].clone();
+    lib["path"] = json!("lib.py");
+    two["files"].as_array_mut().unwrap().push(lib);
+    let two = resign(two, &person, &method);
+    let answer = verify_with(&two, json!(pair(AI).did_key()), Some(files.clone()));
+    assert_eq!(answer["valid"], json!(false));
+    assert!(
+        reasons(&answer).contains("lib.py: the file was not given, so it could not be compared")
+    );
+    assert_eq!(answer["filesCompared"], json!(true));
+    let answer = verify_with(&two, json!(pair(AI).did_key()), None);
+    assert_eq!(answer["filesCompared"], json!(false));
+}
+
+#[test]
+fn one_file_under_two_spellings_is_refused() {
+    let person = pair(PERSON);
+    let method = format!("{}#vouch", person.did_key());
+    let (_, manifest, _) = honest();
+    for other in ["App.py", "APP.PY", ".\\app.py", "src/../app.py"] {
+        let mut twice = manifest.clone();
+        let mut copy = twice["files"][0].clone();
+        copy["path"] = json!(other);
+        twice["files"].as_array_mut().unwrap().push(copy);
+        let answer = verify(&resign(twice, &person, &method));
+        assert!(
+            reasons(&answer).contains("lists this file more than once"),
+            "{other}: {answer}"
+        );
+    }
+    // Composed and decomposed letters: the core cannot tell, so it says no.
+    let text = "x\n";
+    let base = finalize(
+        &Value::Null,
+        json!({"caf\u{e9}.py": text, "cafe\u{301}.py": text}),
+    );
+    let answer = verify(&base);
+    assert_eq!(answer["valid"], json!(false));
+    assert!(
+        reasons(&answer).contains("may be this same file"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn line_numbers_have_the_reference_s_limits() {
+    let person = pair(PERSON);
+    let method = format!("{}#vouch", person.did_key());
+    let (_, manifest, _) = honest();
+    let human = |end: u64| {
+        json!([{"startLine": 1, "endLine": end, "source": "human",
+                "author": person.did_key(), "model": null}])
+    };
+    let mut big = manifest.clone();
+    big["aiAttestations"] = json!([]);
+    big["files"][0]["lineCount"] = json!(2_000_000);
+    big["files"][0]["regions"] = human(2_000_000);
+    let answer = verify(&resign(big.clone(), &person, &method));
+    assert_eq!(
+        answer["reasons"],
+        json!(["app.py: more than 1,000,000 lines, which no manifest describes"])
+    );
+    // No lineCount, and a region past the most a file may have.
+    big["files"][0].as_object_mut().unwrap().remove("lineCount");
+    let answer = verify(&resign(big.clone(), &person, &method));
+    assert_eq!(
+        answer["reasons"],
+        json!(["app.py: lines 1-2000000 go past the end of the file"])
+    );
+    // A region past the lineCount.
+    big["files"][0]["lineCount"] = json!(3);
+    big["files"][0]["regions"] = human(4);
+    let answer = verify(&resign(big.clone(), &person, &method));
+    assert_eq!(
+        answer["reasons"],
+        json!(["app.py: lines 1-4 go past the end of the file"])
+    );
+    // Blame never builds more lines than a manifest may describe.
+    big["files"][0].as_object_mut().unwrap().remove("lineCount");
+    big["files"][0]["regions"] = human(9_007_199_254_740_991);
+    let blame = call(json!({
+        "fn": "attributionBlame", "manifest": resign(big, &person, &method).to_string(),
+        "humanKey": jwk(&person), "aiKey": null, "path": "app.py", "files": null,
+    }));
+    assert_eq!(blame["valid"], json!(false));
+    assert_eq!(blame["lines"], Value::Null);
+    // An attestation span past the limit.
+    let mut m = manifest.clone();
+    let mut att = m["aiAttestations"][0].clone();
+    att["aiLines"] = json!([[1, 1_000_001]]);
+    m["aiAttestations"][0] = resign(att, &pair(AI), "x#attribution");
+    let answer = verify(&resign(m, &person, &method));
+    assert!(
+        reasons(&answer).contains("its aiLines are not line ranges"),
+        "{answer}"
+    );
+    // Finalize never writes such a manifest.
+    let long = "x\n".repeat(1_000_001);
+    let refusal = refused(json!({"fn": "attributionFinalize", "state": null,
+        "aiKey": pair(AI).did_key(), "files": {"big.txt": long},
+        "humanSeedB64": seed(PERSON), "now": NOW}));
+    assert!(refusal.contains("more than 1,000,000 lines"), "{refusal}");
+}
+
+#[test]
+fn created_by_must_be_a_did_in_its_one_spelling() {
+    let person = pair(PERSON);
+    let method = format!("{}#vouch", person.did_key());
+    let (_, manifest, _) = honest();
+    let upper = person.did_key().replacen("did:key:", "did:KEY:", 1);
+    for created in [
+        upper.as_str(),
+        "did:x",
+        "did:web:a b",
+        "did:Web:example.com",
+    ] {
+        let mut m = manifest.clone();
+        m["createdBy"] = json!(created);
+        let answer = verify(&resign(m, &person, &method));
+        assert_eq!(
+            answer["reasons"],
+            json!(["createdBy is not a DID"]),
+            "{created}"
+        );
+    }
+    refused(
+        json!({"fn": "attributionFinalize", "state": null, "aiKey": pair(AI).did_key(),
+        "files": {"a": "x\n"}, "humanSeedB64": seed(PERSON), "humanDid": upper, "now": NOW}),
+    );
+}
+
+#[test]
 fn ai_lines_need_the_pinned_key_and_the_attestation() {
     let (_, manifest, files) = honest();
     // No AI key: the manifest's own key is not used.
@@ -285,7 +470,7 @@ fn ai_lines_need_the_pinned_key_and_the_attestation() {
     // The manifest's own key, only when asked, proves it agrees with itself.
     let trusted = call(json!({
         "fn": "attributionVerify", "manifest": manifest.to_string(),
-        "humanKey": jwk(&pair(PERSON)), "trustManifestAiKey": true,
+        "humanKey": jwk(&pair(PERSON)), "trustManifestAiKey": true, "files": null,
     }));
     assert_eq!(trusted["valid"], json!(true));
 
@@ -310,7 +495,8 @@ fn ai_lines_need_the_pinned_key_and_the_attestation() {
 
     // The human key wrong, or the signature broken.
     let mut wrong = json!({"fn": "attributionVerify", "manifest": manifest.to_string(),
-                           "humanKey": jwk(&pair(STRANGER)), "aiKey": pair(AI).did_key()});
+                           "humanKey": jwk(&pair(STRANGER)), "aiKey": pair(AI).did_key(),
+                           "files": null});
     assert!(reasons(&call(wrong.clone())).contains("human proof signature invalid"));
     wrong["humanKey"] = json!("not a key");
     assert!(reasons(&call(wrong)).contains("human proof error"));
@@ -386,6 +572,7 @@ fn odd_manifests_give_reasons_and_never_a_yes() {
         let blame = call(json!({
             "fn": "attributionBlame", "manifest": case.to_string(),
             "humanKey": jwk(&person), "aiKey": pair(AI).did_key(), "path": "app.py",
+            "files": null,
         }));
         assert_eq!(blame["lines"], Value::Null);
         assert_eq!(blame["summary"], Value::Null);
@@ -393,7 +580,7 @@ fn odd_manifests_give_reasons_and_never_a_yes() {
     // Text that is not JSON, and a name twice in one object.
     for text in ["{", "{\"type\":1,\"type\":2}"] {
         let answer = call(json!({"fn": "attributionVerify", "manifest": text,
-                                 "humanKey": jwk(&person)}));
+                                 "humanKey": jwk(&person), "files": null}));
         assert_eq!(answer["valid"], json!(false));
     }
 }
@@ -471,6 +658,9 @@ fn bad_requests_are_refused() {
         refused(request);
     }
     refused(json!({"fn": "attributionVerify", "manifest": "{}"}));
+    // Leaving the files out is an error: null says the caller chose not to
+    // compare them.
+    refused(json!({"fn": "attributionVerify", "manifest": "{}", "humanKey": "k"}));
     refused(
         json!({"fn": "attributionVerify", "manifest": "{}", "humanKey": "k", "files": {"a": 1}}),
     );
@@ -531,6 +721,35 @@ fn digests_match_the_reference() {
     ] {
         refused(bad);
     }
+}
+
+#[test]
+fn an_issuer_must_be_a_did_in_its_one_spelling() {
+    let agent = pair(AGENT);
+    let victim = pair(STRANGER);
+    let upper = victim.did_key().replacen("did:key:", "did:KEY:", 1);
+    // Signing refuses to write such an issuer.
+    for did in [
+        upper.as_str(),
+        "did:x",
+        "did:web:a b",
+        "did:Web:example.com",
+        "did:web:example.com\n",
+    ] {
+        refused(json!({
+            "fn": "provenanceSign", "seedB64": seed(AGENT), "did": did, "output": "the answer",
+            "modelWeightsHash": "uWeights", "id": "urn:uuid:1", "now": NOW,
+        }));
+    }
+    // A credential written by hand with the victim's key in capitals, signed
+    // by the attacker, is not taken with the attacker's own key.
+    let mut forged = signed(json!({}));
+    forged["issuer"] = json!(upper);
+    let method = format!("{upper}#{}", upper.trim_start_matches("did:KEY:"));
+    forged["proof"]["verificationMethod"] = json!(method);
+    let forged = resign(forged, &agent, &method);
+    let answer = check(&forged, json!(agent.did_key()));
+    assert_eq!(answer["valid"], json!(false), "{answer}");
 }
 
 #[test]
@@ -760,10 +979,9 @@ fn signing_refuses_what_cannot_be_checked() {
 const DOCUMENTS: &[&str] = &["state", "attestation", "manifest", "credential"];
 
 #[test]
+#[ignore = "needs VOUCH_WHO_CASES, a file of cases from Python"]
 fn the_core_gives_the_references_answers() {
-    let Ok(path) = std::env::var("VOUCH_WHO_CASES") else {
-        return;
-    };
+    let path = std::env::var("VOUCH_WHO_CASES").expect("VOUCH_WHO_CASES");
     let text = std::fs::read_to_string(&path).expect("the cases file");
     let (mut count, mut wrong) = (0, Vec::new());
     for line in text.lines().filter(|l| !l.is_empty()) {

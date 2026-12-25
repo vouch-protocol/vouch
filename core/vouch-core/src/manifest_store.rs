@@ -794,17 +794,67 @@ fn jpeg_store(data: &[u8]) -> core::result::Result<Vec<u8>, Why> {
     one_store(found)
 }
 
+/// The first bytes of every C2PA manifest store (the type of its JUMBF box),
+/// the label of a covenant, and how a file's XMP names a manifest stored at
+/// a web address. Bytes that hold any of them may hold a manifest, whatever
+/// a reader says.
+const MANIFEST_MARKERS: [&[u8]; 3] = [
+    b"c2pa\x00\x11\x00\x10\x80\x00\x00\xaa\x00\x38\x9b\x71",
+    b"vouch.covenant",
+    b"dcterms:provenance",
+];
+
+/// Whether the bytes show that a manifest may be there.
+pub(crate) fn may_hold_manifest(data: &[u8]) -> bool {
+    MANIFEST_MARKERS
+        .iter()
+        .any(|marker| data.windows(marker.len()).any(|w| w == *marker))
+}
+
+/// The media type the bytes show, for the kinds of recording C2PA readers
+/// read (WAV, MP3, FLAC, MP4 audio), or None for any other bytes.
+pub(crate) fn audio_type_of(data: &[u8]) -> Option<&'static str> {
+    if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WAVE" {
+        return Some("audio/wav");
+    }
+    if data.starts_with(b"fLaC") {
+        return Some("audio/flac");
+    }
+    if data.len() >= 8 && &data[4..8] == b"ftyp" {
+        return Some("audio/mp4");
+    }
+    // An ID3 tag, or an MPEG audio frame: eleven sync bits, and a layer that
+    // is not 0 (layer 0 is an AAC stream).
+    let frame = data.len() > 1 && data[0] == 0xFF && data[1] & 0xE0 == 0xE0 && data[1] & 0x06 != 0;
+    if data.starts_with(b"ID3") || frame {
+        return Some("audio/mpeg");
+    }
+    None
+}
+
+/// The one name `audio_type_of` uses for a sound media type: the other
+/// names of WAV become `audio/wav`.
+pub(crate) fn plain_audio_type(mime: &str) -> &str {
+    match mime {
+        "audio/wave" | "audio/x-wav" | "audio/vnd.wave" => "audio/wav",
+        other => other,
+    }
+}
+
 /// The words for a file type whose store is not looked for here.
 pub(crate) const TYPE_NOT_READ: &str = "the manifest store of this file type is not read here";
 
 /// The store in a file, exactly one of it.
 ///
 /// The request is `{"fn": "manifestStore", "mime"}`, with the file's bytes
-/// beside it. The answer is `{"storeB64", "storeReason", "readsType"}`:
-/// the store in standard base64 and no reason, or no store and the reason.
-/// `readsType` says whether files of this type are read here at all (PNG,
-/// JPEG, WAV and WebP). Hand `storeB64` and `storeReason` to `c2paStep` as
-/// they are.
+/// beside it. The answer is `{"storeB64", "storeReason", "readsType",
+/// "mayHoldManifest", "audioType"}`: the store in standard base64 and no
+/// reason, or no store and the reason. `readsType` says whether files of
+/// this type are read here at all (PNG, JPEG, WAV and WebP).
+/// `mayHoldManifest` says whether the bytes show that a manifest may be
+/// there, and `audioType` is the kind of recording the bytes are, or null.
+/// Hand `storeB64`, `storeReason`, `mayHoldManifest` and `audioType` to
+/// `c2paStep` as they are.
 pub(crate) fn manifest_store_bytes(request: &Value, data: &[u8]) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -813,13 +863,16 @@ pub(crate) fn manifest_store_bytes(request: &Value, data: &[u8]) -> Result<Value
         .get("mime")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::Json("\"mime\" must be a string".into()))?;
-    Ok(match extract(data, mime) {
+    let mut answer = match extract(data, mime) {
         None => json!({"storeB64": null, "storeReason": TYPE_NOT_READ, "readsType": false}),
         Some(Ok(store)) => {
             json!({"storeB64": STANDARD.encode(store), "storeReason": null, "readsType": true})
         }
         Some(Err(reason)) => json!({"storeB64": null, "storeReason": reason, "readsType": true}),
-    })
+    };
+    answer["mayHoldManifest"] = json!(may_hold_manifest(data));
+    answer["audioType"] = json!(audio_type_of(data));
+    Ok(answer)
 }
 
 #[cfg(test)]

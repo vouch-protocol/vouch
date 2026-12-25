@@ -349,7 +349,7 @@ fn a_covenant_that_names_another_context_is_a_no() {
     let mut data: Value = serde_json::from_str(built["covenant"].as_str().unwrap()).unwrap();
     let ask = |data: &Value| {
         rules_json(&json!({"fn": "covenantCheck", "covenant": data.to_string(),
-            "covenantReason": null, "verified": true, "operation": "ai_training",
+            "earlierCovenants": [], "covenantReason": null, "verified": true, "operation": "ai_training",
             "whenNone": true, "now": NOW}))
         .unwrap()["allowed"]
             .clone()
@@ -480,7 +480,12 @@ fn sign_case(case: &Value, out: &mut Vec<String>) {
 }
 
 fn covenant_check_case(case: &Value, counts: &mut Counts) {
-    let answer = rules_json(&case["request"]).unwrap();
+    // Cases written before the earlier covenants were a member say none.
+    let mut request = case["request"].clone();
+    if request.get("earlierCovenants").is_none() {
+        request["earlierCovenants"] = json!([]);
+    }
+    let answer = rules_json(&request).unwrap();
     let core = answer["allowed"].as_bool().unwrap();
     let python = case["allowed"].as_bool().unwrap();
     assert!(
@@ -539,11 +544,9 @@ fn suggest_case(case: &Value, counts: &mut Counts) {
 }
 
 #[test]
+#[ignore = "needs VOUCH_MEDIA_RECORD_CASES, a file of cases from Python"]
 fn python_cases_from_file() {
-    let Ok(path) = std::env::var("VOUCH_MEDIA_RECORD_CASES") else {
-        eprintln!("VOUCH_MEDIA_RECORD_CASES is not set: no random cases read");
-        return;
-    };
+    let path = std::env::var("VOUCH_MEDIA_RECORD_CASES").expect("VOUCH_MEDIA_RECORD_CASES");
     let text = std::fs::read_to_string(path).unwrap();
     let mut counts: std::collections::BTreeMap<String, Counts> = Default::default();
     let mut signed = Vec::new();

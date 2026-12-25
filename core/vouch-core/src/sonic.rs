@@ -33,7 +33,7 @@
 //!    -> {"watermarkId", "payloadHash", "audioHash"}, and the marked sound,
 //!       as many bytes as went in
 //! watermarkDetect {"fn", "sampleRate"}
-//!    -> {"detected", "valid", "payloadHash", "reason"}
+//!    -> {"valid", "payloadHash", "reason"}
 //! ```
 //!
 //! - `sampleRate` is a whole number: 44100 to 192000 to mark, 8000 to 192000
@@ -45,8 +45,8 @@
 //!   `payloadHash` is SHA-256 of those 4 bytes, in hex: the key to look up the
 //!   stored record.
 //! - `audioHash` is SHA-256 of the sound before it was marked, in hex.
-//! - `valid` is the same as `detected`: a mark whose check value is right was
-//!   found. `reason` says why not, or is null.
+//! - `valid` says a mark whose check value is right was found. `reason` says
+//!   why not, or is null.
 //! - A sound to mark is at least one whole mark long: 0.6 seconds of sweep and
 //!   84 bits of 50 ms, about 4.8 seconds. Any sound is at most 64 MiB.
 //!
@@ -73,6 +73,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::fourier::Plan;
 use crate::rule_request::object;
+use crate::rule_text::{hex, sha256_hex};
 
 // The engine's fixed numbers. They are the numbers of `mobile/sonic-dsp`, and
 // a mark is found only when both sides use the same ones.
@@ -185,13 +186,11 @@ pub(crate) fn watermark_detect_bytes(request: &Value, data: &[u8]) -> Result<Val
     let samples = sound(data)?;
     Ok(match detect_v3(&samples, rate as f32, ID_BYTES) {
         Some(id) => json!({
-            "detected": true,
             "valid": true,
             "payloadHash": sha256_hex(&id),
             "reason": null,
         }),
         None => json!({
-            "detected": false,
             "valid": false,
             "payloadHash": null,
             "reason": NOT_FOUND,
@@ -263,20 +262,6 @@ fn watermark_id(did: &str, millis: u64) -> String {
 /// The 4 bytes the mark carries: the start of SHA-256 of the watermark id.
 fn mark_id(watermark_id: &str) -> Vec<u8> {
     Sha256::digest(watermark_id.as_bytes())[..ID_BYTES].to_vec()
-}
-
-fn sha256_hex(data: &[u8]) -> String {
-    hex(&Sha256::digest(data))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(LETTERS[(b >> 4) as usize] as char);
-        out.push(LETTERS[(b & 15) as usize] as char);
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------

@@ -297,12 +297,11 @@ mod tests {
 
     /// Cases written by the Python reference into a file: the file named in
     /// `VOUCH_LINE_DIFF_CASES`, one JSON object per line with `a`, `b` and
-    /// Python's `opcodes`. Skipped when the variable is not set.
+    /// Python's `opcodes`. Run on purpose, with `--ignored`.
     #[test]
+    #[ignore = "needs VOUCH_LINE_DIFF_CASES, a file of cases from Python"]
     fn matches_python_on_cases_from_a_file() {
-        let Ok(path) = std::env::var("VOUCH_LINE_DIFF_CASES") else {
-            return;
-        };
+        let path = std::env::var("VOUCH_LINE_DIFF_CASES").expect("VOUCH_LINE_DIFF_CASES");
         let text = std::fs::read_to_string(&path).expect("the cases file");
         let mut count = 0;
         for line in text.lines().filter(|l| !l.is_empty()) {

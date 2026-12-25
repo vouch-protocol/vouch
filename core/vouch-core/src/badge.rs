@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
-use crate::media_pixels::lower_hex;
 use crate::rule_request::object;
+use crate::rule_text::hex;
 
 /// Where the short links lead by default.
 pub(crate) const SHORTLINK_DOMAIN: &str = "https://vch.sh";
@@ -32,7 +32,7 @@ fn refuse(text: &str) -> CoreError {
 /// The short link for a signature: the first eight hex letters of its
 /// SHA-256 after the domain.
 pub(crate) fn verify_url(base: &str, signature: &str) -> String {
-    let digest = lower_hex(&Sha256::digest(signature.as_bytes()));
+    let digest = hex(&Sha256::digest(signature.as_bytes()));
     format!("{}/{}", base.trim_end_matches('/'), &digest[..8])
 }
 
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn the_link_matches_the_reference() {
         // hashlib.sha256(b"test_signature").hexdigest()[:8]
-        let expected = &lower_hex(&Sha256::digest(b"test_signature"))[..8];
+        let expected = &hex(&Sha256::digest(b"test_signature"))[..8];
         let answer = badge_json(&json!({"fn": "badge", "signature": "test_signature"})).unwrap();
         assert_eq!(answer["url"], format!("https://vch.sh/{expected}"));
         let answer = badge_json(&json!({"fn": "badge", "signature": "test_signature",

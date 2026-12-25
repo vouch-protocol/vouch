@@ -1054,3 +1054,38 @@ fn no_rule_says_yes_to_a_request_with_nothing_in_it() {
         );
     }
 }
+
+#[test]
+fn an_https_endpoint_must_name_a_host() {
+    for endpoint in [
+        "https://",
+        "https:// x",
+        "https:///inbox",
+        "https://?a",
+        "https://a b/c",
+    ] {
+        let mut b = body(NOW_US, "2026-12-24T12:00:00Z");
+        b["endpoint"] = json!(endpoint);
+        let record = signed(&SEED, b);
+        let taken = accept(&record, Value::Null);
+        assert!(taken.get("refused").is_some(), "{endpoint}: {taken}");
+        let held = announce(&record, Value::Null, Value::Null);
+        assert!(held.get("refused").is_some(), "{endpoint}: {held}");
+    }
+    let record = signed(&SEED, body(NOW_US, "2026-12-24T12:00:00Z"));
+    assert_eq!(
+        accept(&record, Value::Null)["endpoint"],
+        "https://agent.example/inbox"
+    );
+}
+
+#[test]
+fn a_record_too_long_to_read_is_not_verified() {
+    let long = format!("{{\"x\": \"{}\"}}", "a".repeat(20 * 1024));
+    let out = verify(&long, NOW);
+    assert_eq!(out["valid"], false);
+    assert!(
+        out["reason"].as_str().unwrap().contains("longer than"),
+        "{out}"
+    );
+}

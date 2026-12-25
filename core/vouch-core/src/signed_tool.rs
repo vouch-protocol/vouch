@@ -13,17 +13,15 @@
 //! (annotations, ids a server gives) are left out, so a tool published again
 //! with the same text keeps its digest.
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroizing;
 
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::decision::{key_entry_from_json, KeyEntry};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::rule_request::object;
+use crate::rule_text::{hex, py_str, seed_member, text_member, to_second};
 
 /// The members of a tool that the signature and the digest cover, besides
 /// `publisher`.
@@ -228,14 +226,14 @@ pub fn approve_tool(
 pub(crate) fn tool_sign_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = object(request, &["fn", "seedB64", "did", "tool", "now"])?;
-    let seed = seed_member(obj)?;
+    let seed = seed_member(obj, "seedB64")?;
     let did = text_member(obj, "did")?;
     if did.is_empty() {
         return Err(CoreError::Json("\"did\" must not be empty".into()));
     }
     let tool = document_member(obj, "tool")?;
     let created = now_member(obj)?;
-    let signed = sign_tool(&tool, &seed, did, &created)?;
+    let signed = sign_tool(&tool, &seed[..], did, &created)?;
     Ok(json!({ "tool": Value::Object(signed).to_string() }))
 }
 
@@ -304,13 +302,6 @@ pub(crate) fn tool_digest_json(request: &Value) -> Result<Value> {
 // Request members, shared by the tool rules
 // ---------------------------------------------------------------------------
 
-/// A member that must be text.
-pub(crate) fn text_member<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
-    obj.get(name)
-        .and_then(Value::as_str)
-        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a string")))
-}
-
 /// Read JSON text strictly: a name twice in one object, or a whole number
 /// outside 64 bits, is refused.
 pub(crate) fn parse_text(text: &str) -> Result<Value> {
@@ -337,48 +328,10 @@ pub(crate) fn optional_bool(obj: &Map<String, Value>, name: &str, default: bool)
     }
 }
 
-/// The 32-byte Ed25519 seed in `seedB64` (standard base64). The copy is wiped
-/// when dropped.
-pub(crate) fn seed_member(obj: &Map<String, Value>) -> Result<Zeroizing<Vec<u8>>> {
-    let text = text_member(obj, "seedB64")?;
-    let seed = Zeroizing::new(
-        STANDARD
-            .decode(text)
-            .map_err(|_| CoreError::Json("\"seedB64\" must be standard base64".into()))?,
-    );
-    if seed.len() != crate::keys::ED25519_SEED_LEN {
-        return Err(CoreError::InvalidKeyLength {
-            expected: crate::keys::ED25519_SEED_LEN,
-            got: seed.len(),
-        });
-    }
-    Ok(seed)
-}
-
 /// `now`, a protocol time, written to the second as the reference writes a
 /// time it signs (`YYYY-MM-DDTHH:MM:SSZ`).
 pub(crate) fn now_member(obj: &Map<String, Value>) -> Result<String> {
     to_second(text_member(obj, "now")?)
-}
-
-/// A protocol time written to the second (`YYYY-MM-DDTHH:MM:SSZ`), the
-/// fraction dropped, as the reference writes a time it signs.
-pub fn to_second(time: &str) -> Result<String> {
-    crate::issuance::format_protocol_time(crate::time::parse_protocol_time_ns(time)?)
-}
-
-/// Python's `str()` of a JSON value: text as it is, anything else as `repr`
-/// (a missing value is `None`).
-pub(crate) fn py_str(v: Option<&Value>) -> String {
-    match v {
-        Some(Value::String(s)) => s.clone(),
-        other => crate::grant_chain::py_repr(other),
-    }
-}
-
-/// Lowercase hex.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

@@ -21,7 +21,8 @@ use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys::Ed25519KeyPair;
 use crate::rule_request::object;
-use crate::signed_tool::{now_member, parse_text, seed_member, text_member, to_second};
+use crate::rule_text::{seed_member, text_member, to_second};
+use crate::signed_tool::{now_member, parse_text};
 
 /// The W3C credentials context.
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
@@ -85,7 +86,7 @@ pub fn build_challenge(surface: &str, capability: &str, nonce: Option<&str>) -> 
         _ => {
             let mut bytes = [0u8; 32];
             crate::random::fill(&mut bytes).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
-            crate::signed_tool::hex(&bytes)
+            crate::rule_text::hex(&bytes)
         }
     };
     Ok(json!({"nonce": nonce, "surface": surface, "capability": capability}))
@@ -147,7 +148,8 @@ pub fn answer_challenge(
 ///
 /// In order: the answer is an object of the response type; the key can be
 /// used; the signature verifies with it; the subject is an object; its nonce
-/// is the question's nonce (text, not empty); the proof names a key of the
+/// is the question's nonce (text, not empty); its surface and capability
+/// are the question's; the proof names a key of the
 /// subject's DID; for a did:key, the key given is that DID's own key; the
 /// issuer is that DID; and, when an artifact is given, its digest is the one
 /// in the answer.
@@ -214,6 +216,20 @@ pub fn verify_response(
     if !nonce_ok {
         return IntegrationCheck::no("the nonce is not the challenge's nonce", details);
     }
+    // The answer must be for the surface and the capability that were asked
+    // about, so a yes says what it seems to say.
+    if subject
+        .get("surface")
+        .is_none_or(|s| Some(s) != challenge.get("surface"))
+    {
+        return IntegrationCheck::no("the answer is for another surface", details);
+    }
+    if subject
+        .get("capability")
+        .is_none_or(|c| Some(c) != challenge.get("capability"))
+    {
+        return IntegrationCheck::no("the answer is for another capability", details);
+    }
     let did = match subject.get("id") {
         Some(Value::String(d)) if !d.is_empty() => d.as_str(),
         _ => return IntegrationCheck::no("the response names no responder DID", details),
@@ -255,8 +271,8 @@ pub fn verify_response(
 }
 
 /// The block a badge carries: the question's nonce, the digest of the whole
-/// answer, the surface (the answer's, else the question's), the method that
-/// signed, and when it was seen. Only for an answer that verifies
+/// answer, the surface that was asked about, the method that signed, and
+/// when it was seen. Only for an answer that verifies
 /// ([`verify_response`]); anything else is refused.
 pub fn proof_block(
     response: &Value,
@@ -273,14 +289,7 @@ pub fn proof_block(
             check.reason.unwrap_or("refused")
         )));
     }
-    let subject_surface = response
-        .get("credentialSubject")
-        .and_then(|s| s.get("surface"))
-        .filter(|s| crate::grant_chain::truthy(Some(s)));
-    let surface = subject_surface
-        .or_else(|| challenge.get("surface"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let surface = challenge.get("surface").cloned().unwrap_or(Value::Null);
     Ok(json!({
         "nonce": challenge.get("nonce").cloned().unwrap_or(Value::Null),
         "responseDigest": digest_text(response),
@@ -350,11 +359,11 @@ pub(crate) fn integration_answer_json(request: &Value) -> Result<Value> {
         &["fn", "challenge", "seedB64", "did", "artifact", "now"],
     )?;
     let challenge = challenge_member(obj)?;
-    let seed = seed_member(obj)?;
+    let seed = seed_member(obj, "seedB64")?;
     let did = text_member(obj, "did")?;
     let artifact = artifact_member(obj)?;
     let now = now_member(obj)?;
-    let response = answer_challenge(challenge, &seed, did, artifact, &now)?;
+    let response = answer_challenge(challenge, &seed[..], did, artifact, &now)?;
     Ok(json!({ "response": response.to_string() }))
 }
 

@@ -578,9 +578,8 @@ fn detect(sound: &[u8], rate: u32) -> Option<String> {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(keys, ["detected", "valid", "payloadHash", "reason"]);
-    assert_eq!(answer["detected"], answer["valid"]);
-    match answer["detected"].as_bool().unwrap() {
+    assert_eq!(keys, ["valid", "payloadHash", "reason"]);
+    match answer["valid"].as_bool().unwrap() {
         true => {
             assert!(answer["reason"].is_null());
             Some(answer["payloadHash"].as_str().unwrap().to_string())

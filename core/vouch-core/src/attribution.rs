@@ -30,7 +30,6 @@
 //! the hook's own record of the attestations it signed.
 
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 use crate::error::{CoreError, Result};
@@ -50,6 +49,10 @@ const STATE_TYPE: &str = "VouchAttributionState";
 const SOURCE_AI: &str = "ai-assistant";
 const SOURCE_HUMAN: &str = "human";
 const SOURCE_PREEXISTING: &str = "preexisting";
+/// The most lines a manifest may give one file, as in the reference.
+const MAX_LINES: u64 = 1_000_000;
+/// `MAX_LINES` as the reference writes it in its reasons.
+const MAX_LINES_SHOWN: &str = "1,000,000";
 
 // ---------------------------------------------------------------------------
 // Lines and tags
@@ -135,10 +138,7 @@ fn split_lines(text: &str) -> Vec<&str> {
 }
 
 fn sha256_hex(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::rule_text::sha256_hex(text.as_bytes())
 }
 
 fn line_digests(lines: &[&str]) -> Vec<String> {
@@ -509,7 +509,7 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
         Some(d) if d.starts_with("did:key:") && d != human.did_key() => {
             return refuse("\"humanDid\" is a did:key of another key than the seed's");
         }
-        Some(d) if d.starts_with("did:") && d.len() > 4 && !d.contains('#') => d.to_string(),
+        Some(d) if is_did(d) && !d.contains('#') => d.to_string(),
         Some(_) => return refuse("\"humanDid\" must be a DID"),
     };
     let finals = match request.get("files") {
@@ -517,9 +517,10 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
         _ => return refuse("\"files\" must be an object of path and text"),
     };
 
-    // The AI session: the one the state names, which must be the key given
-    // when one is given.
-    let pinned = match request.get("aiKey") {
+    // The AI session's public key, which the host reads from its key store
+    // outside the repository. The state is checked against it, so a state
+    // signed by any other key is refused.
+    let ai_key = match request.get("aiKey") {
         None | Some(Value::Null) => None,
         Some(given) => Some(
             public_key(given)
@@ -527,19 +528,15 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
         ),
     };
     let state_text = optional_text(request, "state")?;
-    let ai_key = match (state_text, pinned) {
+    let ai_key = match (state_text, ai_key) {
         (_, Some(key)) => key,
-        (Some(state), None) => {
-            let named = document(state)
-                .ok()
-                .and_then(|s| s.get("session").and_then(Value::as_str).map(str::to_string))
-                .ok_or_else(|| CoreError::Json(STATE_UNSIGNED.into()))?;
-            let raw = crate::keys::did_key_to_ed25519(&named)
-                .map_err(|_| CoreError::Json(STATE_CHANGED.into()))?;
-            raw.try_into()
-                .map_err(|_| CoreError::Json(STATE_CHANGED.into()))?
+        (Some(_), None) => {
+            return refuse(
+                "give the AI session's \"aiKey\" with the \"state\": the host reads it from \
+                 its key store, outside the repository",
+            )
         }
-        (None, None) => return refuse("give the \"state\", or the AI session's \"aiKey\""),
+        (None, None) => return refuse("give the \"state\" and the AI session's \"aiKey\""),
     };
     let ai_did = did_key_of(&ai_key)?;
     let files = match state_text {
@@ -557,6 +554,12 @@ pub(crate) fn attribution_finalize_json(request: &Value) -> Result<Value> {
             .as_str()
             .ok_or_else(|| CoreError::Json(format!("the text of {path} must be text")))?;
         let final_lines = split_lines(final_text);
+        if final_lines.len() as u64 > MAX_LINES {
+            return refuse(format!(
+                "{path} has more than {MAX_LINES_SHOWN} lines, and a manifest describes at most \
+                 that many"
+            ));
+        }
         let state = files.iter().find(|(p, _)| p == path).map(|(_, f)| f);
         let mut authorship = match state {
             None => vec![Tag::of(Source::Human); final_lines.len()],
@@ -656,13 +659,7 @@ fn are_digests(value: &Value) -> bool {
         .is_some_and(|items| items.iter().all(|d| is_text(Some(d))))
 }
 
-/// Python's `str()` of a value, as the reference's messages quote it.
-fn py_str(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::String(s)) => s.clone(),
-        other => crate::grant_chain::py_repr(other),
-    }
-}
+use crate::rule_text::{is_did, is_sha256, py_str};
 
 /// The name of a value's Python type.
 fn py_type(value: &Value) -> &'static str {
@@ -717,7 +714,7 @@ fn shape_problem(manifest: &Value) -> Option<String> {
         ));
     }
     let created_by = m.get("createdBy").and_then(Value::as_str);
-    if !created_by.is_some_and(|c| !c.is_empty() && c.starts_with("did:")) {
+    if !created_by.is_some_and(is_did) {
         return Some("createdBy is not a DID".into());
     }
     if !matches!(
@@ -739,13 +736,26 @@ fn shape_problem(manifest: &Value) -> Option<String> {
             return Some("a file has no path".into());
         };
         let path = py_str(entry.get("path"));
-        if !is_text(entry.get("sha256")) {
-            return Some(format!("{path}: the file has no sha256"));
+        if !entry
+            .get("sha256")
+            .and_then(Value::as_str)
+            .is_some_and(is_sha256)
+        {
+            return Some(format!(
+                "{path}: the file has no sha256 (64 lower-case hex letters)"
+            ));
         }
+        let mut last = MAX_LINES;
         if let Some(count) = entry.get("lineCount") {
-            if count.as_u64().is_none() {
+            let Some(count) = count.as_u64() else {
                 return Some(format!("{path}: lineCount is not a number of lines"));
+            };
+            if count > MAX_LINES {
+                return Some(format!(
+                    "{path}: more than {MAX_LINES_SHOWN} lines, which no manifest describes"
+                ));
             }
+            last = count;
         }
         let Some(regions) = entry.get("regions").and_then(Value::as_array) else {
             return Some(format!("{path}: regions is not a list"));
@@ -765,6 +775,11 @@ fn shape_problem(manifest: &Value) -> Option<String> {
                     ))
                 }
             };
+            if end > last {
+                return Some(format!(
+                    "{path}: lines {start}-{end} go past the end of the file"
+                ));
+            }
             if region
                 .get("source")
                 .and_then(Value::as_str)
@@ -791,13 +806,22 @@ fn attestation_problem(att: &Map<String, Value>) -> Option<&'static str> {
     if att.get("type").and_then(Value::as_str) != Some(ATTESTATION_TYPE) {
         return Some("its type is not VouchAuthorshipAttestation");
     }
-    if !is_text(att.get("path")) || !is_text(att.get("sha256")) {
+    if !is_text(att.get("path"))
+        || !att
+            .get("sha256")
+            .and_then(Value::as_str)
+            .is_some_and(is_sha256)
+    {
         return Some("it names no file");
     }
     let spans_ok = att
         .get("aiLines")
         .and_then(Value::as_array)
-        .is_some_and(|spans| spans.iter().all(|s| span(s).is_some()));
+        .is_some_and(|spans| {
+            spans
+                .iter()
+                .all(|s| span(s).is_some_and(|(_, end)| end <= MAX_LINES))
+        });
     if !spans_ok {
         return Some("its aiLines are not line ranges");
     }
@@ -989,6 +1013,141 @@ fn ai_region_problems(
     problems
 }
 
+/// The reason for a name that may be the same file as one listed before it.
+const MAYBE_SAME_FILE: &str = "the manifest lists another name that may be this same file on \
+     some disks, and this check cannot tell them apart";
+
+/// One part of a file name, for comparing names as many disks do.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum NamePart {
+    /// An ASCII character that is not a letter, as it is.
+    Mark(char),
+    /// A run of letters as they are once composed and case-folded, known
+    /// for sure: ASCII letters, CJK ideographs, and the few letters that
+    /// fold to ASCII ones.
+    Word(String),
+    /// A run of letters that holds any other character. Without the
+    /// Unicode tables the core cannot tell what it becomes once composed
+    /// and case-folded. It is never all ASCII, so it may only be the same
+    /// as another such run or a run with letters outside ASCII.
+    Unsure,
+}
+
+/// A letter as it is once composed and case-folded, when that is known
+/// for sure without the Unicode tables. None for any other character.
+fn folded(c: char) -> Option<String> {
+    Some(match c {
+        c if c.is_ascii() => c.to_ascii_lowercase().to_string(),
+        // CJK ideographs: neither composing nor case folding changes them.
+        '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' => c.to_string(),
+        // The letters whose case folding is all ASCII.
+        '\u{df}' | '\u{1e9e}' => "ss".into(),
+        '\u{17f}' => "s".into(),
+        '\u{212a}' => "k".into(),
+        '\u{fb00}' => "ff".into(),
+        '\u{fb01}' => "fi".into(),
+        '\u{fb02}' => "fl".into(),
+        '\u{fb03}' => "ffi".into(),
+        '\u{fb04}' => "ffl".into(),
+        '\u{fb05}' | '\u{fb06}' => "st".into(),
+        _ => return None,
+    })
+}
+
+/// The parts of a file name: one name for every way of writing a path to
+/// the same file (`./a.py` and `a.py`, `\\` and `/`, other letter case,
+/// two ways of encoding a letter such as "e" with an accent).
+fn name_parts(path: &str) -> Vec<NamePart> {
+    let name = normpath(&path.replace('\\', "/"));
+    let mut parts = Vec::new();
+    let mut run = String::new();
+    let mut unsure = false;
+    let end_run = |parts: &mut Vec<NamePart>, run: &mut String, unsure: &mut bool| {
+        if !run.is_empty() || *unsure {
+            parts.push(if *unsure {
+                NamePart::Unsure
+            } else {
+                NamePart::Word(core::mem::take(run))
+            });
+        }
+        run.clear();
+        *unsure = false;
+    };
+    for c in name.chars() {
+        // The two characters outside ASCII that composing turns into ASCII
+        // marks.
+        let c = match c {
+            '\u{37e}' => ';',
+            '\u{1fef}' => '`',
+            c => c,
+        };
+        if c.is_ascii() && !c.is_ascii_alphabetic() {
+            end_run(&mut parts, &mut run, &mut unsure);
+            parts.push(NamePart::Mark(c));
+        } else {
+            match folded(c) {
+                Some(f) => run.push_str(&f),
+                None => unsure = true,
+            }
+        }
+    }
+    end_run(&mut parts, &mut run, &mut unsure);
+    parts
+}
+
+/// Whether two names may be the same file.
+fn may_be_same(a: &[NamePart], b: &[NamePart]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| match (x, y) {
+            (NamePart::Unsure, NamePart::Unsure) => true,
+            (NamePart::Unsure, NamePart::Word(w)) | (NamePart::Word(w), NamePart::Unsure) => {
+                !w.is_ascii()
+            }
+            _ => x == y,
+        })
+}
+
+/// What adding a name to [`FileNames`] found.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    New,
+    /// The same file, surely: Python's `_file_key` gives both one key.
+    Again,
+    /// Perhaps the same file: a name outside ASCII the core cannot compare.
+    Maybe,
+}
+
+/// The names of the files a manifest lists so far.
+#[derive(Default)]
+struct FileNames {
+    sure: std::collections::HashSet<Vec<NamePart>>,
+    unsure: Vec<Vec<NamePart>>,
+    all: Vec<Vec<NamePart>>,
+}
+
+impl FileNames {
+    fn add(&mut self, path: &str) -> Seen {
+        let parts = name_parts(path);
+        let is_unsure = parts.contains(&NamePart::Unsure);
+        let found = if !is_unsure && self.sure.contains(&parts) {
+            Seen::Again
+        } else if self.unsure.iter().any(|u| may_be_same(u, &parts))
+            || (is_unsure && self.all.iter().any(|n| may_be_same(n, &parts)))
+        {
+            Seen::Maybe
+        } else {
+            Seen::New
+        };
+        if is_unsure {
+            self.unsure.push(parts.clone());
+        } else {
+            self.sure.insert(parts.clone());
+        }
+        self.all.push(parts);
+        found
+    }
+}
+
 /// Python's `posixpath.normpath`: `.` and empty parts gone, `..` taken back
 /// where it can be, two leading slashes kept, one for three or more.
 fn normpath(path: &str) -> String {
@@ -1036,7 +1195,13 @@ fn check_request<'r>(request: &'r Map<String, Value>) -> Result<Check<'r>> {
         .filter(|v| !v.is_null())
         .ok_or_else(|| CoreError::Json("\"humanKey\" is missing".into()))?;
     let files = match request.get("files") {
-        None | Some(Value::Null) => None,
+        None => {
+            return refuse(
+                "\"files\" must be given: the files to compare, or null to check the \
+                 signatures and the shape only",
+            )
+        }
+        Some(Value::Null) => None,
         Some(Value::Object(files)) if files.values().all(Value::is_string) => Some(files),
         Some(_) => return refuse("\"files\" must be an object of path and text"),
     };
@@ -1208,16 +1373,15 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
     }
 
     // Each file.
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen = FileNames::default();
     for entry in files {
         let path = entry["path"].as_str().unwrap_or_default();
-        let name = normpath(&path.replace('\\', "/"));
-        if seen.contains(&name) {
-            reasons.push(format!(
+        match seen.add(path) {
+            Seen::New => {}
+            Seen::Again => reasons.push(format!(
                 "{path}: the manifest lists this file more than once"
-            ));
-        } else {
-            seen.push(name);
+            )),
+            Seen::Maybe => reasons.push(format!("{path}: {MAYBE_SAME_FILE}")),
         }
         let mut regions: Vec<Region> = entry["regions"]
             .as_array()
@@ -1283,6 +1447,10 @@ fn manifest_reasons(manifest: &Value, check: &Check) -> Vec<String> {
                     ));
                 }
             }
+        } else if check.files.is_some() {
+            reasons.push(format!(
+                "{path}: the file was not given, so it could not be compared"
+            ));
         }
     }
     reasons
@@ -1309,9 +1477,11 @@ const CHECK_MEMBERS: &[&str] = &[
     "trustManifestAiKey",
 ];
 
-/// The manifest of a check request and every reason it does not hold.
-fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<String>)> {
+/// The manifest of a check request, every reason it does not hold, and
+/// whether the files were given to compare it with.
+fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<String>, bool)> {
     let check = check_request(request)?;
+    let compared = check.files.is_some();
     let manifest = match document(text(request, "manifest")?) {
         Ok(manifest) => manifest,
         Err(e) => {
@@ -1321,19 +1491,20 @@ fn checked_manifest(request: &Map<String, Value>) -> Result<(Option<Value>, Vec<
                     "the manifest is not JSON text that can be read: {}",
                     py_message(&e)
                 )],
+                compared,
             ))
         }
     };
     let reasons = manifest_reasons(&manifest, &check);
-    Ok((Some(manifest), reasons))
+    Ok((Some(manifest), reasons, compared))
 }
 
 /// Whether a manifest is signed and sound: every reason it does not hold.
 pub(crate) fn attribution_verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let request = object(request, CHECK_MEMBERS)?;
-    let (_, reasons) = checked_manifest(request)?;
-    Ok(json!({"valid": reasons.is_empty(), "reasons": reasons}))
+    let (_, reasons, compared) = checked_manifest(request)?;
+    Ok(json!({"valid": reasons.is_empty(), "reasons": reasons, "filesCompared": compared}))
 }
 
 /// Python's `round(x, 1)` for a share between 0 and 100: the nearest tenth
@@ -1377,9 +1548,12 @@ pub(crate) fn attribution_blame_json(request: &Value) -> Result<Value> {
     members.push("path");
     let request = object(request, &members)?;
     let path = optional_text(request, "path")?;
-    let (manifest, reasons) = checked_manifest(request)?;
+    let (manifest, reasons, compared) = checked_manifest(request)?;
     let Some(manifest) = manifest.filter(|_| reasons.is_empty()) else {
-        return Ok(json!({"valid": false, "reasons": reasons, "lines": null, "summary": null}));
+        return Ok(
+            json!({"valid": false, "reasons": reasons, "lines": null, "summary": null,
+            "filesCompared": compared}),
+        );
     };
     let files = manifest["files"]
         .as_array()
@@ -1395,11 +1569,14 @@ pub(crate) fn attribution_blame_json(request: &Value) -> Result<Value> {
         let wanted = path.is_some_and(|p| file["path"] == p);
         for region in regions {
             let r = Region::read(region);
-            match r.source {
-                Source::Ai => ai += r.size(),
-                Source::Human => human += r.size(),
-                Source::Preexisting => preexisting += r.size(),
-            }
+            let total = match r.source {
+                Source::Ai => &mut ai,
+                Source::Human => &mut human,
+                Source::Preexisting => &mut preexisting,
+            };
+            *total = total
+                .checked_add(r.size())
+                .ok_or_else(|| CoreError::Json("the manifest describes too many lines".into()))?;
             if wanted {
                 for line in r.start..=r.end {
                     lines.push(json!({
@@ -1412,14 +1589,23 @@ pub(crate) fn attribution_blame_json(request: &Value) -> Result<Value> {
             }
         }
     }
-    let total = match ai + human + preexisting {
-        0 => 1,
-        n => n,
+    let total = match ai
+        .checked_add(human)
+        .and_then(|n| n.checked_add(preexisting))
+    {
+        Some(0) => 1,
+        Some(n) => n,
+        None => {
+            return Err(CoreError::Json(
+                "the manifest describes too many lines".into(),
+            ))
+        }
     };
     let share = |n: u64| round_tenth(100.0 * n as f64 / total as f64);
     Ok(json!({
         "valid": true,
         "reasons": [],
+        "filesCompared": compared,
         "lines": lines,
         "summary": {
             "lines": {SOURCE_AI: ai, SOURCE_HUMAN: human, SOURCE_PREEXISTING: preexisting},
@@ -1451,6 +1637,35 @@ mod tests {
         ] {
             assert_eq!(round_tenth(x), want, "{x}");
         }
+    }
+
+    #[test]
+    fn file_names_are_compared_as_disks_compare_them() {
+        let mut names = FileNames::default();
+        assert_eq!(names.add("app.py"), Seen::New);
+        assert_eq!(names.add("App.py"), Seen::Again);
+        assert_eq!(names.add("./APP.PY"), Seen::Again);
+        assert_eq!(names.add("src\\app.py"), Seen::New);
+        assert_eq!(names.add("src/app.py"), Seen::Again);
+        assert_eq!(names.add("lib.py"), Seen::New);
+        // Letters that fold to ASCII ones are known for sure.
+        assert_eq!(names.add("stra\u{df}e.py"), Seen::New);
+        assert_eq!(names.add("STRASSE.py"), Seen::Again);
+        assert_eq!(names.add("\u{212a}.py"), Seen::New);
+        assert_eq!(names.add("k.py"), Seen::Again);
+        // Composed and decomposed letters cannot be told apart here.
+        assert_eq!(names.add("caf\u{e9}.py"), Seen::New);
+        assert_eq!(names.add("cafe\u{301}.py"), Seen::Maybe);
+        assert_eq!(names.add("CAF\u{c9}.py"), Seen::Maybe);
+        // CJK names are known for sure.
+        assert_eq!(names.add("docs/\u{65e5}\u{672c}.md"), Seen::New);
+        assert_eq!(names.add("docs/\u{4e2d}\u{6587}.md"), Seen::New);
+        assert_eq!(names.add("docs/\u{65e5}\u{672c}.md"), Seen::Again);
+        // A CJK compatibility ideograph may become a unified one.
+        assert_eq!(names.add("docs/\u{f900}.md"), Seen::Maybe);
+        // Names that differ outside the letters are surely other files.
+        assert_eq!(names.add("caf\u{e9}2.py"), Seen::New);
+        assert_eq!(names.add("caf\u{e9}.md"), Seen::New);
     }
 
     #[test]

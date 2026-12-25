@@ -60,13 +60,19 @@ pub(crate) struct Covenant {
     custom: Vec<(String, Value)>,
 }
 
+/// Text from a file, as the reference shows it: Python's `repr` of the text,
+/// cut at 40 characters with "..." added inside the quotes.
 fn shown(text: &str) -> String {
-    let cut: String = text.chars().take(40).collect();
-    if cut.len() < text.len() {
-        format!("{cut:?}...")
-    } else {
-        format!("{cut:?}")
+    shown_cut(text, 40)
+}
+
+/// The same, cut at `limit` characters.
+fn shown_cut(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return crate::grant_chain::py_repr_str(text);
     }
+    let cut: String = text.chars().take(limit).collect();
+    crate::grant_chain::py_repr_str(&format!("{cut}..."))
 }
 
 fn is_yes(value: &Value) -> bool {
@@ -134,7 +140,7 @@ impl Covenant {
                 return Err(format!(
                     "the covenant entry expiration_date is {}, which is not a date such as \
                      2027-01-31 or a time such as 2027-01-31T18:00:00Z",
-                    shown(end)
+                    shown_cut(end, 80)
                 ));
             }
         }
@@ -180,8 +186,7 @@ impl Covenant {
                 .context_restrictions
                 .iter()
                 .take(5)
-                .map(String::as_str)
-                .map(shown)
+                .map(|limit| shown_cut(limit, 80))
                 .collect();
             if self.context_restrictions.len() > 5 {
                 listed.push(format!("and {} more", self.context_restrictions.len() - 5));
@@ -238,7 +243,7 @@ impl Covenant {
         ) else {
             return Err("the covenant assertion is not in the expected shape".into());
         };
-        let mut unknown: Vec<&str> = map
+        let unknown: Vec<&str> = map
             .keys()
             .filter(|k| !ENTRIES.contains(&k.as_str()))
             .chain(
@@ -255,8 +260,9 @@ impl Covenant {
             .map(String::as_str)
             .collect();
         if !unknown.is_empty() {
-            unknown.sort_unstable();
-            let names: Vec<String> = unknown.iter().copied().take(10).map(shown).collect();
+            let mut names: Vec<String> = unknown.iter().copied().map(shown).collect();
+            names.sort_unstable();
+            names.truncate(10);
             return Err(format!(
                 "the covenant has entries this version cannot read: {}",
                 names.join(", ")
@@ -299,7 +305,7 @@ impl Covenant {
                 return Err(format!(
                     "the covenant version is {}, and this version of Vouch Protocol reads and \
                      writes {VERSION} only",
-                    shown(v)
+                    shown_cut(v, 80)
                 ))
             }
             Some(_) => return Err("the covenant assertion is not in the expected shape".into()),
@@ -337,7 +343,7 @@ impl Covenant {
                     return Err(format!(
                         "the covenant version is {}, and this version of Vouch Protocol reads \
                          and writes {VERSION} only",
-                        shown(v)
+                        shown_cut(v, 80)
                     ))
                 }
                 ("attribution_required", Value::Bool(b)) => covenant.attribution_required = *b,
@@ -415,15 +421,31 @@ pub(crate) fn covenant_json(request: &Value) -> Result<Value> {
     }))
 }
 
+/// A covenant from its data as JSON text.
+fn read_text(text: &str) -> core::result::Result<Covenant, String> {
+    if text.len() > crate::media_record::MAX_RECORD_BYTES {
+        return Err("it is longer than 1 MiB".to_string());
+    }
+    crate::authority_state::parse_json_no_duplicates(text)
+        .map_err(|_| "it is not JSON, or names an entry twice".to_string())
+        .and_then(|data| Covenant::read(&data))
+}
+
 fn no(reason: String) -> Value {
     json!({"allowed": false, "reason": reason})
 }
 
-/// `{"fn": "covenantCheck", "covenant", "covenantReason", "verified",
-/// "operation", "whenNone", "now"}` to `{"allowed", "reason"}`.
+/// `{"fn": "covenantCheck", "covenant", "earlierCovenants",
+/// "covenantReason", "verified", "operation", "whenNone", "now"}` to
+/// `{"allowed", "reason"}`.
 ///
 /// - `covenant`: the covenant's data as JSON text, as `c2paStep` gives it,
 ///   or null when the file has none.
+/// - `earlierCovenants`: the covenants of the earlier manifests of the file,
+///   for example the owner's in the file this one was made from, as
+///   `c2paStep` gives them. Each must say a plain yes that is still in
+///   force and has no limits, or the answer is no. When only these exist,
+///   the answer is no.
 /// - `covenantReason`: null, or why a covenant that may be there could not
 ///   be read. Then the answer is no.
 /// - `verified`: true only when the manifest is valid and its signer's
@@ -437,6 +459,7 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
         &[
             "fn",
             "covenant",
+            "earlierCovenants",
             "covenantReason",
             "verified",
             "operation",
@@ -454,6 +477,20 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
         _ => {
             return Err(CoreError::Json(
                 "\"covenant\" must be the covenant's JSON text or null".into(),
+            ))
+        }
+    };
+    let earlier: Vec<&str> = match member("earlierCovenants")? {
+        Value::Array(list) if list.len() <= MAX_LIST => list
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<&str>>>()
+            .ok_or_else(|| {
+                CoreError::Json("\"earlierCovenants\" must be a list of JSON texts".into())
+            })?,
+        _ => {
+            return Err(CoreError::Json(
+                "\"earlierCovenants\" must be a list of at most 1000 JSON texts".into(),
             ))
         }
     };
@@ -486,21 +523,41 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
             "The covenant could not be checked, so the answer is no: {reason}"
         )));
     }
+    for text in &earlier {
+        let earlier = match read_text(text) {
+            Ok(covenant) => covenant,
+            Err(why) => {
+                return Ok(no(format!(
+                    "The covenant could not be checked, so the answer is no: a covenant in an \
+                     earlier manifest of the file could not be read: {why}"
+                )))
+            }
+        };
+        // The owner of a file this one was made from has a say too. Only a
+        // plain yes, still in force and with no limits, lets it pass.
+        if earlier.answer(operation) != Some(true) || earlier.limits_problem(now).is_some() {
+            return Ok(no(format!(
+                "A covenant in an earlier manifest of the file (for example the file it was \
+                 made from) does not allow {} plainly, so the answer is no",
+                shown(operation)
+            )));
+        }
+    }
     let Some(text) = covenant else {
+        if !earlier.is_empty() {
+            return Ok(no(
+                "Only an earlier manifest of the file has a covenant, and a yes comes only \
+                 from the file's own, so the answer is no"
+                    .into(),
+            ));
+        }
         let default = if when_none { "allowed" } else { "refused" };
         return Ok(json!({
             "allowed": when_none,
             "reason": format!("No covenant found - operation {default} by default"),
         }));
     };
-    let read = if text.len() > crate::media_record::MAX_RECORD_BYTES {
-        Err("it is longer than 1 MiB".to_string())
-    } else {
-        crate::authority_state::parse_json_no_duplicates(text)
-            .map_err(|_| "it is not JSON, or names an entry twice".to_string())
-            .and_then(|data| Covenant::read(&data))
-    };
-    let covenant = match read {
+    let covenant = match read_text(text) {
         Ok(covenant) => covenant,
         Err(why) => {
             return Ok(no(format!(
@@ -519,19 +576,17 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
                 named.join(", ")
             )))
         }
-        Some(false) => Ok(no(format!("Covenant DENYs {}", shown(operation)))),
+        Some(false) => Ok(no(format!("Covenant DENYs {operation}"))),
         Some(true) => {
             if let Some(problem) = covenant.limits_problem(now) {
                 return Ok(no(format!(
-                    "Covenant allows {}, but {problem}, so the answer is no",
-                    shown(operation)
+                    "Covenant allows {operation}, but {problem}, so the answer is no"
                 )));
             }
             if !verified {
                 return Ok(no(format!(
-                    "Covenant allows {}, but its signer's identity is not verified, so the \
-                     answer is no",
-                    shown(operation)
+                    "Covenant allows {operation}, but its signer's identity is not verified, \
+                     so the answer is no"
                 )));
             }
             let asks = if covenant.attribution_required {
@@ -541,7 +596,7 @@ pub(crate) fn covenant_check_json(request: &Value) -> Result<Value> {
             };
             Ok(json!({
                 "allowed": true,
-                "reason": format!("Covenant ALLOWs {}{asks}", shown(operation)),
+                "reason": format!("Covenant ALLOWs {operation}{asks}"),
             }))
         }
     }
@@ -557,6 +612,7 @@ mod tests {
         covenant_check_json(&json!({
             "fn": "covenantCheck",
             "covenant": covenant.to_string(),
+            "earlierCovenants": [],
             "covenantReason": null,
             "verified": verified,
             "operation": operation,
@@ -607,7 +663,8 @@ mod tests {
         data["extra"] = json!(1);
         assert_eq!(check(data, "commercial_use", true)["allowed"], false);
         let answer = covenant_check_json(&json!({
-            "fn": "covenantCheck", "covenant": "{not json", "covenantReason": null,
+            "fn": "covenantCheck", "covenant": "{not json", "earlierCovenants": [],
+            "covenantReason": null,
             "verified": true, "operation": "ai_training", "whenNone": true, "now": NOW,
         }))
         .unwrap();
@@ -627,18 +684,120 @@ mod tests {
     fn no_covenant_takes_the_callers_answer() {
         for when_none in [true, false] {
             let answer = covenant_check_json(&json!({
-                "fn": "covenantCheck", "covenant": null, "covenantReason": null,
-                "verified": false, "operation": "ai_training", "whenNone": when_none,
+                "fn": "covenantCheck", "covenant": null, "earlierCovenants": [],
+                "covenantReason": null, "verified": false, "operation": "ai_training", "whenNone": when_none,
                 "now": NOW,
             }))
             .unwrap();
             assert_eq!(answer["allowed"], when_none);
         }
         let missing = json!({
-            "fn": "covenantCheck", "covenant": null, "covenantReason": null,
-            "verified": false, "operation": "ai_training", "now": NOW,
+            "fn": "covenantCheck", "covenant": null, "earlierCovenants": [],
+            "covenantReason": null, "verified": false, "operation": "ai_training", "now": NOW,
         });
         assert!(covenant_check_json(&missing).is_err());
+        let mut no_earlier = missing.clone();
+        no_earlier["whenNone"] = json!(true);
+        no_earlier
+            .as_object_mut()
+            .unwrap()
+            .remove("earlierCovenants");
+        assert!(covenant_check_json(&no_earlier).is_err());
+    }
+
+    fn with_earlier(covenant: Option<Value>, earlier: Vec<Value>, operation: &str) -> Value {
+        covenant_check_json(&json!({
+            "fn": "covenantCheck",
+            "covenant": covenant.map(|c| c.to_string()),
+            "earlierCovenants": earlier.iter().map(Value::to_string).collect::<Vec<_>>(),
+            "covenantReason": null,
+            "verified": true,
+            "operation": operation,
+            "whenNone": true,
+            "now": NOW,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_earlier_covenant_has_a_say() {
+        // Only an earlier manifest has a covenant: no, whatever whenNone is.
+        let answer = with_earlier(None, vec![preset("noAiTraining")], "ai_training");
+        assert_eq!(answer["allowed"], false);
+        assert_eq!(
+            answer["reason"],
+            "A covenant in an earlier manifest of the file (for example the file it was made \
+             from) does not allow 'ai_training' plainly, so the answer is no"
+        );
+        let answer = with_earlier(None, vec![preset("permissive")], "ai_training");
+        assert_eq!(answer["allowed"], false);
+        assert!(answer["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Only an earlier manifest"));
+        // The file's own yes does not override the owner's earlier no.
+        let answer = with_earlier(
+            Some(preset("permissive")),
+            vec![preset("noAiTraining")],
+            "ai_training",
+        );
+        assert_eq!(answer["allowed"], false);
+        // An earlier yes with an end date that has passed, or with limits.
+        let mut ended = preset("permissive");
+        ended["restrictions"]["expiration"] = json!("2026-01-01");
+        let answer = with_earlier(Some(preset("permissive")), vec![ended], "ai_training");
+        assert_eq!(answer["allowed"], false);
+        let mut limited = preset("permissive");
+        limited["restrictions"]["context"] = json!(["only for research"]);
+        let answer = with_earlier(Some(preset("permissive")), vec![limited], "ai_training");
+        assert_eq!(answer["allowed"], false);
+        // An earlier covenant that cannot be read.
+        let mut odd = preset("permissive");
+        odd["version"] = json!("9");
+        let answer = with_earlier(Some(preset("permissive")), vec![odd], "ai_training");
+        assert_eq!(answer["allowed"], false);
+        assert!(answer["reason"]
+            .as_str()
+            .unwrap()
+            .contains("a covenant in an earlier manifest of the file could not be read"));
+        // Plain yes everywhere: yes.
+        let answer = with_earlier(
+            Some(preset("permissive")),
+            vec![preset("permissive")],
+            "ai_training",
+        );
+        assert_eq!(answer["allowed"], true);
+        // The list must be texts.
+        let mut request = json!({
+            "fn": "covenantCheck", "covenant": null, "earlierCovenants": [{}],
+            "covenantReason": null, "verified": true, "operation": "ai_training",
+            "whenNone": true, "now": NOW,
+        });
+        assert!(covenant_check_json(&request).is_err());
+        request["earlierCovenants"] = json!(null);
+        assert!(covenant_check_json(&request).is_err());
+    }
+
+    #[test]
+    fn reasons_show_the_operation_as_python_does() {
+        let answer = check(preset("permissive"), "ai_training", true);
+        assert_eq!(
+            answer["reason"],
+            "Covenant ALLOWs ai_training, and asks that the author is named"
+        );
+        let answer = check(preset("noAiTraining"), "ai_training", true);
+        assert_eq!(answer["reason"], "Covenant DENYs ai_training");
+        let answer = check(preset("permissive"), "ai-training", true);
+        assert!(answer["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("The covenant says nothing about 'ai-training', so"));
+        let long = "x".repeat(50);
+        let answer = check(preset("permissive"), &long, true);
+        assert!(answer["reason"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("'{}...'", "x".repeat(40))));
     }
 
     #[test]

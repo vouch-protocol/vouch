@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::{CoreError, Result};
 use crate::rule_request::object;
-use crate::signed_tool::text_member;
+use crate::rule_text::text_member;
 
 /// The start of the older short trailer.
 pub const LEGACY_TRAILER_PREFIX: &str = "did:vouch:";
@@ -408,8 +408,8 @@ fn object_id_matches(commit: &[u8], oid: &str) -> bool {
     let mut object = format!("commit {}\0", commit.len()).into_bytes();
     object.extend_from_slice(commit);
     let id = match oid.len() {
-        40 => crate::signed_tool::hex(&sha1(&object)),
-        64 => crate::signed_tool::hex(&Sha256::digest(&object)),
+        40 => crate::rule_text::hex(&sha1(&object)),
+        64 => crate::rule_text::hex(&Sha256::digest(&object)),
         _ => return false,
     };
     id == oid
@@ -513,16 +513,16 @@ mod tests {
     #[test]
     fn sha1_matches_the_standard_answers() {
         assert_eq!(
-            crate::signed_tool::hex(&sha1(b"abc")),
+            crate::rule_text::hex(&sha1(b"abc")),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
         assert_eq!(
-            crate::signed_tool::hex(&sha1(b"")),
+            crate::rule_text::hex(&sha1(b"")),
             "da39a3ee5e6b4b0d3255bfef95601890afd80709"
         );
         let long = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
         assert_eq!(
-            crate::signed_tool::hex(&sha1(long)),
+            crate::rule_text::hex(&sha1(long)),
             "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
         );
     }
