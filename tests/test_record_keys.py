@@ -169,6 +169,8 @@ def test_with_no_key_a_failure_that_needs_no_key_is_named_first():
         dict(new, proof=dict(new["proof"], cryptosuite="other-2022")),
         dict(new, proof=dict(new["proof"], proofValue="z")),
         dict(new, issuer="did:web:big.example"),
+        dict(new, proof=dict(new["proof"], created=5)),
+        dict(new, proof={k: v for k, v in new["proof"].items() if k != "created"}),
     ):
         assert tl.check_inclusion({"i": 1}, 1, broken, proof) == tl.REASON_INVALID_STH
         assert tl.check_consistency(old, broken, steps) == tl.REASON_INVALID_STH

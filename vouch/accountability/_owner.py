@@ -110,6 +110,8 @@ def _well_formed(record: Dict[str, Any]) -> bool:
         not isinstance(proof, dict)
         or proof.get("type") != "DataIntegrityProof"
         or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
+        or not isinstance(proof.get("created"), str)
+        or not isinstance(proof.get("verificationMethod"), str)
     ):
         return False
     unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
