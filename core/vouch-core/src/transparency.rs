@@ -24,7 +24,6 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
-use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
 use crate::rule_request::{credential_id, protocol_time};
@@ -99,29 +98,10 @@ pub fn unsigned_tree_head(
     })
 }
 
-/// Refuse a signer whose key cannot sign for the head's issuer: the
-/// verification method must name a key of the issuer, and a did:key issuer
-/// must be the seed's own key.
-fn check_signer(issuer: &str, verification_method: &str, seed: Option<&[u8]>) -> Result<()> {
-    if !crate::verification_method::ed25519_method_names(verification_method, issuer) {
-        return Err(CoreError::Json(
-            "the verificationMethod must name a key of the signer's DID".into(),
-        ));
-    }
-    if let (Some(seed), Some(named)) = (seed, crate::authority_state::did_key_ed25519(issuer)) {
-        let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
-        if pair.public_key().as_slice() != named.as_slice() {
-            return Err(CoreError::Json(
-                "the seed is not the key of the signer's did:key".into(),
-            ));
-        }
-    }
-    Ok(())
-}
-
 /// Sign a tree head made by [`unsigned_tree_head`] with an Ed25519 seed. The
-/// proof names `verification_method`, which must be a key of the head's
-/// issuer, and is dated `created`.
+/// proof is dated `created`. The signer rules are the shared ones
+/// ([`crate::signed_record::Signer::new`]): `verification_method` must name a
+/// key of the head's issuer, and a did:key issuer must be the seed's own key.
 pub fn sign_tree_head(
     head: &Value,
     seed: &[u8],
@@ -131,12 +111,13 @@ pub fn sign_tree_head(
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); head);
     let issuer = crate::credentials::issuer_did(head)
         .ok_or_else(|| CoreError::Json("the tree head names no issuer".into()))?;
-    check_signer(issuer, verification_method, Some(seed))?;
-    data_integrity::sign(
-        head,
-        seed,
-        &BuildProofOptions::new(verification_method, created),
-    )
+    let signer = crate::signed_record::Signer::new(
+        issuer.to_string(),
+        Some(verification_method.to_string()),
+        Some(created.to_string()),
+        Some(zeroize::Zeroizing::new(seed.to_vec())),
+    )?;
+    Ok(signer.sign(head.clone())?.0)
 }
 
 /// Whether a credential's `type` names a signed tree head: the type itself,
@@ -494,7 +475,7 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
     let digests = merkle::hash_list_member(members, "digests")?;
     let log_id = filled_text(members, "logId")?;
     let signer = crate::signed_record::signer_member(members, Created::Required)?;
-    let created = signer.created.as_deref().unwrap_or_default();
+    let created = signer.created();
     let valid_from = match members.get("validFrom") {
         None | Some(Value::Null) => created,
         Some(_) => protocol_time(members, "validFrom")?.0,
@@ -508,8 +489,7 @@ pub(crate) fn sign_tree_head_json(request: &Value) -> Result<Value> {
         valid_from,
         &credential_id,
     );
-    let (document, signed) = signer.sign(head, created)?;
-    Ok(crate::signed_record::document_answer(&document, signed))
+    signer.answer(head)
 }
 
 /// `{"treeHead": text, "logPublicKey", "logId"?}` to `{"ok", "reason",

@@ -681,10 +681,7 @@ pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
+    use crate::audit_trail::hex;
 
     fn b64(bytes: &[u8]) -> String {
         STANDARD.encode(bytes)

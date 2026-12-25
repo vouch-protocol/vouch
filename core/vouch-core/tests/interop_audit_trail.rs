@@ -728,6 +728,7 @@ fn a_signed_export_holds_the_whole_trail() {
     let a = verify_export(&doc, keeper.multikey());
     assert_eq!(a["ok"], json!(true), "{a}");
     assert_eq!(a["state"], states[3]);
+    assert_eq!(a["exportedBy"], json!(keeper.did));
     let empty = export(&keeper, "");
     assert_eq!(verify_export(&empty, keeper.multikey())["state"], states[0]);
     // Every part is checked.
@@ -735,6 +736,10 @@ fn a_signed_export_holds_the_whole_trail() {
     assert_refused(
         &verify_export(&doc, stranger.multikey()),
         &["proof_invalid"],
+    );
+    assert_eq!(
+        verify_export(&doc, stranger.multikey())["exportedBy"],
+        Value::Null
     );
     let changed = edit(&doc, |d| d["entries"][1]["action"] = json!("act7"));
     assert_refused(
@@ -838,6 +843,14 @@ fn an_oversight_record_says_who_signed_it() {
         (a["ok"].clone(), a["issuerIsReviewer"].clone()),
         (json!(true), json!(true))
     );
+    // What was signed comes back as text, so the decision is read from the
+    // check and not from a second reading of the record.
+    let subject: Value = serde_json::from_str(a["subject"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        subject,
+        json!({"reviewer": reviewer.did, "actionRef": "b48b3a6a", "decision": "approved",
+               "note": "looked at it"})
+    );
     let other = build("did:web:someone.example", json!(""));
     let doc: Value = serde_json::from_str(&other).unwrap();
     assert!(doc["credentialSubject"].get("note").is_none());
@@ -855,6 +868,7 @@ fn an_oversight_record_says_who_signed_it() {
         (json!(false), json!(["proof_invalid"]))
     );
     assert_eq!(a["issuerIsReviewer"], json!(false));
+    assert_eq!(a["subject"], Value::Null);
     let renamed = edit(&own, |d| d["issuer"] = json!(stranger.did));
     assert_eq!(
         verify(&renamed, reviewer.multikey())["reasons"],

@@ -40,9 +40,10 @@ const FILE_TEXT_VERSION: u64 = 1;
 /// How much of the end of a file is read at a time, to find its last line.
 const TAIL_BLOCK: u64 = 64 * 1024;
 
-/// The largest trail file `read` hands back, and the longest line, its
-/// newline included, that any rule here reads or writes: 64 MiB. A larger
-/// one is refused before it is read into memory.
+/// The largest trail file whose text `read` hands back, and the longest
+/// line, its newline included, that any rule here reads or writes: 64 MiB.
+/// A longer line is refused before all of it is read into memory. A larger
+/// file is still checked, one line at a time.
 pub const MAX_TRAIL_BYTES: u64 = 64 * 1024 * 1024;
 
 /// [`rules_json`] for a request given as JSON text, as every binding sends
@@ -92,7 +93,7 @@ fn open_json(request: &Value) -> Result<Value> {
                 .metadata()
                 .map_err(|e| io_refusal("look at", &path, &e))?;
             check_writable(&meta, &path)?;
-            let scan = scan(&file, &marks)?;
+            let scan = scan(&file, &marks, u64::MAX)?;
             let after = file
                 .metadata()
                 .map_err(|e| io_refusal("look at", &path, &e))?;
@@ -155,9 +156,10 @@ fn open_json(request: &Value) -> Result<Value> {
 /// this user as owner, check it is the file that was opened, check nothing
 /// changed since this writer left it (or read it all again and find this
 /// writer's chain at its start), write one line, sync, and check the size.
-/// When this append made the file, the folder that holds it is synced too,
-/// so the file is still there after a power cut. Only then does it say yes. Any doubt refuses, and the entry is not
-/// recorded.
+/// The first time this writer writes to a file that was not there at open,
+/// the folder that holds it is synced before the line is written, so the
+/// file is still there after a power cut. Only then does it say yes. Any
+/// doubt refuses, and the entry is not recorded.
 fn append_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "file", "entry"])?;
     let text = members
@@ -173,14 +175,19 @@ fn append_json(request: &Value) -> Result<Value> {
     // refused leaves nothing behind.
     build_line(&tracked.chain, entry)?;
 
-    let (file, made) = open_for_append(&tracked)?;
+    let file = open_for_append(&tracked)?;
     let held = Held::exclusive(&file)?;
-    let written = append_locked(&mut tracked, &file, entry);
+    // The file is new to this writer, and still empty or as another writer
+    // left it. Its folder entry is saved first, so a failure here leaves
+    // nothing of this entry behind, and the next try saves it again.
+    let written = match tracked.exists {
+        true => append_locked(&mut tracked, &file, entry),
+        false => {
+            sync_folder(&tracked.path).and_then(|()| append_locked(&mut tracked, &file, entry))
+        }
+    };
     drop(held);
     let (line, entry_hash) = written?;
-    if made {
-        sync_folder(&tracked.path)?;
-    }
     Ok(json!({
         "file": tracked.to_text(),
         "line": line,
@@ -189,14 +196,17 @@ fn append_json(request: &Value) -> Result<Value> {
     }))
 }
 
-/// `{"path", "signedHead"?, "publicKey"?}` to the answer of `trailRead` and
-/// the text. The text is null when a line is not a trail line. The path is
-/// the caller's own, never text from outside.
+/// `{"path", "signedHead"?, "publicKey"?}` to the answer of `trailRead`,
+/// the text and `textLeftOut`. The path is the caller's own, never text from
+/// outside.
 ///
 /// For someone who checks a trail they did not write: it refuses a link at
 /// the path and anything that is not a regular file, and it reads under a
-/// shared lock, so it never sees half of a line being written. A file larger
-/// than [`MAX_TRAIL_BYTES`] is refused before it is read.
+/// shared lock, so it never sees half of a line being written. A trail of
+/// any size is checked, one line at a time. The text is handed back only
+/// when every line is a trail line and the file is at most
+/// [`MAX_TRAIL_BYTES`]; else it is null, and for a larger file `textLeftOut`
+/// is true.
 fn read_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path", "signedHead", "publicKey"])?;
     let path = path_member(members)?;
@@ -208,39 +218,77 @@ fn read_json(request: &Value) -> Result<Value> {
         ))
     })?;
     let held = Held::shared(&file)?;
-    let too_large = || {
-        refused(format!(
-            "the trail file {path} is larger than {MAX_TRAIL_BYTES} bytes; refusing to read it",
-            path = shown(&path)
-        ))
-    };
-    let size = file
-        .metadata()
-        .map_err(|e| io_refusal("look at", &path, &e))?
-        .len();
-    if size > MAX_TRAIL_BYTES {
-        return Err(too_large());
-    }
-    let mut bytes = Vec::new();
-    (&file)
-        .take(MAX_TRAIL_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| io_refusal("read", &path, &e))?;
+    let read = read_trail(&file, head.as_ref(), MAX_TRAIL_BYTES);
     drop(held);
-    if bytes.len() as u64 > MAX_TRAIL_BYTES {
-        return Err(too_large());
-    }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| refused("entry_malformed: the trail file is not UTF-8 text"))?;
-    let check = audit_trail::check_text(&text, None, &[], head.as_ref())?;
-    // Only a file whose every line is a trail line is handed back.
-    let text = match check.malformed_line {
-        None => Value::String(text),
-        Some(_) => Value::Null,
-    };
+    let (check, text) = read?;
+    let left_out = matches!(text, Kept::LeftOut);
     let mut answer = audit_trail::check_answer(&check);
-    answer["text"] = text;
+    answer["text"] = match (text, check.malformed_line) {
+        (Kept::Text(text), None) => Value::String(text),
+        _ => Value::Null,
+    };
+    answer["textLeftOut"] = Value::Bool(left_out);
     Ok(answer)
+}
+
+/// The text [`read_trail`] kept.
+enum Kept {
+    Text(String),
+    /// The file is larger than the most it keeps.
+    LeftOut,
+}
+
+/// Check a whole trail file from its start, one line at a time, and keep its
+/// text when it is at most `keep` bytes. A line longer than
+/// [`MAX_TRAIL_BYTES`] is a malformed line. A line that is not UTF-8 is an
+/// error, as a file that is not UTF-8 text is.
+fn read_trail(
+    file: &File,
+    head: Option<&audit_trail::HeadToCheck<'_>>,
+    keep: u64,
+) -> Result<(audit_trail::TrailCheck, Kept)> {
+    let unreadable =
+        |e: io::Error| refused(format!("could not read the trail file ({})", e.kind()));
+    let mut checker = audit_trail::TextCheck::new(None, &[], head)?;
+    let mut start = file;
+    start.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    let mut reader = BufReader::new(start);
+    let mut kept: Option<Vec<u8>> = Some(Vec::new());
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        let n = (&mut reader)
+            .take(MAX_TRAIL_BYTES + 1)
+            .read_until(b'\n', &mut buf)
+            .map_err(unreadable)?;
+        if n == 0 {
+            break;
+        }
+        if n as u64 > MAX_TRAIL_BYTES {
+            checker.malformed_line();
+            break;
+        }
+        if let Some(text) = &mut kept {
+            match text.len() as u64 + n as u64 > keep {
+                true => kept = None,
+                false => text.extend_from_slice(&buf),
+            }
+        }
+        let body = buf.strip_suffix(b"\n").unwrap_or(&buf);
+        let line = std::str::from_utf8(body)
+            .map_err(|_| refused("entry_malformed: the trail file is not UTF-8 text"))?;
+        if !checker.line(line)? {
+            break;
+        }
+    }
+    let kept = match kept {
+        Some(bytes) => Kept::Text(
+            String::from_utf8(bytes)
+                .map_err(|_| refused("entry_malformed: the trail file is not UTF-8 text"))?,
+        ),
+        None => Kept::LeftOut,
+    };
+    Ok((checker.finish(), kept))
 }
 
 /// `{"path"}` to `{"removed"}`: how many bytes were cut from the end.
@@ -251,6 +299,10 @@ fn read_json(request: &Value) -> Result<Value> {
 /// and only lacks its newline stays, and so does everything when the file ends
 /// with a newline: the answer is then 0. A last line that this library cannot
 /// read as either is refused, for a person to look at.
+///
+/// Nothing is cut from a file that is not a trail: the whole lines before
+/// the cut must be a good chain, and when they hold no entry, the cut line
+/// must start the way an entry does.
 fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "path"])?;
     let path = path_member(members)?;
@@ -273,6 +325,7 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     let removed = match judge_fragment(&fragment) {
         Tail::Keep => 0,
         Tail::Remove => {
+            check_before_cut(&file, cut, &fragment)?;
             file.set_len(cut)
                 .and_then(|()| file.sync_all())
                 .map_err(|e| io_refusal("cut", &path, &e))?;
@@ -288,6 +341,29 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
     };
     drop(held);
     Ok(json!({ "removed": removed }))
+}
+
+/// How every line a writer writes begins.
+const ENTRY_START: &[u8] = b"{\"seq\": ";
+
+/// Refuse to cut a file that is not a trail: the `cut` bytes before the last
+/// line must be a good chain, and when they hold no entry, the cut line must
+/// start the way an entry does.
+fn check_before_cut(file: &File, cut: u64, fragment: &[u8]) -> Result<()> {
+    let nothing_removed = |why: String| {
+        refused(format!(
+            "{why}. Nothing was removed: this does not look like a trail file with a cut \
+             last line"
+        ))
+    };
+    let before = scan(file, &[], cut).map_err(|e| nothing_removed(e.to_string()))?;
+    let starts_like_entry = fragment.starts_with(ENTRY_START) || ENTRY_START.starts_with(fragment);
+    if before.chain.count == 0 && !starts_like_entry {
+        return Err(nothing_removed(
+            "the file holds no entry, and its last line does not start like one".into(),
+        ));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -513,17 +589,16 @@ fn build_line(chain: &ChainState, entry: &Value) -> Result<(String, ChainState)>
     Ok((line, next))
 }
 
-/// Open the trail file to append to it, and say whether this call made it.
-/// It is made only when it was not there at open and nobody has made it
-/// since.
-fn open_for_append(tracked: &Tracked) -> Result<(File, bool)> {
+/// Open the trail file to append to it. It is made only when it was not
+/// there at open and nobody has made it since.
+fn open_for_append(tracked: &Tracked) -> Result<File> {
     if !tracked.exists {
         if let Some(file) = create_new(&tracked.path)? {
-            return Ok((file, true));
+            return Ok(file);
         }
     }
     match open_existing(&tracked.path, true)? {
-        Some(file) => Ok((file, false)),
+        Some(file) => Ok(file),
         None if tracked.exists => refuse(format!(
             "the trail file {} is gone. It was there when this trail was opened, so nothing \
              was written",
@@ -643,7 +718,7 @@ fn is_last_entry(line: &[u8], chain: &ChainState) -> bool {
 fn read_again(tracked: &mut Tracked, file: &File) -> Result<()> {
     let mine = tracked.chain.count;
     let opened = tracked.opened.count;
-    let scan = scan(file, &[mine, opened])?;
+    let scan = scan(file, &[mine, opened], u64::MAX)?;
     if scan.chain.count < mine {
         return refuse(format!(
             "the audit trail file was truncated: it holds {} entries, this writer holds {mine}",
@@ -742,17 +817,18 @@ impl Scan {
     }
 }
 
-/// Read a trail from its start, one line at a time, so a trail of any size
-/// is checked without holding it all. A line longer than [`MAX_TRAIL_BYTES`]
-/// is refused before all of it is read. Each line must continue the chain.
-/// Empty lines are passed over. `marks` are entry counts whose head the
-/// caller wants to know.
-fn scan(file: &File, marks: &[u64]) -> Result<Scan> {
+/// Read the first `end` bytes of a trail, one line at a time, so a trail of
+/// any size is checked without holding it all. A line longer than
+/// [`MAX_TRAIL_BYTES`] is refused before all of it is read. Each line must
+/// continue the chain. Empty lines are passed over. `marks` are entry counts
+/// whose head the caller wants to know.
+fn scan(file: &File, marks: &[u64], end: u64) -> Result<Scan> {
     let unreadable =
         |e: io::Error| refused(format!("could not read the trail file ({})", e.kind()));
     let mut found = Scan::empty(marks.len());
-    let mut reader = BufReader::new(file);
-    reader.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    let mut start = file;
+    start.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    let mut reader = BufReader::new(start.take(end));
     let mut buf = Vec::new();
     let mut line_number = 0u64;
     loop {
@@ -994,8 +1070,21 @@ struct Held<'a>(&'a File);
 /// How long a reader or a writer waits for the lock before it gives up.
 const LOCK_WAIT: Duration = Duration::from_secs(60);
 
-/// The pause between two tries for the lock.
-const LOCK_PAUSE: Duration = Duration::from_millis(50);
+/// The shortest and the longest pause between two tries for the lock.
+const LOCK_PAUSE_MIN: Duration = Duration::from_millis(1);
+const LOCK_PAUSE_MAX: Duration = Duration::from_millis(5);
+
+/// A pause picked at random between [`LOCK_PAUSE_MIN`] and
+/// [`LOCK_PAUSE_MAX`]. A writer that appends again and again lets go of the
+/// lock only for a moment between two lines. Short tries at times that do
+/// not repeat find such a moment soon, so a waiting writer is not left
+/// out until it gives up.
+fn lock_pause() -> Duration {
+    use std::hash::BuildHasher;
+    let spread = (LOCK_PAUSE_MAX - LOCK_PAUSE_MIN).as_micros() as u64;
+    let random = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
+    LOCK_PAUSE_MIN + Duration::from_micros(random % spread.max(1))
+}
 
 type TryLock = fn(&File) -> core::result::Result<(), TryLockError>;
 
@@ -1028,7 +1117,7 @@ impl<'a> Held<'a> {
                     wait.as_secs()
                 ));
             }
-            std::thread::sleep(LOCK_PAUSE);
+            std::thread::sleep(lock_pause().min(wait.saturating_sub(start.elapsed())));
         }
     }
 }
@@ -1137,8 +1226,8 @@ fn check_writable(meta: &Metadata, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// Save the folder entry of a file this writer just made, so the file is
-/// still there after a power cut. On systems other than Linux and macOS the
+/// Save the folder entry of a file that is new to this writer, so the file
+/// is still there after a power cut. On systems other than Linux and macOS the
 /// file system keeps the entry itself.
 fn sync_folder(path: &str) -> Result<()> {
     #[cfg(unix)]
@@ -1149,8 +1238,8 @@ fn sync_folder(path: &str) -> Result<()> {
         };
         File::open(folder).and_then(|f| f.sync_all()).map_err(|e| {
             refused(format!(
-                "could not save the folder of the new trail file {path} to disk ({}). The \
-                 entry is not counted as recorded. Open the trail again to see where it stands",
+                "could not save the folder of the new trail file {path} to disk ({}). Nothing \
+                 was written, and the entry is not recorded",
                 e.kind(),
                 path = shown(path)
             ))
@@ -1359,7 +1448,7 @@ mod tests {
         let error = sync_folder("/no/such/folder/trail.jsonl")
             .unwrap_err()
             .to_string();
-        assert!(error.contains("not counted as recorded"), "{error}");
+        assert!(error.contains("Nothing was written"), "{error}");
     }
 
     #[test]
@@ -1384,6 +1473,73 @@ mod tests {
         }
         holder.unlock().unwrap();
         assert!(Held::take(&other, File::try_lock, short).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A writer that appends again and again lets go of the lock only for a
+    /// moment each time. A waiting writer still gets its turn well before it
+    /// would give up.
+    #[test]
+    fn a_waiting_writer_finds_the_moment_a_busy_writer_lets_go() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let dir = std::env::temp_dir().join(format!("vouch-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trail.jsonl");
+        std::fs::write(&path, b"").unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let busy = {
+            let (path, stop) = (path.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let holder = File::open(&path).unwrap();
+                while !stop.load(Ordering::SeqCst) {
+                    holder.lock().unwrap();
+                    std::thread::sleep(Duration::from_millis(5));
+                    holder.unlock().unwrap();
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+            })
+        };
+        std::thread::sleep(Duration::from_millis(20));
+        let waiter = File::open(&path).unwrap();
+        let got = Held::take(&waiter, File::try_lock, Duration::from_secs(2));
+        let error = got.as_ref().err().map(ToString::to_string);
+        drop(got);
+        stop.store(true, Ordering::SeqCst);
+        busy.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(error.is_none(), "{error:?}");
+        for _ in 0..50 {
+            let pause = lock_pause();
+            assert!(pause >= LOCK_PAUSE_MIN && pause <= LOCK_PAUSE_MAX);
+        }
+    }
+
+    /// A file larger than the most the reader keeps is checked in full, and
+    /// only its text is left out.
+    #[test]
+    fn a_file_larger_than_the_text_kept_is_checked_in_full() {
+        let dir = std::env::temp_dir().join(format!("vouch-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trail.jsonl");
+        let mut text = String::new();
+        let mut chain = ChainState::genesis();
+        for n in 0..4 {
+            let entry = json!({"timestamp": "2026-06-14T00:00:00Z", "action": format!("a{n}")});
+            let (line, next) = build_line(&chain, &entry).unwrap();
+            text.push_str(&line);
+            text.push('\n');
+            chain = next;
+        }
+        std::fs::write(&path, &text).unwrap();
+        let file = File::open(&path).unwrap();
+        let size = text.len() as u64;
+        let (check, kept) = read_trail(&file, None, size - 1).unwrap();
+        assert!(check.ok && check.state == Some(chain.clone()));
+        assert!(matches!(kept, Kept::LeftOut));
+        let (check, kept) = read_trail(&file, None, size).unwrap();
+        assert!(check.ok);
+        assert!(matches!(kept, Kept::Text(t) if t == text));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

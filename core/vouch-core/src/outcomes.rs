@@ -29,7 +29,7 @@ use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
 use crate::merkle::encode_multibase;
 use crate::rule_request::{
-    credential_id, object, optional_text, present, protocol_time_ns, refuse,
+    credential_id, object, optional_text, present, protocol_time_ns, refuse, MAX_NESTING,
 };
 use crate::signed_record::{Created, Signer};
 
@@ -45,10 +45,6 @@ pub const COMMITMENT_ALGORITHM: &str = "sha-256-jcs";
 pub const PRE_OUTCOME: &str = "pre-outcome-ordering";
 /// An anchor that shows only that the commitment existed by its time.
 pub const EXISTENCE_ONLY: &str = "existence-only";
-
-/// The deepest a signed record may nest. The strict reader stops one level
-/// before the reference does, so this is the most it reads.
-const MAX_RECORD_NESTING: usize = 127;
 
 fn json_text(value: &impl serde::Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|e| CoreError::Json(e.to_string()))
@@ -159,26 +155,16 @@ fn raw_record_text<'a>(request: &'a Map<String, Value>, name: &str) -> Result<Op
 // Signing
 // ---------------------------------------------------------------------------
 
-/// Who signs ([`crate::signed_record`]). `created` is written in whole
-/// seconds, as the reference writes it.
-fn signer_member(request: &Map<String, Value>) -> Result<Signer> {
+/// Who signs ([`crate::signed_record::signer_member`]), with `created`
+/// required and cut to whole seconds, as the reference writes it. That
+/// changes the signed bytes, hence its own name.
+fn signer_in_whole_seconds(request: &Map<String, Value>) -> Result<Signer> {
     let mut signer = crate::signed_record::signer_member(request, Created::Required)?;
     signer.created = match signer.created.take() {
         Some(created) => Some(whole_seconds(&created, "signer.created")?),
         None => return refuse("signer.created is required"),
     };
     Ok(signer)
-}
-
-/// The answer of a builder: the record's JSON text, signed when the signer
-/// has a seed.
-fn signed_answer(credential: Value, signer: &Signer) -> Result<Map<String, Value>> {
-    let created = signer.created.as_deref().unwrap_or_default();
-    let (credential, signed) = signer.sign(credential, created)?;
-    match crate::signed_record::document_answer(&credential, signed) {
-        Value::Object(answer) => Ok(answer),
-        _ => refuse("the answer is not an object"),
-    }
 }
 
 fn credential_shell(
@@ -277,7 +263,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
             "credentialId",
         ],
     )?;
-    let signer = signer_member(request)?;
+    let signer = signer_in_whole_seconds(request)?;
     let claim = match present(request, "claim") {
         Some(c @ Value::Object(_)) => c,
         _ => return refuse("claim must be a JSON object"),
@@ -309,7 +295,7 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
     let claim_type = optional_text(request, "claimType")?.unwrap_or("prediction");
     let valid_from = match optional_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
-        None => signer.created.clone().unwrap_or_default(),
+        None => signer.created().to_string(),
     };
 
     let mut block = Map::new();
@@ -341,15 +327,15 @@ pub(crate) fn commit_outcome_json(request: &Value) -> Result<Value> {
         Value::Object(credential_subject),
     );
 
-    let mut answer = signed_answer(Value::Object(credential), &signer)?;
+    let mut answer = signer.answer(Value::Object(credential))?;
     let mut secret = json!({
         "claim": claim,
         "salt": salt.as_deref().map(|s| encode_multibase(s)),
     });
     let secret_text = json_text(&secret);
     crate::jcs::wipe_strings(&mut secret);
-    answer.insert("secret".into(), Value::String(secret_text?));
-    Ok(Value::Object(answer))
+    answer["secret"] = Value::String(secret_text?);
+    Ok(answer)
 }
 
 // ---------------------------------------------------------------------------
@@ -368,16 +354,16 @@ enum Record {
 }
 
 /// Read an input record strictly for a builder. Text nested past
-/// [`MAX_RECORD_NESTING`] is refused by name.
+/// [`MAX_NESTING`] is refused by name.
 fn strict_input(text: &str, what: &str) -> Result<Value> {
-    if crate::nesting::text_too_deep(text.as_bytes(), MAX_RECORD_NESTING) {
+    if crate::nesting::text_too_deep(text.as_bytes(), MAX_NESTING) {
         return refuse(format!("{what} is nested too deeply"));
     }
     crate::rule_request::strict_json(text)
 }
 
 fn read_record(text: &str) -> Record {
-    if crate::nesting::text_too_deep(text.as_bytes(), MAX_RECORD_NESTING) {
+    if crate::nesting::text_too_deep(text.as_bytes(), MAX_NESTING) {
         let object = text.trim_start().starts_with('{');
         return Record::TooDeep { object };
     }
@@ -559,7 +545,7 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
             "credentialId",
         ],
     )?;
-    let signer = signer_member(request)?;
+    let signer = signer_in_whole_seconds(request)?;
     let outcome = opt_object(request, "outcome")?
         .ok_or_else(|| CoreError::Json("outcome must be a JSON object".into()))?;
     let commitment_text = raw_record_text(request, "commitment")?
@@ -598,10 +584,7 @@ pub(crate) fn attest_outcome_json(request: &Value) -> Result<Value> {
     if let Some(s) = secret.as_mut() {
         s.values_mut().for_each(crate::jcs::wipe_strings);
     }
-    Ok(Value::Object(signed_answer(
-        Value::Object(settled?),
-        &signer,
-    )?))
+    signer.answer(Value::Object(settled?))
 }
 
 /// The unsigned attestation, once the claim shown gives the commitment's
@@ -648,7 +631,7 @@ fn settle(
 
     let valid_from = match optional_text(request, "validFrom")? {
         Some(t) => whole_seconds(t, "validFrom")?,
-        None => signer.created.clone().unwrap_or_default(),
+        None => signer.created().to_string(),
     };
     let mut reveal = Map::new();
     reveal.insert("claim".into(), claim.clone());

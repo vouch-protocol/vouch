@@ -705,17 +705,17 @@ fn the_first_append_makes_the_file_and_it_stays() {
 }
 
 #[test]
-fn a_file_too_large_is_refused_before_it_is_read() {
+fn a_line_too_long_is_refused_before_it_is_read() {
     let limit = vouch_core::trail_file::MAX_TRAIL_BYTES;
     let folder = Folder::new("large");
     // A sparse file: no disk space is used, and no byte in it is a newline.
     let path = folder.join("trail.jsonl");
     fs::File::create(&path).unwrap().set_len(limit + 1).unwrap();
-    refused_with(
-        call(json!({"fn": "read", "path": text(&path)})),
-        &["larger than"],
-    );
-    // One line with no end is refused once it passes the limit.
+    // One line with no end is not a trail line once it passes the limit.
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], false);
+    assert_eq!(read["reasons"], json!(["line_malformed:1"]));
+    assert_eq!(read["text"], Value::Null);
     refused_with(open(&path), &["longer than"]);
     refused_with(
         call(json!({"fn": "truncateTornTail", "path": text(&path)})),
@@ -966,6 +966,134 @@ fn reading_gives_the_check_and_the_text() {
     assert!(call(json!({"fn": "read", "path": text(&path)})).is_err());
 }
 
+/// A trail larger than the most `read` hands back as text is still written,
+/// opened and checked. Only its text is left out.
+#[test]
+fn a_trail_of_any_size_is_written_opened_and_checked() {
+    let limit = vouch_core::trail_file::MAX_TRAIL_BYTES as usize;
+    let folder = Folder::new("any-size");
+    let path = folder.join("trail.jsonl");
+    let mut file = file_of(&open(&path).unwrap());
+    let blob = "a".repeat(limit / 3 + 1_000);
+    for i in 0..3 {
+        let mut e = entry(i);
+        e["metadata"] = json!({"blob": blob});
+        let answer = append(&file, &e).unwrap();
+        assert_eq!(count(&answer), i as u64 + 1);
+        file = file_of(&answer);
+    }
+    assert!(fs::metadata(&path).unwrap().len() > limit as u64);
+    assert_eq!(count(&open(&path).unwrap()), 3);
+    let read = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(read["ok"], true, "{}", read["reasons"]);
+    assert_eq!(count(&read), 3);
+    assert_eq!(read["text"], Value::Null);
+    assert_eq!(read["textLeftOut"], true);
+    // A trail within the limit comes back with its text.
+    let small = folder.join("small.jsonl");
+    write_trail(&small, 2);
+    let read = call(json!({"fn": "read", "path": text(&small)})).unwrap();
+    assert_eq!(read["textLeftOut"], false);
+    assert_eq!(read["text"], fs::read_to_string(&small).unwrap());
+}
+
+/// Who signed the head is in the answer once the head and the trail agree.
+#[test]
+fn reading_names_who_signed_the_head() {
+    let keeper = Ed25519KeyPair::from_seed(&[9; 32]);
+    let folder = Folder::new("signed-by");
+    let path = folder.join("trail.jsonl");
+    write_trail(&path, 2);
+    let state = &open(&path).unwrap()["state"];
+    let head = signed_head(&keeper, 2, state["head"].as_str().unwrap());
+    let read = call(
+        json!({"fn": "read", "path": text(&path), "signedHead": head,
+                           "publicKey": key_of(&keeper)}),
+    )
+    .unwrap();
+    assert_eq!(read["ok"], true);
+    assert_eq!(read["signedBy"], json!(keeper.did_key()));
+    let unsigned = call(json!({"fn": "read", "path": text(&path)})).unwrap();
+    assert_eq!(unsigned["signedBy"], Value::Null);
+    let other = Ed25519KeyPair::from_seed(&[8; 32]);
+    let wrong = call(
+        json!({"fn": "read", "path": text(&path), "signedHead": head,
+                            "publicKey": key_of(&other)}),
+    )
+    .unwrap();
+    assert_eq!(wrong["ok"], false);
+    assert_eq!(wrong["signedBy"], Value::Null);
+}
+
+/// A folder whose entries cannot be saved: the first append writes nothing,
+/// and asking again writes nothing either. Once it can be saved, the entry is
+/// written once.
+#[cfg(unix)]
+#[test]
+fn a_new_file_whose_folder_cannot_be_saved_records_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("folder-sync");
+    let inner = folder.join("wx");
+    fs::create_dir(&inner).unwrap();
+    let path = inner.join("t.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    // Files may be made in the folder, and the folder may not be opened.
+    fs::set_permissions(&inner, fs::Permissions::from_mode(0o300)).unwrap();
+    if fs::File::open(&inner).is_ok() {
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).unwrap();
+        eprintln!("this user can open any folder; the case is skipped");
+        return;
+    }
+    for _ in 0..2 {
+        refused_with(append(&file, &entry(0)), &["Nothing was written"]);
+        assert_eq!(fs::metadata(&path).map(|m| m.len()).unwrap_or(0), 0);
+    }
+    fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).unwrap();
+    let answer = append(&file, &entry(0)).unwrap();
+    assert_eq!(count(&answer), 1);
+    assert_eq!(lines(&path).len(), 1);
+    assert_eq!(count(&open(&path).unwrap()), 1);
+}
+
+/// A file that is not a trail loses nothing to truncateTornTail.
+#[test]
+fn a_file_that_is_not_a_trail_is_never_cut() {
+    let folder = Folder::new("not-a-trail");
+    let path = folder.join("notes.txt");
+    for odd in [
+        "line one\nimportant last line without newline",
+        "{\n \"a\": 1\n}",
+        "\nhello",
+        "hello",
+        "\0\0\0",
+        "   ",
+    ] {
+        fs::write(&path, odd).unwrap();
+        refused_with(
+            call(json!({"fn": "truncateTornTail", "path": text(&path)})),
+            &["Nothing was removed"],
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), odd, "{odd:?}");
+    }
+    // A broken chain before the cut line is not cut either.
+    let trail = folder.join("trail.jsonl");
+    write_trail(&trail, 3);
+    let whole = fs::read_to_string(&trail).unwrap();
+    let edited = whole.replacen("act-1", "act-9", 1);
+    fs::write(&trail, format!("{edited}{{\"seq\": 3, \"ti")).unwrap();
+    refused_with(
+        call(json!({"fn": "truncateTornTail", "path": text(&trail)})),
+        &["Nothing was removed"],
+    );
+    // The first line of a new trail, cut short, is removed.
+    for torn in ["{\"seq\": 0, \"timest", "{\"se"] {
+        fs::write(&trail, torn).unwrap();
+        let removed = call(json!({"fn": "truncateTornTail", "path": text(&trail)})).unwrap();
+        assert_eq!(removed, json!({"removed": torn.len()}));
+        assert_eq!(fs::read(&trail).unwrap().len(), 0);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Many writers at once
 // ---------------------------------------------------------------------------
@@ -994,6 +1122,32 @@ fn threads_with_their_own_writers_make_one_chain() {
     }
     assert_eq!(count(&open(&path).unwrap()), 200);
     assert_eq!(lines(&path).len(), 200);
+}
+
+/// Two writers that append back to back on one file: neither gives up, and
+/// every entry is in one chain.
+#[test]
+fn writers_that_append_back_to_back_both_get_their_turn() {
+    let folder = Folder::new("back-to-back");
+    let path = folder.join("trail.jsonl");
+    let started = std::time::Instant::now();
+    let workers: Vec<_> = (0..2)
+        .map(|t| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let mut file = file_of(&open(&path).unwrap());
+                for i in 0..150 {
+                    let answer = append(&file, &entry(t * 1000 + i));
+                    file = file_of(&answer.unwrap_or_else(|e| panic!("writer {t}: {e}")));
+                }
+            })
+        })
+        .collect();
+    for w in workers {
+        w.join().unwrap();
+    }
+    assert_eq!(count(&open(&path).unwrap()), 300);
+    assert!(started.elapsed() < Duration::from_secs(60));
 }
 
 #[test]

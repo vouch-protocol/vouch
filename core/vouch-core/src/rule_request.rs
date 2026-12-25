@@ -71,8 +71,10 @@ pub(crate) fn with_secrets(request: String, rule: fn(&Value) -> Result<Value>) -
     out
 }
 
-/// How deep a record may nest and still be checked, as in the reference.
-pub(crate) const MAX_NESTING: usize = 128;
+/// The deepest JSON the strict reader ([`strict_json`]) takes back, the
+/// value itself being level 1. A record nested deeper is never signed and
+/// never checked.
+pub(crate) const MAX_NESTING: usize = 127;
 
 /// Reads JSON text strictly, the way Python reads it. A name given twice, a
 /// whole number outside 64 bits, NaN and Infinity are refused.
@@ -120,10 +122,34 @@ pub(crate) fn read_json_text(text: &str) -> Result<Value> {
 }
 
 /// JSON text read strictly ([`crate::authority_state::parse_json_no_duplicates`]).
-/// An error is cut by [`short_error`], so a name from outside is never
-/// echoed whole.
+/// An error never repeats what the text holds: a name given twice and a
+/// whole number past 64 bits are named by their kind only, because either
+/// may be part of a secret, and any other message is cut by
+/// [`short_error`].
 pub(crate) fn strict_json(text: &str) -> Result<Value> {
-    crate::authority_state::parse_json_no_duplicates(text).map_err(|e| refused(short_error(&e)))
+    crate::authority_state::parse_json_no_duplicates(text).map_err(|e| refused(strict_error(&e)))
+}
+
+/// The message of a strict read error, with nothing of the text in it.
+fn strict_error(error: &CoreError) -> String {
+    let message = match error {
+        CoreError::Json(text) => text.as_str(),
+        _ => return short_error(error),
+    };
+    // serde_json ends a message with the place: " at line L column C".
+    let place = message
+        .rfind(" at line ")
+        .map_or("", |at| &message[at..])
+        .trim_end();
+    if message.starts_with("duplicate key ") {
+        format!("a name is given twice{place}")
+    } else if message.starts_with("the whole number ") {
+        "a whole number in the text is outside the 64-bit range, so it has no exact JSON \
+         reading"
+            .to_string()
+    } else {
+        short_error(error)
+    }
 }
 
 /// A plain refusal of a request: an error, which a caller reads as no.
@@ -314,4 +340,39 @@ pub(crate) fn record_text_list(
 /// [`record_text_list`] where a text that cannot be read is an error.
 pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<Vec<Value>> {
     record_text_list(request, name)?.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `levels` objects, one inside the other.
+    fn nested(levels: usize) -> String {
+        format!("{}1{}", "{\"x\":".repeat(levels), "}".repeat(levels))
+    }
+
+    #[test]
+    fn the_depth_limit_is_the_strict_readers() {
+        let deepest = strict_json(&nested(MAX_NESTING)).unwrap();
+        assert!(!too_deep(&deepest));
+        assert!(strict_json(&nested(MAX_NESTING + 1)).is_err());
+    }
+
+    /// A private claim or a secret may hold the name or the number, so an
+    /// error never repeats them. It says where, when it can.
+    #[test]
+    fn a_strict_read_error_repeats_nothing_of_the_text() {
+        let twice = r#"{"claim": {"my secret plan": 1, "my secret plan": 2}}"#;
+        let error = read_json_text(twice).unwrap_err().to_string();
+        assert!(!error.contains("secret"), "{error}");
+        assert!(error.contains("given twice at line 1 column"), "{error}");
+        let wide = r#"{"claim": {"secretAmount": 100000000000000000001}}"#;
+        let error = read_json_text(wide).unwrap_err().to_string();
+        assert!(!error.contains("100000000000000000001"), "{error}");
+        assert!(error.contains("64-bit range"), "{error}");
+        let error = with_secrets(twice.to_string(), |_| Ok(Value::Null))
+            .unwrap_err()
+            .to_string();
+        assert!(!error.contains("secret"), "{error}");
+    }
 }

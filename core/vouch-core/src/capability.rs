@@ -32,7 +32,9 @@ use crate::rule_request::{
     credential_id, id_or_new, object, protocol_time, record_text_list, record_texts, refused,
     required, required_record, text_member,
 };
+use crate::signed_record::Signer;
 use crate::time::{self, WindowState};
+use zeroize::Zeroizing;
 
 /// The type every capability link carries.
 pub const CAPABILITY_TYPE: &str = "CapabilityDelegation";
@@ -862,12 +864,28 @@ fn whole_second_text(ns: i128) -> String {
 
 /// Make a capability link, signed when the signer has a seed. A child link
 /// names its parent's id and digest, and its window is cut to fit inside the
-/// parent's.
+/// parent's. The proof is dated `now`, in whole seconds.
 ///
 /// An error when the window is not above zero seconds, ends after the year
 /// 9999, or is empty once cut to the parent's; when a caveat is not well
-/// formed; or when the parent has no validity window.
+/// formed; when the parent has no validity window; or when the signer is not
+/// one the shared signer rules take ([`crate::signed_record::Signer::new`]),
+/// or the link would nest too deeply to be read back.
 pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
+    let credential = unsigned_link(signer.did, link)?;
+    let created = whole_second_text(time::parse_protocol_time_ns(&link.now)?);
+    let seed = signer.seed.map(|seed| Zeroizing::new(seed.to_vec()));
+    let signer = Signer::new(
+        signer.did.to_string(),
+        Some(signer.verification_method.clone()),
+        Some(created),
+        seed,
+    )?;
+    Ok(signer.sign(credential)?.0)
+}
+
+/// The link [`build_capability`] makes, with no proof.
+fn unsigned_link(did: &str, link: &NewLink) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); link.caveats, link.parent);
     if link.valid_seconds <= 0 {
         return Err(refused("validSeconds must be a whole number above zero"));
@@ -934,23 +952,11 @@ pub fn build_capability(signer: &LinkSigner, link: &NewLink) -> Result<Value> {
         json!(["VerifiableCredential", CAPABILITY_TYPE]),
     );
     credential.insert("id".into(), Value::String(id));
-    credential.insert("issuer".into(), Value::String(signer.did.to_string()));
+    credential.insert("issuer".into(), Value::String(did.to_string()));
     credential.insert("validFrom".into(), Value::String(whole_second_text(start)));
     credential.insert("validUntil".into(), Value::String(whole_second_text(until)));
     credential.insert("credentialSubject".into(), Value::Object(subject));
-    let mut credential = Value::Object(credential);
-
-    if let Some(seed) = signer.seed {
-        let options = crate::data_integrity::BuildProofOptions::new(
-            signer.verification_method.clone(),
-            whole_second_text(now_ns),
-        );
-        let proof = crate::data_integrity::build_proof(&credential, seed, &options)?;
-        if let Value::Object(fields) = &mut credential {
-            fields.insert("proof".into(), proof);
-        }
-    }
-    Ok(credential)
+    Ok(Value::Object(credential))
 }
 
 // ---------------------------------------------------------------------------
@@ -1023,7 +1029,8 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
             "now",
         ],
     )?;
-    let signer = crate::signed_record::signer_member(r, crate::signed_record::Created::Optional)?;
+    let mut signer =
+        crate::signed_record::signer_member(r, crate::signed_record::Created::Optional)?;
     let attenuation = match required_record(r, "attenuation")? {
         Value::Object(a) => a,
         _ => return Err(refused("attenuation must be an object")),
@@ -1050,18 +1057,9 @@ pub(crate) fn build_capability_json(request: &Value) -> Result<Value> {
         valid_from,
         now: protocol_time(r, "now")?.0.to_string(),
     };
-    let unsigned = LinkSigner {
-        did: &signer.did,
-        verification_method: signer.verification_method.clone(),
-        seed: None,
-    };
-    let credential = build_capability(&unsigned, &link)?;
-    let created = match &signer.created {
-        Some(created) => created.clone(),
-        None => whole_second_text(time::parse_protocol_time_ns(&link.now)?),
-    };
-    let (credential, signed) = signer.sign(credential, &created)?;
-    Ok(crate::signed_record::document_answer(&credential, signed))
+    let credential = unsigned_link(&signer.did, &link)?;
+    signer.created_or(&whole_second_text(time::parse_protocol_time_ns(&link.now)?));
+    signer.answer(credential)
 }
 
 /// `{"chain": [text], "context": text, "now", "clockSkewSeconds"?,

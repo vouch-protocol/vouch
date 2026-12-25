@@ -124,9 +124,7 @@ fn signer_text(signer: &Map<String, Value>, name: &str) -> Result<String> {
     }
 }
 
-/// The `signer` member of a request, checked: the method names a key of the
-/// DID, `created` is a protocol time, and the seed is 32 bytes and, for a
-/// did:key, the DID's own key.
+/// The `signer` member of a request, checked by [`Signer::new`].
 pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> Result<Signer> {
     let given = present(request, "signer").ok_or_else(|| {
         refused("signer is required: {\"did\", \"verificationMethod\", \"created\", \"seed\"}")
@@ -139,28 +137,14 @@ pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> R
             )
         })?;
     let did = signer_text(signer, "did")?;
-    if did.is_empty() {
-        return Err(refused("signer.did must not be empty"));
-    }
     let verification_method = match present(signer, "verificationMethod") {
-        None => crate::verification_method::ed25519_method(&did),
-        Some(_) => signer_text(signer, "verificationMethod")?,
+        None => None,
+        Some(_) => Some(signer_text(signer, "verificationMethod")?),
     };
-    if !crate::verification_method::ed25519_method_names(&verification_method, &did) {
-        return Err(refused(
-            "signer.verificationMethod must name a key of signer.did",
-        ));
-    }
     let created = match (present(signer, "created"), created) {
         (None, Created::Optional) => None,
         (None, Created::Required) => return Err(refused("signer.created is required")),
-        (Some(_), _) => {
-            let text = signer_text(signer, "created")?;
-            crate::time::parse_protocol_time_ns(&text).map_err(|_| {
-                refused("signer.created must be a protocol time such as 2026-01-01T00:00:00Z")
-            })?;
-            Some(text)
-        }
+        (Some(_), _) => Some(signer_text(signer, "created")?),
     };
     let seed = match present(signer, "seed") {
         None => None,
@@ -169,46 +153,124 @@ pub(crate) fn signer_member(request: &Map<String, Value>, created: Created) -> R
             STANDARD
                 .decode_vec(text, &mut seed)
                 .map_err(|_| refused("signer.seed must be standard base64"))?;
-            if seed.len() != 32 {
-                return Err(refused("signer.seed must be 32 bytes"));
-            }
-            let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&seed)?;
-            if !did_key_allows(&did, &pair.public_key()) {
-                return Err(refused("signer.seed is not the key of signer.did"));
-            }
             Some(seed)
         }
         Some(_) => return Err(refused("signer.seed must be standard base64 or null")),
     };
-    Ok(Signer {
-        did,
-        verification_method,
-        created,
-        seed,
-    })
+    Signer::new(did, verification_method, created, seed)
 }
 
 impl Signer {
-    /// The record with its proof when there is a seed, dated `created`, and
-    /// whether it is signed. A proof that does not verify is refused.
-    pub(crate) fn sign(&self, record: Value, created: &str) -> Result<(Value, bool)> {
+    /// A signer, checked: the DID is not empty, the method names a key of
+    /// the DID (left out, it is the DID's Ed25519 method name), `created` is
+    /// a protocol time, and the seed is 32 bytes and, for a did:key, the
+    /// DID's own key.
+    pub(crate) fn new(
+        did: String,
+        verification_method: Option<String>,
+        created: Option<String>,
+        seed: Option<Zeroizing<Vec<u8>>>,
+    ) -> Result<Signer> {
+        if did.is_empty() {
+            return Err(refused("signer.did must not be empty"));
+        }
+        let verification_method =
+            verification_method.unwrap_or_else(|| crate::verification_method::ed25519_method(&did));
+        if !crate::verification_method::ed25519_method_names(&verification_method, &did) {
+            return Err(refused(
+                "signer.verificationMethod must name a key of signer.did",
+            ));
+        }
+        if let Some(text) = &created {
+            crate::time::parse_protocol_time_ns(text).map_err(|_| {
+                refused("signer.created must be a protocol time such as 2026-01-01T00:00:00Z")
+            })?;
+        }
+        if let Some(seed) = &seed {
+            if seed.len() != 32 {
+                return Err(refused("signer.seed must be 32 bytes"));
+            }
+            let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
+            if !did_key_allows(&did, &pair.public_key()) {
+                return Err(refused("signer.seed is not the key of signer.did"));
+            }
+        }
+        Ok(Signer {
+            did,
+            verification_method,
+            created,
+            seed,
+        })
+    }
+
+    /// The time the proof is dated: `created`, or empty when none is set.
+    pub(crate) fn created(&self) -> &str {
+        self.created.as_deref().unwrap_or_default()
+    }
+
+    /// Date the proof `fallback` when the signer gave no `created`. For a
+    /// rule that has a time of its own.
+    pub(crate) fn created_or(&mut self, fallback: &str) {
+        if self.created.is_none() {
+            self.created = Some(fallback.to_string());
+        }
+    }
+
+    /// The record with its proof when there is a seed, and whether it is
+    /// signed. The record is checked again before it is handed back: it
+    /// nests no deeper than the strict reader takes
+    /// ([`crate::rule_request::MAX_NESTING`]), its text reads back strictly
+    /// as the same record, and the proof on what was read back verifies.
+    /// Anything else is refused.
+    pub(crate) fn sign(&self, record: Value) -> Result<(Value, bool)> {
+        if !record.is_object() {
+            return Err(refused("a record must be a JSON object"));
+        }
+        if crate::rule_request::too_deep(&record) {
+            return Err(refused(
+                "the record nests too deeply for a reader to take it back",
+            ));
+        }
         let Some(seed) = &self.seed else {
+            reads_back(&record)?;
             return Ok((record, false));
         };
+        let created = self
+            .created
+            .as_deref()
+            .ok_or_else(|| refused("signer.created is required"))?;
         let options =
             crate::data_integrity::BuildProofOptions::new(&self.verification_method, created);
         let proof = crate::data_integrity::build_proof(&record, seed, &options)?;
         let mut record = record;
-        record
-            .as_object_mut()
-            .ok_or_else(|| refused("a record must be a JSON object"))?
-            .insert("proof".into(), proof);
+        if let Value::Object(fields) = &mut record {
+            fields.insert("proof".into(), proof);
+        }
+        let back = reads_back(&record)?;
         let pair = crate::keys::Ed25519KeyPair::from_seed_slice(seed)?;
-        if !crate::proof_json::verify_eddsa(&record, &pair.public_key())? {
+        if !crate::proof_json::verify_eddsa(&back, &pair.public_key())? {
             return Err(refused("the record's proof does not verify"));
         }
         Ok((record, true))
     }
+
+    /// The answer of every builder: the record from [`Signer::sign`] as
+    /// `{"document": its JSON text, "signed"}`.
+    pub(crate) fn answer(&self, record: Value) -> Result<Value> {
+        let (record, signed) = self.sign(record)?;
+        Ok(json!({"document": record.to_string(), "signed": signed}))
+    }
+}
+
+/// The record as a reader gets it back from its text. Refused unless it is
+/// the same record.
+fn reads_back(record: &Value) -> Result<Value> {
+    let back = crate::rule_request::strict_json(&record.to_string())
+        .map_err(|_| refused("the record does not read back from its text"))?;
+    if &back != record {
+        return Err(refused("the record does not read back from its text"));
+    }
+    Ok(back)
 }
 
 /// [`required_key`] as raw bytes. None is a key that is there and cannot be
@@ -218,12 +280,6 @@ pub(crate) fn required_raw_key(
     name: &str,
 ) -> Result<Option<[u8; 32]>> {
     Ok(required_key(request, name)?.raw().copied())
-}
-
-/// The answer of every builder: the record's JSON text, and whether it is
-/// signed.
-pub(crate) fn document_answer(record: &Value, signed: bool) -> Value {
-    json!({"document": record.to_string(), "signed": signed})
 }
 
 #[cfg(test)]
@@ -270,6 +326,41 @@ mod tests {
         let odd = request(json!({"did": "did:web:a.example",
                                  "verificationMethod": "did:web:a.example#k", "extra": 1}));
         assert!(signer_member(&odd, Created::Optional).is_err());
+    }
+
+    /// A record nested as deep as the strict reader takes is signed and
+    /// verifies; one level more is refused before it is signed.
+    #[test]
+    fn a_record_is_signed_only_when_it_can_be_read_back() {
+        let b = did_key(2);
+        let vm = format!("{b}#{}", b.trim_start_matches("did:key:"));
+        let signer = signer_member(
+            &request(json!({"did": b, "verificationMethod": vm,
+                            "created": "2026-12-24T10:00:00Z",
+                            "seed": STANDARD.encode([2u8; 32])})),
+            Created::Required,
+        )
+        .unwrap();
+        let record = |levels: usize| {
+            let mut value = json!(1);
+            for _ in 1..levels {
+                value = json!({ "x": value });
+            }
+            json!({ "x": value })
+        };
+        let at_limit = signer
+            .answer(record(crate::rule_request::MAX_NESTING))
+            .unwrap();
+        assert_eq!(at_limit["signed"], json!(true));
+        let text = at_limit["document"].as_str().unwrap();
+        let back = crate::rule_request::strict_json(text).unwrap();
+        let public = crate::keys::Ed25519KeyPair::from_seed(&[2; 32]).public_key();
+        assert!(crate::proof_json::verify_eddsa(&back, &public).unwrap());
+        let past = signer
+            .answer(record(crate::rule_request::MAX_NESTING + 1))
+            .unwrap_err();
+        assert!(past.to_string().contains("nests too deeply"), "{past}");
+        assert!(signer.answer(json!([1])).is_err());
     }
 
     #[test]

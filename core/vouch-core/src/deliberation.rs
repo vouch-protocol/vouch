@@ -49,9 +49,7 @@ use crate::rule_request::{
     credential_id, get, has_type, obj, object, present, protocol_time, protocol_time_ns,
     record_text, record_texts, refused, required, required_record, too_deep,
 };
-use crate::signed_record::{
-    document_answer, key_member, required_key, signer_member, Created, Key,
-};
+use crate::signed_record::{key_member, required_key, signer_member, Created, Key};
 
 /// The type of an announcement.
 pub const INTENT_TYPE: &str = "VouchIntentCredential";
@@ -354,7 +352,9 @@ fn record(
     Ok(credential)
 }
 
-/// A builder's request: its signer and its own members.
+/// A builder's request: its signer and its own members. A builder signs
+/// with [`crate::signed_record::Signer::answer`], and its proof is dated
+/// the signer's `created`, else the record's own time.
 fn builder<'a>(
     request: &'a Value,
     extra: &[&str],
@@ -363,18 +363,6 @@ fn builder<'a>(
     allowed.extend_from_slice(extra);
     let r = object(request, &allowed)?;
     Ok((r, signer_member(r, Created::Optional)?))
-}
-
-/// Sign the record, or hand it back unsigned for the host to sign. The
-/// proof's `created` is the signer's, else `valid_from`.
-fn finish(
-    signer: &crate::signed_record::Signer,
-    credential: Map<String, Value>,
-    valid_from: &str,
-) -> Result<Value> {
-    let created = signer.created.as_deref().unwrap_or(valid_from);
-    let (record, signed) = signer.sign(Value::Object(credential), created)?;
-    Ok(document_answer(&record, signed))
 }
 
 /// A list of DIDs or places as the reference takes it: one text is a list
@@ -393,7 +381,7 @@ fn listed(value: Option<&Value>) -> Result<Vec<Value>> {
 /// `{"document", "signed"}`, the announcement.
 pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(
+    let (r, mut signer) = builder(
         request,
         &[
             "intent",
@@ -463,7 +451,8 @@ pub(crate) fn commit_intent_json(request: &Value) -> Result<Value> {
             "challengeWindow": window,
         }),
     );
-    finish(&signer, credential, &opened)
+    signer.created_or(&opened);
+    signer.answer(Value::Object(credential))
 }
 
 /// `{"credential": text, "publicKey"}` to `{"ok", "reason", "subject"}`: the
@@ -537,7 +526,7 @@ fn digest_to_act_on(r: &Map<String, Value>, intent: &Value, what: &str) -> Resul
 /// "validFrom", "credentialId"?}` to `{"document", "signed"}`, the veto.
 pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(
+    let (r, mut signer) = builder(
         request,
         &["intentCredential", "intentPublicKey", "reason", "validFrom"],
     )?;
@@ -557,7 +546,8 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
             "reason": reason,
         }),
     );
-    finish(&signer, credential, &valid_from)
+    signer.created_or(&valid_from);
+    signer.answer(Value::Object(credential))
 }
 
 /// `{"signer", "intentCredential": text, "intentPublicKey"?, "closedAt",
@@ -565,7 +555,7 @@ pub(crate) fn veto_intent_json(request: &Value) -> Result<Value> {
 /// announcement and repeats its action and digest.
 pub(crate) fn execute_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let (r, signer) = builder(
+    let (r, mut signer) = builder(
         request,
         &["intentCredential", "intentPublicKey", "closedAt"],
     )?;
@@ -585,7 +575,8 @@ pub(crate) fn execute_json(request: &Value) -> Result<Value> {
             "windowEvidence": {"mode": "timestamp", "closedAt": closed},
         }),
     );
-    finish(&signer, credential, &closed)
+    signer.created_or(&closed);
+    signer.answer(Value::Object(credential))
 }
 
 // ---------------------------------------------------------------------------

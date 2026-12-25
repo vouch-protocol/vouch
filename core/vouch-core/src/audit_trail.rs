@@ -27,8 +27,8 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 use crate::py_json_line::dumps;
-use crate::rule_request::{optional_text, protocol_time_ns, refused, text_member};
-use crate::signed_record::{Created, Signer};
+use crate::rule_request::{object, optional_text, protocol_time_ns, refused, text_member};
+use crate::signed_record::{signer_member, Created};
 
 /// The `prev_hash` of the first entry.
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -43,11 +43,9 @@ pub const OVERSIGHT_TYPE: &str = "VouchHumanOversightAttestation";
 const CREDENTIALS_CONTEXT: &str = "https://www.w3.org/ns/credentials/v2";
 
 /// The deepest an entry may nest when it is written (the entry itself is
-/// level 1). A signed export puts it two levels down, and the strict reader
-/// every SDK shares takes a document of 127 levels.
-pub const MAX_ENTRY_NESTING: usize = 125;
-/// The deepest a signed document may nest and still be read back.
-const MAX_DOCUMENT_NESTING: usize = 127;
+/// level 1). A signed export puts it two levels down, inside a document the
+/// strict reader every SDK shares must take back.
+pub const MAX_ENTRY_NESTING: usize = crate::rule_request::MAX_NESTING - 2;
 
 /// Where a chain stands: how many entries it has, and the hash of the last.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +101,9 @@ pub struct TrailCheck {
     pub state: Option<ChainState>,
     /// How many entries a signed head covers: its count when `ok`, else 0.
     pub proven_count: u64,
+    /// Who signed the head (its `signedBy`). Only when `ok` and a head was
+    /// given.
+    pub signed_by: Option<String>,
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -362,27 +363,6 @@ fn proof_reasons(
     }
 }
 
-/// Who signs a record ([`crate::signed_record`]), and the time it signs at.
-fn signer_from(request: &Map<String, Value>) -> Result<(Signer, String)> {
-    let signer = crate::signed_record::signer_member(request, Created::Required)?;
-    let created = signer.created.clone().unwrap_or_default();
-    Ok((signer, created))
-}
-
-/// The record with its proof when the signer has a seed, as `{"document",
-/// "signed"}`. A record that would not read back, or whose proof does not
-/// verify, is refused.
-fn sign(record: Map<String, Value>, signer: &Signer, created: &str) -> Result<Value> {
-    let record = Value::Object(record);
-    if crate::attenuation::json_nesting_exceeds(&record, MAX_DOCUMENT_NESTING) {
-        return Err(refused(
-            "the record nests too deeply for a reader to take it back",
-        ));
-    }
-    let (record, signed) = signer.sign(record, created)?;
-    Ok(crate::signed_record::document_answer(&record, signed))
-}
-
 // ---------------------------------------------------------------------------
 // Signed heads and whole trails
 // ---------------------------------------------------------------------------
@@ -392,12 +372,15 @@ fn sign(record: Map<String, Value>, signer: &Signer, created: &str) -> Result<Va
 struct HeadCheck {
     declared: Option<ChainState>,
     reasons: Vec<String>,
+    /// Its `signedBy`, when its proof verifies.
+    signed_by: Option<String>,
 }
 
 fn read_head(document: &str, key: Option<&[u8; 32]>) -> HeadCheck {
     let malformed = || HeadCheck {
         declared: None,
         reasons: vec!["head_malformed".into()],
+        signed_by: None,
     };
     let Ok(head) = crate::authority_state::parse_json_no_duplicates(document) else {
         return malformed();
@@ -409,12 +392,21 @@ fn read_head(document: &str, key: Option<&[u8; 32]>) -> HeadCheck {
     else {
         return malformed();
     };
+    let reasons = proof_reasons(&head, head.get("signedBy"), key, "head_");
+    let signed_by = match reasons.is_empty() {
+        true => head
+            .get("signedBy")
+            .and_then(Value::as_str)
+            .map(String::from),
+        false => None,
+    };
     HeadCheck {
         declared: Some(ChainState {
             count,
             head: declared.into(),
         }),
-        reasons: proof_reasons(&head, head.get("signedBy"), key, "head_"),
+        reasons,
+        signed_by,
     }
 }
 
@@ -467,127 +459,202 @@ pub fn check_text(
     must_hold: &[ChainState],
     head: Option<&HeadToCheck<'_>>,
 ) -> Result<TrailCheck> {
-    let start = after.cloned().unwrap_or_else(ChainState::genesis);
-    check_state(&start)?;
-    for state in must_hold {
-        check_state(state)?;
+    let mut checker = TextCheck::new(after, must_hold, head)?;
+    for raw in text.split('\n') {
+        if !checker.line(raw)? {
+            break;
+        }
     }
-    let head = head.map(|h| read_head(h.document, h.key.as_ref()));
-    let mut wanted: BTreeSet<u64> = must_hold.iter().map(|s| s.count).collect();
-    wanted.extend(
-        head.iter()
-            .filter_map(|h| h.declared.as_ref().map(|d| d.count)),
-    );
-    if wanted.iter().any(|&c| c != 0 && c < start.count) {
-        return Err(refused(
-            "a count to check lies before `after`: read the trail from its start",
-        ));
+    Ok(checker.finish())
+}
+
+/// [`check_text`] one line at a time, so a trail of any size is checked
+/// without holding all of it.
+pub(crate) struct TextCheck<'a> {
+    start: ChainState,
+    after_given: bool,
+    must_hold: &'a [ChainState],
+    head: Option<HeadCheck>,
+    wanted: BTreeSet<u64>,
+    /// Where the good part of the chain stands.
+    chain: ChainState,
+    broken_at: Option<u64>,
+    /// How many entries were read, the good ones and the rest.
+    total: u64,
+    /// The hash of the entry at each count to check.
+    found: BTreeMap<u64, String>,
+    /// How many lines were given, empty ones too.
+    lines: usize,
+    malformed: Option<usize>,
+}
+
+impl<'a> TextCheck<'a> {
+    /// A check with no line given yet. See [`check_text`].
+    pub(crate) fn new(
+        after: Option<&ChainState>,
+        must_hold: &'a [ChainState],
+        head: Option<&HeadToCheck<'_>>,
+    ) -> Result<Self> {
+        let start = after.cloned().unwrap_or_else(ChainState::genesis);
+        check_state(&start)?;
+        for state in must_hold {
+            check_state(state)?;
+        }
+        let head = head.map(|h| read_head(h.document, h.key.as_ref()));
+        let mut wanted: BTreeSet<u64> = must_hold.iter().map(|s| s.count).collect();
+        wanted.extend(
+            head.iter()
+                .filter_map(|h| h.declared.as_ref().map(|d| d.count)),
+        );
+        if wanted.iter().any(|&c| c != 0 && c < start.count) {
+            return Err(refused(
+                "a count to check lies before `after`: read the trail from its start",
+            ));
+        }
+        Ok(TextCheck {
+            chain: start.clone(),
+            total: start.count,
+            start,
+            after_given: after.is_some(),
+            must_hold,
+            head,
+            wanted,
+            broken_at: None,
+            found: BTreeMap::new(),
+            lines: 0,
+            malformed: None,
+        })
     }
 
-    let mut chain = start.clone();
-    let mut broken_at: Option<u64> = None;
-    let mut total = start.count;
-    // The hash of the entry at each count to check.
-    let mut found: BTreeMap<u64, String> = BTreeMap::new();
-    let mut malformed: Option<usize> = None;
-    for (number, raw) in text.split('\n').enumerate() {
+    /// The next line, without its newline. False once a line is malformed:
+    /// nothing after it is checked, so give no more.
+    pub(crate) fn line(&mut self, raw: &str) -> Result<bool> {
+        if self.malformed.is_some() {
+            return Ok(false);
+        }
+        self.lines += 1;
         if raw.is_empty() {
-            continue;
+            return Ok(true);
         }
         let Some(line) = parse_line(raw) else {
-            malformed = Some(number + 1);
-            break;
+            self.malformed = Some(self.lines);
+            return Ok(false);
         };
-        let next = total
+        let next = self
+            .total
             .checked_add(1)
             .ok_or_else(|| refused("the trail is too long to count"))?;
-        if broken_at.is_none() {
-            if follows(&line, &chain) {
+        if self.broken_at.is_none() {
+            if follows(&line, &self.chain) {
                 // The good part never runs past the lines read.
-                chain = ChainState {
+                self.chain = ChainState {
                     count: next,
                     head: line.entry_hash.clone(),
                 };
             } else {
-                broken_at = Some(total);
+                self.broken_at = Some(self.total);
             }
         }
-        total = next;
-        if wanted.contains(&total) {
-            found.insert(total, line.entry_hash);
+        self.total = next;
+        if self.wanted.contains(&self.total) {
+            self.found.insert(self.total, line.entry_hash);
         }
-    }
-    if let Some(number) = malformed {
-        return Ok(TrailCheck {
-            ok: false,
-            reasons: vec![format!("line_malformed:{number}")],
-            broken_at: None,
-            malformed_line: Some(number),
-            state: None,
-            proven_count: 0,
-        });
+        Ok(true)
     }
 
-    let hash_at = |count: u64| -> Option<&str> {
-        if count == 0 {
-            Some(GENESIS_HASH)
-        } else if count == start.count {
-            Some(start.head.as_str())
-        } else {
-            found.get(&count).map(String::as_str)
+    /// The next line is one that no writer writes, such as one too long to
+    /// read. Nothing after it is checked.
+    pub(crate) fn malformed_line(&mut self) {
+        if self.malformed.is_none() {
+            self.lines += 1;
+            self.malformed = Some(self.lines);
         }
-    };
-    // Whether the trail holds `state`: None when it does, else the word.
-    let holds = |state: &ChainState| -> Option<&'static str> {
-        if total < state.count {
-            Some("truncated")
-        } else if hash_at(state.count) != Some(state.head.as_str()) {
-            Some("head_mismatch")
-        } else {
-            None
-        }
-    };
+    }
 
-    let mut reasons: Vec<String> = Vec::new();
-    let mut proven = 0;
-    let chain_reason = broken_at.map(|seq| format!("chain_broken_at_seq:{seq}"));
-    match head {
-        Some(HeadCheck {
-            declared: Some(declared),
-            reasons: head_reasons,
-        }) => {
-            reasons.extend(head_reasons);
-            reasons.extend(chain_reason);
-            reasons.extend(holds(&declared).map(String::from));
-            // With `after`, the head proves something only when the entry it
-            // names was read here: a head at or before `after` would match
-            // the caller's own word, and no line of it was checked.
-            if after.is_none() || declared.count > start.count {
-                proven = declared.count;
+    /// What the check found.
+    pub(crate) fn finish(self) -> TrailCheck {
+        if let Some(number) = self.malformed {
+            return TrailCheck {
+                ok: false,
+                reasons: vec![format!("line_malformed:{number}")],
+                broken_at: None,
+                malformed_line: Some(number),
+                state: None,
+                proven_count: 0,
+                signed_by: None,
+            };
+        }
+        let start = &self.start;
+        let total = self.total;
+        let found = &self.found;
+        let hash_at = |count: u64| -> Option<&str> {
+            if count == 0 {
+                Some(GENESIS_HASH)
+            } else if count == start.count {
+                Some(start.head.as_str())
+            } else {
+                found.get(&count).map(String::as_str)
+            }
+        };
+        // Whether the trail holds `state`: None when it does, else the word.
+        let holds = |state: &ChainState| -> Option<&'static str> {
+            if total < state.count {
+                Some("truncated")
+            } else if hash_at(state.count) != Some(state.head.as_str()) {
+                Some("head_mismatch")
+            } else {
+                None
+            }
+        };
+
+        let mut reasons: Vec<String> = Vec::new();
+        let mut proven = 0;
+        let mut signed_by = None;
+        let chain_reason = self
+            .broken_at
+            .map(|seq| format!("chain_broken_at_seq:{seq}"));
+        match self.head {
+            Some(HeadCheck {
+                declared: Some(declared),
+                reasons: head_reasons,
+                signed_by: by,
+            }) => {
+                reasons.extend(head_reasons);
+                reasons.extend(chain_reason);
+                reasons.extend(holds(&declared).map(String::from));
+                // With `after`, the head proves something only when the entry
+                // it names was read here: a head at or before `after` would
+                // match the caller's own word, and no line of it was checked.
+                if !self.after_given || declared.count > start.count {
+                    proven = declared.count;
+                }
+                signed_by = by;
+            }
+            Some(HeadCheck {
+                declared: None,
+                reasons: head_reasons,
+                ..
+            }) => reasons.extend(head_reasons),
+            None => reasons.extend(chain_reason),
+        }
+        for state in self.must_hold {
+            if let Some(word) = holds(state) {
+                if !reasons.iter().any(|r| r == word) {
+                    reasons.push(word.into());
+                }
             }
         }
-        Some(HeadCheck {
-            declared: None,
-            reasons: head_reasons,
-        }) => reasons.extend(head_reasons),
-        None => reasons.extend(chain_reason),
-    }
-    for state in must_hold {
-        if let Some(word) = holds(state) {
-            if !reasons.iter().any(|r| r == word) {
-                reasons.push(word.into());
-            }
+        let ok = reasons.is_empty() && self.broken_at.is_none();
+        TrailCheck {
+            ok,
+            reasons,
+            broken_at: self.broken_at,
+            malformed_line: None,
+            state: ok.then_some(self.chain),
+            proven_count: if ok { proven } else { 0 },
+            signed_by: signed_by.filter(|_| ok),
         }
     }
-    let ok = reasons.is_empty() && broken_at.is_none();
-    Ok(TrailCheck {
-        ok,
-        reasons,
-        broken_at,
-        malformed_line: None,
-        state: ok.then_some(chain),
-        proven_count: if ok { proven } else { 0 },
-    })
 }
 
 /// Every entry of a trail's text, each with every member of its line. An
@@ -652,10 +719,13 @@ fn export_entry(given: &Value) -> Option<Line> {
 /// must name a key of its `exportedBy` (the reasons of [`check_text`]'s
 /// head, with no prefix), each entry (`entry_malformed:<index>`, and then
 /// nothing more), the chain (`chain_broken_at_seq:<seq>`), the head it
-/// declares (`head_mismatch`) and its count (`count_mismatch`). The state
-/// is given only when every check passed.
-pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>, Option<ChainState>) {
-    let no = |word: &str| (vec![word.to_string()], None);
+/// declares (`head_mismatch`) and its count (`count_mismatch`).
+pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> ExportCheck {
+    let no = |word: &str| ExportCheck {
+        reasons: vec![word.to_string()],
+        state: None,
+        exported_by: None,
+    };
     let export = match crate::authority_state::parse_json_no_duplicates(document) {
         Ok(export @ Value::Object(_)) => export,
         _ => return no("manifest_malformed"),
@@ -676,7 +746,11 @@ pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>, Op
     for (index, given) in entries.iter().enumerate() {
         let Some(line) = export_entry(given) else {
             reasons.push(format!("entry_malformed:{index}"));
-            return (reasons, None);
+            return ExportCheck {
+                reasons,
+                state: None,
+                exported_by: None,
+            };
         };
         if broken {
             continue;
@@ -702,21 +776,44 @@ pub fn verify_export(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>, Op
     if export.get("count").and_then(Value::as_u64) != Some(entries.len() as u64) {
         reasons.push("count_mismatch".into());
     }
-    let state = (reasons.is_empty() && !broken).then_some(chain);
-    (reasons, state)
+    let ok = reasons.is_empty() && !broken;
+    ExportCheck {
+        reasons,
+        state: ok.then_some(chain),
+        exported_by: export
+            .get("exportedBy")
+            .and_then(Value::as_str)
+            .filter(|_| ok)
+            .map(String::from),
+    }
+}
+
+/// What [`verify_export`] found. `state` and `exported_by` are given only
+/// when every check passed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportCheck {
+    pub reasons: Vec<String>,
+    /// Where the exported chain stands.
+    pub state: Option<ChainState>,
+    /// Who signed the export (its `exportedBy`).
+    pub exported_by: Option<String>,
 }
 
 /// Check a human-oversight attestation: that it is one, that its subject
 /// names a reviewer, an action and a decision (`oversight_malformed`), and
-/// its proof, which must name a key of its `issuer`. The answer is the
-/// reasons and whether the issuer is the reviewer it names.
+/// its proof, which must name a key of its `issuer`.
 ///
 /// A yes means the issuer signed it. It does not mean the named reviewer
 /// reviewed anything: the issuer can name anyone. Ask that the issuer is
 /// the reviewer, or a party you trust to speak for them.
-pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>, bool) {
+pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> OversightCheck {
+    let no = |word: &str| OversightCheck {
+        reasons: vec![word.into()],
+        issuer_is_reviewer: false,
+        subject: None,
+    };
     let Ok(record) = crate::authority_state::parse_json_no_duplicates(document) else {
-        return (vec!["oversight_malformed".into()], false);
+        return no("oversight_malformed");
     };
     let is_oversight = match record.get("type") {
         Some(Value::String(t)) => t == OVERSIGHT_TYPE,
@@ -724,7 +821,7 @@ pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>,
         _ => false,
     };
     if !is_oversight {
-        return (vec!["not_an_oversight_attestation".into()], false);
+        return no("not_an_oversight_attestation");
     }
     let subject = record.get("credentialSubject");
     let named = |name: &str| subject.and_then(|s| s.get(name)).and_then(Value::as_str);
@@ -732,16 +829,32 @@ pub fn verify_oversight(document: &str, key: Option<&[u8; 32]>) -> (Vec<String>,
         .iter()
         .any(|n| named(n).is_none_or(str::is_empty))
     {
-        return (vec!["oversight_malformed".into()], false);
+        return no("oversight_malformed");
     }
     let issuer = match record.get("issuer") {
         Some(Value::Object(o)) => o.get("id"),
         other => other,
     };
     let reasons = proof_reasons(&record, issuer, key, "");
-    let issuer_is_reviewer =
-        reasons.is_empty() && issuer.and_then(Value::as_str) == named("reviewer");
-    (reasons, issuer_is_reviewer)
+    let ok = reasons.is_empty();
+    OversightCheck {
+        issuer_is_reviewer: ok && issuer.and_then(Value::as_str) == named("reviewer"),
+        subject: subject.filter(|_| ok).map(Value::to_string),
+        reasons,
+    }
+}
+
+/// What [`verify_oversight`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OversightCheck {
+    /// Why it does not verify. Empty when it does.
+    pub reasons: Vec<String>,
+    /// Whether the issuer is the reviewer the record names.
+    pub issuer_is_reviewer: bool,
+    /// The JSON text of what was signed (`credentialSubject`: reviewer,
+    /// actionRef, decision and note), only when it verifies. Read the
+    /// decision from here: a signed "rejected" verifies too.
+    pub subject: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -832,14 +945,10 @@ fn optional_text_at(object: &Map<String, Value>, what: &str, name: &str) -> Resu
         .map_err(|_| refused(format!("{what}.{name} must be text or null")))
 }
 
-fn request_members<'a>(request: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>> {
-    crate::rule_request::object(request, allowed)
-}
-
 /// `{"state": C | null, "entry": E}` to `{"line", "entryHash", "state"}`.
 pub(crate) fn trail_append_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(request, &["fn", "state", "entry"])?;
+    let request = object(request, &["fn", "state", "entry"])?;
     let state = optional_state(request.get("state"), "state")?.unwrap_or_else(ChainState::genesis);
     let entry = new_entry(request.get("entry"))?;
     let (line, after) = append(&state, entry)?;
@@ -847,10 +956,11 @@ pub(crate) fn trail_append_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"text", "after", "mustHold", "signedHead", "publicKey"}` to `{"ok",
-/// "reasons", "brokenAt", "state", "provenCount"}`.
+/// "reasons", "brokenAt", "malformedLine", "state", "provenCount",
+/// "signedBy"}`.
 pub(crate) fn trail_read_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(
+    let request = object(
         request,
         &["fn", "text", "after", "mustHold", "signedHead", "publicKey"],
     )?;
@@ -893,7 +1003,8 @@ pub(crate) fn head_member(request: &Map<String, Value>) -> Result<Option<HeadToC
     }
 }
 
-/// The answer to a check of a trail's text.
+/// The answer to a check of a trail's text. `signedBy` is who signed the
+/// head, null unless `ok` and a head was given.
 pub(crate) fn check_answer(check: &TrailCheck) -> Value {
     json!({
         "ok": check.ok,
@@ -902,6 +1013,7 @@ pub(crate) fn check_answer(check: &TrailCheck) -> Value {
         "malformedLine": check.malformed_line,
         "state": check.state.as_ref().map(state_json),
         "provenCount": check.proven_count,
+        "signedBy": check.signed_by,
     })
 }
 
@@ -909,22 +1021,23 @@ pub(crate) fn check_answer(check: &TrailCheck) -> Value {
 /// `{"document", "signed"}`.
 pub(crate) fn signed_head_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(request, &["fn", "state", "signer"])?;
+    let request = object(request, &["fn", "state", "signer"])?;
     let state = state_from(
         request
             .get("state")
             .ok_or_else(|| refused("state is required"))?,
         "state",
     )?;
-    let (signer, created) = signer_from(request)?;
+    let signer = signer_member(request, Created::Required)?;
+    let created = signer.created();
     let mut head = Map::new();
     head.insert("@context".into(), CONTEXT.into());
     head.insert("type".into(), TRAIL_HEAD_TYPE.into());
     head.insert("count".into(), state.count.into());
     head.insert("head".into(), state.head.into());
     head.insert("signedBy".into(), signer.did.clone().into());
-    head.insert("signedAt".into(), created.clone().into());
-    sign(head, &signer, &created)
+    head.insert("signedAt".into(), created.into());
+    signer.answer(Value::Object(head))
 }
 
 /// A whole trail as one signed document: `{"text", "signer"}` to
@@ -932,12 +1045,12 @@ pub(crate) fn signed_head_json(request: &Value) -> Result<Value> {
 /// start.
 pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(request, &["fn", "text", "signer"])?;
+    let request = object(request, &["fn", "text", "signer"])?;
     let text = request
         .get("text")
         .and_then(Value::as_str)
         .ok_or_else(|| refused("text must be the trail's text"))?;
-    let (signer, created) = signer_from(request)?;
+    let signer = signer_member(request, Created::Required)?;
     let (entries, state) = whole_trail(text)?;
     let mut export = Map::new();
     export.insert("@context".into(), CONTEXT.into());
@@ -945,29 +1058,31 @@ pub(crate) fn signed_export_json(request: &Value) -> Result<Value> {
     export.insert("count".into(), state.count.into());
     export.insert("head".into(), state.head.clone().into());
     export.insert("exportedBy".into(), signer.did.clone().into());
-    export.insert("exportedAt".into(), created.clone().into());
+    export.insert("exportedAt".into(), signer.created().into());
     export.insert("entries".into(), Value::Array(entries));
-    let mut answer = sign(export, &signer, &created)?;
+    let mut answer = signer.answer(Value::Object(export))?;
     answer["state"] = state_json(&state);
     Ok(answer)
 }
 
 /// Whether a signed export is whole and signed by this key: `{"document",
-/// "publicKey"}` to `{"ok", "reasons", "state"}`.
+/// "publicKey"}` to `{"ok", "reasons", "state", "exportedBy"}`. `state` and
+/// `exportedBy`, who signed the export, are null unless `ok`.
 pub(crate) fn verify_export_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(request, &["fn", "document", "publicKey"])?;
+    let request = object(request, &["fn", "document", "publicKey"])?;
     let document = request
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refused("document must be the export's text"))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
-    let (reasons, state) = verify_export(document, key.as_ref());
-    let ok = reasons.is_empty() && state.is_some();
+    let check = verify_export(document, key.as_ref());
+    let ok = check.reasons.is_empty() && check.state.is_some();
     Ok(json!({
         "ok": ok,
-        "reasons": reasons,
-        "state": state.filter(|_| ok).as_ref().map(state_json),
+        "reasons": check.reasons,
+        "state": check.state.filter(|_| ok).as_ref().map(state_json),
+        "exportedBy": check.exported_by.filter(|_| ok),
     }))
 }
 
@@ -977,7 +1092,7 @@ pub(crate) fn verify_export_json(request: &Value) -> Result<Value> {
 /// nothing about the reviewer.
 pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(
+    let request = object(
         request,
         &[
             "fn",
@@ -989,7 +1104,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
             "reviewedAt",
         ],
     )?;
-    let (signer, created) = signer_from(request)?;
+    let signer = signer_member(request, Created::Required)?;
     let mut subject = Map::new();
     for name in ["reviewer", "actionRef", "decision"] {
         let text = text_member(request, name)?;
@@ -1006,7 +1121,7 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
             protocol_time_ns(time, "reviewedAt")?;
             time.to_string()
         }
-        None => created.clone(),
+        None => signer.created().to_string(),
     };
     let mut record = Map::new();
     record.insert("@context".into(), json!([CREDENTIALS_CONTEXT, CONTEXT]));
@@ -1017,23 +1132,27 @@ pub(crate) fn build_oversight_json(request: &Value) -> Result<Value> {
     record.insert("issuer".into(), signer.did.clone().into());
     record.insert("validFrom".into(), reviewed_at.into());
     record.insert("credentialSubject".into(), Value::Object(subject));
-    sign(record, &signer, &created)
+    signer.answer(Value::Object(record))
 }
 
 /// Whether a human-oversight attestation is signed by this key:
-/// `{"document", "publicKey"}` to `{"ok", "reasons", "issuerIsReviewer"}`.
+/// `{"document", "publicKey"}` to `{"ok", "reasons", "issuerIsReviewer",
+/// "subject"}`. `subject` is the JSON text of what was signed (reviewer,
+/// actionRef, decision, note), null unless `ok`. A signed "rejected" is ok
+/// too, so read the decision from it.
 pub(crate) fn verify_oversight_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let request = request_members(request, &["fn", "document", "publicKey"])?;
+    let request = object(request, &["fn", "document", "publicKey"])?;
     let document = request
         .get("document")
         .and_then(Value::as_str)
         .ok_or_else(|| refused("document must be the attestation's text"))?;
     let key = crate::signed_record::required_raw_key(request, "publicKey")?;
-    let (reasons, issuer_is_reviewer) = verify_oversight(document, key.as_ref());
+    let check = verify_oversight(document, key.as_ref());
     Ok(json!({
-        "ok": reasons.is_empty(),
-        "reasons": reasons,
-        "issuerIsReviewer": issuer_is_reviewer,
+        "ok": check.reasons.is_empty(),
+        "reasons": check.reasons,
+        "issuerIsReviewer": check.issuer_is_reviewer,
+        "subject": check.subject,
     }))
 }
