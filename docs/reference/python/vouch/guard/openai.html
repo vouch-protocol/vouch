@@ -63,7 +63,10 @@ if decision.allowed:
 <p><code>tool_call</code> is the OpenAI SDK's tool call object or the equivalent dict.
 The call binds to the function name and the JCS of the parsed arguments
 (<code>resource=</code> maps them to another string), with the policy's target. The
-sending side signs the same way: <code><a href="../integrations/openai.html#sign_tool_call">vouch.integrations.openai.sign_tool_call</a></code>.</p>
+sending side signs the same way: <code><a href="../integrations/openai.html#sign_tool_call">vouch.integrations.openai.sign_tool_call</a></code>.
+A call whose arguments name one thing twice is refused, because two readers may
+take different values from it. So is one whose arguments nest lists and objects
+more than 64 levels deep.</p>
 </div>
 
                 
