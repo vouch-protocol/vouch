@@ -116,6 +116,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--root DOMAIN`: Use it to say whose agents may call your server. It is all most servers need: an agent with a grant from that company may then do what its grant allows, and no more.
 - `--action ACTION`: Use it when this server should allow less than a grant might, for example only read. Leave it out to let each grant decide.
 - `--resource RESOURCE`: Use it when this server should only open one part of what it has, for example reports. Leave it out to let each grant decide.
+- `--except PATTERN`: Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.
 - `--signer`: Use it on the machine that signs, for vouch sidecar or vouch mcp-signer. It writes a rule for the identity saved there, and --action says what that may sign. Run it again with another action to add that one.
 - `--did DID`: Use it with --signer when the policy is for an identity other than the one 'vouch whoami' prints here: one on another machine, or one of several saved here.
 - `--target TARGET`: Use it for an HTTP API, which has no name of its own: callers sign for this name. An MCP server already has a name, so leave it out there.

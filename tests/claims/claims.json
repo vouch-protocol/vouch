@@ -5808,14 +5808,15 @@
       "id": "spec-915-the-answer-is-default-deny-a-malformed-r",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 926,
-      "text": "The answer is default deny: a malformed rule document, an unusable resource or no matching rule all refuse.",
+      "text": "The answer is default deny: a malformed rule document, an unusable resource, no matching rule or an except that covers the call all refuse.",
       "languages": [
         "python"
       ],
       "tests": [
         "tests/test_policy_rules.py::test_malformed_rules_deny_everything",
         "tests/test_policy_rules.py::test_empty_rules_deny_everything",
-        "tests/test_policy_rules.py::test_denies_on_resource_mismatch_with_a_distinct_reason"
+        "tests/test_policy_rules.py::test_denies_on_resource_mismatch_with_a_distinct_reason",
+        "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader"
       ]
     },
     {
@@ -9860,6 +9861,991 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-web-other-host-header-refused",
+      "source": "CHANGELOG.md",
+      "line": 36,
+      "text": "A request with any other Host header is refused as `invalid resource` before the route runs.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_host_header_that_is_not_a_plain_host_is_refused",
+        "tests/test_guard_http_host.py::test_a_host_header_with_a_path_and_a_question_mark_is_refused",
+        "tests/test_guard_http_host.py::test_a_resource_function_route_refuses_a_host_header_with_a_path",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::%j is refused before the credential is read",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a Host header with a path and a question mark is refused"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-host-header-lower-case",
+      "source": "CHANGELOG.md",
+      "line": 37,
+      "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_host_header_with_upper_case_is_refused_with_its_own_detail",
+        "tests/test_guard_http_host.py::test_request_url_refuses_upper_case",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::Host %s is refused with its own detail"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-ts-guard-refuses-rare-international-names",
+      "source": "CHANGELOG.md",
+      "line": 37,
+      "text": "The TypeScript guard follows the full rules for international names here, so it refuses a few rare ones that the Python guard accepts.",
+      "tests": [
+        "packages/sdk-ts/tests/guard-http-host.test.ts::Host %s, a rare international name the full rules refuse, is refused"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-host-port-plain",
+      "source": "CHANGELOG.md",
+      "line": 38,
+      "text": "**The port in the Host header must be written the plain way.** Both web guards refuse a port with a leading zero (`:080`), a port of 0, and the scheme's own default port written out (`:80` on http, `:443` on https), as `invalid resource`.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_port_written_another_way_is_refused_before_the_route_runs",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_port_written_another_way",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::on %s, Host %s is refused",
+        "tests/test_guard_http_host.py::test_a_host_header_that_is_not_a_plain_host_is_refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::%j is refused before the credential is read"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-host-default-port-refused",
+      "source": "CHANGELOG.md",
+      "line": 38,
+      "text": "So `Host: api.example.com:443` on https is refused; send `Host: api.example.com`.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_port_written_another_way_is_refused_before_the_route_runs",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_port_written_another_way",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::on %s, Host %s is refused"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-get-with-body-refused",
+      "source": "CHANGELOG.md",
+      "line": 39,
+      "text": "**A GET or HEAD with a body is refused.** On a route that signs the body for POST, PUT, PATCH and DELETE (the default), both web guards refuse a request with another method, such as GET, HEAD or OPTIONS, when it carries a body: a `Content-Length` other than 0, a `Transfer-Encoding`, or any byte of a body, which HTTP/2 and HTTP/3 can send with neither header.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_body_on_a_method_that_signs_none_is_refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a %s that carries a body is refused",
+        "tests/test_guard_http_host.py::test_a_body_with_no_length_header_is_refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a GET or HEAD cannot carry a body, and an OPTIONS body with no length header is read and refused"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-ambiguous-path-or-query-refused",
+      "source": "CHANGELOG.md",
+      "line": 40,
+      "text": "**A path or query that could be read two ways is refused.** Both web guards refuse a request whose path has a `.`, `..` or empty piece (`/a/../b`, `/a//b`), or whose query has a `.` or `..` piece (`?dir=..`, `?next=/../x`, `?file=..%2Fb`), as `invalid resource`.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_routed_path_with_dot_or_empty_pieces_is_refused",
+        "tests/test_guard_http_host.py::test_a_query_with_dot_pieces_is_refused",
+        "tests/test_guard_http_host.py::test_request_url_refuses_dot_pieces_in_the_query",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_is_not_plain",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the query %j is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the path of %s is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a query with dot pieces is refused",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_reads_as_a_dot_part_once_decoded"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-ts-hash-url-refused",
+      "source": "CHANGELOG.md",
+      "line": 42,
+      "text": "**TypeScript: a URL with a `#` is refused.** `checkRequest` refuses a request whose URL holds a `#`, even with nothing after it, as `invalid resource`.",
+      "tests": [
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the URL %s, which holds a #, is refused on every route"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-ts-unreadable-url-refused",
+      "source": "CHANGELOG.md",
+      "line": 43,
+      "text": "**TypeScript: a URL that cannot be read gets a refusal.** A request whose URL cannot be parsed, such as one built from `Host: xn--a`, is refused as `invalid resource` with the answer 403.",
+      "tests": [
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a URL that cannot be read is refused, not thrown",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a URL that cannot be read is refused with the answer 403"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-ts-missing-body-refused",
+      "source": "CHANGELOG.md",
+      "line": 44,
+      "text": "**TypeScript: a body that did not reach the guard is refused.** When a route signs the body and the request's headers say it carries one, while the `Request` holds none, `checkRequest` refuses it as `invalid resource`, with the detail `the request's body did not reach the guard`.",
+      "tests": [
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a body that another parser read first is refused, not signed as empty"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-resource-function-reads-routed-path",
+      "source": "CHANGELOG.md",
+      "line": 46,
+      "text": "A route whose `resource=` is a function refuses a request whose `request.url` reads another path or query than the router's, such as one with `%3F` in its path.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_resource_function_sees_the_routed_path",
+        "tests/test_guard_http_host.py::test_a_resource_function_route_refuses_a_path_that_hides_a_query"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-web-rule-path-never-reaches-query",
+      "source": "CHANGELOG.md",
+      "line": 47,
+      "text": "Each piece is matched on its own, so a `*` or `**` in the path of a rule never reaches into the query.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "tests/test_policy_rules.py::test_a_slash_in_a_query_never_helps_a_rule_match",
+        "packages/sdk-ts/src/policy/rules.test.ts::matches the path and the query of a web address apart, as Python does",
+        "go-sidecar/policy::TestThePathAndTheQueryAreMatchedApart"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-dot-part-refused",
+      "source": "CHANGELOG.md",
+      "line": 50,
+      "text": "A web address with a `.` or `..` part is refused: in its path, as its host or user name, or anywhere in its query or fragment.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::keeps the query of a web address whole, as Python does",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads more look-alikes, encoded spaces and hosts as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm",
+        "go-sidecar/policy::TestMoreLookAlikesEncodedSpacesAndHostsAreRead"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-dot-part-examples",
+      "source": "CHANGELOG.md",
+      "line": 50,
+      "text": "So `https://api.example/a/../b`, `https://..:443/x`, `?file=../b`, `?next=/..&a=1`, `?dir=..` and `?x=..&y=.` are refused, while `?v=1.2` and `?range=1..5` still work.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::keeps the query of a web address whole, as Python does",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads more look-alikes, encoded spaces and hosts as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm",
+        "go-sidecar/policy::TestMoreLookAlikesEncodedSpacesAndHostsAreRead"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-guard-escapes-not-utf8-refused",
+      "source": "CHANGELOG.md",
+      "line": 40,
+      "text": "A request whose escapes do not spell UTF-8 text is refused the same way.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_reads_as_a_dot_part_once_decoded",
+        "tests/test_guard_http_host.py::test_request_url_refuses_dot_pieces_in_the_query",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the query %j is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the path of %s is refused"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-rules-escape-not-utf8-refused",
+      "source": "CHANGELOG.md",
+      "line": 67,
+      "text": "A resource or rule with an escape that does not spell UTF-8 text, such as `files/%FF`, is refused, and a rule like that stops the policy from loading.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "tests/test_policy_file.py::test_error_vectors",
+        "packages/sdk-ts/src/policy/loader.test.ts::has enough cases",
+        "go-sidecar/policy::TestErrorVectorsMatchThePythonLoader"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-name-dot-part-before-query-mark-refused",
+      "source": "CHANGELOG.md",
+      "line": 68,
+      "text": "So `reports/..?x`, `reports/..%23x` and `reports/a/..#/b` are refused.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "tests/test_policy_rules.py::test_nothing_is_allowed_that_the_older_reading_refused"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-rule-host-star-one-label",
+      "source": "CHANGELOG.md",
+      "line": 69,
+      "text": "A `*` in a rule's host stands for one part of the name, between dots, and never for an empty one.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-rule-port-range",
+      "source": "CHANGELOG.md",
+      "line": 72,
+      "text": "A port of 0, or one above 65535, is refused, in a rule, in a call, and in the Host header the web guards read.",
+      "tests": [
+        "tests/test_policy_file.py::test_error_vectors",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "tests/test_policy_rules_vectors.py::test_one_form_vector",
+        "packages/sdk-ts/src/policy/loader.test.ts::has enough cases",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestErrorVectorsMatchThePythonLoader",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "go-sidecar/policy::TestTheOneFormOfAWebAddress",
+        "tests/test_guard_http_host.py::test_a_host_header_that_is_not_a_plain_host_is_refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::%j is refused before the credential is read"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-rule-host-upper-outside-ascii-refused",
+      "source": "CHANGELOG.md",
+      "line": 73,
+      "text": "For `http`, `https`, `ws`, `wss`, `ftp` and `file`, a host with an upper-case letter outside ASCII, such as `Äpi.example`, is refused, and a rule like that stops the policy from loading with `write the host in lower case`.",
+      "tests": [
+        "tests/test_policy_file.py::test_error_vectors",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "tests/test_policy_rules_vectors.py::test_one_form_vector",
+        "packages/sdk-ts/src/policy/loader.test.ts::has enough cases",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestErrorVectorsMatchThePythonLoader",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "go-sidecar/policy::TestTheOneFormOfAWebAddress",
+        "tests/test_policy_rules.py::test_the_upper_case_host_letters_are_the_letters_unicode_calls_upper_case"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-rule-url-not-text-refused",
+      "source": "CHANGELOG.md",
+      "line": 74,
+      "text": "A web address that is not valid text, such as one that holds half of an emoji's UTF-16 pair, is refused.",
+      "tests": [
+        "tests/test_policy_rules.py::test_a_web_address_with_a_lone_surrogate_is_refused",
+        "packages/sdk-ts/src/policy/rules.test.ts::refuses a web address that holds a lone surrogate, which is not text",
+        "go-sidecar/policy::TestAWebAddressThatIsNotUTF8IsRefused"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-name-dot-part-after-query-refused",
+      "source": "CHANGELOG.md",
+      "line": 51,
+      "text": "A name that is not a web address is refused when it holds a `.` or `..` part after its first `?` or `#`, or one written with percent-encoding or a backslash anywhere.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any other name as before, but refuses a dot part after ? or #"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-name-dot-part-after-hash-examples",
+      "source": "CHANGELOG.md",
+      "line": 51,
+      "text": "For example, `reports/a#b/../c` and `files/#a/%2e%2e/b` are refused.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any other name as before, but refuses a dot part after ? or #"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-one-form",
+      "source": "CHANGELOG.md",
+      "line": 53,
+      "text": "Text that looks like a web address but is written another way is refused, such as `https:/host/x`, `https:///x`, `https:\\\\host\\x`, two spaces after `GET`, or a `/` before `https://`.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a web address only in its one form, as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-host-plain",
+      "source": "CHANGELOG.md",
+      "line": 54,
+      "text": "Anything else in the host is refused, such as `%`, `;` or a space, and so is a port that is not a number, as in `api.example:80x`.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules.py::test_a_pattern_with_a_dot_part_or_double_star_in_its_query_is_refused",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any method word, one host form, no // in a path and a dot part before a ;, as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-user-name-and-empty-host",
+      "source": "CHANGELOG.md",
+      "line": 54,
+      "text": "For `http`, `https`, `ws`, `wss`, `ftp` and `file`, a user name before the host is refused, and only `file:///` may have an empty host.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::lets schemes a URL client does not fetch have an empty host or a user name, as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-backslash-and-double-slash",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "A web address is refused when it has a backslash anywhere, or `//`, `%2F`, `%5C`, `%3F` or `%23` in its path.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a web address only in its one form, as Python does",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any method word, one host form, no // in a path and a dot part before a ;, as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-encoded-dot-in-query",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "A `..` written `%2e%2e` or `..%2F` after the `?` is refused too, so `?file=..%2F..%2Fetc` is refused, while `?redirect=https%3A%2F%2Fexample.com` and `?x=/y//z` still work.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::keeps the query of a web address whole, as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-encoded-slash-refused",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "A web address whose path holds an encoded slash, `%2F`, is always refused, so no rule can allow one.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a web address only in its one form, as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-encoded-slash-example",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "For example, `GET https://git.example/projects/group%2Fproject` is refused whatever the rules say.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a web address only in its one form, as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-trailing-space-refused",
+      "source": "CHANGELOG.md",
+      "line": 58,
+      "text": "A web address that ends with a space is refused.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a space at the end and look-alike dots and slashes as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-star-host-never-empty-or-user",
+      "source": "CHANGELOG.md",
+      "line": 78,
+      "text": "A `*` in the host never stands for an empty host or a user name, and a user name in a rule must match exactly.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::lets schemes a URL client does not fetch have an empty host or a user name, as Python does",
+        "go-sidecar/policy::TestOtherSchemesMayHaveAnEmptyHostOrAUserName"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-name-with-address-dot-part-refused",
+      "source": "CHANGELOG.md",
+      "line": 84,
+      "text": "A name that holds a web address inside it, such as `proxy/https://example.com/x` or `jdbc:postgresql://db.example/app`, is refused when it also has a `.` or `..` part anywhere.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads a web address only in its one form, as Python does",
+        "go-sidecar/policy::TestAWebAddressHasOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-name-with-address-bad-host-refused",
+      "source": "CHANGELOG.md",
+      "line": 84,
+      "text": "It is refused too when the text between `://` and the next `/` holds a `?`, `#`, `@` or backslash, written plain or encoded (`%3F`, `%23`, `%40`, `%5C`), an encoded `/` (`%2F`), or a look-alike slash or `＠`, as in `jdbc:postgresql://db.example?x/app`.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any method word, one host form, no // in a path and a dot part before a ;, as Python does",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads more look-alikes, encoded spaces and hosts as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm",
+        "go-sidecar/policy::TestMoreLookAlikesEncodedSpacesAndHostsAreRead"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-advice-allow-any-query",
+      "source": "CHANGELOG.md",
+      "line": 86,
+      "text": "When a call to a web address with a query is refused, the advice also says how to allow any query there, such as `GET https://api.example/items?**`.",
+      "tests": [
+        "tests/test_policy_rules.py::test_the_advice_for_a_url_with_a_query_says_how_to_allow_any_query"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-web-address-double-slash-examples",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "So `file:////server/share` and `https://api.example//a` are refused.",
+      "tests": [
+        "tests/test_policy_rules.py::test_normalisation",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/src/policy/rules.test.ts::reads any method word, one host form, no // in a path and a dot part before a ;, as Python does",
+        "go-sidecar/policy::TestAWebAddressHostAndPathHaveOneForm"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-fullwidth-semicolon-question-mark",
+      "source": "CHANGELOG.md",
+      "line": 59,
+      "text": "The fullwidth `；` and `？` count as `;` and `?`, so `files/..；/secret` is refused.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "tests/test_policy_rules_vectors.py::test_one_form_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "go-sidecar/policy::TestTheOneFormOfAWebAddress",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_is_not_plain",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the path of %s is refused"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-web-address-escaped-control-refused",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "A web address that holds a control character written as an escape, such as `%0A` or `%00`, is refused.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "tests/test_policy_rules_vectors.py::test_one_form_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "go-sidecar/policy::TestTheOneFormOfAWebAddress",
+        "tests/test_policy_file.py::test_error_vectors",
+        "go-sidecar/policy::TestErrorVectorsMatchThePythonLoader"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-resource-length-cap",
+      "source": "CHANGELOG.md",
+      "line": 66,
+      "text": "A resource or rule longer than 16384 characters is refused, so a long one can never slow a check down.",
+      "tests": [
+        "tests/test_policy_rules.py::test_a_long_name_is_read_at_once",
+        "tests/test_policy_rules.py::test_the_longest_resource_is_matched_at_once",
+        "packages/sdk-ts/src/policy/rules.test.ts::refuses a long name at once",
+        "packages/sdk-ts/src/policy/rules.test.ts::matches the longest resource against many * parts at once",
+        "go-sidecar/policy::TestALongNameIsReadAtOnce",
+        "go-sidecar/policy::TestTheLongestResourceIsMatchedAtOnce",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-http-body-on-bodyless-method-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 390,
+      "text": "A credential for any other method, such as GET, HEAD or OPTIONS, covers no body, so the reference guards refuse such a request when it carries one: when its headers announce one (a `Content-Length` other than 0, or a `Transfer-Encoding`), and when any byte of a body arrives, because HTTP/2 and HTTP/3 can carry a body with neither header.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_body_on_a_method_that_signs_none_is_refused",
+        "tests/test_guard_http_host.py::test_a_body_with_no_length_header_is_refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a %s that carries a body is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a GET or HEAD cannot carry a body, and an OPTIONS body with no length header is read and refused"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-http-dot-or-empty-piece-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 390,
+      "text": "They also refuse, as `invalid resource`, a request whose path holds an empty piece, or whose path or query holds a piece that the policy rules read as `.` or `..`, because the application may resolve or read such a piece differently than the rules do.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_a_routed_path_with_dot_or_empty_pieces_is_refused",
+        "tests/test_guard_http_host.py::test_a_query_with_dot_pieces_is_refused",
+        "tests/test_guard_http_host.py::test_request_url_refuses_dot_pieces_in_the_query",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_is_not_plain",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the query %j is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::the path of %s is refused",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::a query with dot pieces is refused",
+        "tests/test_guard_http_host.py::test_request_url_refuses_a_path_that_reads_as_a_dot_part_once_decoded"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-except-example-fences-the-private-folder",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "For example, `{\"action\": \"read\", \"resource\": \"reports/**\", \"except\": [\"reports/private/**\"]}` lets an agent read `reports/q3.txt` but never `reports/private/salaries.csv`.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_the_helper_still_reads_beside_the_fence",
+        "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
+        "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-except-a-call-must-be-in-a-strict-form",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "Where an `except` holds, a call must name a plain path such as `reports/q3.txt` or an https address with a host name such as `https://api.example/items`, and anything else is refused there.",
+      "tests": [
+        "tests/test_policy_except.py::test_strict_problem",
+        "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
+        "tests/test_policy_except.py::test_a_call_that_signs_its_arguments_is_refused_where_an_except_holds",
+        "packages/sdk-ts/tests/policy-except.test.ts::strictProblem(%j) is null: %s",
+        "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
+        "go-sidecar/policy::TestStrictProblem",
+        "go-sidecar/signer::TestGuardRefusesAFencedHostHoweverItIsWritten",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::gives the shared words when a call is not in a strict form",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-except-anything-else-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 932,
+      "text": "Anything else is refused there.",
+      "tests": [
+        "tests/test_policy_except.py::test_strict_problem",
+        "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
+        "tests/test_policy_except.py::test_a_call_that_signs_its_arguments_is_refused_where_an_except_holds",
+        "packages/sdk-ts/tests/policy-except.test.ts::strictProblem(%j) is null: %s",
+        "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
+        "go-sidecar/policy::TestStrictProblem",
+        "go-sidecar/signer::TestGuardRefusesAFencedHostHoweverItIsWritten",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::gives the shared words when a call is not in a strict form",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-except-web-address-query-set-aside",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 945,
+      "text": "For a web address, the call's query and fragment, and a `/` at the end of its path, are set aside, so an except of `GET https://api.example/private` refuses `GET https://api.example/private?x=1`.",
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-except-host-only-refuses-every-web-guard-request",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 952,
+      "text": "So in a web guard an except that names a host and no path refuses every request that its entry's action and target cover.",
+      "tests": [
+        "tests/test_guard_http_host.py::test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::except %s"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-except-threat-row-strict",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1368,
+      "text": "A delegate, or a rule added later, reaches part of a resource the owner meant to keep out of reach. | An allow entry's `except` list (Section 10.7) refuses what it covers whatever any other entry allows, in the caller's block, the `*` block and the block of every DID in the caller's delegation chain. A signer does not sign into one, nor issue a grant that reaches into one. It covers everything under the names it matches. Where an except holds, the resource must be a plain path or an https address with a host name, so another spelling of the same name is refused.",
+      "tests": [
+        "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader",
+        "tests/test_policy_except.py::test_the_signer_refuses_a_grant_that_reaches_into_a_fence",
+        "go-sidecar/policy::TestAGrantMayNotReachIntoAFence",
+        "tests/test_policy_except.py::test_a_resource_hidden_by_an_encoding_is_refused_at_the_guard",
+        "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper"
+      ],
+      "languages": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-except-fence-wins-over-every-allow",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 928,
+      "text": "An except leaves part of the entry's resource out, and what it covers is refused whatever any entry allows.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader",
+        "tests/test_policy_except.py::test_a_trusted_root_does_not_walk_past_a_fence_for_everyone",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
+        "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-example-same-block-and-star",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 928,
+      "text": "For example, an entry with `\"resource\": \"reports/**\"` and `\"except\": [\"reports/private/**\"]` allows `reports/q3.txt` and refuses `reports/private/salaries.csv`, also when another entry, in the same block or in the `*` block, allows all of `reports/**`.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "go-sidecar/policy::TestTheSharedRuleCases",
+        "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader"
+      ]
+    },
+    {
+      "id": "spec-except-grant-may-not-reach-into-a-fence",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 930,
+      "text": "A grant covers everything under its resource, so a signer does not issue one that reaches into an except: under the entry above, a grant for `reports` is refused, because it would cover `reports/private`.",
+      "languages": [
+        "python",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_the_signer_refuses_a_grant_that_reaches_into_a_fence",
+        "go-sidecar/policy::TestAGrantMayNotReachIntoAFence"
+      ]
+    },
+    {
+      "id": "spec-except-ascii-case-folded",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 944,
+      "text": "It compares ASCII letters in either case, so `reports/PRIVATE/x` is refused too.",
+      "languages": [
+        "python",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-refusal-reads-like-any-other",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 954,
+      "text": "A call an except refuses gets the reason `resource outside scope` and no detail, the same as any call outside what is allowed, so a caller cannot tell an except from a path no rule allows.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_a_fenced_refusal_reads_exactly_like_any_outside_scope_refusal",
+        "tests/test_policy_except.py::test_the_decision_names_the_fence_for_the_log_and_nothing_else",
+        "packages/sdk-ts/tests/policy-except.test.ts::a fenced refusal reads exactly like any refusal outside scope",
+        "packages/sdk-ts/tests/policy-except.test.ts::the decision names the fence for the log, and nothing else does",
+        "go-sidecar/signer::TestGuardFencedRefusalReadsLikeAnyOther",
+        "go-sidecar/policy::TestTheDecisionNamesTheFenceForTheLog"
+      ]
+    },
+    {
+      "id": "spec-except-starter-verifiers-refuse-to-start",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 972,
+      "text": "The starter verifiers that `vouch onboard` writes check the action alone, so they refuse to start on a policy where an entry for their issuer says more than one named action (not empty and not `*`) on any target and resource, or where any entry in any block has a key other than `id`, `action`, `target` and `resource`, because an except in another block may hold for their issuer through a grant; a guard checks all of it.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_the_python_starter_gate_starts_only_on_rules_it_reads_in_full",
+        "tests/test_policy_except.py::test_the_typescript_starter_gate_starts_only_on_rules_it_reads_in_full",
+        "tests/test_policy_except.py::test_the_go_starter_gate_starts_only_on_rules_it_reads_in_full"
+      ]
+    },
+    {
+      "id": "spec-except-only-ever-refuses",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 974,
+      "text": "An except only ever refuses: adding one never allows a call.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_adding_an_except_never_allows_a_call"
+      ]
+    },
+    {
+      "id": "spec-except-chain-dids-only-add-excepts",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 974,
+      "text": "The rules a guard applies to a chain come from its own policy, and the chain DIDs only add excepts, so a credential that names extra DIDs in its chain can only refuse itself.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_except.py::test_a_star_or_the_caller_in_the_chain_counts_once",
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/tests/policy-except.test.ts::a * or the caller in the chain counts once",
+        "go-sidecar/policy::TestAStarOrTheCallerInTheChainCountsOnce",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-web-guard-host-is-picked-by-the-client",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 974,
+      "text": "A web guard takes the host of a call from the client, so an except it applies holds on every host and port, and one that names only a host refuses every request its entry covers.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_guard_http_host.py::test_an_except_that_names_only_a_host_refuses_every_request_of_its_entry",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::except %s",
+        "tests/test_guard_http_host.py::test_an_except_holds_whatever_host_the_client_names",
+        "packages/sdk-ts/tests/guard-http-host.test.ts::Host %s"
       ]
     }
   ]

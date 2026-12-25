@@ -395,6 +395,32 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
+        q: 'How do I let an agent into a folder but keep a few files out?',
+        a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\`. It can't read either file in the list. You can write the same rule from the command line:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+The \`except\` holds for everyone its rule's block covers. In the \`"*"\` block, that is every caller. Under your own DID, it is you and every agent that works under your grant. For those calls of the same action and target, no other rule can open the files again. Not another rule in the file, not a rule for everyone (\`"*"\`), and not the rules of an agent you hand authority to. A signer won't sign such a call either.
+
+An \`except\` closes the files to the action its own rule names. The rule above stops \`read_file\`, but it does not stop \`delete_file\`. To keep the files closed to every tool, put the same \`except\` on each rule that reaches the folder. Don't add a rule whose action is \`*\` only to hold the \`except\`: that rule also lets every tool use the rest of its resource.
+
+Where an \`except\` holds, a call must name a plain path such as \`reports/q3.txt\`, whose parts hold only letters, digits, \`.\`, \`_\` and \`-\`, or an https address with a host name, such as \`https://api.example/items\`. Anything else is refused there, such as a space, an escape such as \`%70\`, a shell sign such as \`$HOME\`, or a letter outside plain ASCII such as the \`é\` in \`résumé.pdf\`. This holds for every call the rule's action and target cover, also outside the folder. So with the rule above, every \`read_file\` call must name a plain path, and a tool that signs only its arguments needs a resource of its own, such as \`resource="reports/{path}"\`. The caller gets the usual \`resource outside scope\`, with no detail. Only the server's log names the \`except\`.`,
+        helpLinks: [{ label: 'Keep part of it out', href: '/help/#policy-except' }],
+        meta: 'Specification 10.7.',
+      },
+      {
         q: 'How do I give an agent its grant without changing its code?',
         a: `Save the grant in a file, and name the file when you start the agent:
 
