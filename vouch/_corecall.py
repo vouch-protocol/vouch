@@ -15,6 +15,7 @@ status lists, replay stores, keys held in the process, and the Python API.
 
 from __future__ import annotations
 
+import array
 import decimal
 import json
 import math
@@ -80,7 +81,8 @@ _NO_KEY = object()
 
 
 def _is_array(value: Any) -> bool:
-    return isinstance(value, (list, tuple)) or (
+    # array.array is named because Python 3.9 does not count it as a Sequence.
+    return isinstance(value, (list, tuple, array.array)) or (
         isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray, str))
     )
 

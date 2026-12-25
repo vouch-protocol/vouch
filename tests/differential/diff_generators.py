@@ -37,7 +37,10 @@ ODD = [
     2**53,
     -(2**53),
     0.5,
-    1e21,
+    # The largest sizes here stay under 2^64. From there up TypeScript and Go
+    # refuse a whole number on purpose (they cannot tell 1e+21 from the whole
+    # number), while Python reads it exactly: see test_signed_records.py.
+    1.5e19,
     1e-7,
     "",
     " ",
