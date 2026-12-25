@@ -16,6 +16,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -174,5 +175,40 @@ class VouchDecisionTest {
         String signed = Vouch.signDual(credential, (String) k.get("seed_b64"), secret, pub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
         assertTrue(Vouch.verifyDual(signed, (String) k.get("public_b64"), pub));
         assertFalse(Vouch.verifyDual(signed.replace("VerifiableCredential", "VerifiableCredentiaX"), (String) k.get("public_b64"), pub));
+    }
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSignedDocumentHoldsOnlyExactWholeNumbers() throws Exception {
+        Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/exact-numbers/vector.json")));
+        String key = (String) v.get("publicKeyB64");
+        for (Object item : (List<Object>) v.get("cases")) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            String name = (String) c.get("name");
+            String document = (String) c.get("document");
+            String unsigned = (String) c.get("unsigned");
+            Supplier<String> sign = () -> Vouch.sign(unsigned, (String) v.get("seedB64"),
+                    (String) v.get("verificationMethod"), "2026-12-24T00:00:00Z");
+            if (Boolean.TRUE.equals(c.get("accepted"))) {
+                assertTrue(Vouch.verifyProof(document, key), name);
+                assertTrue(Vouch.verifyProof(sign.get(), key), name);
+                continue;
+            }
+            String message = (String) c.get("message");
+            assertTrue(assertThrows(Vouch.VouchException.class, () -> Vouch.verifyProof(document, key))
+                    .getMessage().endsWith(message), name);
+            if (!c.containsKey("proofOnly")) {
+                assertTrue(assertThrows(Vouch.VouchException.class, sign::get).getMessage().endsWith(message), name);
+            }
+        }
+        for (Object item : (List<Object>) v.get("passportUris")) {
+            Map<String, Object> p = (Map<String, Object>) item;
+            String uri = (String) p.get("uri");
+            if (Boolean.TRUE.equals(p.get("accepted"))) {
+                assertTrue(VouchRobotics.decodePassport(uri).startsWith("{"), (String) p.get("name"));
+                continue;
+            }
+            assertTrue(assertThrows(Vouch.VouchException.class, () -> VouchRobotics.decodePassport(uri))
+                    .getMessage().endsWith((String) p.get("message")), (String) p.get("name"));
+        }
     }
 }

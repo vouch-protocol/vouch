@@ -567,6 +567,8 @@ To issue a Vouch Credential, the signer:
 
 This is the `eddsa-jcs-2022` procedure of [VC-DI-EDDSA]. Verifiers MAY also accept the earlier signing input (a single SHA-256 digest over the JCS form of the credential with its unsigned proof attached), so that credentials issued before this alignment keep verifying. Issuers MUST NOT produce it.
 
+**Whole numbers.** A signed document holds only whole numbers from -2^63 to 2^64 - 1. An issuer MUST NOT sign, and a verifier MUST refuse, a document whose JSON text holds, at any depth, a number with no fraction and no exponent outside that range: JSON readers do not agree on its value. A larger amount is carried as a string. A number written with a fraction or an exponent is a double, serialized as [RFC 8785] describes. An implementation whose number type keeps no difference between `1e+21` and the whole number it stands for MAY refuse a whole value of that type outside the range too.
+
 ### 7.2 Algorithm Restriction
 
 This specification mandates the `eddsa-jcs-2022` cryptosuite for v1.0 conformance. Implementations MAY additionally support the post-quantum `mldsa44-jcs-2024` cryptosuite as a second Data Integrity proof on the same credential (the dual-proof profile of Section 13).

@@ -245,7 +245,7 @@ def register_concern(
     """Seal a concern and produce its registry entry."""
     secret = blinding or secrets.token_bytes(32)
     return Registration(
-        commitment=blinded_commitment(concern, secret),
+        commitment=blinded_commitment(concern, secret, new=True),
         sealed=seal_concern(concern, escrow_public_key),
         subject_tag=subject_tag(str(concern.get("subjectDescriptor")), registry_salt),
         blinding=secret,

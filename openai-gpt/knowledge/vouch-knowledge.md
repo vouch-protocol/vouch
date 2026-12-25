@@ -644,6 +644,8 @@ This is the `eddsa-jcs-2022` algorithm, step by step:
 
 Verifiers also accept the earlier signing input (one SHA-256 over the credential with the unsigned proof attached). So credentials issued before this change keep verifying.
 
+Write a whole number past 64 bits, such as an amount in wei, as text: `"100000000000000000001"`. A signed document holds whole numbers from -9223372036854775808 to 18446744073709551615. Signing and verifying refuse any other whole number, in every language, because JSON keeps only a rounded copy of it. A tool call whose arguments hold one is refused the same way.
+
 Under the post-quantum profile, the same document is signed a second time with ML-DSA-44, under its own proof configuration. That proof joins the `eddsa-jcs-2022` proof in the `proof` array. Its `proofValue` is `u` plus the base64url-nopad signature.
 
 ### SessionVoucher type
@@ -4631,7 +4633,7 @@ snippet = N8NHelper.get_code_node_snippet()
 token = N8NHelper.sign_workflow_item({"order_id": "A-1001"})
 ```
 
-Set `EXTERNAL_PYTHON_PACKAGES=vouch-protocol` plus `VOUCH_KEY` and `VOUCH_DID` in the n8n environment, so the Code Node can import and sign.
+Set `EXTERNAL_PYTHON_PACKAGES=vouch-protocol` plus `VOUCH_KEY` in the n8n environment, so the Code Node can import and sign. `VOUCH_DID` is optional: without it, the DID comes from the key.
 
 ### Hasura
 
@@ -5700,8 +5702,11 @@ proof = tree.proof(leaf_index=1)
 # proof.steps = [ProofStep(sibling, is_right), ...]
 
 # Verify
-ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root())
+ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root(), tree_size=len(tree))
 ```
+
+The check covers the leaf's position too. Pass `tree_size` whenever you know it:
+it settles the position exactly.
 
 An unpaired node at the end of a level moves up to the next level unchanged (the
 RFC 6962 tree shape). So a list of leaves, and the same list with its last leaf
@@ -6786,7 +6791,13 @@ reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amo
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
-`invalid_signed_tree_head`.
+`invalid_signed_tree_head`, `sth_mismatch`.
+
+Always pass `log_public_key`, the log's key as you know it. It is what says that
+this log signed the tree head. For a `did:key` log, the key in its DID is used
+when you pass none. `check_consistency` answers `sth_mismatch` when the two heads
+name another issuer or another `logId`. Write a whole number past 64 bits in a
+log entry as text.
 
 ### How they compose
 
@@ -6984,7 +6995,8 @@ from vouch.accountability.outcomes import attest_outcome, verify_attestation_rea
 
 settler = Signer.from_keypair(generate_did_key_identity())   # may be a third party
 
-# the settler observes the result and binds it to the commitment
+# the settler checks the commitment (verify_commitment, with the committer's key),
+# observes the result and binds it to the commitment
 attestation = attest_outcome(
     settler,
     commitment=commitment,
@@ -7011,7 +7023,14 @@ them, verification:
 3. rejects a settlement dated before its commitment.
 
 Without them, it checks the settler's proof, and checks that the revealed claim
-matches the digest the attestation cites.
+matches the digest the attestation cites. Pass `committer_public_key` to check
+the signature on the commitment. For a `did:key` committer, the key in its DID
+is used when you pass none.
+
+The proof on each record must name a key of the party in its `issuer`. Check
+each record with the key of the party it names.
+
+Write a whole number past 64 bits in a claim or an outcome as text.
 
 `verify_commitment` and `verify_attestation` return `(ok, subject)`. The
 `_reasons` versions also return the reasons, such as `proof_invalid`,
@@ -7356,18 +7375,29 @@ What to know:
   1. `signed_head` signs the entry count and the head hash.
   2. Keep it somewhere the writer can't rewrite.
   3. `verify_against_head` then reports `truncated` or `head_mismatch`.
+     A head covers the trail as it was when the head was signed, so check
+     with the newest head you have.
   4. To check on open, pass `head=` and `head_public_key=` to
      `AuditTrail(path, ...)`.
 - **File safety.** New files are owner-only (mode 0600). Appends take a file
-  lock, and each entry is flushed to disk.
+  lock, on Windows too, and each entry is flushed to disk. A program that reads
+  the trail waits for a write to finish, so it only sees whole entries.
+- **What an entry holds.** The action, actor, resource, decision and timestamp
+  are text. The metadata is a dict of JSON values, up to 124 levels deep. The
+  trail keeps its own copy of it. Anything else is refused before it is
+  written.
+- **Very large amounts.** Write a whole number past 64 bits, such as an amount
+  in wei, as text: `metadata={"wei": "100000000000000000001"}`.
 - **Signed exports.** `signed_export` binds the whole trail to one proof.
   `verify_export` returns `(ok, reasons)`, with reasons such as
   `chain_broken_at_seq:2`, `head_mismatch` or `entry_malformed:1`. The key can
-  be a Multikey string, a JWK or a key object.
+  be a Multikey string, a JWK or a key object. It is the key of the party the
+  export names.
 - **Human oversight.** A human-oversight attestation
   (`build_human_oversight_attestation`) records that its signer named a
   reviewer and a decision. On its own, it doesn't show that the named person
-  reviewed the action.
+  reviewed the action. Check one with
+  `verify_human_oversight_attestation(attestation, key)`, with its issuer's key.
 
 #### Reading one agent's history
 

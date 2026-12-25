@@ -82,6 +82,7 @@ from vouch.policy.rules import (
 
 from vouch.guard._epochs import NOTE_AHEAD, SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
+from vouch.guard._resource import WHOLE_NUMBER_KIND
 from vouch.status.authority import epochs_left_out
 from vouch.guard._resource import STAR_FROM_FUNCTION
 
@@ -750,6 +751,9 @@ class Guard:
                 detail = DETAIL_STAR_FROM_FUNCTION
             elif kind == TemplateError.__name__:
                 detail = f"{DETAIL_TEMPLATE}: {why}" if why else DETAIL_TEMPLATE
+            elif kind == WHOLE_NUMBER_KIND and why:
+                # What to fix, in fixed text (resource_problem).
+                detail = f"{DETAIL_NOT_CANONICAL}: {why}"
             return _deny(REASON_MISMATCH, detail, issuer=printable, note=kind)
         subject = credential.get("credentialSubject")
         claimed_intent = subject.get("intent") if isinstance(subject, dict) else None

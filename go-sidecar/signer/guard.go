@@ -1341,6 +1341,12 @@ func guardVerifyRefusal(reason string) GuardDecision {
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
 // verifiedKey is the key the credential was checked with.
 func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
+	// As VerifySessionVoucher: a voucher read with json.Unmarshal that holds a
+	// whole float outside the 64-bit range has no exact reading, so the
+	// signature would be checked over another number than its text holds.
+	if call.SessionVoucher != nil && core.CheckExactJSON(call.SessionVoucher) != nil {
+		return GuardReasonNoSession, "voucher_malformed:ValueError"
+	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
 	validators := map[string]any{}

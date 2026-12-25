@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from vouch.crypto import data_integrity
 from vouch import timefmt
-from vouch.crypto.jcs import canonicalize
+from vouch._corecall import exact_canonical_text
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -112,14 +112,28 @@ def unmb64(value: str) -> bytes:
         raise PacingError("malformed multibase value") from exc
 
 
+def _exact_bytes(value: Any, floats: bool = False) -> bytes:
+    """The JCS-canonical bytes of a JSON value, with every number exact.
+
+    ``floats`` is for a value about to be committed to: a float whose JSON
+    text reads back as another whole number is refused too.
+
+    Raises:
+        TypeError: a value or object key has no JSON form.
+        ValueError: a number is NaN or infinite, or a whole number is outside
+            the 64-bit range (write such a number as text).
+    """
+    return exact_canonical_text(value, floats=floats).encode("utf-8")
+
+
 def digest_of(value: Any) -> str:
     """Multibase SHA-256 over the JCS-canonical form of a JSON value."""
-    return mb64(hashlib.sha256(canonicalize(value)).digest())
+    return mb64(hashlib.sha256(_exact_bytes(value)).digest())
 
 
 def digest_bytes(value: Any) -> bytes:
     """Raw SHA-256 over the JCS-canonical form of a JSON value."""
-    return hashlib.sha256(canonicalize(value)).digest()
+    return hashlib.sha256(_exact_bytes(value)).digest()
 
 
 def content_digest_bytes(credential: Any) -> bytes:
@@ -168,16 +182,31 @@ def proof_carries_context(credential: Any) -> bool:
     )
 
 
-def blinded_commitment(value: Any, blinding: bytes) -> str:
+def blinded_commitment(value: Any, blinding: bytes, *, new: bool = False) -> str:
     """
     Commit to a canonical JSON value under a blinding secret.
 
     The commitment is domain-separated so a commitment computed here can never
     collide with a plain content digest computed elsewhere in the protocol.
+    Pass ``new`` when making a commitment, not checking one: a float whose
+    JSON text reads back as another whole number is refused then, as a
+    signed document refuses it.
+
+    Raises:
+        PacingError: the blinding is too short, or the value has no exact
+            JSON form (a whole number outside the 64-bit range included).
     """
     if not isinstance(blinding, (bytes, bytearray)) or len(blinding) < 16:
         raise PacingError("blinding must be at least 16 bytes")
-    payload = b"vouch-pacing-commitment\x00" + bytes(blinding) + b"\x00" + canonicalize(value)
+    try:
+        canonical = _exact_bytes(value, floats=new)
+    except (TypeError, ValueError, RecursionError):
+        # Fixed text: the value may be secret until it is revealed.
+        raise PacingError(
+            "the value has no exact JSON form: write a whole number past 64 bits "
+            "as text, and a large whole float as an int"
+        ) from None
+    payload = b"vouch-pacing-commitment\x00" + bytes(blinding) + b"\x00" + canonical
     return mb64(hashlib.sha256(payload).digest())
 
 

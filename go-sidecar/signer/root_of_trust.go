@@ -225,7 +225,7 @@ func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def i
 	build["validFrom"] = formatISO8601(validFrom)
 	build["validSeconds"] = seconds
 	build["credentialId"] = credentialID
-	if err := checkUTF8(build); err != nil {
+	if err := core.CheckExactJSON(build); err != nil {
 		return nil, err
 	}
 	out, err := core.RootOfTrustRules(build)
@@ -397,7 +397,7 @@ func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.Pub
 	}
 	keys := []any{}
 	request["keys"] = keys
-	if err := checkUTF8(request); err != nil {
+	if err := core.CheckExactJSON(request); err != nil {
 		return nil, err
 	}
 	// Each question is asked once: at most one per credential's key and one
@@ -460,9 +460,10 @@ const (
 
 // hasCanonicalForm reports whether value goes over to the core exactly as
 // it is: every text is UTF-8, every number is finite, and it nests at most
-// maxCanonicalDepth levels.
+// maxCanonicalDepth levels. A whole float outside the 64-bit range passes
+// here: the check on the whole request refuses it with the core's message.
 func hasCanonicalForm(value any) bool {
-	if checkUTF8(value) != nil || nestingOf(value) > maxCanonicalDepth {
+	if core.CheckUTF8Only(value) != nil || nestingOf(value) > maxCanonicalDepth {
 		return false
 	}
 	_, err := json.Marshal(value)

@@ -846,7 +846,14 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.credentialText != nil && !utf8.Valid(cfg.credentialText) {
 		return false, nil, "the credential is malformed (Error)", nil
 	}
-	if checkUTF8(credential) != nil {
+	// A map read with json.Unmarshal keeps a long amount only as a float64,
+	// so one that holds a whole float64 outside the 64-bit range is refused.
+	// With the text at hand the core reads every number from the text.
+	check := core.CheckExactJSON
+	if cfg.credentialText != nil {
+		check = core.CheckUTF8Only
+	}
+	if check(credential) != nil {
 		return false, nil, "the credential is malformed (Error)", nil
 	}
 	if _, err := core.Marshal(credential); err != nil {
@@ -1080,7 +1087,8 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 		statusLists := map[string]any{}
 		for _, url := range lists.StatusLists {
-			if list, err := cfg.statusFetch(url); err == nil && list != nil {
+			// A list with no exact reading counts as not fetched.
+			if list, err := cfg.statusFetch(url); err == nil && list != nil && core.CheckExactJSON(list) == nil {
 				statusLists[url] = list
 			}
 		}

@@ -32,7 +32,7 @@ import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
 import { codeFor, helpFor, type RefusalCode } from '../help';
-import { canonicalizeToString } from '../jcs';
+import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
 import {
@@ -66,7 +66,7 @@ import {
   DETAIL_TRUST_DOMAIN,
   type SpiffeBindings,
 } from '../spiffe';
-import { TemplateError, fillTemplate, type Resource } from '../template';
+import { TemplateError, fillTemplate, WHOLE_NUMBER_KIND, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -421,7 +421,9 @@ export const STAR_FROM_FUNCTION = DETAIL_STAR_FROM_FUNCTION;
 
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
- * arguments (the `credential` key left out). `resource` says what the call acts
+ * arguments (the `credential` key left out). A whole number outside the 64-bit
+ * range is refused: JSON keeps only the nearest double of it, so write such an
+ * amount as text. `resource` says what the call acts
  * on instead, as a path a grant can cover and a rule can match: a template such
  * as `reports/{path}`, filled from the arguments, or a function of them. Either
  * way the result names one thing, so it never holds `*`.
@@ -452,7 +454,7 @@ export function callResource(
     }
     return value;
   }
-  return canonicalizeToString(payload);
+  return canonicalizeExact(payload);
 }
 
 /**
@@ -735,7 +737,9 @@ export class Guard {
         ? DETAIL_STAR_FROM_FUNCTION
         : kind === 'TemplateError'
           ? [DETAIL_TEMPLATE, ...why].join(': ')
-          : DETAIL_NOT_CANONICAL;
+          : kind === WHOLE_NUMBER_KIND && why.length > 0
+            ? [DETAIL_NOT_CANONICAL, ...why].join(': ') // what to fix, in fixed text (resourceProblem)
+            : DETAIL_NOT_CANONICAL;
       return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);

@@ -360,8 +360,9 @@ def check_signable(intent: Mapping[str, Any]) -> None:
         raise ValueError("a text it holds is not valid Unicode (it has a lone surrogate)") from None
     except (TypeError, ValueError, RecursionError) as e:
         raise ValueError(f"a value it holds has no exact JSON form: {e}") from None
-    if _corecall._wide_int(intent):
-        raise ValueError("a whole number it holds does not fit in 64 bits")
+    # A float such as 1e20 counts: the signer refuses it, as RFC 8785 writes
+    # it with every digit. The message is the one Signer.sign gives.
+    _corecall.check_whole_numbers(intent, floats=True)
     if _corecall._nesting(intent) > SIGNABLE_DEPTH:
         raise ValueError(f"what it holds nests more than {SIGNABLE_DEPTH} levels deep")
     # The signer reads it once (intent_copy); JSON writes it as it is. A

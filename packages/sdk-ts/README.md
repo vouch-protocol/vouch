@@ -370,7 +370,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
-- `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
+- `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives (write a whole number past 64 bits, such as an amount in wei, as text)
 - `buildProofSet`, `signProofSet`, `verifyProofSet`, `buildDualProof`, `verifyDualProof`, `generateMLDSA44KeyPair`, `generateSLHDSA128KeyPair`, `slhdsa128Sign`, `slhdsa128Verify`, post-quantum proof set primitives
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `openKeystore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)

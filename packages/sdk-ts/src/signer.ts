@@ -18,7 +18,7 @@ import * as crypto from 'crypto';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import * as jose from 'jose';
 
-import { core, coreMessage, toJsonText } from './core';
+import { core, coreMessage, toJsonText, WholeNumberError } from './core';
 import { buildProof, signerVerificationMethod } from './data-integrity';
 import {
   buildProofSet,
@@ -93,7 +93,9 @@ function refusal(error: unknown): Error {
 function plainParent(parent: unknown): unknown {
   try {
     return JSON.parse(toJsonText(parent));
-  } catch {
+  } catch (error) {
+    // A whole number outside the 64-bit range: the core's own message.
+    if (error instanceof WholeNumberError) throw error;
     throw new Error(PARENT_NOT_PLAIN_JSON);
   }
 }

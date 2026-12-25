@@ -137,4 +137,41 @@ final class VouchDecisionTests: XCTestCase {
         let requirement = try object(try Vouch.reasoningRules("{\"fn\":\"defaultRequirement\",\"tier\":3}"))
         XCTAssertEqual(requirement["requireFreshSeal"] as? Bool, true)
     }
+    func testASignedDocumentHoldsOnlyExactWholeNumbers() throws {
+        let url = Bundle.module.url(forResource: "exact-numbers", withExtension: "json")!
+        let v = try object(String(decoding: try Data(contentsOf: url), as: UTF8.self))
+        func bytes(_ name: String) -> Data { Data(base64Encoded: v[name] as! String)! }
+        let method = v["verificationMethod"] as! String
+        for c in v["cases"] as! [[String: Any]] {
+            let name = c["name"] as! String
+            let document = c["document"] as! String
+            let unsigned = c["unsigned"] as! String
+            func sign() throws -> String {
+                try VouchCore.sign(credentialJson: unsigned, seed: bytes("seedB64"),
+                                   verificationMethod: method, created: "2026-12-24T00:00:00Z")
+            }
+            func refused(_ error: Error) {
+                XCTAssertTrue("\(error)".contains(c["message"] as! String), "\(name): \(error)")
+            }
+            if c["accepted"] as! Bool {
+                XCTAssertTrue(try Vouch.verifyProof(document, publicKey: bytes("publicKeyB64")), name)
+                XCTAssertTrue(try Vouch.verifyProof(try sign(), publicKey: bytes("publicKeyB64")), name)
+                continue
+            }
+            XCTAssertThrowsError(try Vouch.verifyProof(document, publicKey: bytes("publicKeyB64")), name, refused)
+            if c["proofOnly"] == nil {
+                XCTAssertThrowsError(try sign(), name, refused)
+            }
+        }
+        for p in v["passportUris"] as! [[String: Any]] {
+            let uri = p["uri"] as! String
+            if p["accepted"] as! Bool {
+                XCTAssertTrue(try VouchRobotics.decodePassport(uri: uri).hasPrefix("{"), p["name"] as! String)
+                continue
+            }
+            XCTAssertThrowsError(try VouchRobotics.decodePassport(uri: uri), p["name"] as! String) { error in
+                XCTAssertTrue("\(error)".contains(p["message"] as! String), "\(error)")
+            }
+        }
+    }
 }

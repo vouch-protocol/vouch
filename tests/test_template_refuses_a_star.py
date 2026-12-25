@@ -48,7 +48,7 @@ def test_a_list_is_named_a_list_whatever_it_holds():
         kind = "an object" if isinstance(value, dict) else "a list"
         with pytest.raises(TemplateError, match=f"is {kind}, and a template takes text"):
             field_text(value, "id")
-    with pytest.raises(TemplateError, match="outside the range"):
+    with pytest.raises(TemplateError, match="outside the (64-bit )?range"):
         field_text(2**64, "id")
 
 

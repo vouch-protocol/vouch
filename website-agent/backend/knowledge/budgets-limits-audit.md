@@ -306,18 +306,29 @@ What to know:
   1. `signed_head` signs the entry count and the head hash.
   2. Keep it somewhere the writer can't rewrite.
   3. `verify_against_head` then reports `truncated` or `head_mismatch`.
+     A head covers the trail as it was when the head was signed, so check
+     with the newest head you have.
   4. To check on open, pass `head=` and `head_public_key=` to
      `AuditTrail(path, ...)`.
 - **File safety.** New files are owner-only (mode 0600). Appends take a file
-  lock, and each entry is flushed to disk.
+  lock, on Windows too, and each entry is flushed to disk. A program that reads
+  the trail waits for a write to finish, so it only sees whole entries.
+- **What an entry holds.** The action, actor, resource, decision and timestamp
+  are text. The metadata is a dict of JSON values, up to 124 levels deep. The
+  trail keeps its own copy of it. Anything else is refused before it is
+  written.
+- **Very large amounts.** Write a whole number past 64 bits, such as an amount
+  in wei, as text: `metadata={"wei": "100000000000000000001"}`.
 - **Signed exports.** `signed_export` binds the whole trail to one proof.
   `verify_export` returns `(ok, reasons)`, with reasons such as
   `chain_broken_at_seq:2`, `head_mismatch` or `entry_malformed:1`. The key can
-  be a Multikey string, a JWK or a key object.
+  be a Multikey string, a JWK or a key object. It is the key of the party the
+  export names.
 - **Human oversight.** A human-oversight attestation
   (`build_human_oversight_attestation`) records that its signer named a
   reviewer and a decision. On its own, it doesn't show that the named person
-  reviewed the action.
+  reviewed the action. Check one with
+  `verify_human_oversight_attestation(attestation, key)`, with its issuer's key.
 
 ### Reading one agent's history
 

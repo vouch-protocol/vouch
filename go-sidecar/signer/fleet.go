@@ -176,7 +176,7 @@ func VerifyDelegatedChain(
 			return fleetRefusal(fmt.Sprintf("credential %d is not a JSON object", index))
 		}
 		b, err := core.Marshal(cred)
-		if err != nil || checkUTF8(cred) != nil {
+		if err != nil || checkUTF8(cred) != nil || core.CheckExactJSON(cred) != nil {
 			return fleetRefusal(fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation))
 		}
 		texts[index] = string(b)
@@ -253,7 +253,8 @@ func VerifyDelegatedChain(
 					if _, done := lists[url]; done {
 						continue
 					}
-					if list, err := opts.StatusFetcher(url); err == nil && list != nil {
+					// A list with no exact reading counts as not fetched.
+					if list, err := opts.StatusFetcher(url); err == nil && list != nil && core.CheckExactJSON(list) == nil {
 						lists[url] = list
 					}
 				}

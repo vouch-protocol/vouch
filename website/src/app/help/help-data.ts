@@ -2689,7 +2689,9 @@ The [provenance demo](/demos/provenance/) shows this step by step in your browse
 \`vouch.accountability.transparency\` sends important actions to a public log you can only add to (an RFC 6962 Merkle log). The log signs its size and a fingerprint of its contents, called a Signed Tree Head.
 
 - A verifier asks for proof that an action is in the log (\`inclusion_failed\` if not).
-- A monitor asks for proof that the newer log still starts with everything the older one had (\`consistency_failed\`, \`tree_shrank\` if not).
+- A monitor asks for proof that the newer log still starts with everything the older one had (\`consistency_failed\`, \`tree_shrank\` if not). Both heads must be of one log: the same issuer and the same \`logId\` (\`sth_mismatch\` if not).
+
+Always pass \`log_public_key\`, the log's key as you know it. It is what says that this log signed the tree head. For a \`did:key\` log, the key in its DID is used when you pass none.
 
 So the log can't leave out or rewrite an action. See \`examples/transparency_demo.py\`.
 
@@ -2876,6 +2878,7 @@ How it behaves:
 - Arguments that come by keyword sign what the caller passes. The function gets the same values unless a decorator between them changes or converts them, as a validation decorator such as pydantic's \`validate_call\` does. To sign what the function gets, put the signing directly on the function. Arguments that come by position sign what the function gets only when the signing sits directly on the function, or the decorator around it keeps the function's signature, as \`functools.lru_cache\` does. Through a decorator that takes \`*args\`, such as a retry or tracing one, pass each argument by name: a call by position is refused, with a grant or without, and the error says what to do. A method signed outside such a decorator gets \`self\` by position, so when what it signs comes from its arguments, its calls are refused too: put the signing directly on the method.
 - \`on_signed\` can sign things of its own, such as an audit note. The tool still runs with the credential made for its call.
 - \`create_agent\` from \`langchain.agents\` replaces the old \`create_react_agent\`.
+- Write a whole number past 64 bits, such as an amount in wei, as text: \`{"wei": "100000000000000000001"}\`. JSON keeps only a rounded copy of such a number, so signing and verifying refuse it, in every language, and so does a tool call whose arguments hold one.
 
 To get the credential:
 
@@ -5891,10 +5894,12 @@ What to know:
 - **Parent folders.** Only the last part of the path is checked. A symbolic link in a parent folder is followed, so keep the trail in a folder only its writer can change.
 - **Exact lines.** Every line must be exactly the line the writer writes for its entry. A line with an extra key, a key given twice, or any other change of form is refused with \`ValueError\` (\`entry_malformed\`), even when the hash chain would still check out.
 - **After a crash.** A crash in the middle of a write can leave a torn last line, and then the file no longer opens. \`truncate_torn_tail(path)\` cuts that line off and returns how many bytes it removed. It never runs by itself.
-- **Cut from the end.** A shorter chain still checks out on its own, so the log alone can't show that entries were cut from its end. A signed head can. \`signed_head\` signs the entry count and the last entry's hash. Keep it somewhere the writer can't rewrite. \`verify_against_head\` then reports \`truncated\` or \`head_mismatch\`. To check on open, pass \`head=\` and \`head_public_key=\` to \`AuditTrail(path, ...)\`.
-- **Safe writes.** New files are owner-only (mode 0600). Appends take a file lock, and each entry is flushed to disk.
-- **Export.** \`signed_export\` covers the whole trail with one proof. \`verify_export\` returns \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\` or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object.
-- **Human review.** A human-oversight attestation (\`build_human_oversight_attestation\`) records that its signer named a reviewer and a decision. On its own, it doesn't show that the named person reviewed the action.
+- **Cut from the end.** A shorter chain still checks out on its own, so the log alone can't show that entries were cut from its end. A signed head can. \`signed_head\` signs the entry count and the last entry's hash. Keep it somewhere the writer can't rewrite. \`verify_against_head\` then reports \`truncated\` or \`head_mismatch\`. A head covers the trail as it was when the head was signed, so check with the newest head you have. To check on open, pass \`head=\` and \`head_public_key=\` to \`AuditTrail(path, ...)\`.
+- **Safe writes.** New files are owner-only (mode 0600). Appends take a file lock, on Windows too, and each entry is flushed to disk. A program that reads the trail waits for a write to finish, so it only sees whole entries.
+- **What an entry holds.** The action, actor, resource, decision and timestamp are text. The metadata is a dict of JSON values, up to 124 levels deep. The trail keeps its own copy of it. Anything else is refused before it is written.
+- **Very large amounts.** Write a whole number past 64 bits, such as an amount in wei, as text: \`metadata={"wei": "100000000000000000001"}\`.
+- **Export.** \`signed_export\` covers the whole trail with one proof. \`verify_export\` returns \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\` or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object. It's the key of the party the export names.
+- **Human review.** A human-oversight attestation (\`build_human_oversight_attestation\`) records that its signer named a reviewer and a decision. On its own, it doesn't show that the named person reviewed the action. Check one with \`verify_human_oversight_attestation(attestation, key)\`, with its issuer's key.
 `,
       },
       {
@@ -6040,7 +6045,8 @@ from vouch.accountability.outcomes import attest_outcome, verify_attestation_rea
 
 settler = Signer.from_keypair(generate_did_key_identity())   # may be a third party
 
-# the settler observes the result and binds it to the commitment
+# the settler checks the commitment (verify_commitment, with the committer's key),
+# observes the result and binds it to the commitment
 attestation = attest_outcome(
     settler,
     commitment=commitment,
@@ -6064,7 +6070,9 @@ A third-party verifier passes \`commitment=\` and \`committer_public_key=\`. Wit
 2. Checks the commitment's own proof.
 3. Refuses a settlement dated before its commitment.
 
-Without them, it checks the settler's proof, and that the revealed claim matches the digest the attestation cites.
+Without them, it checks the settler's proof, and that the revealed claim matches the digest the attestation cites. Pass \`committer_public_key\` to check the signature on the commitment. For a \`did:key\` committer, the key in its DID is used when you pass none.
+
+The proof on each record must name a key of the party in its \`issuer\`. Check each record with the key of the party it names. Write a whole number past 64 bits in a claim or an outcome as text.
 
 \`verify_commitment\` and \`verify_attestation\` return \`(ok, subject)\`. The \`_reasons\` versions also return the reasons, such as \`proof_invalid\`, \`reveal_digest_mismatch\`, \`digest_mismatch\` or \`settled_before_committed\`. A wrong settler key gives \`proof_invalid\`. Badly formed signed input gives a reason, never an exception.
 

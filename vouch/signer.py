@@ -526,7 +526,7 @@ class Signer:
         key. A backend Signer gets the 64-byte signing input from the core
         and signs it itself, so its key never enters this process.
         """
-        from vouch._corecall import CoreError, json_text, message
+        from vouch._corecall import CoreError, check_whole_numbers, json_text, message
         from vouch import _core
         from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON
         from vouch.timefmt import resolve_now
@@ -537,6 +537,11 @@ class Signer:
         merged = _merge_intent(
             intent, action=action, target=target, resource=resource, amount=amount
         )
+        # The new parts of the credential may not hold a float that is a
+        # whole number outside the 64-bit range, such as 1e20, as in
+        # JavaScript and Go: RFC 8785 writes it with every digit. A parent
+        # grant made before keeps its own numbers.
+        check_whole_numbers([merged, credential_status], floats=True)
         request: Dict[str, Any] = {
             "issuer": self.did,
             "intent": merged,

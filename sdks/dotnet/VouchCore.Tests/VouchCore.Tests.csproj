@@ -43,6 +43,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>proof-set-issuer.json</Link>
     </None>
+    <None Include="../../../test-vectors/exact-numbers/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>exact-numbers-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/strict-profile.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-strict-vector.json</Link>

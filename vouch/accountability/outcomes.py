@@ -52,9 +52,11 @@ from datetime import datetime
 import binascii
 from typing import Any, Dict, List, Optional, Tuple
 
-from vouch.crypto import data_integrity
 from vouch import timefmt
-from vouch.crypto.jcs import canonicalize
+from vouch._corecall import check_whole_numbers, exact_canonical_text
+from vouch.accountability._owner import issuer_of, proof_problem, unkeyed_problem
+from vouch.accountability._owner import type_list as _type_list
+from vouch.crypto import data_integrity
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -133,20 +135,39 @@ def commitment_digest(claim: Dict[str, Any], salt: Optional[bytes] = None) -> by
     """
     The binding digest for a claim: SHA-256 over the JCS-canonical claim, with an
     optional salt appended. The same canonicalization the rest of the SDK uses, so
-    the digest is reproducible across languages.
+    the digest is reproducible across languages. The canonical claim is one JSON
+    object, which says where it ends, so the claim and the salt stay apart.
+
+    Raises:
+        AccountabilityError: ``claim`` is not a JSON object.
+        TypeError / ValueError: it has no canonical JSON form, or holds a whole
+            number outside the 64-bit range (write such an amount as text).
     """
     if not isinstance(claim, dict):
         raise AccountabilityError("claim must be a JSON object")
-    return hashlib.sha256(canonicalize(claim) + (salt or b"")).digest()
+    canonical = exact_canonical_text(claim).encode("utf-8")
+    return hashlib.sha256(canonical + (salt or b"")).digest()
 
 
-def _type_list(credential: Any) -> list:
-    if not isinstance(credential, dict):
-        return []
-    t = credential.get("type") or []
-    if isinstance(t, str):
-        return [t]
-    return list(t) if isinstance(t, list) else []
+def _digest_of(claim: Any, salt: Optional[bytes]) -> Optional[str]:
+    """:func:`commitment_digest` of a claim read from a record, as its text;
+    None when the claim has none."""
+    try:
+        return _mb64(commitment_digest(claim, salt))
+    except (AccountabilityError, TypeError, ValueError, RecursionError):
+        return None
+
+
+def _proof_problem(credential: Dict[str, Any], key: Any) -> Optional[str]:
+    """Why the credential is not one its ``issuer`` signed with ``key``, or
+    None when it is."""
+    problem = proof_problem(credential, issuer_of(credential), key)
+    return None if problem is None else _issuer_reason(problem)
+
+
+def _issuer_reason(problem: str) -> str:
+    """A reason of :mod:`vouch.accountability._owner` as this module names it."""
+    return "proof_not_by_issuer" if problem == "not_by_party" else problem
 
 
 # ---------------------------------------------------------------------------
@@ -307,6 +328,9 @@ def commit_outcome(
         )
     if salt is None and private:
         salt = secrets.token_bytes(32)
+    # A new commitment refuses a float whose JSON text reads back as another
+    # whole number, as a signed document does: write it as an int or as text.
+    check_whole_numbers(claim, floats=True)
     digest = commitment_digest(claim, salt)
     normalized_anchor = _normalize_anchor(anchor)
 
@@ -350,27 +374,52 @@ def verify_commitment_reasons(
     """Like :func:`verify_commitment`, plus a list of reasons when it fails.
 
     Never raises on malformed signed input. A credential nested deeper than
-    ``vouch._limits.MAX_NESTING`` is refused with ``nesting_too_deep``.
+    ``vouch._limits.MAX_NESTING`` is refused with ``nesting_too_deep``, and one
+    whose proof does not name a key of its ``issuer`` with
+    ``proof_not_by_issuer``.
     """
-    from vouch._limits import too_deep
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if not isinstance(credential, dict):
-        return False, None, ["not_a_commitment"]
-    if too_deep(credential):
-        return False, None, ["nesting_too_deep"]
-    if OUTCOME_COMMITMENT_TYPE not in _type_list(credential):
-        return False, None, ["not_a_commitment"]
-
+    problem = _kind_problem(credential)
+    if problem is not None:
+        return False, None, [problem]
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    try:
-        if not data_integrity.verify_proof(credential, resolved):
-            return False, None, ["proof_invalid"]
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-        return False, None, ["proof_malformed"]
+    problem = _proof_problem(credential, resolved)
+    if problem is not None:
+        return False, None, [problem]
+    return _commitment_subject(credential)
 
+
+def _kind_problem(credential: Any) -> Optional[str]:
+    """Why this is no commitment that can be checked, or None."""
+    from vouch._limits import too_deep
+
+    if not isinstance(credential, dict):
+        return "not_a_commitment"
+    if too_deep(credential):
+        return "nesting_too_deep"
+    return None if OUTCOME_COMMITMENT_TYPE in _type_list(credential) else "not_a_commitment"
+
+
+def _commitment_without_key(credential: Any) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
+    """:func:`verify_commitment_reasons` when the caller gives no key for the
+    committer: a did:key committer's proof is checked with the key its DID
+    holds; any other must carry a well-formed proof by its issuer."""
+    problem = _kind_problem(credential)
+    if problem is not None:
+        return False, None, [problem]
+    problem = unkeyed_problem(credential, issuer_of(credential))
+    if problem is not None:
+        return False, None, [_issuer_reason(problem)]
+    return _commitment_subject(credential)
+
+
+def _commitment_subject(
+    credential: Dict[str, Any],
+) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
+    """The checks on a commitment's content, once its proof is settled."""
     subject = _obj(credential.get("credentialSubject"))
     if subject is None:
         return False, None, ["subject_malformed"]
@@ -388,9 +437,8 @@ def verify_commitment_reasons(
         # cannot be checked against a public claim, so that combination is refused.
         if commitment.get("salted"):
             return False, None, ["public_claim_with_salted_commitment"]
-        try:
-            recomputed = _mb64(commitment_digest(claim, None))
-        except AccountabilityError:
+        recomputed = _digest_of(claim, None)
+        if recomputed is None:
             return False, None, ["claim_malformed"]
         if recomputed != commitment.get("digest"):
             return False, None, ["claim_digest_mismatch"]
@@ -407,7 +455,9 @@ def verify_commitment(
 
     When the cleartext claim is present, the published digest is recomputed and
     checked against it; a public claim next to a salted digest is refused, since
-    it cannot be checked. Malformed input returns ``(False, None)``. Returns
+    it cannot be checked. The proof must name a key of the credential's
+    ``issuer``, and ``public_key`` is that issuer's key as you know it. Malformed
+    input returns ``(False, None)``. Returns
     ``(ok, credentialSubject)``; use :func:`verify_commitment_reasons` for the
     reasons.
 
@@ -457,7 +507,8 @@ def attest_outcome(
     committed digest), records the observed `outcome`, and is signed by the settler
     (who may differ from the committer). The revealed claim is checked against the
     committed digest before signing, so a settler cannot attach a reveal that does
-    not match the commitment.
+    not match the commitment. The commitment's own proof is the settler's to check
+    first, with :func:`verify_commitment` and the committer's key.
 
     Args:
         signer: A Vouch ``Signer`` (the settler).
@@ -589,11 +640,9 @@ def verify_attestation_reasons(
     resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
     if resolved is None:
         return False, None, ["public_key_unusable"]
-    try:
-        if not data_integrity.verify_proof(attestation, resolved):
-            return False, None, ["proof_invalid"]
-    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-        return False, None, ["proof_malformed"]
+    problem = _proof_problem(attestation, resolved)
+    if problem is not None:
+        return False, None, [problem]
 
     subject = _obj(attestation.get("credentialSubject"))
     if subject is None:
@@ -614,18 +663,23 @@ def verify_attestation_reasons(
             salt = _unmb64(raw_salt)
             if not salt:
                 return False, None, ["salt_empty"]
-        if _mb64(commitment_digest(claim, salt)) != cited_digest:
-            return False, None, ["reveal_digest_mismatch"]
     except AccountabilityError:
         return False, None, ["reveal_malformed"]
+    recomputed = _digest_of(claim, salt)
+    if recomputed is None:
+        return False, None, ["reveal_malformed"]
+    if recomputed != cited_digest:
+        return False, None, ["reveal_digest_mismatch"]
 
     if commitment is not None:
         if not isinstance(commitment, dict):
             return False, None, ["commitment_malformed"]
         if committer_public_key is not None:
             ok, _, why = verify_commitment_reasons(commitment, committer_public_key)
-            if not ok:
-                return False, None, [f"commitment_invalid:{w}" for w in why]
+        else:
+            ok, _, why = _commitment_without_key(commitment)
+        if not ok:
+            return False, None, [f"commitment_invalid:{w}" for w in why]
         csubject = _obj(commitment.get("credentialSubject"))
         ccommit = _obj(csubject.get("commitment")) if csubject is not None else None
         if csubject is None or ccommit is None:
@@ -671,8 +725,11 @@ def verify_attestation(
     the two digests agree, that the subject is the same, that the cited
     credential id, issuer and commit time are the supplied commitment's, that a
     publicly shown claim equals the revealed one, and that settlement did not
-    precede the commitment; when `committer_public_key` is supplied, the
-    commitment's own proof is verified too. Malformed signed input returns
+    precede the commitment. The commitment must carry a proof by its own issuer.
+    Always pass `committer_public_key`, the committer's key as you know it: the
+    commitment's proof is then verified with it. Without it, the proof of a
+    did:key committer is checked with the key its DID holds, and nothing here can
+    check the proof of any other committer. Malformed signed input returns
     ``(False, None)`` and never raises. Returns ``(ok, credentialSubject)``; use
     :func:`verify_attestation_reasons` to get the reasons.
 

@@ -6161,6 +6161,74 @@ mod decision_abi_tests {
         Ok(s)
     }
 
+    /// Whole numbers in a signed document (test-vectors/exact-numbers): the
+    /// C ABI and the UniFFI bindings refuse one outside the 64-bit range,
+    /// signing and verifying, with one message.
+    #[test]
+    fn a_signed_document_holds_only_exact_whole_numbers() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/exact-numbers/vector.json"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let text = |name: &str| v[name].as_str().unwrap().to_string();
+        let (key, seed, method) = (
+            text("publicKeyB64"),
+            text("seedB64"),
+            text("verificationMethod"),
+        );
+        let now = "2026-12-24T00:00:00Z";
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let document = case["document"].as_str().unwrap();
+            let unsigned = case["unsigned"].as_str().unwrap();
+            let raw = |b64: &str| unb64(b64).unwrap();
+            let verified = [
+                call(
+                    vouch_proof_rules,
+                    &format!(r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#),
+                )
+                .map(|a| a == r#"{"valid":true}"#),
+                core::proof_rules(format!(
+                    r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#
+                ))
+                .map(|a| a == r#"{"valid":true}"#)
+                .map_err(|e| e.to_string()),
+                core::verify_proof(document.into(), raw(&key)).map_err(|e| e.to_string()),
+            ];
+            let prepare = format!(
+                r#"{{"op":"prepare","created":"{now}","verificationMethod":"{method}","document":{unsigned}}}"#
+            );
+            let built = [
+                call(vouch_proof_rules, &prepare),
+                core::proof_rules(prepare.clone()).map_err(|e| e.to_string()),
+                core::sign(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+                core::build_proof(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+            ];
+            if case["accepted"] == true {
+                assert!(
+                    verified.iter().all(|a| a == &Ok(true)),
+                    "{name}: {verified:?}"
+                );
+                assert!(built.iter().all(Result::is_ok), "{name}: {built:?}");
+                continue;
+            }
+            let message = case["message"].as_str().unwrap();
+            for answer in verified {
+                assert!(answer.unwrap_err().ends_with(message), "{name}");
+            }
+            for answer in built {
+                match answer {
+                    Ok(_) => assert!(case.get("proofOnly").is_some(), "{name}"),
+                    Err(e) => assert!(e.ends_with(message), "{name}: {e}"),
+                }
+            }
+        }
+    }
+
     #[test]
     fn issue_then_decide() {
         use base64::{engine::general_purpose::STANDARD, Engine};

@@ -16,6 +16,7 @@ interface Case {
   template: string;
   arguments: Record<string, unknown>;
   text: string | null;
+  plainNumberText?: string | null;
 }
 const vector = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'resource-template', 'vector.json'), 'utf8'),
@@ -25,8 +26,10 @@ describe('resource-template vector', () => {
   for (const c of vector.cases) {
     it(c.name, () => {
       checkResource(c.template, 'tool');
-      if (c.text === null) expect(() => fillTemplate(c.template, c.arguments)).toThrow(TemplateError);
-      else expect(fillTemplate(c.template, c.arguments)).toBe(c.text);
+      // JavaScript has one number type: it reads as a plain number reader.
+      const text = 'plainNumberText' in c ? c.plainNumberText : c.text;
+      if (text === null) expect(() => fillTemplate(c.template, c.arguments)).toThrow(TemplateError);
+      else expect(fillTemplate(c.template, c.arguments)).toBe(text);
     });
   }
 
@@ -147,4 +150,25 @@ it('a resource function gives one name, never a pattern', async () => {
   expect(() => callResource({ event: '**' }, (a) => `calendar/${String(a.event)}`)).toThrow(STAR_FROM_FUNCTION);
   // Signing every argument takes a star as before.
   expect(callResource({ event: '**' })).toBe('{"event":"**"}');
+});
+
+it('a guarded handler says what to fix for an amount past 64 bits', async () => {
+  const agent = await Agent.create(undefined, { persist: false });
+  const guard = new Guard(
+    {
+      version: 1,
+      target: 'bank',
+      trust: { issuers: [agent.did] },
+      checks: { revocation: false },
+      rules: [{ did: agent.did, allow: [{ action: 'pay', resource: '**' }] }],
+    },
+    { replayStore: new MemoryReplayStore() },
+  );
+  const pay = requireGuard(guard, async ({ amount }: { amount: bigint }) => `paid ${amount}`, { action: 'pay' });
+  const credential = await agent.sign({ action: 'pay', target: 'bank', resource: '{"amount":100000000000000000001}' });
+  const refused = pay({ amount: BigInt('100000000000000000007'), credential });
+  await expect(refused).rejects.toThrow(
+    'arguments cannot be canonicalized: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text',
+  );
+  await expect(refused).rejects.toThrow(/^(?!.*100000000000000000007)/);
 });

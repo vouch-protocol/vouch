@@ -35,9 +35,9 @@ def _no_grant(monkeypatch):
 
 @pytest.mark.parametrize("value", WIDE, ids=WIDE_IDS)
 def test_a_template_refuses_a_whole_number_outside_64_bits(value):
-    with pytest.raises(TemplateError, match="outside the range"):
+    with pytest.raises(TemplateError, match="outside the (64-bit )?range"):
         field_text(value, "id")
-    with pytest.raises(TemplateError, match="outside the range"):
+    with pytest.raises(TemplateError, match="outside the (64-bit )?range"):
         fill_template("customers/{id}", {"id": value})
 
 
@@ -48,9 +48,9 @@ def test_a_template_takes_a_whole_number_inside_64_bits(value):
 
 @pytest.mark.parametrize("value", WIDE, ids=WIDE_IDS)
 def test_the_guards_default_resource_refuses_one_too(value):
-    with pytest.raises(ValueError, match="outside the range"):
+    with pytest.raises(ValueError, match="outside the (64-bit )?range"):
         call_resource({"id": value})
-    with pytest.raises(ValueError, match="outside the range"):
+    with pytest.raises(ValueError, match="outside the (64-bit )?range"):
         call_resource({"x": [{"id": value}]})
 
 
@@ -119,7 +119,7 @@ def test_vouch_connect_signs_no_call_with_one(spec, value):
     from vouch.servers.connect import CallSigner
 
     relay = CallSigner("crm", {"read": spec})
-    with pytest.raises(ValueError, match="outside the range"):
+    with pytest.raises(ValueError, match="outside the (64-bit )?range"):
         relay.intent("read", {"id": value})
     assert relay.intent("read", {"id": 2**64 - 1})["resource"] in (
         '{"id":18446744073709551615}',
@@ -131,7 +131,7 @@ def test_vouch_connect_signs_no_call_with_one(spec, value):
 @pytest.mark.parametrize("value", WIDE, ids=WIDE_IDS)
 def test_sign_each_call_signs_no_call_with_one(spec, value):
     signing = _sign_each_call()
-    with pytest.raises(ValueError, match="outside the range"):
+    with pytest.raises(ValueError, match="outside the (64-bit )?range"):
         signing._resource_for("read", {"id": value}, spec)
     assert signing._resource_for("read", {"id": -(2**63)}, spec) in (
         '{"id":-9223372036854775808}',

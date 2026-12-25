@@ -26,11 +26,17 @@ import json
 import os
 import stat
 import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from vouch.crypto import data_integrity, jcs
+from vouch._corecall import check_whole_numbers, exact_canonical_text
+from vouch._limits import too_deep
+from vouch.accountability._owner import issuer_of, proof_problem, type_list
+from vouch.crypto import data_integrity
+from vouch._limits import is_count
 
 GENESIS_HASH = "0" * 64
 
@@ -39,16 +45,32 @@ TRAIL_EXPORT_TYPE = "VouchAuditTrailExport"
 OVERSIGHT_TYPE = "VouchHumanOversightAttestation"
 TRAIL_HEAD_TYPE = "VouchAuditTrailHead"
 
-try:  # POSIX append lock; absent on Windows
+try:  # The file lock of POSIX systems; absent on Windows
     import fcntl as _fcntl
-except ImportError:  # pragma: no cover
+except ImportError:  # pragma: no cover - Windows only
     _fcntl = None  # type: ignore[assignment]
-
-_PATH_LOCK = threading.Lock()
+try:  # The file lock of Windows
+    import msvcrt as _msvcrt
+except ImportError:
+    _msvcrt = None  # type: ignore[assignment]
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
+# Windows changes the line ends of a file opened without it.
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
+# The one byte Windows locks. It is far past the entries, because Windows
+# stops other programs from reading a locked byte.
+_LOCK_OFFSET = 2**31 - 2
+# A lock that is busy is tried again after a pause, for at most this long
+# (seconds), so a program that holds it for ever cannot stop every reader.
+_LOCK_PAUSE = 0.05
+_LOCK_WAIT = 60.0
+
+# The deepest an entry may nest. A signed export puts it two levels down, and
+# the strict reader every SDK shares takes a document of 127 levels.
+_MAX_ENTRY_NESTING = 125
 
 
 def _open_regular(path: str, flags: int) -> Tuple[int, os.stat_result]:
@@ -70,7 +92,7 @@ def _open_regular(path: str, flags: int) -> Tuple[int, os.stat_result]:
     if not _O_NOFOLLOW and os.path.islink(path):
         raise ValueError("audit trail path is a symbolic link; refusing to follow it")
     try:
-        fd = os.open(path, flags | _O_NOFOLLOW | _O_CLOEXEC, 0o600)
+        fd = os.open(path, flags | _O_NOFOLLOW | _O_CLOEXEC | _O_BINARY, 0o600)
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.EMLINK) or os.path.islink(path):
             raise ValueError("audit trail path is a symbolic link; refusing to follow it") from exc
@@ -84,6 +106,73 @@ def _open_regular(path: str, flags: int) -> Tuple[int, os.stat_result]:
         os.close(fd)
         raise
     return fd, info
+
+
+def _windows_lock(fd: int, mode: int) -> None:
+    os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+    _msvcrt.locking(fd, mode, 1)
+
+
+def _try_lock(fd: int, shared: bool) -> bool:
+    """Take the trail's file lock if nobody holds it the other way; False
+    when it is busy. Moves the file position on Windows."""
+    if _fcntl is not None:
+        mode = _fcntl.LOCK_SH if shared else _fcntl.LOCK_EX
+        busy = {errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES}
+        try:
+            _fcntl.flock(fd, mode | _fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in busy:
+                raise
+            return False
+        return True
+    busy = {errno.EACCES, getattr(errno, "EDEADLOCK", errno.EACCES)}
+    try:
+        _windows_lock(fd, _msvcrt.LK_NBLCK)
+    except OSError as exc:
+        if exc.errno not in busy:
+            raise
+        return False
+    return True
+
+
+def _take_lock(fd: int, shared: bool) -> None:
+    """Wait for the trail's file lock, tried again after a short pause, for at
+    most a minute (``_LOCK_WAIT``), the same on every system. Another program
+    that holds the lock longer, or a writer that hangs, makes this raise
+    TimeoutError rather than wait for ever."""
+    until = time.monotonic() + _LOCK_WAIT
+    while not _try_lock(fd, shared):
+        if time.monotonic() >= until:
+            raise TimeoutError("the audit trail stays locked by another program")
+        time.sleep(_LOCK_PAUSE)
+
+
+@contextmanager
+def _locked(fd: int, *, shared: bool = False) -> Iterator[None]:
+    """Hold the trail's file lock: a writer holds it alone, and readers share
+    it (Windows has only the first kind), so nobody reads half a line.
+
+    A writer never writes without the lock, where the system has one. A reader
+    of a file system that has no locks reads without it.
+    """
+    held = _fcntl is not None or _msvcrt is not None
+    if held:
+        try:
+            _take_lock(fd, shared)
+        except TimeoutError:
+            raise
+        except OSError:
+            if not shared:
+                raise
+            held = False
+    try:
+        yield
+    finally:
+        if held and _fcntl is not None:
+            _fcntl.flock(fd, _fcntl.LOCK_UN)
+        elif held:
+            _windows_lock(fd, _msvcrt.LK_UNLCK)
 
 
 def _check_owner_and_links(info: os.stat_result) -> None:
@@ -144,8 +233,9 @@ def _now_iso() -> str:
 
 
 def _hash_entry(content: Dict[str, Any]) -> str:
-    """SHA-256 over the JCS-canonical bytes of the entry content."""
-    return hashlib.sha256(jcs.canonicalize(content)).hexdigest()
+    """SHA-256 over the JCS-canonical bytes of the entry content. Raises
+    ValueError on a whole number outside the 64-bit range."""
+    return hashlib.sha256(exact_canonical_text(content).encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -190,7 +280,10 @@ class AuditEntry:
 
     @classmethod
     def from_dict(cls, d: Any) -> "AuditEntry":
-        """Build an entry from a dict. Raises ValueError("entry_malformed: ...") on bad input."""
+        """
+        Build an entry from a dict. Raises ValueError("entry_malformed: ...") on
+        bad input, a whole number outside the 64-bit range included.
+        """
         if not isinstance(d, dict):
             raise ValueError("entry_malformed: not an object")
         seq = d.get("seq")
@@ -207,6 +300,10 @@ class AuditEntry:
         for name in ("prev_hash", "entry_hash"):
             if name in d and not isinstance(d[name], str):
                 raise ValueError(f"entry_malformed: {name}")
+        try:
+            check_whole_numbers([seq, d.get("metadata")])
+        except ValueError as exc:
+            raise ValueError(f"entry_malformed: {exc}") from None
         return cls(
             seq=seq,
             timestamp=d["timestamp"],
@@ -230,8 +327,8 @@ class AuditTrail:
     (raising ValueError if it does not verify) and continues from its head. Pass
     ``head`` (a document from ``signed_head``) and ``head_public_key`` to also
     refuse a file that was truncated. New files are created owner-only (0600),
-    appends take an exclusive file lock where the OS has one, and each entry is
-    flushed and fsynced.
+    appends take an exclusive file lock, on Windows too, and each entry is
+    flushed and fsynced. Readers wait for a write to finish.
 
     The path must name a regular file. It is opened without following a
     symbolic link, and every append checks that the file is still the one this
@@ -302,8 +399,9 @@ class AuditTrail:
                 fd = -1
             if fd >= 0:
                 try:
-                    data = _read_all(fd)
-                    after = os.fstat(fd)
+                    with _locked(fd, shared=True):
+                        data = _read_all(fd)
+                        after = os.fstat(fd)
                 finally:
                     os.close(fd)
                 self._identity = _identity(info)
@@ -460,24 +558,36 @@ class AuditTrail:
     ) -> AuditEntry:
         """Add one entry, chained to the one before it, and return it.
 
-        With a file, the entry is also written to it before this returns.
+        With a file, the entry is also written to it before this returns. The
+        trail keeps its own copy of ``metadata``.
+
+        An entry a reader would refuse is refused here, before anything is
+        written: ``action`` is text, ``actor``, ``resource``, ``decision`` and
+        ``timestamp`` are text or left out, and ``metadata`` is a dict of JSON
+        values that nests at most 124 levels and holds no whole number outside
+        the 64-bit range (write such an amount as text).
+
+        Raises:
+          ValueError / TypeError: the entry is refused, or the file is not the
+            one this writer knows (see the class).
         """
+        given = (action, actor, resource, decision, metadata, timestamp)
         with self._lock:
             if not self._path:
-                return self._append_locked(action, actor, resource, decision, metadata, timestamp)
+                entry, _ = self._build(*given)
+                self._entries.append(entry)
+                return entry
             fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
             try:
-                if _fcntl is not None:
-                    _fcntl.flock(fd, _fcntl.LOCK_EX)
-                try:
+                with _locked(fd):
                     info = os.fstat(fd)
                     self._check_identity(info)
                     if self._identity is None:
                         self._identity = _identity(info)
                     if not self._unchanged_since_last_write(fd, info):
                         self._resync_from_disk(fd, info.st_size)
-                    entry = self._build(action, actor, resource, decision, metadata, timestamp)
-                    line = (_serialise(entry) + "\n").encode("utf-8")
+                    entry, text = self._build(*given)
+                    line = (text + "\n").encode("utf-8")
                     if self._size and not self._ends_newline:
                         line = b"\n" + line
                     _write_all(fd, line)
@@ -488,18 +598,18 @@ class AuditTrail:
                     self._last = line.lstrip(b"\n")
                     after = os.fstat(fd)
                     self._seen = _fingerprint(after) if after.st_size == self._size else None
-                finally:
-                    if _fcntl is not None:
-                        _fcntl.flock(fd, _fcntl.LOCK_UN)
             finally:
                 os.close(fd)
             self._entries.append(entry)
             return entry
 
-    def _build(self, action, actor, resource, decision, metadata, timestamp) -> AuditEntry:
-        entry = AuditEntry(
+    def _build(
+        self, action, actor, resource, decision, metadata, timestamp
+    ) -> Tuple[AuditEntry, str]:
+        """The next entry and its line, exactly as a reader will read it."""
+        given = AuditEntry(
             seq=len(self._entries),
-            timestamp=timestamp or _now_iso(),
+            timestamp=_now_iso() if timestamp is None or timestamp == "" else timestamp,
             action=action,
             actor=actor,
             resource=resource,
@@ -507,13 +617,21 @@ class AuditTrail:
             metadata=metadata,
             prev_hash=self.head,
         )
-        entry.entry_hash = entry.compute_hash()
-        return entry
-
-    def _append_locked(self, action, actor, resource, decision, metadata, timestamp) -> AuditEntry:
-        entry = self._build(action, actor, resource, decision, metadata, timestamp)
-        self._entries.append(entry)
-        return entry
+        content = given.content()
+        if too_deep(content, _MAX_ENTRY_NESTING):
+            raise ValueError("entry_malformed: the metadata is nested too deeply")
+        AuditEntry.from_dict(content)
+        try:
+            # A new entry holds only what a signed export can carry: a float
+            # such as 1e20 is written with every digit there, so it is
+            # refused here, as it is when signed. Old entries still open.
+            check_whole_numbers(content.get("metadata"), floats=True)
+        except ValueError as exc:
+            raise ValueError(f"entry_malformed: {exc}") from None
+        given.entry_hash = given.compute_hash()
+        line = _serialise(given)
+        # Read back, the entry shares nothing with the caller's metadata.
+        return _parse_line(line), line
 
     def verify(self) -> Tuple[bool, Optional[int]]:
         """
@@ -574,9 +692,12 @@ def _parse_line(line: str) -> AuditEntry:
     The line is parsed, rebuilt into an entry, and serialised again, and the
     two must match byte for byte. So a line with a key the entry does not have,
     a key given twice, a null field, different spacing or a different number
-    form is refused, even when its hash chain would still verify. Raises
-    ValueError("entry_malformed: ...").
+    form is refused, even when its hash chain would still verify. A line may
+    end the way Windows ends lines, as earlier versions wrote them there.
+    Raises ValueError("entry_malformed: ...").
     """
+    if line.endswith("\r"):
+        line = line[:-1]
     entry = AuditEntry.from_dict(json.loads(line))
     try:
         canonical = _serialise(entry)
@@ -656,7 +777,8 @@ def load_trail(
     """
     trail = AuditTrail()
     with open(path, "rb") as fh:
-        data = fh.read()
+        with _locked(fh.fileno(), shared=True):
+            data = _read_all(fh.fileno())
     trail._entries = _parse_entries(data)
     if head is not None:
         ok, reasons = verify_against_head(trail._entries, head, head_public_key)
@@ -679,9 +801,7 @@ def truncate_torn_tail(path: str) -> int:
     """
     fd, _ = _open_regular(path, os.O_RDWR)
     try:
-        if _fcntl is not None:
-            _fcntl.flock(fd, _fcntl.LOCK_EX)
-        try:
+        with _locked(fd):
             data = _read_all(fd)
             if not data or data.endswith(b"\n"):
                 return 0
@@ -696,9 +816,6 @@ def truncate_torn_tail(path: str) -> int:
             os.ftruncate(fd, cut)
             os.fsync(fd)
             return len(data) - cut
-        finally:
-            if _fcntl is not None:
-                _fcntl.flock(fd, _fcntl.LOCK_UN)
     finally:
         os.close(fd)
 
@@ -713,6 +830,17 @@ def _raw_priv(signer: Any):
     if raw is None:
         raise ValueError("signed export requires a Signer with an Ed25519 key")
     return raw
+
+
+def _proof_reasons(document: Dict[str, Any], party: Any, public_key: Any, prefix: str) -> List[str]:
+    """Why ``document`` is not one ``party`` signed with ``public_key``."""
+    key = _pubkey(public_key) if public_key is not None else None
+    problem = proof_problem(document, party, key)
+    if problem is None:
+        return []
+    return [
+        f"{prefix}proof_not_by_signer" if problem == "not_by_party" else f"{prefix}proof_invalid"
+    ]
 
 
 def signed_export(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
@@ -740,32 +868,33 @@ def signed_export(trail: AuditTrail, signer: Any) -> Dict[str, Any]:
 
 def verify_export(manifest: Dict[str, Any], public_key) -> Tuple[bool, List[str]]:
     """
-    Verify a signed audit-trail export: the Data Integrity proof, the chain
-    integrity, and that the declared head matches the recomputed head. The key
-    may be an Ed25519 key object, a Multikey string or a JWK. A malformed
-    manifest or entry gives a reason (``manifest_malformed``,
+    Verify a signed audit-trail export: that it is one, the Data Integrity proof,
+    the chain integrity, and that the declared head matches the recomputed head.
+    The proof must name a key of the party in ``exportedBy``, and ``public_key``
+    is that party's key: an Ed25519 key object, a Multikey string or a JWK. A
+    malformed manifest or entry gives a reason (``manifest_malformed``,
     ``entry_malformed:<i>``), never an exception.
     """
     if not isinstance(manifest, dict) or not isinstance(manifest.get("entries", []), list):
         return False, ["manifest_malformed"]
-    reasons: List[str] = []
-    key = _pubkey(public_key)
-    if key is None:
-        reasons.append("proof_invalid")
-    else:
-        try:
-            if not data_integrity.verify_proof(manifest, key):
-                reasons.append("proof_invalid")
-        except Exception as exc:
-            reasons.append(f"proof_error:{type(exc).__name__}")
+    if manifest.get("type") != TRAIL_EXPORT_TYPE:
+        return False, ["not_a_trail_export"]
+    reasons = _proof_reasons(manifest, manifest.get("exportedBy"), public_key, "")
 
     entries: List[AuditEntry] = []
     for i, d in enumerate(manifest.get("entries", [])):
         try:
-            entries.append(AuditEntry.from_dict(d))
+            entry = AuditEntry.from_dict(d)
+            # An entry is exactly what the writer exported: the same members,
+            # no default filled in and no null in place of a value. So every
+            # member of it is covered by its entry hash.
+            exact = entry.to_dict() == d
         except ValueError:
+            exact = False
+        if not exact:
             reasons.append(f"entry_malformed:{i}")
             return False, reasons
+        entries.append(entry)
     ok, broken = verify_entries(entries)
     if not ok:
         reasons.append(f"chain_broken_at_seq:{broken}")
@@ -774,7 +903,7 @@ def verify_export(manifest: Dict[str, Any], public_key) -> Tuple[bool, List[str]
     actual_head = entries[-1].entry_hash if entries else GENESIS_HASH
     if declared_head != actual_head:
         reasons.append("head_mismatch")
-    if manifest.get("count") != len(entries):
+    if not is_count(manifest.get("count")) or manifest["count"] != len(entries):
         reasons.append("count_mismatch")
 
     return (not reasons), reasons
@@ -808,26 +937,20 @@ def verify_against_head(
     Check a trail against a signed head: the head's proof, the chain itself, that
     the trail is not shorter than the head's count (``truncated``), and that the
     entry at that count still hashes to the head (``head_mismatch``). Entries
-    appended after the head was signed are fine.
+    appended after the head was signed are fine. The proof must name a key of
+    the party in ``signedBy`` (``head_proof_not_by_signer``), and ``public_key``
+    is that party's key.
+
+    An older head also passes with an older copy of the trail, so keep the
+    newest head you have.
     """
     if not isinstance(head_doc, dict) or head_doc.get("type") != TRAIL_HEAD_TYPE:
         return False, ["head_malformed"]
     count = head_doc.get("count")
     declared = head_doc.get("head")
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+    if not is_count(count) or not isinstance(declared, str):
         return False, ["head_malformed"]
-    if not isinstance(declared, str):
-        return False, ["head_malformed"]
-    reasons: List[str] = []
-    key = _pubkey(public_key) if public_key is not None else None
-    if key is None:
-        reasons.append("head_proof_invalid")
-    else:
-        try:
-            if not data_integrity.verify_proof(head_doc, key):
-                reasons.append("head_proof_invalid")
-        except Exception as exc:
-            reasons.append(f"head_proof_error:{type(exc).__name__}")
+    reasons = _proof_reasons(head_doc, head_doc.get("signedBy"), public_key, "head_")
     ok, broken = verify_entries(entries)
     if not ok:
         reasons.append(f"chain_broken_at_seq:{broken}")
@@ -894,15 +1017,13 @@ def build_human_oversight_attestation(
 
 
 def verify_human_oversight_attestation(credential: Dict[str, Any], public_key) -> bool:
-    """Verify the Data Integrity proof on a human-oversight attestation.
+    """Verify a human-oversight attestation: that it is one, and its Data
+    Integrity proof, which must name a key of its ``issuer``.
 
     A True result means the issuer signed it. It does not mean the named
-    reviewer reviewed anything. The key may be a key object, Multikey or JWK.
+    reviewer reviewed anything. ``public_key`` is the issuer's key: a key
+    object, Multikey or JWK. Any other kind of record is False.
     """
-    key = _pubkey(public_key)
-    if key is None:
+    if OVERSIGHT_TYPE not in type_list(credential) or public_key is None:
         return False
-    try:
-        return data_integrity.verify_proof(credential, key)
-    except Exception:
-        return False
+    return not _proof_reasons(credential, issuer_of(credential), public_key, "")

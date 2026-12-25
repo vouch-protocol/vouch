@@ -26,22 +26,15 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-#: What ``resource=`` takes on a guarded function or tool.
-Resource = Union[str, Callable[[Dict[str, Any]], str]]
-
-#: Why a whole number outside 64 bits is refused in a resource.
-WIDE_NUMBER = (
-    "is a whole number outside the range the Rust core reads exactly (-2**63 to 2**64 - 1), "
-    "so it could stand for another number"
+#: How a template refuses a whole number outside the 64-bit range, after the
+#: field's name. It leaves the value out: a refusal can go into a log.
+WIDE_FIELD = (
+    "holds a whole number outside the 64-bit range, which has no exact JSON reading: "
+    "write it as text"
 )
 
-
-def wide_number(value: Any) -> bool:
-    """True when a whole number outside 64 bits sits anywhere in ``value``."""
-    from vouch._corecall import _wide_int
-
-    return _wide_int(value)
-
+#: What ``resource=`` takes on a guarded function or tool.
+Resource = Union[str, Callable[[Dict[str, Any]], str]]
 
 def field_names(template: str) -> List[str]:
     """The argument names ``template`` uses."""
@@ -79,9 +72,10 @@ def field_text(value: Any, name: str = "value") -> str:
     false as JSON writes them.
 
     Raises:
-      TemplateError: a list, an object, or a number JSON cannot hold, or a
-        whole number outside 64 bits.
+      TemplateError: a list, an object, or a number JSON cannot hold,
+        such as a whole number outside the 64-bit range.
     """
+    from vouch._corecall import check_whole_numbers
     from vouch.crypto import jcs
 
     plain = value
@@ -96,8 +90,14 @@ def field_text(value: Any, name: str = "value") -> str:
             f"{{{name}}} is {'an object' if isinstance(plain, dict) else 'a list'}, and a template "
             "takes text, a number, or true or false"
         )
-    if wide_number(plain):
-        raise TemplateError(f"{{{name}}} {WIDE_NUMBER}")
+    if isinstance(plain, int) and not isinstance(plain, bool):
+        try:
+            check_whole_numbers(plain)
+        except ValueError:
+            # JSON keeps only the nearest double of it, so two amounts would
+            # fill the template the same way. The refusal names the field and
+            # never the value, which may go into a log.
+            raise TemplateError(f"{{{name}}} {WIDE_FIELD}") from None
     try:
         return jcs.canonicalize_str(plain)
     except Exception as exc:  # noqa: BLE001 - JCS has several
@@ -270,7 +270,6 @@ __all__ = [
     "NOT_SIGNED_FOR_FIXED",
     "Resource",
     "TemplateError",
-    "WIDE_NUMBER",
     "check_resource",
     "field_names",
     "field_text",
@@ -278,5 +277,4 @@ __all__ = [
     "fixed_resource_problem",
     "names_no_argument",
     "plain_number",
-    "wide_number",
 ]

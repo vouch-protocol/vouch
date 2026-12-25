@@ -12,14 +12,8 @@ import inspect
 import math
 from typing import Any, Callable, Dict, Iterable, Optional, Union
 
-from vouch._template import (
-    WIDE_NUMBER,
-    Resource,
-    TemplateError,
-    fill_template,
-    plain_number,
-    wide_number,
-)
+from vouch._template import WIDE_FIELD, Resource, TemplateError, fill_template, plain_number
+from vouch._corecall import WholeNumberError, exact_canonical_text
 from vouch.crypto import jcs
 
 __all__ = [
@@ -35,7 +29,12 @@ __all__ = [
     "http_resource",
     "json_ready",
     "resource_problem",
+    "WHOLE_NUMBER_KIND",
 ]
+
+#: The kind :func:`resource_problem` gives for an argument that holds a whole
+#: number outside the 64-bit range. The guard reads it to say what to fix.
+WHOLE_NUMBER_KIND = "WholeNumber"
 
 #: The argument (or keyword) that carries the credential when the transport
 #: has no better place for it. It is never part of the signed resource.
@@ -85,8 +84,9 @@ def call_resource(args: Dict[str, Any], resource: Optional[Resource] = None) -> 
     Raises:
       TemplateError: the arguments do not fit the template, or the function
         gives text that holds ``*`` (a ValueError).
-      ValueError: the result is not a non-empty string, or an argument holds a
-        whole number outside 64 bits.
+      ValueError: the result is not a non-empty string, or an argument holds
+        a whole number outside the 64-bit range (JSON keeps only the nearest
+        double of it: write such an amount as text).
       Exception: the arguments have no JSON form (JCS refuses them).
     """
     payload = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
@@ -109,21 +109,25 @@ def args_text(args: Any) -> str:
     all of them. The signer and the guard both make it here.
 
     Raises:
-      ValueError: an argument holds a whole number outside 64 bits, which
-        JSON readers in most languages hold as the nearest double, so two
+      ValueError: an argument holds a whole number outside the 64-bit range,
+        which JSON readers in most languages hold as the nearest double, so two
         calls could share one text.
       Exception: the arguments have no JSON form (JCS refuses them).
     """
-    if wide_number(args):
-        raise ValueError(f"an argument {WIDE_NUMBER}")
-    return jcs.canonicalize_str(args)
+    # floats: a float whose JSON text reads back as another whole number is
+    # refused too, as the TypeScript guard refuses it.
+    return exact_canonical_text(args, floats=True)
 
 
 def resource_problem(exc: BaseException) -> str:
     """``Call.resource_error`` for a resource that could not be computed: why,
-    when the arguments do not fit a template, else the error's name."""
+    when the arguments do not fit a template or hold a whole number outside
+    the 64-bit range, else the error's name. The text never holds a value
+    from the arguments: it goes into the guard's log."""
     if isinstance(exc, TemplateError):
         return f"TemplateError: {exc}"
+    if isinstance(exc, WholeNumberError):
+        return f"{WHOLE_NUMBER_KIND}: an argument {WIDE_FIELD}"
     return type(exc).__name__
 
 
