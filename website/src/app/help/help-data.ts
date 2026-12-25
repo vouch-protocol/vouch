@@ -2473,11 +2473,35 @@ What to know:
 What to know:
 
 - **What the verifier checks.** It needs the principal's public key and the paying agent's DID. It checks the credential's proof, that the credential is about that agent, and that it's inside its validity window. If any of that fails, every payment is denied, with the reason.
-- **Amounts.** Amounts are exact decimals above zero. Pass money as a string or an integer (\`"40.25"\`). A zero, a negative, a NaN, an out-of-range amount, or one with more than 30 decimal places is refused. Totals are added exactly, so an amount a hair over a limit is over it.
+- **Who the budget is from.** The credential names its issuer, and its proof has to be that issuer's own. Pass the key you looked up for the credential's own issuer as \`public_key\`. To pin the principal you expect, add \`issuer_did=principal.did\`. A budget with no issuer is refused with \`budget_issuer_missing\`. One whose proof does not name a key of its issuer, whose \`did:key\` issuer is not the key that checked it, or whose issuer is not the one you pinned, is refused with \`budget_issuer_mismatch\`.
+- **Amounts.** Amounts are exact decimals above zero. Pass money as a string or an integer (\`"40.25"\`). A string holds the digits 0 to 9 and at most one point, so write \`"1000"\`, not \`"1e3"\` or \`"1_000"\`. A zero, a negative, a NaN, an out-of-range amount, or one with more than 30 decimal places is refused. Totals are added exactly, so an amount a hair over a limit is over it.
 - **Currency and counterparty.** Every payment names its currency. When the budget has per-counterparty caps, every payment names its counterparty too.
+- **Set a day limit too.** A cap on one counterparty limits that counterparty only. Any other one can be paid up to the budget's other limits. So set \`daily\` as well, as in the example above.
 - **Scope.** Every payment says what it's for with \`scope\` (default \`"payments"\`). The credential lists the scopes it grants, and any other scope is refused with \`scope_not_granted:<scope>\`.
-- **Which call to use.** \`check_and_record\` is the call to spend with. It checks and records in one locked step, so two payments at the same moment can't both use the same room under a limit. \`check_payment\` only checks, for a dry run. \`record_payment\` only records.
-- **Where the total lives.** In the process that holds the verifier.
+- **Which call to use.** \`check_and_record\` is the call to spend with. It checks and records in one step, so two payments at the same moment can't both use the same room under a limit. \`check_payment\` only checks, for a dry run. \`record_payment\` only records.
+- **What shares a total.** The day's and the month's total belong to the agent, the issuer, the currency and the scopes. Every \`BudgetVerifier\` for those shares them, so they carry on when you renew the budget. To keep two budgets for one agent apart, give each its own scope. A cap on one counterparty counts for the life of one budget.
+- **Where the total lives.** In a limit store. If you give none, one store in memory serves the whole process, and it ends with the process. It is for one process. To keep the totals over a restart, or to share them between processes on one computer, add a file store:
+
+\`\`\`python
+from vouch.limit_store import FileLimitStore
+
+budget = BudgetVerifier(
+    credential,
+    public_key=principal.get_public_key_multikey(),
+    agent_did=agent.did,
+    store=FileLimitStore("/var/lib/myapp/limits.db"),
+)
+\`\`\`
+
+- **Give the full path.** Then the program finds the same file from whatever folder it starts in. A new file is logged once, with its path, because every total in it starts at zero. Add \`create=False\` once the file exists, and a file that is not there is an error.
+- **The file is yours alone.** On Linux and macOS, a file that was there before is used only when it belongs to the user the program runs as and no other user can change it. Its folder has to be yours too, and no other user may add a file to it. No other user may rename anything in the folders above it either (a shared folder such as /tmp is fine), and a file SQLite keeps next to it, such as \`limits.db-journal\`, has to be yours alone. Otherwise the store stops and shows the command that puts it right. It does the same when you may not write the folder. Folders the store makes are yours alone. On Windows the file store refuses to open, because it cannot make those checks there: use \`MemoryLimitStore\` or a store of your own. The store keeps to the file it checked. If the file or its folder is replaced while the program runs, each payment is refused (\`limit_store_unavailable\`) until the same file is back in place, or the program is started again with the right file.
+- **Budgets from principals you do not know.** The store in memory holds up to 100,000 records and 256 MiB. When it is full, a payment is refused with \`limit_record_full\`. It makes room only by dropping the totals of budgets that have ended, never those of a live one. If your service takes budgets from principals it does not know yet, pass \`issuer_did=\`, or give each principal's verifiers a store of their own.
+- **Several computers.** Write your own store over the database you have. It has two methods, \`read\` and \`swap\`, and \`vouch.limit_store\` says what each has to do.
+- **No answer is a no.** A payment is allowed only once it is counted. When the store can't answer, the payment is refused with \`limit_store_unavailable\`.
+- **If your code keeps its own count.** A new \`BudgetVerifier\` starts from what the store already holds. So if your code puts earlier payments back with \`record_payment\` each time it makes one, take that out, or give that verifier \`store=MemoryLimitStore()\` (from \`vouch.limit_store\`).
+- **How much one record holds.** One record holds an agent's totals and the caps of its live budgets, up to 1 MiB. That is room for several thousand budgets with capped counterparties. A payment that needs more room is refused with \`limit_record_full\` until older budgets end.
+- **The clock.** If the computer's clock is set back, payments still count on the latest day already used, and a budget ends by the later of the clock and the last payment counted. A payment refused for that also says \`clock_behind_last_payment:<time>\`. It passes once the clock reaches that time. If the clock was ahead by mistake, \`budget.reset_totals()\` starts the totals again at zero, and \`record_payment\` puts back what was spent. The time a payment is recorded at, and the time of a reset, have to fall inside the budget's dates.
+- **In your tests.** Add \`store=MemoryLimitStore()\` (from \`vouch.limit_store\`) to start each test at zero.
 
 ### How counterparty names are compared
 
@@ -2507,6 +2531,7 @@ Letters from different alphabets that only look alike stay different names. So w
 - \`agent_did\` is required. Pass the agent you authenticated.
 - A \`payer\` or \`agent\` field in the mandate must match it, or the check is refused with \`mandate_payer_mismatch\`.
 - A \`payee\` must be a string, or an object whose \`id\` is a string (\`counterparty_invalid\` otherwise).
+- A whole-number \`amount\` with 20 digits or more goes in as text, such as \`"10000000000000000500000000"\`. A number that JSON can't hold digit for digit is refused with \`amount_invalid\`.
 - Pass \`scope=\` to say what the payment is for.
 
 ## Reputation checks before a payment

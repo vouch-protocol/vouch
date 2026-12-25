@@ -2401,9 +2401,8 @@ def test_the_governor_issues_only_under_an_epoch_every_tool_has(w):
     def publish(state):
         with pytest.raises(ValueError, match="issuing epoch"):
             watched[-1].epoch(w.worker.did)  # nothing is issued while a state is on its way
-        for epochs in tools:
-            epochs.publish(state)
         delivered.append(state["credentialSubject"]["authorityEpoch"])
+        return [epochs.publish(state) for epochs in tools]
 
     issuing = gv.IssuingEpochs(w.gov, publish)
     watched.append(issuing)
@@ -2433,12 +2432,18 @@ def test_the_governor_issues_only_under_an_epoch_every_tool_has(w):
     stuck = gv.IssuingEpochs(w.gov, failing)
     with pytest.raises(ConnectionError):
         stuck.start(w.worker.did)
+    # Only publishing it again failed, so the epoch in use stays in use.
+    assert stuck.epoch(w.worker.did) == 1 == issuing.epoch(w.worker.did)
+    with pytest.raises(ConnectionError):
+        stuck.cancel(w.worker.did)
     with pytest.raises(ValueError, match="issuing epoch"):
         stuck.epoch(w.worker.did)  # failed: no epoch to issue under
     stuck._publish = publish  # the tools answer again; retry with the next epoch
     watched.append(stuck)
-    assert stuck.cancel(w.worker.did) == 1 and stuck.epoch(w.worker.did) == 1
-    assert delivered == [0, 1, 1]
+    # The second governor carries on from the first one's epoch.
+    assert stuck.cancel(w.worker.did) == 3 and stuck.epoch(w.worker.did) == 3
+    # It had not heard the tools yet, so it first sent again the epoch they hold.
+    assert delivered == [0, 1, 1, 3]
     with pytest.raises(ValueError, match="unknown worker"):
         issuing.cancel("did:example:nobody")
     with pytest.raises(ValueError, match="worker_did"):

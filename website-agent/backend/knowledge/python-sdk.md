@@ -569,6 +569,7 @@ History can't know a post-quantum proof was expected unless you give the signer'
 | `vouch.policy` | The policy file reader (`load_policy`) and rule matcher |
 | `vouch.profiles.reputation` | Reputation engine and storage |
 | `vouch.profiles.budgets` | Budget credentials and the payment verifier (`check_and_record`) |
+| `vouch.limit_store` | Where spending totals are kept: in memory, in a file, or in a store of your own |
 | `vouch.accountability.audit_trail` | Hash-chained audit trail, signed exports and signed heads |
 | `vouch.accountability.history` | One agent's history from local sources, each record checked (`vouch history`) |
 | `vouch.identity.spiffe` | The SPIFFE bridge: SVID checks, `issue_binding`, `verify_binding`, `SpiffeBindings` |
