@@ -65,7 +65,7 @@ jobs:
           load: true
           tags: heartbeat-check
           cache-from: type=gha,scope=heartbeat-${{ matrix.arch }}
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=heartbeat-${{ matrix.arch }}' || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=heartbeat-{0}', matrix.arch) || '' }}
 
       - name: Start the image, then check a heartbeat gets a voucher
         run: bash .github/scripts/heartbeat-smoke.sh

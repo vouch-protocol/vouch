@@ -59,7 +59,7 @@ jobs:
           file: go-sidecar/Dockerfile
           push: false
           cache-from: type=gha,scope=sidecar-${{ matrix.arch }}
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=sidecar-${{ matrix.arch }}' || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=sidecar-{0}', matrix.arch) || '' }}
 
   image:
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || github.event_name == 'workflow_dispatch'
