@@ -198,6 +198,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 - **What a guard says to sign comes first in a tool's `_meta`.** If a tool's own `_meta` names what to sign, the guard's entry takes its place, in Python and in TypeScript. The tool's other `_meta` entries stay as they are.
 - **`Policy.to_dict()` keeps whether a policy has rules.** It writes a `rules` section only when the policy has one, so a policy read back from it means the same.
 - **The Go policy loader gives the same message as Python for a very large number.** It shows the number as the file wrote it, and says it is out of range where an integer goes.
+- A credential that ends while it is being checked is refused. A check can take a few seconds, such as when it looks up a key or a list on the web. If the credential's time runs out in those seconds, the answer is no. The same goes for anything the check depends on, such as a grant above it or a status list. This holds in Python, TypeScript and Go. The ROS 2 gate does the same when it reads grant status lists. The C++, .NET, Java and Swift agents also say no to a credential that has ended by the time it is marked as used.
 
 ## [4.4.1] - 2026-12-24
 

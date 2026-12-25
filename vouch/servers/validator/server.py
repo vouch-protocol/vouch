@@ -792,6 +792,13 @@ def create_validator_app(
             return JSONResponse({"error": "revoked"}, status_code=404)
         if _authority_revoked(voucher):
             return JSONResponse({"error": "authority_revoked"}, status_code=404)
+        # Asking takes time: a voucher that ended meanwhile, or that a newer
+        # one replaced, is not served. The store drops an ended one. A store
+        # may hand back a copy, so the two are compared by value.
+        now = _coordinator_now(coordinator)
+        latest = voucher_store.get(did, session_id, now=now)
+        if latest is None or latest != voucher or _valid_until(voucher) <= now.timestamp():
+            return JSONResponse({"error": "no_voucher_for_session"}, status_code=404)
         etag = _etag(voucher)
         if request.headers.get("if-none-match") == etag:
             return Response(status_code=304, headers={"ETag": etag})

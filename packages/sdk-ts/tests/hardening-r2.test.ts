@@ -157,6 +157,56 @@ describe('the intent seal on a tier that asks for one', () => {
     expect((await check('fresh', '60s', { escrowKey: fx.escrowKey })).allowed).toBe(true);
   });
 
+  it.each(['look-up', 'store'])('refuses a seal that gets too old while a slow %s answers', async (part) => {
+    // 60 s of age and 30 s of skew: two minutes on, the seal is too old.
+    let now = new Date(fx.now);
+    const late = () => {
+      now = new Date(Date.parse(fx.now) + 120_000);
+    };
+    let pulses = 0;
+    const inner = new MemoryReplayStore();
+    const opts: Record<string, unknown> = {
+      escrowKey: fx.escrowKey,
+      now: () => now,
+      lastPulse: () => {
+        pulses += 1;
+        return undefined;
+      },
+    };
+    const slowCall: Record<string, unknown> = { ...call };
+    if (part === 'store') {
+      opts.replayStore = {
+        checkAndMark: async (key: string, until: number, nowMs?: number) => {
+          late();
+          return inner.checkAndMark(key, until, nowMs);
+        },
+      };
+    } else {
+      opts.spiffe = {
+        refusal: () => {
+          late();
+          return undefined;
+        },
+      };
+      slowCall.peerSpiffeId = 'spiffe://example.org/a';
+    }
+    const pol = policyFromObject(
+      {
+        version: 1,
+        target: 'calendar',
+        trust: { issuers: [fx.agent] },
+        checks: { revocation: false },
+        freshness: { tiers: { critical: { intentSealMaxAge: '60s' } } },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const g = new Guard(pol, { log: false, replayStore: inner, ...opts });
+    const d = await g.check(JSON.stringify(fx.credentials.fresh), slowCall as never);
+    expect([d.allowed, d.reason]).toEqual([false, 'intent not fresh']);
+    expect(pulses).toBe(1);
+  });
+
   it.each([
     ['did:key', fx.escrowKey, fx.agent, fx.credentials.fresh],
     ['did:web:Escrow.example', fx.escrowKey, fx.agent, fx.credentials.fresh],

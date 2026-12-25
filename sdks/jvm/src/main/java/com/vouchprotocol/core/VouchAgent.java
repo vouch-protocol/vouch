@@ -6,6 +6,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.DoubleSupplier;
 
 /**
  * Ergonomic developer-experience layer over {@link Vouch}.
@@ -40,6 +41,9 @@ public final class VouchAgent {
     // credentials it has accepted (replay key to keep-until, epoch seconds).
     private final Map<String, String> trusted = new HashMap<>();
     private final ReplayMemory seen = new ReplayMemory();
+    // The clock the replay mark reads, in seconds since the epoch, with the
+    // part of a second. Tests set another one.
+    DoubleSupplier markClock = () -> Instant.now().toEpochMilli() / 1000.0;
 
     private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds) {
         this.did = did;
@@ -147,7 +151,15 @@ public final class VouchAgent {
         }
         String key = String.valueOf(replay.get("key"));
         double expires = ((Number) replay.get("expiresAt")).doubleValue();
-        return seen.remember(key, expires, Instant.now().getEpochSecond());
+        // Read once more here: a credential that ended while it was being checked
+        // is refused. The core keeps a key until validUntil plus the largest skew
+        // any verifier may allow (120 s); this agent allows 30 s.
+        double now = markClock.getAsDouble();
+        final double largestSkew = 120, skew = 30;
+        if (expires - largestSkew + skew < now) {
+            return false;
+        }
+        return seen.remember(key, expires, now);
     }
 
     /**

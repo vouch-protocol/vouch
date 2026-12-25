@@ -247,6 +247,26 @@ int main() {
     check(!a.verify(signed_by_b), "the same credential is refused the second time");
   }
 
+  // A credential that ends while it is being checked is refused and not kept.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    std::string signed_cred = agent.sign("read", "t", "https://x/y");
+    // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+    std::function<double()> real = vouch::detail::mark_clock();
+    vouch::detail::mark_clock() = [] { return static_cast<double>(std::time(nullptr)) + 400; };
+    check(!agent.verify(signed_cred), "a credential that ended at the mark is refused");
+    vouch::detail::mark_clock() = real;
+    check(agent.verify(signed_cred), "it was not kept as used");
+    check(!agent.verify(signed_cred), "a short-lived credential is accepted once");
+    // The mark clock reads the part of a second, as the other languages do.
+    bool part = false;
+    for (int i = 0; i < 5 && !part; ++i) {
+      double t = vouch::detail::mark_clock()();
+      part = t != static_cast<double>(static_cast<int64_t>(t));
+    }
+    check(part, "the mark clock reads the part of a second");
+  }
+
   // Wrong key fails.
   {
     vouch::Agent a = vouch::Agent::create("a.example");

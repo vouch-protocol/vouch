@@ -1,3 +1,4 @@
+using System;
 using VouchProtocol.Core;
 using Xunit;
 
@@ -42,6 +43,34 @@ public class VouchAgentTests
         Assert.True(a.Verify(signedByB));
         // A short-lived credential is accepted once.
         Assert.False(a.Verify(signedByB));
+    }
+
+    [Fact]
+    public void ACredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept()
+    {
+        VouchAgent agent = VouchAgent.Create();
+        string signed = agent.Sign("read", "t", "https://x/y");
+        // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+        var clock = typeof(VouchAgent).GetField(
+            "_markClock",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        object real = clock.GetValue(agent)!;
+        clock.SetValue(agent, (Func<double>)(() => DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 400));
+        Assert.False(agent.Verify(signed));
+        clock.SetValue(agent, real);
+        // It was not kept as used: in time, it is accepted once.
+        Assert.True(agent.Verify(signed));
+        Assert.False(agent.Verify(signed));
+        // The mark clock reads the part of a second, as the other languages do.
+        var read = (Func<double>)real;
+        bool part = false;
+        for (int i = 0; i < 5 && !part; i++)
+        {
+            double t = read();
+            part = t != Math.Floor(t);
+            if (!part) System.Threading.Thread.Sleep(3);
+        }
+        Assert.True(part);
     }
 
     [Fact]

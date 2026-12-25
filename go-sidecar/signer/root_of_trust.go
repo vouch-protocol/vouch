@@ -357,15 +357,52 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	if !out.Ok {
 		return IdentityChainResult{Ok: false, Reason: out.Reason}
 	}
+	// The walk answers one question at a time, and each answer takes time: a
+	// credential of the chain that ended meanwhile no longer counts, and
+	// neither does one that ends while the store answers below.
+	held := []trustHeld{
+		{"recognized_issuer_", opts.RecognizedIssuerCredential},
+		{"identity_", opts.IdentityCredential},
+		{"root_", opts.RootCredential},
+	}
+	if reason := trustEnded(held, clockSkew, wallClock()); reason != "" {
+		return IdentityChainResult{Ok: false, Reason: reason}
+	}
 	if opts.ActionCredential != nil {
 		if !opts.WithoutReplay {
-			if reason := rememberOnce(actionPassport, opts.ReplayStore, clockSkew, time.Now().UTC()); reason != "" {
+			if reason := rememberOnce(actionPassport, opts.ReplayStore, clockSkew, wallClock); reason != "" {
+				return IdentityChainResult{Ok: false, Reason: reason}
+			}
+			if reason := trustEnded(held, clockSkew, wallClock()); reason != "" {
 				return IdentityChainResult{Ok: false, Reason: reason}
 			}
 		}
 		out.Action = actionPassport
 	}
 	return out
+}
+
+// trustHeld is one credential of an identity chain and the prefix the core
+// puts before its refusals.
+type trustHeld struct {
+	prefix     string
+	credential map[string]any
+}
+
+// trustEnded returns the core's refusal (<prefix>expired) for the first
+// credential of held whose validUntil, plus the clock skew, is past now, else
+// "". The walk has read every one of them, so an unreadable time counts as
+// ended.
+func trustEnded(held []trustHeld, skew int64, now time.Time) string {
+	for _, h := range held {
+		if h.credential == nil {
+			continue
+		}
+		if pastEnd(h.credential["validUntil"], skew, now) {
+			return h.prefix + "expired"
+		}
+	}
+	return ""
 }
 
 // WalkRootOfTrust runs a root of trust chain walk of the core
@@ -376,9 +413,7 @@ func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 // when the request has no action). It returns the core's result object.
 func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
 	request = copyMap(request)
-	if _, given := request["now"]; !given {
-		request["now"] = formatISO8601(time.Now())
-	}
+	_, fixed := request["now"]
 	// A credential with no canonical form (an infinity, text that is not
 	// UTF-8, nesting deeper than 500) goes over as a copy with those values
 	// as null, and its slot is named unreadable: its proof is malformed, as
@@ -403,6 +438,11 @@ func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.Pub
 	// Each question is asked once: at most one per credential's key and one
 	// for the action.
 	for step := 0; step < 8; step++ {
+		if !fixed {
+			// Answering a question takes time, so the dates are read at the
+			// time now.
+			request["now"] = formatISO8601(wallClock())
+		}
 		out, err := core.RootOfTrustRules(request)
 		if err != nil {
 			return nil, coreError(err)

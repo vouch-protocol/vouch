@@ -176,7 +176,7 @@ func VerifyDelegatedChain(
 			return fleetRefusal(fmt.Sprintf("credential %d is not a JSON object", index))
 		}
 		b, err := core.Marshal(cred)
-		if err != nil || checkUTF8(cred) != nil || core.CheckExactJSON(cred) != nil {
+		if err != nil || core.CheckExactJSON(cred) != nil {
 			return fleetRefusal(fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation))
 		}
 		texts[index] = string(b)
@@ -201,7 +201,6 @@ func VerifyDelegatedChain(
 	if err != nil {
 		return fleetRefusal(err.Error())
 	}
-	nowTime := time.Now().UTC()
 
 	// Every credential is bound to the one above it: checked from the
 	// credentials alone, before the revocation callback is asked anything.
@@ -237,7 +236,6 @@ func VerifyDelegatedChain(
 		roots[did] = base64.StdEncoding.EncodeToString(key)
 	}
 	options := map[string]any{
-		"nowIso":           formatProtocolTime(nowTime),
 		"clockSkewSeconds": skew,
 		"revoked":          revoked,
 		"checkStatus":      !opts.WithoutStatusCheck,
@@ -245,8 +243,8 @@ func VerifyDelegatedChain(
 	if opts.MaxDepth != nil {
 		options["maxDepth"] = *opts.MaxDepth
 	}
+	lists := map[string]any{}
 	if !opts.WithoutStatusCheck {
-		lists := map[string]any{}
 		if opts.StatusFetcher != nil {
 			for _, cred := range credentials {
 				for _, url := range statusListURLs(cred) {
@@ -271,6 +269,8 @@ func VerifyDelegatedChain(
 			options[name] = value
 		}
 	}
+	// Read once everything above was asked and fetched, since that takes time.
+	options["nowIso"] = formatProtocolTime(wallClock())
 	answer, err := core.FleetVerify(credentialsJSON, roots, options)
 	if err != nil {
 		return fleetRefusal(coreText(err.Error()))
@@ -309,13 +309,28 @@ func VerifyDelegatedChain(
 	}
 
 	if !opts.WithoutReplay {
-		if reason := rememberOnce(leaf, opts.ReplayStore, skew, nowTime); reason != "" {
+		if reason := rememberOnce(leaf, opts.ReplayStore, skew, wallClock); reason != "" {
 			if reason == "validity window is malformed" || reason == "no proof value to track" {
 				reason = "leaf " + reason
 			}
 			refused := fleetRefusal(reason)
 			refused.Leaf = leaf
 			return refused
+		}
+		// The store takes time too: a grant above the leaf that ended while
+		// it answered no longer counts, and neither does a status list the
+		// chain was checked with (what checking it now would say).
+		now := wallClock().UTC()
+		for _, credential := range credentials {
+			if hasEnded(credential, skew, now) {
+				return FleetResult{OK: false, Leaf: leaf, Reason: reasonExpired}
+			}
+		}
+		ends := statusEnds(lists, skew)
+		for index, credential := range credentials {
+			if listEnded(statusListURLs(credential), ends, now) {
+				return FleetResult{OK: false, Leaf: leaf, Reason: fmt.Sprintf("credential %d failed verification", index)}
+			}
 		}
 	}
 	root := ""
@@ -440,4 +455,15 @@ func (r *DeviceRegistry) ActiveDevices() []string {
 		}
 	}
 	return out
+}
+
+// listEnded reports whether one of urls names a status list in ends (url ->
+// last moment it counts) that no longer counts at now.
+func listEnded(urls []string, ends map[string]time.Time, now time.Time) bool {
+	for _, url := range urls {
+		if end, there := ends[url]; there && now.After(end) {
+			return true
+		}
+	}
+	return false
 }

@@ -186,6 +186,7 @@ type verifyConfig struct {
 	publicKey         []byte
 	mldsa44           *mldsa44.PublicKey
 	now               string
+	clock             func() time.Time
 	skew              int64
 	trustedRoots      []string
 	rootsNamed        bool
@@ -217,7 +218,10 @@ type verifyConfig struct {
 	keyOut            *string
 	revokedList       *string
 	revokedOut        *string
-	err               error
+	// listEnds, when set, is filled with the last moment each status list
+	// used still counts (statusEnds), for a caller with more steps to run.
+	listEnds map[string]time.Time
+	err      error
 }
 
 // webvhRecordInUse returns the did:webvh version record this verification
@@ -275,6 +279,12 @@ func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
 // current time.
 func WithNow(nowISO string) VerifyOption {
 	return func(c *verifyConfig) { c.now = nowISO }
+}
+
+// withClock reads every date of the check from clock, in place of WithNow: a
+// guard hands over its own clock this way.
+func withClock(clock func() time.Time) VerifyOption {
+	return func(c *verifyConfig) { c.clock = clock }
 }
 
 // WithClockSkew sets the allowed clock skew in seconds (0 to 120; default 30).
@@ -821,6 +831,9 @@ func mldsaText(key *mldsa44.PublicKey) string {
 	return text
 }
 
+// wallClock is the computer's clock; tests set another.
+var wallClock = time.Now
+
 // verifyCredentialCfg runs the core's decision with everything the host
 // gathers for it. It returns (valid, passport, refusal reason, error).
 func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, string, error) {
@@ -830,15 +843,42 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if err := timefmt.CheckSkew(cfg.skew); err != nil {
 		return false, nil, "", err
 	}
+	started := wallClock()
+	fixed := cfg.clock == nil && cfg.now != ""
+	// Finding keys and lists takes time, so each decision after one, and the
+	// mark in the replay store, reads the time again from the clock. When the
+	// caller fixed the time (WithNow), every decision and the mark use it. The
+	// one exception is the check right after the replay store answers: a
+	// shared store forgets a key in real time, so there the time this check
+	// has taken is added to the fixed time. A credential that ends while it is
+	// being checked is refused, and so is one whose status list stops counting
+	// meanwhile.
 	var now time.Time
-	if cfg.now == "" {
-		now = time.Now().UTC()
-	} else {
+	later := func() time.Time {
+		switch {
+		case cfg.clock != nil:
+			// The core reads a time to the microsecond.
+			return cfg.clock().UTC().Truncate(time.Microsecond)
+		case fixed:
+			return now
+		default:
+			return wallClock().UTC()
+		}
+	}
+	afterStore := func() time.Time {
+		if fixed {
+			return now.Add(wallClock().Sub(started))
+		}
+		return later()
+	}
+	if fixed {
 		parsed, err := parseISO8601(cfg.now)
 		if err != nil {
 			return false, nil, "", fmt.Errorf("parse now: %w", err)
 		}
-		now = parsed
+		now = parsed.Truncate(time.Microsecond)
+	} else {
+		now = later()
 	}
 	if credential == nil {
 		return false, nil, "the credential is not a JSON object", nil
@@ -1050,6 +1090,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// for a credential whose signatures and chain have verified.
 	var decision coreDecision
 	request["checkStatus"] = false
+	request["now"] = formatProtocolTime(later())
 	if cfg.revokedList != nil {
 		request["revokedList"] = *cfg.revokedList
 	}
@@ -1074,6 +1115,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		resolvedText(resolved[issuer]) == "" {
 		return verdict(ReasonUnpinnedDidKey, "", "")
 	}
+	var ends map[string]time.Time
 	if cfg.statusFetch != nil {
 		request["checkStatus"] = true
 		var lists corePlan
@@ -1114,22 +1156,38 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			}
 		}
 		decision = coreDecision{}
+		request["now"] = formatProtocolTime(later())
 		if err := ask(core.VerifyDecision, request, &decision); err != nil {
 			return failed(err)
 		}
 		if !decision.Valid {
 			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
 		}
+		ends = statusEnds(statusLists, cfg.skew)
+		if cfg.listEnds != nil {
+			for url, end := range ends {
+				cfg.listEnds[url] = end
+			}
+		}
 	}
 
 	// 4. Accept each short-lived credential once.
 	if cfg.replay != nil && decision.Replay != nil && decision.Replay.SingleUse {
-		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, keepUntil(decision.Replay.ExpiresAt), now)
+		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, keepUntil(decision.Replay.ExpiresAt), later())
 		if err != nil {
 			return false, nil, ErrReplayStore.Error(), fmt.Errorf("%w: %v", ErrReplayStore, err)
 		}
 		if !fresh {
 			return false, nil, ErrCredentialAlreadyUsed.Error(), ErrCredentialAlreadyUsed
+		}
+		// A store keeps a key until its credential ends, so its answer counts
+		// only up to then. A status list counts only up to its own end.
+		at := afterStore()
+		if hasEnded(credential, cfg.skew, at) {
+			return verdict(reasonExpired, "", "")
+		}
+		if reason := statusRefusal(credential, ends, at); reason != "" {
+			return verdict(reason, "", "")
 		}
 	}
 	if cfg.keyOut != nil {
