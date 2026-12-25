@@ -406,15 +406,15 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
 }
 \`\`\`
 
-The agent can read \`reports/q3.txt\`. It can never read the two files in the list. You can write the same rule from the command line:
+The agent can read \`reports/q3.txt\`. It can't read either file in the list. You can write the same rule from the command line:
 
 \`\`\`bash
-vouch policy init --root yourcompany.com --resource reports --except reports/salaries.csv --except reports/passwords.txt
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
 \`\`\`
 
 No other rule can open those files again. Not another rule in the file, not a rule for everyone (\`"*"\`), and not the rules of an agent you hand authority to. A signer won't sign a call for them either.
 
-Where an \`except\` holds, a call must write its file name plainly. A name with an escape such as \`%70\`, a wildcard or a shell sign such as \`$HOME\` is refused there. The caller gets the usual \`resource outside scope\`, so it can't tell those files are there.`,
+Where an \`except\` holds, a call must write its file name plainly. A name with an escape such as \`%70\`, a wildcard or a shell sign such as \`$HOME\` is refused there. The caller gets the usual \`resource outside scope\`, with no detail. Only the server's log names the \`except\`.`,
         helpLinks: [{ label: 'Keep part of it out', href: '/help/#policy-except' }],
         meta: 'Specification 10.7.',
       },

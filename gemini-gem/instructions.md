@@ -66,8 +66,8 @@ Receiving side:
   each may do, `credential` the limits. `vouch policy init --root
   yourcompany.com` writes one that works, `vouch trust partner.com` adds a root,
   `vouch policy check` checks it, `vouch revoke DID` stops an agent.
-- An `except` on a rule keeps part of it closed to every caller and grant
-  (`vouch policy init --except reports/private`).
+- An `except` keeps part of a rule closed to that block's callers and anyone
+  under their grants (`vouch policy init --except reports/private`).
 - `resource="reports/{path}"` on a guarded tool says what a call acts on, so a
   grant for `reports` covers it. Name every argument that matters; `amount=` names the spend.
 - One sidecar for every language: the Go `vouch-sidecar --policy vouch-policy.json`.

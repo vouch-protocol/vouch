@@ -4425,16 +4425,16 @@ An entry can leave part of what it allows out, with an `except` list. Say an age
 The agent can read `reports/q3.txt` and `reports/2026/q3.txt`. It can't read either file in the list. The command line writes the same rule:
 
 ```bash
-vouch policy init --root yourcompany.com --resource reports --except reports/salaries.csv --except reports/passwords.txt
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
 ```
 
 What an `except` does:
 
 - It wins over every allow. No other entry can open those files again: not one in the same block, not one in the `"*"` block, and not the rules of a DID in the caller's grant chain. Written under your own DID, it holds for every agent that works under your grant.
 - It covers everything under a name. So `reports/private` keeps the whole `private` folder closed, the same as `reports/private/**`.
-- It covers other ways of writing the name. Letters count in either case, so `reports/SALARIES.csv` is refused too. So are the forms common tools use for the same file, such as `--file=reports/salaries.csv` and `file:///reports/salaries.csv`.
+- It covers other ways of writing the name. Letters count in either case, so `reports/SALARIES.csv` is refused too. So are the forms common tools use for the same file, such as `--file=reports/salaries.csv` and `file:///reports/salaries.csv`. It compares names only, so a second name the server knows the same file by, such as a link, needs its own `except`.
 - The call must be written plainly. Where an `except` holds, a name with an escape such as `%70`, a wildcard, a quote, or a shell sign such as `$HOME`, `&` or `~` is refused. So is a call that has no resource of its own and signs its arguments instead. Give such a tool a resource, as in `resource="reports/{path}"`. Section 10.7 of the specification lists every form.
-- The caller learns nothing. A refused call gets the usual `resource outside scope`, so it can't tell an `except` from a path no rule allows. Only the server's log names the entry, and it says why when a name wasn't plain.
+- The refusal says nothing more. A refused call gets the usual `resource outside scope`, with no detail about the `except`. Only the server's log names the entry, and it says why when a name wasn't plain.
 - Signers keep to it too. The MCP signer and the sidecar won't sign a call it covers, even with `signing.allowAnyAction` on. They won't issue a grant that reaches into it either: a grant for all of `reports` is refused, because it would cover the two files.
 - It sits in a block a caller can match: a block for a DID such as `did:web:me.example`, or the `"*"` block. If it isn't, the policy doesn't load, and the error says what's wrong.
 
@@ -4442,7 +4442,7 @@ In a web guard (the FastAPI guard and the TypeScript `checkRequest`), the client
 
 The starter check files from `vouch onboard` look at the action alone, so they don't start on a policy with an `except`. Use a guard there.
 
-In code, pass the DIDs of the caller's grant chain, root first, as `chain` to `rules.check` (`CheckChain` in Go). Leave it out, and the `except` lists of every block hold. `rules.fence_hit(...)` (`fenceHit` in TypeScript, `FenceHit` in Go) names the entry whose `except` holds for a call, and `decision.plain_problem` (`plainProblem`, `PlainProblem`) says why a name wasn't plain.
+In code, pass the DIDs of the caller's grant chain, root first, as `chain` to `rules.check` (`CheckChain` in Go). Leave it out, and the `except` lists of every block hold. `rules.fence_hit(...)` (`fenceHit` in TypeScript, `FenceHit` and `FenceHitChain` in Go) names the entry whose `except` holds for a call, and `decision.plain_problem` (`plainProblem`, `PlainProblem`) says why a name wasn't plain. If your code builds a web address from the request's Host header, pass `any_host=True` (`{ anyHost: true }` in TypeScript), or use the guard, which does this for you.
 
 To check a rule on its own:
 
