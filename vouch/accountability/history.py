@@ -643,7 +643,7 @@ def _transparency(did: str, path: str, keys: _Keys, log_key: Any) -> List[Histor
             status, reason = FAILED, "receipt_malformed"
         else:
             problem = tl.check_inclusion(entry, index, sth, proof, log_public_key=log_key)
-            if problem is not None:
+            if problem is not None and problem != tl.REASON_LOG_KEY_REQUIRED:
                 status, reason = FAILED, problem
             elif log_key is None:
                 status, reason = UNVERIFIABLE, "no_log_key"

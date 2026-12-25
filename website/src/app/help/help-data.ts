@@ -2583,7 +2583,7 @@ The [provenance demo](/demos/provenance/) shows this step by step in your browse
 - A verifier asks for proof that an action is in the log (\`inclusion_failed\` if not).
 - A monitor asks for proof that the newer log still starts with everything the older one had (\`consistency_failed\`, \`tree_shrank\` if not). Both heads must be of one log: the same issuer and the same \`logId\` (\`sth_mismatch\` if not).
 
-Always pass \`log_public_key\`, the log's key as you know it. It is what says that this log signed the tree head. For a \`did:key\` log, the key in its DID is used when you pass none.
+Always pass \`log_public_key\`, the log's key as you know it. It is what says that this log signed the tree head. For a \`did:key\` log, the key in its DID is used when you pass none. For any other log, such as a \`did:web\`, a check with no key is never a yes: it answers \`log_public_key_required\` once everything else holds.
 
 So the log can't leave out or rewrite an action. See \`examples/transparency_demo.py\`.
 
@@ -5942,7 +5942,7 @@ A third-party verifier passes \`commitment=\` and \`committer_public_key=\`. Wit
 2. Checks the commitment's own proof.
 3. Refuses a settlement dated before its commitment.
 
-Without them, it checks the settler's proof, and that the revealed claim matches the digest the attestation cites. Pass \`committer_public_key\` to check the signature on the commitment. For a \`did:key\` committer, the key in its DID is used when you pass none.
+Without them, it checks the settler's proof, and that the revealed claim matches the digest the attestation cites. Pass \`committer_public_key\` to check the signature on the commitment. For a \`did:key\` committer, the key in its DID is used when you pass none. For any other committer, such as a \`did:web\`, \`commitment=\` with no key is never a yes: the reason is \`committer_public_key_required\` once everything else holds.
 
 The proof on each record must name a key of the party in its \`issuer\`. Check each record with the key of the party it names. Write a whole number past 64 bits in a claim or an outcome as text.
 

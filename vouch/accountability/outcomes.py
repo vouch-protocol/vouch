@@ -54,7 +54,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from vouch import timefmt
 from vouch._corecall import check_whole_numbers, exact_canonical_text
-from vouch.accountability._owner import issuer_of, proof_problem, unkeyed_problem
+from vouch.accountability._owner import KEY_REQUIRED, issuer_of, proof_problem, unkeyed_problem
 from vouch.accountability._owner import type_list as _type_list
 from vouch.crypto import data_integrity
 
@@ -403,14 +403,25 @@ def _kind_problem(credential: Any) -> Optional[str]:
     return None if OUTCOME_COMMITMENT_TYPE in _type_list(credential) else "not_a_commitment"
 
 
+# Everything else holds, but the committer is not a did:key and no
+# committer_public_key was given, so nothing checked the commitment's
+# signature. Pass the committer's key.
+REASON_COMMITTER_KEY_REQUIRED = "committer_public_key_required"
+
+
 def _commitment_without_key(credential: Any) -> "Tuple[bool, Optional[Dict[str, Any]], List[str]]":
     """:func:`verify_commitment_reasons` when the caller gives no key for the
     committer: a did:key committer's proof is checked with the key its DID
-    holds; any other must carry a well-formed proof by its issuer."""
+    holds. For any other committer the signature cannot be checked, so the
+    answer is never ok: :data:`REASON_COMMITTER_KEY_REQUIRED` once the rest of
+    the commitment holds."""
     problem = _kind_problem(credential)
     if problem is not None:
         return False, None, [problem]
     problem = unkeyed_problem(credential, issuer_of(credential))
+    if problem == KEY_REQUIRED:
+        ok, _, why = _commitment_subject(credential)
+        return False, None, why if not ok else [REASON_COMMITTER_KEY_REQUIRED]
     if problem is not None:
         return False, None, [_issuer_reason(problem)]
     return _commitment_subject(credential)
@@ -544,7 +555,10 @@ def attest_outcome(
                       "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
       )
       attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
-      ok, subject = verify_attestation(attestation, keys.public_key_jwk, commitment=commitment)
+      ok, subject = verify_attestation(
+          attestation, keys.public_key_jwk,
+          commitment=commitment, committer_public_key=keys.public_key_jwk,
+      )
       print(ok)  # True
       ```
     """
@@ -674,11 +688,13 @@ def verify_attestation_reasons(
     if commitment is not None:
         if not isinstance(commitment, dict):
             return False, None, ["commitment_malformed"]
+        unchecked = False
         if committer_public_key is not None:
             ok, _, why = verify_commitment_reasons(commitment, committer_public_key)
         else:
             ok, _, why = _commitment_without_key(commitment)
-        if not ok:
+            unchecked = why == [REASON_COMMITTER_KEY_REQUIRED]
+        if not ok and not unchecked:
             return False, None, [f"commitment_invalid:{w}" for w in why]
         csubject = _obj(commitment.get("credentialSubject"))
         ccommit = _obj(csubject.get("commitment")) if csubject is not None else None
@@ -705,6 +721,8 @@ def verify_attestation_reasons(
             reasons.append("time_malformed")
         if reasons:
             return False, None, reasons
+        if unchecked:
+            return False, None, [REASON_COMMITTER_KEY_REQUIRED]
 
     return True, subject, []
 
@@ -728,10 +746,12 @@ def verify_attestation(
     precede the commitment. The commitment must carry a proof by its own issuer.
     Always pass `committer_public_key`, the committer's key as you know it: the
     commitment's proof is then verified with it. Without it, the proof of a
-    did:key committer is checked with the key its DID holds, and nothing here can
-    check the proof of any other committer. Malformed signed input returns
-    ``(False, None)`` and never raises. Returns ``(ok, credentialSubject)``; use
-    :func:`verify_attestation_reasons` to get the reasons.
+    did:key committer is checked with the key its DID holds. For any other
+    committer nothing here can check the proof, so the answer is not ok, with
+    the reason ``committer_public_key_required`` once everything else holds.
+    Malformed signed input returns ``(False, None)`` and never raises. Returns
+    ``(ok, credentialSubject)``; use :func:`verify_attestation_reasons` to get
+    the reasons.
 
     Example:
       ```python
@@ -746,7 +766,10 @@ def verify_attestation(
                       "resolutionCriteria": "price at expiry", "resolveBy": "2026-07-01T00:00:00Z"},
       )
       attestation = attest_outcome(signer, commitment=commitment, outcome={"result": "up"}, secret=secret)
-      ok, subject = verify_attestation(attestation, keys.public_key_jwk, commitment=commitment)
+      ok, subject = verify_attestation(
+          attestation, keys.public_key_jwk,
+          commitment=commitment, committer_public_key=keys.public_key_jwk,
+      )
       print(ok)  # True
       ```
     """
