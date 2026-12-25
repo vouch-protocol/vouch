@@ -4522,14 +4522,14 @@
       "why": "group input-file prefix"
     },
     {
-      "message": "Error: file not found: something",
+      "message": "Error: the file is empty: something",
       "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
       "why": "group input-file prefix"
     },
     {
-      "message": "Error: the file is empty: something",
-      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
-      "why": "group input-file prefix"
+      "message": "Error: file not found: something",
+      "help": "The file given to this command was not found. Check the file name and the folder it is in, then run the command again.",
+      "why": "group input-file-missing prefix"
     },
     {
       "message": "no policy filesomething",
@@ -4796,8 +4796,8 @@
     },
     {
       "message": "Error: file not found: cred.json",
-      "help": "The file given to this command cannot be read, or it is not valid JSON. Check the file name, and pass the file exactly as it was written.",
-      "why": "real message, group input-file"
+      "help": "The file given to this command was not found. Check the file name and the folder it is in, then run the command again.",
+      "why": "real message, group input-file-missing"
     },
     {
       "message": "Error: the file is empty: cred.json",

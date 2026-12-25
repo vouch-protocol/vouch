@@ -2164,8 +2164,13 @@
         "Error: not valid JSON",
         "Error: invalid JSON",
         "Error: credential is not valid JSON",
-        "Error: file not found: ",
         "Error: the file is empty: "
+      ]
+    },
+    "input-file-missing": {
+      "help": "The file given to this command was not found. Check the file name and the folder it is in, then run the command again.",
+      "prefixes": [
+        "Error: file not found: "
       ]
     },
     "policy-missing": {

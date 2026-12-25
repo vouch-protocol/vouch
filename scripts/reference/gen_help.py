@@ -800,7 +800,7 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         ("/home/a/connections/a.json: cannot read the saved connection (not a regular file)", None),
         ("/srv/vouch-policy.json: not valid JSON at line 3", "policy-syntax"),
         ("Error: credential is not valid JSON: Expecting value", "input-file"),
-        ("Error: file not found: cred.json", "input-file"),
+        ("Error: file not found: cred.json", "input-file-missing"),
         ("Error: the file is empty: cred.json", "input-file"),
         ("Error: VOUCH_DID did:key:z6Mk is the did:key of a different key", "identity-choice"),
         (
