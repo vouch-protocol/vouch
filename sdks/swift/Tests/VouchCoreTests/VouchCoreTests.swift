@@ -150,6 +150,37 @@ final class VouchCoreTests: XCTestCase {
         XCTAssertFalse(try Vouch.slhdsa128Verify(publicKey: publicKey, message: message, signature: freshSignature))
     }
 
+    /// Who a proof speaks for (test-vectors/proof-set/issuer.json). Every
+    /// signature in the file is a real one. A proof set verifies only when
+    /// every proof in it names a key of the credential's issuer; the one-proof
+    /// check answers for the signature and the key it is given.
+    func testAProofSetSpeaksForTheIssuerItNames() throws {
+        let vec = try resource("proof-set-issuer")
+        let ed = try VouchCore.decodeMultikey(multikey: vec["publicKey"] as! String).rawKey
+        let ml = try VouchCore.decodeMultikey(multikey: vec["mldsa44PublicKey"] as! String).rawKey
+        let slhKey = try VouchCore.decodeMultikey(multikey: vec["slhdsa128PublicKey"] as! String).rawKey
+        let cases = vec["cases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(cases.count, 40)
+        for c in cases {
+            let name = c["name"] as! String
+            let credential = try jsonText(c["credential"]!)
+            let keys = c["keys"] as! [String]
+            let got = try Vouch.verifyProofSet(
+                credential, ed25519PublicKey: ed,
+                mldsaPublicKey: keys.contains("mldsa44-jcs-2024") ? ml : nil,
+                slhdsaPublicKey: keys.contains("slhdsa128-jcs-2024") ? slhKey : nil)
+            XCTAssertEqual(got, c["valid"] as? Bool, name)
+            XCTAssertEqual(
+                try Vouch.verifyDual(credential, ed25519PublicKey: ed, mldsaPublicKey: ml), c["dual"] as? Bool, name)
+        }
+        let single = vec["singleCases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(single.count, 6)
+        for c in single {
+            let got = try VouchCore.verifyProof(credentialJson: try jsonText(c["credential"]!), publicKey: ed)
+            XCTAssertEqual(got, c["valid"] as? Bool, c["name"] as! String)
+        }
+    }
+
     func testProofSetOfAllThreeSuites() throws {
         let vec = try resource("all-suites")
         let slh = try resource("slhdsa128")

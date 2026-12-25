@@ -39,6 +39,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>proof-set-all-suites.json</Link>
     </None>
+    <None Include="../../../test-vectors/proof-set/issuer.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>proof-set-issuer.json</Link>
+    </None>
     <None Include="../../../test-vectors/exact-numbers/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>exact-numbers-vector.json</Link>
