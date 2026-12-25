@@ -1,5 +1,6 @@
 package com.vouchprotocol.core;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,9 +16,21 @@ import java.util.Map;
  */
 final class JsonReader {
 
+    /**
+     * The deepest nesting {@link #parse} reads: twice the deepest JSON the core
+     * reads (512 levels), so all the core reads or writes is read here. The
+     * reader keeps its own list of open objects and arrays, so reading deep
+     * text never uses up the thread's stack.
+     */
+    static final int MAX_NESTING = 1024;
+
     private JsonReader() {}
 
-    /** Parse a JSON text; throws IllegalArgumentException when it is not JSON. */
+    /**
+     * Parse a JSON text; throws IllegalArgumentException when it is not JSON.
+     * A key named twice in one object, a number or an escape JSON does not
+     * have, and nesting deeper than {@link #MAX_NESTING} are refused too.
+     */
     static Object parse(String s) {
         Parser p = new Parser(s);
         p.ws();
@@ -70,16 +83,83 @@ final class JsonReader {
             }
         }
 
+        /**
+         * The next value. Objects and arrays are read with a list of the open
+         * ones, not by calling this method again, so deep text uses no more
+         * thread stack than flat text, on a thread of any stack size.
+         */
         Object value() {
-            if (done()) {
-                throw new IllegalArgumentException("unexpected end of JSON");
+            ArrayDeque<Object> open = new ArrayDeque<>();
+            ArrayDeque<String> keys = new ArrayDeque<>();
+            while (true) {
+                Object v;
+                char c = peek();
+                if (c == '{' || c == '[') {
+                    if (open.size() >= MAX_NESTING) {
+                        throw new IllegalArgumentException("nested more than " + MAX_NESTING + " levels at " + pos);
+                    }
+                    pos++;
+                    ws();
+                    if (c == '{') {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        if (peek() != '}') {
+                            open.push(m);
+                            keys.push(key(m));
+                            continue;
+                        }
+                        v = m;
+                    } else {
+                        List<Object> l = new ArrayList<>();
+                        if (peek() != ']') {
+                            open.push(l);
+                            continue;
+                        }
+                        v = l;
+                    }
+                    pos++;
+                } else {
+                    v = scalar(c);
+                }
+                // Put the value in the object or array it belongs to, and close
+                // every object or array that ends here.
+                while (true) {
+                    if (open.isEmpty()) {
+                        return v;
+                    }
+                    Object parent = open.peek();
+                    boolean inObject = parent instanceof Map;
+                    if (inObject) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> m = (Map<String, Object>) parent;
+                        m.put(keys.pop(), v);
+                    } else {
+                        @SuppressWarnings("unchecked")
+                        List<Object> l = (List<Object>) parent;
+                        l.add(v);
+                    }
+                    ws();
+                    char d = read();
+                    if (d == ',') {
+                        ws();
+                        if (inObject) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> m = (Map<String, Object>) parent;
+                            keys.push(key(m));
+                        }
+                        break;
+                    }
+                    if (d != (inObject ? '}' : ']')) {
+                        throw new IllegalArgumentException(
+                                "expected ',' or '" + (inObject ? '}' : ']') + "' at " + (pos - 1));
+                    }
+                    v = open.pop();
+                }
             }
-            char c = s.charAt(pos);
+        }
+
+        /** A string, number or literal that starts with {@code c}. */
+        private Object scalar(char c) {
             switch (c) {
-                case '{':
-                    return object();
-                case '[':
-                    return array();
                 case '"':
                     return string();
                 case 't':
@@ -96,70 +176,48 @@ final class JsonReader {
             }
         }
 
-        Map<String, Object> object() {
-            Map<String, Object> out = new LinkedHashMap<>();
-            pos++; // {
+        /** A key of {@code m}, up to and past its ':'; a key {@code m} already has is refused. */
+        private String key(Map<String, Object> m) {
+            String key = string();
+            if (m.containsKey(key)) {
+                throw new IllegalArgumentException("a key is named twice at " + pos);
+            }
             ws();
-            if (s.charAt(pos) == '}') {
-                pos++;
-                return out;
+            if (read() != ':') {
+                throw new IllegalArgumentException("expected ':' at " + (pos - 1));
             }
-            while (true) {
-                ws();
-                String key = string();
-                ws();
-                if (s.charAt(pos) != ':') {
-                    throw new IllegalArgumentException("expected ':' at " + pos);
-                }
-                pos++;
-                ws();
-                out.put(key, value());
-                ws();
-                char c = s.charAt(pos++);
-                if (c == '}') {
-                    return out;
-                }
-                if (c != ',') {
-                    throw new IllegalArgumentException("expected ',' or '}' at " + (pos - 1));
-                }
-            }
+            ws();
+            return key;
         }
 
-        List<Object> array() {
-            List<Object> out = new ArrayList<>();
-            pos++; // [
-            ws();
-            if (s.charAt(pos) == ']') {
-                pos++;
-                return out;
+        /** The next character, without stepping past it. */
+        private char peek() {
+            if (done()) {
+                throw new IllegalArgumentException("unexpected end of JSON");
             }
-            while (true) {
-                ws();
-                out.add(value());
-                ws();
-                char c = s.charAt(pos++);
-                if (c == ']') {
-                    return out;
-                }
-                if (c != ',') {
-                    throw new IllegalArgumentException("expected ',' or ']' at " + (pos - 1));
-                }
-            }
+            return s.charAt(pos);
+        }
+
+        /** The next character, stepping past it. */
+        private char read() {
+            char c = peek();
+            pos++;
+            return c;
         }
 
         String string() {
-            if (s.charAt(pos) != '"') {
+            if (peek() != '"') {
                 throw new IllegalArgumentException("expected string at " + pos);
             }
             pos++;
             StringBuilder b = new StringBuilder();
             while (true) {
-                char c = s.charAt(pos++);
+                char c = read();
                 if (c == '"') {
                     return b.toString();
                 }
                 if (c == '\\') {
-                    char e = s.charAt(pos++);
+                    char e = read();
                     switch (e) {
                         case '"': b.append('"'); break;
                         case '\\': b.append('\\'); break;
@@ -170,8 +228,15 @@ final class JsonReader {
                         case 'r': b.append('\r'); break;
                         case 't': b.append('\t'); break;
                         case 'u':
-                            b.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
-                            pos += 4;
+                            int code = 0;
+                            for (int end = pos + 4; pos < end; pos++) {
+                                int d = "0123456789abcdefABCDEF".indexOf(peek());
+                                if (d < 0) {
+                                    throw new IllegalArgumentException("bad escape at " + pos);
+                                }
+                                code = code * 16 + (d < 16 ? d : d - 6);
+                            }
+                            b.append((char) code);
                             break;
                         default:
                             throw new IllegalArgumentException("bad escape \\" + e);
@@ -184,17 +249,46 @@ final class JsonReader {
             }
         }
 
+        /** A number as JSON writes it: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? */
         Double number() {
             int start = pos;
-            while (pos < s.length() && "-+.eE0123456789".indexOf(s.charAt(pos)) >= 0) {
-                pos++;
-            }
-            if (start == pos) {
+            if (done() || "-0123456789".indexOf(s.charAt(pos)) < 0) {
                 throw new IllegalArgumentException("unexpected character at " + pos);
             }
-            try {
-                return Double.parseDouble(s.substring(start, pos));
-            } catch (NumberFormatException e) {
+            next("-");
+            if (!next("0")) {
+                digits(start);
+            }
+            if (next(".")) {
+                digits(start);
+            }
+            if (next("eE")) {
+                next("+-");
+                digits(start);
+            }
+            double v = Double.parseDouble(s.substring(start, pos));
+            if (Double.isInfinite(v)) {
+                throw new IllegalArgumentException("a number is too large at " + start);
+            }
+            return v;
+        }
+
+        /** Step past one of the characters in {@code any}, if it is next. */
+        private boolean next(String any) {
+            if (pos < s.length() && any.indexOf(s.charAt(pos)) >= 0) {
+                pos++;
+                return true;
+            }
+            return false;
+        }
+
+        /** Step past one or more digits; refuse the number at {@code start} when there are none. */
+        private void digits(int start) {
+            int from = pos;
+            while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
+                pos++;
+            }
+            if (pos == from) {
                 throw new IllegalArgumentException("bad number at " + start);
             }
         }
