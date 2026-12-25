@@ -26,8 +26,9 @@
       "next": "mark",
       "replay": {
        "key": "7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -161,7 +162,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -214,7 +216,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -247,8 +250,9 @@
       "next": "mark",
       "replay": {
        "key": "9b2c14d0a1e00811437f9b540b263642a7e856f5bd7c5dda7e9ee22d471163aa",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -494,7 +498,8 @@
         ],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -578,7 +583,8 @@
         ],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -602,7 +608,8 @@
        "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -616,8 +623,9 @@
       "next": "mark",
       "replay": {
        "key": "7988e11784f475276285fe49f26649e6314c7e0235cff070d079fe2d0807d9a2",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -736,7 +744,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -782,8 +791,9 @@
       "next": "mark",
       "replay": {
        "key": "14720f3c7f4ee1a9cc54f0b7f699199c4639a2cab5219a276bce4e935da2f3df",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -893,8 +903,9 @@
       "next": "mark",
       "replay": {
        "key": "24ce854d04966055cdc32bd50944872dbe599dbfd901db013db235e7c16fe2f4",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,
@@ -1032,7 +1043,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1086,7 +1098,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1110,7 +1123,8 @@
        "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1164,7 +1178,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1234,7 +1249,8 @@
         ],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1288,7 +1304,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1327,7 +1344,8 @@
         "delegationChain": [],
         "parentGrantDigest": null
        }
-      }
+      },
+      "seen": {}
      }
     }
    ]
@@ -1404,8 +1422,9 @@
       "next": "mark",
       "replay": {
        "key": "8788e21b91ed7fca763e5520abd8b81e59415834f2fbbf9dfb42b01116ffd707",
-       "expiresAt": 1796119530.0
+       "expiresAt": 1796119620.0
       },
+      "seen": {},
       "ifFirst": {
        "allowed": true,
        "reason": null,

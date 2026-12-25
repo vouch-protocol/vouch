@@ -761,10 +761,7 @@
    "list": {
     "text": "{\"revocations\":[{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}],\"revocations\":[]}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   },
   {
    "name": "two lists, the first one empty",
@@ -774,10 +771,7 @@
    "list": {
     "text": "{\"revocations\":[],\"revocations\":[{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}]}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   },
   {
    "name": "a record with two DIDs, the last one asked about",
@@ -787,10 +781,7 @@
    "list": {
     "text": "{\"revocations\": [{\"did\": \"did:web:other.example\", \"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   },
   {
    "name": "a record with two DIDs, the first one asked about",
@@ -800,10 +791,7 @@
    "list": {
     "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"did\": \"did:web:other.example\", \"reason\": \"the key was lost\"}], \"updated_at\": 1796119200}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   },
   {
    "name": "a record that counts from two times",
@@ -813,10 +801,7 @@
    "list": {
     "text": "{\"revocations\": [{\"did\": \"did:web:agent.example\", \"revoked_at\": 1796119200, \"reason\": \"the key was lost\", \"effective_from\": 1796119259, \"effective_from\": 1796119269}], \"updated_at\": 1796119200}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   },
   {
    "name": "a number that JSON does not have",
@@ -826,10 +811,7 @@
    "list": {
     "text": "{\"revocations\": [], \"updated_at\": 1796119200, \"n\": NaN}"
    },
-   "revoked": null,
-   "notYet": [
-    "python"
-   ]
+   "revoked": null
   }
  ],
  "together": [

@@ -82,12 +82,7 @@ LARGEST_SKEW = 120
 
 #: What an SDK does not do yet, and the branch that brings it. ``build`` stops
 #: when Python does it, so that nobody forgets to take it away.
-WAITING = {
-    "replay.expiresAt": {
-        "languages": ["python", "typescript", "go"],
-        "why": "Python, TypeScript and Go wait for the branch fix/shared-store-skew.",
-    }
-}
+WAITING: Dict[str, Any] = {}
 
 
 def kept_until(credential: str) -> float:
@@ -131,8 +126,6 @@ class Host:
         self.missing: Dict[str, List[str]] = {}
         self.seen: Dict[str, str] = {}
         self.replay: Optional[Dict[str, Any]] = None
-        #: The end this SDK's guard gave the store itself.
-        self.own_end: Optional[float] = None
 
     def get(self, kind: str, name: str) -> Any:
         """The answer for ``name``, or an error when there is none."""
@@ -180,8 +173,8 @@ class Host:
         return web.DIDDocument.from_json(self.get("documents", did))
 
     def check_and_mark_sync(self, key: str, expires_at: float, now: float) -> bool:
-        self.replay = {"key": key, "expiresAt": kept_until(self.credential)}
-        self.own_end = expires_at
+        # What the guard itself gave the store, so the vector holds the real end.
+        self.replay = {"key": key, "expiresAt": expires_at}
         if self.store == "error":
             raise ConnectionError("the replay store did not answer")
         return self.store == "first"
@@ -424,9 +417,10 @@ TOGETHER = ("authority", "lastPulse", "epochs")
 
 
 def keeps_long_enough(case: Dict[str, Any]) -> bool:
-    """Whether the Python guard itself gives the store the end in the vector."""
+    """Whether the Python guard gives the store validUntil plus the largest
+    skew, so every guard on one store can rely on it."""
     host = run(case)[1]
-    return host.replay is not None and host.own_end == host.replay["expiresAt"]
+    return host.replay is not None and host.replay["expiresAt"] == kept_until(case["credential"])
 
 
 def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
@@ -2612,10 +2606,8 @@ def build() -> Dict[str, Dict[str, Any]]:
     if left:
         raise AssertionError(f"no case gives these, or a case gives one it should not: {left}")
     by_name = {case["name"]: case for case in cases}
-    if "python" in WAITING["replay.expiresAt"]["languages"] and keeps_long_enough(
-        by_name["a good credential"]
-    ):
-        raise AssertionError("Python keeps a used credential long enough now: change WAITING")
+    if not keeps_long_enough(by_name["a good credential"]):
+        raise AssertionError("Python must keep a used credential until validUntil + 120 seconds")
     return {
         "vector.json": {
             "description": (

@@ -164,12 +164,9 @@ def test_listing_says_what_to_sign(case):
 
 
 @each(LISTING["tools"])
-def test_listing_of_a_real_server(case, request):
+def test_listing_of_a_real_server(case):
     """The listing a client gets from a guarded server, on the installed SDK."""
     pytest.importorskip("mcp")
-    if case["name"] == "an argument that takes anything":
-        why = "the guarded server cannot list an argument whose schema is true yet"
-        request.applymarker(pytest.mark.xfail(strict=True, reason=why))
     import mcp.types as types
     from _mcp_kit import connect, lowlevel_server
 

@@ -43,6 +43,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -107,6 +108,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -154,6 +156,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -218,6 +221,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -244,12 +248,13 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH)",
+    "note": "url",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -278,6 +283,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -306,6 +312,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -334,6 +341,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -362,6 +370,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -405,6 +414,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -434,6 +444,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -491,6 +502,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -519,6 +531,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -579,6 +592,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -596,13 +610,19 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[1].url",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [additionalInterfaces[1].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "under a grant from a root that is not trusted",
@@ -630,6 +650,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -658,6 +679,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -680,12 +702,13 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH)",
+    "note": "url",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -729,6 +752,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -772,6 +796,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -815,6 +840,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -858,6 +884,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -886,6 +913,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -929,6 +957,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -971,6 +1000,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1014,6 +1044,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1057,6 +1088,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1085,6 +1117,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1113,6 +1146,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1141,6 +1175,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1169,6 +1204,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1197,6 +1233,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1240,6 +1277,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1283,6 +1321,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1311,6 +1350,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1339,6 +1379,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1383,8 +1424,9 @@
    },
    "replay": {
     "key": "5fb9538c3f0901526ba02ddbf134452bde028104602d71139ab9beeaa5c8b7e9",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1429,8 +1471,9 @@
    },
    "replay": {
     "key": "e5b9f750aeabb3931a9faf76891c9142ed3fde7308a40024da473cf960c30410",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1476,8 +1519,9 @@
    },
    "replay": {
     "key": "b07671cd820ea2f876c6998f67e56c6e18b8ae3cbdf85240dd64a1d688f12d22",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1506,6 +1550,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1549,6 +1594,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1613,6 +1659,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -1681,6 +1728,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -1749,6 +1797,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -1817,6 +1866,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -1885,6 +1935,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -1932,6 +1983,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -1981,6 +2033,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2028,6 +2081,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2092,6 +2146,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2160,6 +2215,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2228,6 +2284,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2296,6 +2353,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2364,6 +2422,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2432,6 +2491,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2500,6 +2560,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2568,6 +2629,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -2610,17 +2672,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supportedInterfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [supportedInterfaces[0].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: the second address of A2A 1.0",
@@ -2658,17 +2726,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supportedInterfaces[1].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [supportedInterfaces[1].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: an address as Python programs write it",
@@ -2706,17 +2780,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supported_interfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [supported_interfaces[0].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: one of more addresses",
@@ -2754,17 +2834,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[1].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [additionalInterfaces[1].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: one of more addresses, as Python programs write it",
@@ -2802,17 +2888,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additional_interfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [additional_interfaces[0].url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: the address with its name in capital letters",
@@ -2850,17 +2942,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "URL",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [URL]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: an endpoint",
@@ -2898,17 +2996,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "endpoint",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [endpoint]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: a gateway",
@@ -2946,17 +3050,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "gateway.main",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [gateway.main]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: one of the mirrors",
@@ -2994,17 +3104,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card does not belong to the agent that signed it",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "mirrors[1]",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card does not belong to the agent that signed it) [mirrors[1]]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "one of the mirrors, its own too",
@@ -3068,6 +3184,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3110,17 +3227,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card is not a plain https address",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "grpcEndpoint",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card is not a plain https address) [grpcEndpoint]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: something in an interface",
@@ -3158,17 +3281,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "an address in the card does not belong to the agent that signed it"
+    "detail": "an address in the card is not a plain https address",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supportedInterfaces[0].fallback",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (an address in the card is not a plain https address) [supportedInterfaces[0].fallback]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "somebody else's: the address of A2A 0.3",
@@ -3211,12 +3340,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3264,6 +3394,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3328,6 +3459,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3396,6 +3528,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3464,6 +3597,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3532,6 +3666,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3600,6 +3735,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3668,6 +3804,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3715,12 +3852,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3789,6 +3927,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example%3A8443"
@@ -3836,12 +3975,13 @@
     "issuer": "did:web:agents.acme.example%3A8443",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example%3A8443  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example%3A8443)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example%3A8443  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example%3A8443) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example%3A8443"
@@ -3889,12 +4029,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3942,12 +4083,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -3995,12 +4137,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -4069,6 +4212,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4137,6 +4281,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4205,6 +4350,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4252,12 +4398,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4305,12 +4452,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4358,12 +4506,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4411,12 +4560,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4485,6 +4635,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4532,12 +4683,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4585,12 +4737,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4638,12 +4791,13 @@
     "issuer": "did:web:agents.acme.example:team",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
@@ -4686,17 +4840,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "did:web:agents.acme.example:team"
+    "detail": "did:web:agents.acme.example:team",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example:team",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "whose: a path that leads out, with a parameter",
@@ -4734,17 +4894,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "did:web:agents.acme.example:team"
+    "detail": "did:web:agents.acme.example:team",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example:team",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "whose: a path that leads out, with an escaped backslash",
@@ -4782,17 +4948,23 @@
    "expect": {
     "allowed": false,
     "reason": "untrusted issuer",
-    "detail": "did:web:agents.acme.example:team"
+    "detail": "did:web:agents.acme.example:team",
+    "help": "This server does not trust the identity that signed this credential. Get a credential from someone this server already trusts, or ask the owner of this server to decide whether to trust this identity.",
+    "issuer": "did:web:agents.acme.example:team",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example:team  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example:team) [url]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example:team"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "this computer, from an issuer this server lists",
@@ -4835,6 +5007,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -4878,6 +5051,7 @@
     }
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -4921,12 +5095,13 @@
     "issuer": "did:web:agents.acme.example",
     "ruleId": null,
     "tier": "routine",
-    "note": null,
-    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example)",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  untrusted issuer (did:web:agents.acme.example) [url]",
     "code": null,
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
@@ -4969,17 +5144,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000063",
+     "intent": {
+      "action": "operate",
+      "target": "https://other.example\\@agents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:418a879063e9fee2ab2e116e907c1174a2127c2e5ea5c52b5a7d943ce4515864"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: another host after a backslash",
@@ -5017,17 +5213,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000064",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example\\@other.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:87feacaa44ee56c4c89e62c75e330c5a576e78157c80977c11b56eaa2657de72"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a user name",
@@ -5065,17 +5282,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000065",
+     "intent": {
+      "action": "operate",
+      "target": "https://other.example@agents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:984fba7ca00b617f95a6dc07f3a284dae483aa785adbd9eda4667d9ad2554be0"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a user name and a password",
@@ -5113,17 +5351,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000066",
+     "intent": {
+      "action": "operate",
+      "target": "https://a:b@agents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:6d020339badf31423091e62460020d22d3d43520afbd2466816afbee55c5e500"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a space in front",
@@ -5161,17 +5420,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000067",
+     "intent": {
+      "action": "operate",
+      "target": " https://agents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:018ef2f4708a081e7f3c540d902528733f99c16afc94bdeb21ef9cafede514f9"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a space in the host",
@@ -5209,17 +5489,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000068",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example /",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:56a286cd3234e332fd108abc05069445c03041dc2d738e8985bdb9aed3841bbe"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a tab in the path",
@@ -5257,17 +5558,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000069",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/\ta",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:e6227b378c6e8726509d757391f4a10e71e99f3bd36048630182bd96516fac48"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a new line in the host",
@@ -5305,17 +5627,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006a",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example\n/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:f1de4af74886c384e73044028cbf4b047483a1f8a2548537a3fe4841f6685b3e"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a letter that does not show",
@@ -5353,17 +5696,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006b",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/\u200b",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:fdcaaf0dc49554e94bdd669b237d5bced6568c57e9b19f5286997c9925405d94"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a backslash in the path",
@@ -5401,17 +5765,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006c",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a\\..\\b",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:6669fd89bf795cdf88878bf141a93feddf76408cd7ecd275f9e3fe5206089940"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: one slash",
@@ -5449,17 +5834,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006d",
+     "intent": {
+      "action": "operate",
+      "target": "https:/agents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:9a70bb947bb78932643b778c14a3d061457c0b3c52c1a384313e4c194116bcf7"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a query right after the host",
@@ -5497,17 +5903,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006e",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example?v=1",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:265f7ba1f1d60ad81b0351c3b38d14917dc111d3831e4a702d4e41f35a7abaae"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a hash",
@@ -5545,17 +5972,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000006f",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/#other.example",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:30ebd10c180ab9d9a0dceb8e62f4651ffaa643c905ff379e52a6cc3b42c45fab"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: no scheme",
@@ -5593,17 +6041,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000070",
+     "intent": {
+      "action": "operate",
+      "target": "agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:245d33bdb625371cfa127bbe0f6767a8ca4f47e6ffeeb39b87559518d8573d11"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: http",
@@ -5641,17 +6110,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000071",
+     "intent": {
+      "action": "operate",
+      "target": "http://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:d6f902522752b1b8fda2013723c113913adf95a20f8c97b4f85d3aac3dbc5ca3"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: wss",
@@ -5689,17 +6179,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000072",
+     "intent": {
+      "action": "operate",
+      "target": "wss://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:1e56171105861815653089ffd347147d8e9c961603cdf644cf4e86d3c2f5563c"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an empty port",
@@ -5737,17 +6248,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000073",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example:/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:6824f27ccaefb3d66efc75222489662f683a34e8e02648b91a0d4e69c033f620"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: port 0",
@@ -5785,17 +6317,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000074",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example:0/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:88dee3e4346b87440d7c5c0d15c14ecb88971cc16d2891276138b3d301e58fec"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a port that is too large",
@@ -5833,17 +6386,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000075",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example:65536/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:e4d4b3cd244bab07829e12f04b0dabf6bd5a40d30ed254f54644dd501d4091b3"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an escape in the host",
@@ -5881,17 +6455,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000076",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents%2eacme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:eef61edc2efaa1082e0b2586a74d74708a3e8b7189446973263bb750a6940699"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a dot after the host",
@@ -5929,17 +6524,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000077",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example./",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:14dc8afd69136cade354c7c157703a96a78b2001ba90f3a5d047fa5ca5e2c483"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an empty part in the host",
@@ -5977,17 +6593,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000078",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents..acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:71116f1be9680c3684cfbea0dd0775e93a7d5a3fa5c7ca8f918be9f1113c4421"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a letter in the host that is not ASCII",
@@ -6025,17 +6662,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000079",
+     "intent": {
+      "action": "operate",
+      "target": "https://ag\u00e9nts.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:110487362631854b97d52ac81d9b39af84253e56539f4931730f2a8060839f42"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a wide letter in the host",
@@ -6073,17 +6731,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007a",
+     "intent": {
+      "action": "operate",
+      "target": "https://\uff41gents.acme.example/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:5984a01d7d3005b758592da978bddf4add0cef64ca948c1410b4d521e1b1dfaf"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a short form of an IP address",
@@ -6121,17 +6800,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007b",
+     "intent": {
+      "action": "operate",
+      "target": "https://127.1/",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:3945997b08d3743a8aab3cef9a6a70b75b742c798824953be41a2c0b87879338"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: the second address",
@@ -6169,17 +6869,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[1].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [additionalInterfaces[1].url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007c",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:e73041ed36c62ddb381f6cf16de162038bd566efacd8738d5fa1d253f2b16347"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: a list that is a text",
@@ -6217,17 +6938,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supportedInterfaces",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [supportedInterfaces]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007d",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:45676fd30cb13918b09b2254a5e2a80ad88a4578d67ecc67cecc59644f55a509"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an entry that is a text",
@@ -6265,17 +7007,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "supportedInterfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [supportedInterfaces[0].url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007e",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:a1dcd38cbc1b251dd5bd07c46a9e25ee87c9e953528b20ce5ca16e357538054e"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an entry with no address",
@@ -6313,17 +7076,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [additionalInterfaces[0].url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-00000000007f",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:311bd9061cd4a556d7624a6ebf13507ae87e98a4497cd6d43ede483577dd3e4b"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an entry with an empty address",
@@ -6361,17 +7145,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [additionalInterfaces[0].url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000080",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:19748b37fef0c8f332a187cfc32a4dc22eddbeca2274e58372f1fe7f0119f9a6"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   },
   {
    "name": "not plain: an address that is a number",
@@ -6409,17 +7214,38 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "an address in the card is not a plain https address"
+    "detail": "an address in the card is not a plain https address",
+    "help": "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object.",
+    "issuer": "did:web:agents.acme.example",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "additionalInterfaces[0].url",
+    "log": "DENY   did:web:agents.acme.example  operate  a2a:agent-card  credential not readable (an address in the card is not a plain https address) [additionalInterfaces[0].url]",
+    "code": null,
+    "passport": {
+     "sub": "did:web:agents.acme.example",
+     "iss": "did:web:agents.acme.example",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-02T10:00:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000081",
+     "intent": {
+      "action": "operate",
+      "target": "https://agents.acme.example/a2a",
+      "resource": "a2a:agent-card",
+      "cardDigest": "sha256:089afe81be0ff92fbfb0e1eba308f8ae32ea6cb963eb4613ab6a6894fcea597a"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
    },
    "replay": null,
+   "seen": {},
    "asked": {
     "documents": [
      "did:web:agents.acme.example"
     ]
-   },
-   "notYet": [
-    "python"
-   ]
+   }
   }
  ],
  "digests": [

@@ -80,7 +80,9 @@ the reason why.
 
 `waiting` names what some SDKs do not do yet: the member, the languages, and the
 branch that brings it. A runner of one of these languages does not compare that
-member, and reports the test for it as left out, with the reason.
+member, and reports the test for it as left out, with the reason. It is empty
+when every SDK does everything. `replay.expiresAt` is the end the Python guard
+itself gave its store, so a runner compares it with the end its own guard gives.
 
 Step 7 looks at the verified credential in the same way as steps 3, 4 and 5 look
 at the claimed one. The two are the same text, so no case can end there.

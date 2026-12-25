@@ -53,8 +53,9 @@
    },
    "replay": {
     "key": "01f73a13b9660e5c6e0c35744ac22732e2c008cb2f3eb005bead37aa462c3d6d",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -108,8 +109,9 @@
    },
    "replay": {
     "key": "352971191b47d40aabed568dd949b235f968655bbd657c184913e64d9474f28d",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -164,8 +166,9 @@
    },
    "replay": {
     "key": "1c6559a742979734d6cfb730d5d0932a41287c12f2008aeee2c337fd75efa62a",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -204,6 +207,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -243,6 +247,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -281,6 +286,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -319,6 +325,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -373,8 +380,9 @@
    },
    "replay": {
     "key": "10bc236b0843f5a2b1712c077accdad7abcad7290721e8add7046027b73a6762",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -426,8 +434,9 @@
    },
    "replay": {
     "key": "2ca68ae34ef30f6010dd41e3746684062e4e3fe43b89e6885a3a8aecba13b24b",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -483,8 +492,9 @@
    },
    "replay": {
     "key": "6c2a4cd72a2fe2f494032b5b4b2ba38b6ce4db9c2abced28d29b1ded5d54d811",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -536,8 +546,9 @@
    },
    "replay": {
     "key": "1d494be9b44075fc1869ce1ca189fe831092a0f9fc12f3123fe6011ad64ce0da",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -589,8 +600,9 @@
    },
    "replay": {
     "key": "d6cfa548bdd5a59b87ff0d16f67f869a9315b70b027dcbc1eb0aa75748c85015",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -644,8 +656,9 @@
    },
    "replay": {
     "key": "eab2a1039ec8f027a0ff942da8de827886c8ae140ba70a027d9c5606a8d9befc",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -699,8 +712,9 @@
    },
    "replay": {
     "key": "05481d305d08e8ebb701914d1a7da9d8142c41481722415a6de6a33f7e1b5139",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -754,8 +768,9 @@
    },
    "replay": {
     "key": "e0378299416ce67d93c1418bd5d31e3cff63a6e99f6fe1c4f89c94c028f3b3a7",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -815,8 +830,9 @@
    },
    "replay": {
     "key": "e698ba99756bf783b454184ce8cd022421cdb2247fb61194faa46b2469f93a0a",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -870,8 +886,9 @@
    },
    "replay": {
     "key": "215e91f37d7279ab2f176dc79517f5a92c1f20166ff38d4320fa87b9e87319a7",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -925,8 +942,9 @@
    },
    "replay": {
     "key": "aa2f23723b7d371b6ca92ad76720da4690c9be0917fad3ef6b86a3ac0bb26c01",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1098,8 +1116,9 @@
    },
    "replay": {
     "key": "bac18775ea68a32653338f6491a1510d207e26a931ff612d0d34d45ef7f8dc57",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1153,8 +1172,9 @@
    },
    "replay": {
     "key": "5b0d4ab733486f7c201b95651d79e977f79aed6354172fc37f8637ff78b33471",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1172,45 +1192,25 @@
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"anything\",\"action\":\"*\",\"target\":\"*\",\"resource\":\"**\"}]}]}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000014\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"book_table\",\"target\":\"files\",\"resource\":\"{\\\"_raw\\\":\\\"Oslo\\\"}\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4VmCbd7zoGAq6hkp2yaMAHHn2FzsYRDoJP9xdF94eJwNyTKkxRwQPxkGaNGA6uCBU1foN9n6Ab2bpkQJUFoJtYXV\"}}",
    "now": "2026-12-01T10:01:00Z",
-   "call": {
-    "action": "book_table",
-    "resource": "{\"_raw\":\"Oslo\"}"
-   },
-   "arguments": {
-    "_raw": "Oslo"
-   },
+   "call": null,
+   "arguments": null,
    "expect": {
-    "allowed": true,
-    "reason": null,
-    "detail": null,
-    "help": null,
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-    "ruleId": "anything",
-    "tier": "routine",
-    "note": null,
-    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:f2ebbdad13587eeb",
+    "ruleId": null,
+    "tier": null,
+    "note": "arguments are not JSON",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
     "code": null,
-    "passport": {
-     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "validFrom": "2026-12-01T10:00:00Z",
-     "validUntil": "2026-12-01T10:05:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000014",
-     "intent": {
-      "action": "book_table",
-      "target": "files",
-      "resource": "{\"_raw\":\"Oslo\"}"
-     },
-     "reputationScore": null,
-     "delegationChain": [],
-     "parentGrantDigest": null
-    }
+    "passport": null
    },
-   "replay": {
-    "key": "d15d02061c386062bd23e1744220690e058e99b77638800f6e95632e692788fe",
-    "expiresAt": 1796119530.0
-   },
-   "asked": {}
+   "replay": null,
+   "seen": {},
+   "asked": {},
+   "freeNote": true
   },
   {
    "name": "arguments that are an empty text",
@@ -1263,8 +1263,9 @@
    },
    "replay": {
     "key": "755076f19366cca035df55b1b556d5e55b88b7302744286da1ec0daec3d53f77",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1282,45 +1283,25 @@
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"anything\",\"action\":\"*\",\"target\":\"*\",\"resource\":\"**\"}]}]}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000016\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"book_table\",\"target\":\"files\",\"resource\":\"{\\\"_raw\\\":\\\"\ufeff{}\\\"}\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5TCdJo38f6SvSk5WAjjpaFpXLkFCtnbAwsLKC3z5KNhgifVj4YE5PwyJPQ421cvpx1o21SAjhmBTiAwptR9xehHB\"}}",
    "now": "2026-12-01T10:01:00Z",
-   "call": {
-    "action": "book_table",
-    "resource": "{\"_raw\":\"\ufeff{}\"}"
-   },
-   "arguments": {
-    "_raw": "\ufeff{}"
-   },
+   "call": null,
+   "arguments": null,
    "expect": {
-    "allowed": true,
-    "reason": null,
-    "detail": null,
-    "help": null,
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-    "ruleId": "anything",
-    "tier": "routine",
-    "note": null,
-    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:1e66ff74e6ad83e6",
+    "ruleId": null,
+    "tier": null,
+    "note": "arguments are not JSON",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
     "code": null,
-    "passport": {
-     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "validFrom": "2026-12-01T10:00:00Z",
-     "validUntil": "2026-12-01T10:05:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000016",
-     "intent": {
-      "action": "book_table",
-      "target": "files",
-      "resource": "{\"_raw\":\"\ufeff{}\"}"
-     },
-     "reputationScore": null,
-     "delegationChain": [],
-     "parentGrantDigest": null
-    }
+    "passport": null
    },
-   "replay": {
-    "key": "47e6609569ac5b12f2abaf5570863087f53a425bd92620485a012e8ceca6e7c5",
-    "expiresAt": 1796119530.0
-   },
-   "asked": {}
+   "replay": null,
+   "seen": {},
+   "asked": {},
+   "freeNote": true
   },
   {
    "name": "arguments that are a number, and no text",
@@ -1373,8 +1354,9 @@
    },
    "replay": {
     "key": "fe43e7323b165db46eb96029c496542d74b5b4b68427190cc7d3e7d1ed78b3bd",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1392,45 +1374,25 @@
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"anything\",\"action\":\"*\",\"target\":\"*\",\"resource\":\"**\"}]}]}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000018\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"book_table\",\"target\":\"files\",\"resource\":\"{\\\"_raw\\\":\\\"{\\\\\\\"city\\\\\\\":\\\"}\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4DPT2uyJ7QRCRviqmw9a7Y3ntHpbv6tZR7PrqhaZdz8qg8DYCwxb3eKWfx2fPwP73RYNikMqE64iMWAp3r5uswfA\"}}",
    "now": "2026-12-01T10:01:00Z",
-   "call": {
-    "action": "book_table",
-    "resource": "{\"_raw\":\"{\\\"city\\\":\"}"
-   },
-   "arguments": {
-    "_raw": "{\"city\":"
-   },
+   "call": null,
+   "arguments": null,
    "expect": {
-    "allowed": true,
-    "reason": null,
-    "detail": null,
-    "help": null,
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-    "ruleId": "anything",
-    "tier": "routine",
-    "note": null,
-    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:f89def684a9223f5",
+    "ruleId": null,
+    "tier": null,
+    "note": "arguments are not JSON",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
     "code": null,
-    "passport": {
-     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-     "validFrom": "2026-12-01T10:00:00Z",
-     "validUntil": "2026-12-01T10:05:00Z",
-     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000018",
-     "intent": {
-      "action": "book_table",
-      "target": "files",
-      "resource": "{\"_raw\":\"{\\\"city\\\":\"}"
-     },
-     "reputationScore": null,
-     "delegationChain": [],
-     "parentGrantDigest": null
-    }
+    "passport": null
    },
-   "replay": {
-    "key": "7663f71fbdf4596491135ad5501829873a072d878307be6f48cc33c944e5fd3f",
-    "expiresAt": 1796119530.0
-   },
-   "asked": {}
+   "replay": null,
+   "seen": {},
+   "asked": {},
+   "freeNote": true
   },
   {
    "name": "arguments that are a list",
@@ -1463,6 +1425,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1497,6 +1460,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1531,6 +1495,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1565,6 +1530,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1599,6 +1565,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1633,6 +1600,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1667,6 +1635,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1701,6 +1670,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1735,6 +1705,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
    "freeNote": true
   },
@@ -1758,13 +1729,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   },
   {
    "name": "an argument that is there twice with one value",
@@ -1786,13 +1764,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   },
   {
    "name": "a name that is there twice further in",
@@ -1814,13 +1799,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   },
   {
    "name": "a name that is there twice, once with an escape",
@@ -1842,13 +1834,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   },
   {
    "name": "two arguments called credential",
@@ -1870,13 +1869,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   },
   {
    "name": "a template",
@@ -1929,8 +1935,9 @@
    },
    "replay": {
     "key": "a63fa67c7bc08a18622ebefa76524d193daa9e04e419f0acb546728a8570b2bd",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -1969,6 +1976,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2023,8 +2031,9 @@
    },
    "replay": {
     "key": "606f328ca9c1cd39f8c893b6a52acab97693d9da1f1ffc9b6ef7d4d9913fae15",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2058,6 +2067,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2091,6 +2101,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2124,6 +2135,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2180,8 +2192,9 @@
    },
    "replay": {
     "key": "64b936ce98cc0a531d0747708e8b0d2a601fac4ed5145aebabd66f20957dd46a",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2238,8 +2251,9 @@
    },
    "replay": {
     "key": "5fb9eddac9ce4f8174024e589b3ab407a26df9ca59566e4e1669f22ff23ddf73",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2280,6 +2294,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2320,6 +2335,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2359,6 +2375,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2399,6 +2416,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2439,6 +2457,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2479,6 +2498,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2519,6 +2539,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2541,13 +2562,20 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized"
+    "detail": "arguments cannot be canonicalized",
+    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "an argument is named twice",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "code": null,
+    "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "freeNote": true
   }
  ],
  "noFunction": [
@@ -2661,8 +2689,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2713,8 +2742,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2765,8 +2795,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -2800,6 +2831,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2828,6 +2860,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2861,6 +2894,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2894,6 +2928,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2927,6 +2962,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -2960,6 +2996,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3010,8 +3047,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -3045,6 +3083,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3094,8 +3133,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -3129,6 +3169,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3162,6 +3203,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3195,6 +3237,7 @@
     "passport": null
    },
    "replay": null,
+   "seen": {},
    "asked": {}
   },
   {
@@ -3245,8 +3288,9 @@
    },
    "replay": {
     "key": "8750ddd84c70c61acfb16becccbac3ce2043e7108703a15ae4df6cd1c463f83a",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -3273,13 +3317,19 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "not valid JSON"
+    "detail": "not valid JSON",
+    "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "two credentials, in two spellings",
@@ -3305,13 +3355,19 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "not valid JSON"
+    "detail": "not valid JSON",
+    "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "the same credential twice",
@@ -3337,13 +3393,19 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "not valid JSON"
+    "detail": "not valid JSON",
+    "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "a credential, and an empty header",
@@ -3369,13 +3431,19 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "not valid JSON"
+    "detail": "not valid JSON",
+    "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "an empty header, and a credential",
@@ -3401,13 +3469,19 @@
    "expect": {
     "allowed": false,
     "reason": "credential not readable",
-    "detail": "not valid JSON"
+    "detail": "not valid JSON",
+    "help": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
+    "issuer": null,
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "code": null,
+    "passport": null
    },
    "replay": null,
-   "asked": {},
-   "notYet": [
-    "python"
-   ]
+   "seen": {},
+   "asked": {}
   },
   {
    "name": "under a grant",
@@ -3473,8 +3547,9 @@
    },
    "replay": {
     "key": "cad06e49db9b53d16406107fa436608e12f50e2a7eda1d659148fe0fcb5a9c26",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -3549,8 +3624,9 @@
    },
    "replay": {
     "key": "cad06e49db9b53d16406107fa436608e12f50e2a7eda1d659148fe0fcb5a9c26",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   },
   {
@@ -3609,8 +3685,9 @@
    },
    "replay": {
     "key": "8651bec081afee54ad20a4d1a74e841a3ff765e3d28e47c4fa5f21787063b757",
-    "expiresAt": 1796119530.0
+    "expiresAt": 1796119620.0
    },
+   "seen": {},
    "asked": {}
   }
  ],

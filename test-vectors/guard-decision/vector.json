@@ -13,16 +13,7 @@
   "9": "mark it used",
   "10": "allow"
  },
- "waiting": {
-  "replay.expiresAt": {
-   "languages": [
-    "python",
-    "typescript",
-    "go"
-   ],
-   "why": "Python, TypeScript and Go wait for the branch fix/shared-store-skew."
-  }
- },
+ "waiting": {},
  "reasons": [
   "no credential",
   "credential not readable",
