@@ -989,8 +989,12 @@ def replay_identity(
 ):
     """``(replay key, keep-until epoch seconds)`` for a credential that has
     already verified: the key is the issuer plus the SHA-256 of the
-    eddsa-jcs-2022 proofValue (vouch.replay.replay_key), kept
-    until validUntil plus the skew. The rule runs in the Rust core.
+    eddsa-jcs-2022 proofValue (vouch.replay.replay_key), kept until
+    validUntil plus the largest clock skew any verifier may allow (120
+    seconds), whatever ``clock_skew_seconds`` is. So every verifier that
+    shares the store sees the credential as used for as long as it could
+    accept it. ``clock_skew_seconds`` is how the proofs are read, and is
+    still checked. The rule runs in the Rust core.
 
     Raises:
       ValueError: the credential's proofs are not a shape the verifier accepts.

@@ -5,7 +5,9 @@ A replay store remembers which credentials a verifier has already accepted,
 so the same signed credential cannot be presented twice. Each credential is
 remembered under a fixed-size key (see :func:`replay_key`: the issuer plus the
 SHA-256 of the proof value the verifier checked) until its ``validUntil`` plus
-the clock skew, after which the validity window refuses it anyway.
+the largest clock skew any verifier may allow (120 seconds), after which every
+verifier's validity window refuses it anyway. So verifiers that share a store
+agree, whatever clock skew each one allows.
 
 The one call a verifier makes is :meth:`NonceTrackerInterface.check_and_mark`:
 it checks and records in one atomic step and answers True for a first use and
@@ -116,7 +118,13 @@ def replay_expiry(
     valid_until: Union[str, datetime], clock_skew_seconds: Union[int, float]
 ) -> float:
     """Seconds since the epoch until which a credential must stay remembered:
-    its ``validUntil`` plus the clock skew.
+    its ``validUntil`` plus the largest clock skew any verifier may allow
+    (:data:`vouch.timefmt.MAX_CLOCK_SKEW_SECONDS`, 120 seconds).
+
+    The time is the same for every ``clock_skew_seconds``. A store may be
+    shared by verifiers that each allow a different skew, and every one of
+    them must still see the credential as used while it could accept it.
+    ``clock_skew_seconds`` is still checked, so a wrong setting is caught.
 
     Raises:
         vouch.timefmt.ProtocolTimeError: ``valid_until`` is malformed or naive,
@@ -129,7 +137,7 @@ def replay_expiry(
         until = timefmt.require_aware(valid_until, "valid_until")
     else:
         until = timefmt.parse_protocol_time(valid_until)
-    return until.timestamp() + float(clock_skew_seconds)
+    return until.timestamp() + float(timefmt.MAX_CLOCK_SKEW_SECONDS)
 
 
 class NonceTrackerInterface(ABC):
@@ -183,8 +191,9 @@ class MemoryNonceTracker(NonceTrackerInterface):
     Suitable for single-instance deployments. For several servers or very
     high traffic, use the shared Redis store (RedisNonceTracker).
 
-    Each entry lives only until its credential's own expiry, so ``max_size``
-    (default 1,000,000) bounds the credentials alive at the same moment. Keys
+    Each entry lives until its credential's ``validUntil`` plus 120 seconds
+    (see :func:`replay_expiry`), so ``max_size`` (default 1,000,000) bounds
+    the credentials used within that time. Size it for that. Keys
     are stored as SHA-256 hashes, so a long key costs no more memory than a
     short one. When the store holds ``max_size`` live entries it first drops
     expired ones, then refuses new ones (:class:`NonceStoreFullError`) instead
@@ -193,7 +202,8 @@ class MemoryNonceTracker(NonceTrackerInterface):
     Example:
         >>> tracker = MemoryNonceTracker()
         >>> key = replay_key(issuer_did, proof["proofValue"])
-        >>> if not tracker.check_and_mark_sync(key, replay_expiry(valid_until, 30)):
+        >>> keep = replay_expiry(valid_until, 30)  # validUntil + 120 s, any skew
+        >>> if not tracker.check_and_mark_sync(key, keep):
         ...     raise ValueError("credential already used")
     """
 
@@ -361,7 +371,8 @@ class RedisNonceTracker(NonceTrackerInterface):
         >>> import redis.asyncio as redis
         >>> tracker = RedisNonceTracker(redis.Redis(host="localhost", port=6379))
         >>> key = replay_key(issuer_did, proof["proofValue"])
-        >>> if not await tracker.check_and_mark(key, replay_expiry(valid_until, 30)):
+        >>> keep = replay_expiry(valid_until, 30)  # validUntil + 120 s, any skew
+        >>> if not await tracker.check_and_mark(key, keep):
         ...     raise ValueError("credential already used")
     """
 

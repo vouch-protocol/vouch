@@ -207,7 +207,7 @@ Vouch Protocol defines the `rate` on a grant and keeps it from widening down a c
 - The count is per task grant, keyed by its digest, and each task grant names one tool. A new task needs new grants.
 - Each call that passes every other check uses one.
 - Presenting an accepted credential again uses none: it is refused as already used.
-- The count is kept by a use counter with the replay store's shape: an atomic `check_and_increment_sync(key, limit, expires_at, now)`, with the count kept until the grant's end plus the clock skew. By default it lives in the guard's replay store, one entry per call, so it is shared wherever that store is shared. `use_counter=` takes any object with that method.
+- The count is kept by a use counter with the replay store's shape: an atomic `check_and_increment_sync(key, limit, expires_at, now)`, with the count kept until the grant's end plus the largest clock skew a tool may allow (120 seconds) and one more minute, so tools with different clock skews can share one count. By default it lives in the guard's replay store, one entry per call, so it is shared wherever that store is shared. `use_counter=` takes any object with that method.
 - A tool served by several replicas needs one shared counter, as its replay check needs one shared store. With a counter per replica, each replica would allow the full limit.
 - A counter that cannot answer refuses the call.
 

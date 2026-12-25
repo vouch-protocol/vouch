@@ -83,7 +83,7 @@ import {
   telemetryEnabled,
 } from '../telemetry';
 import { tryParseProtocolTimeNs } from '../timefmt';
-import { defaultReplayStore, replayIdentity, verifyWithoutSpan } from '../verifier';
+import { Verifier, defaultReplayStore, keepUntilMs, replayIdentity, verifyWithoutSpan } from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
@@ -824,7 +824,7 @@ export class Guard {
       try {
         const nowMs = this.now().getTime();
         const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
-        first = await this.store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+        first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,

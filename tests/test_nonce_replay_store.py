@@ -153,10 +153,11 @@ def test_replay_key_matches_its_definition():
     assert replay_key("did:web:a.example", "zSig") == expected
 
 
-def test_replay_expiry_is_valid_until_plus_skew():
+def test_replay_expiry_is_valid_until_plus_the_largest_skew():
     until = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    assert replay_expiry("2026-01-01T00:00:00Z", 30) == until.timestamp() + 30
-    assert replay_expiry(until, 0) == until.timestamp()
+    assert replay_expiry("2026-01-01T00:00:00Z", 30) == until.timestamp() + 120
+    assert replay_expiry(until, 0) == until.timestamp() + 120
+    assert replay_expiry(until, 120) == until.timestamp() + 120
     with pytest.raises(ProtocolTimeError):
         replay_expiry("2026-01-01T00:00:00", 30)
     with pytest.raises(ProtocolTimeError):
@@ -166,7 +167,8 @@ def test_replay_expiry_is_valid_until_plus_skew():
 
 
 def test_skew_tail_is_covered():
-    """A credential accepted in its skew tail stays a replay until validUntil + skew."""
+    """A credential accepted in its skew tail stays a replay until validUntil
+    plus the largest skew."""
     t = MemoryNonceTracker()
     until = datetime.now(timezone.utc) - timedelta(seconds=10)
     expires = replay_expiry(until, 30)
