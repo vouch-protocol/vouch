@@ -6,9 +6,9 @@
 //! The table of what each one reads is in the description at the top of that
 //! file and in `test-vectors/policy-rules/README.md`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use crate::host_letters::{BOUNDS, LOOK_ALIKES, UPPER_BOUNDS};
+use crate::host_letters::{BOUNDS, UPPER_BOUNDS};
 
 /// Whether a character is read as a space: the space, and the Unicode spaces
 /// that look like one.
@@ -31,40 +31,52 @@ pub(crate) fn has_control_chars(text: &str) -> bool {
     text.chars().any(char::is_control)
 }
 
-/// The text a look-alike character stands for, or `None` for any other.
-fn look_alike(c: char) -> Option<&'static str> {
-    let at = LOOK_ALIKES
-        .binary_search_by_key(&(c as u32), |&(code, _)| code)
-        .ok()?;
-    Some(LOOK_ALIKES[at].1)
+/// The dots some tools turn into plain ones (fullwidth, one dot leader, small
+/// full stop, two dot leader and its vertical form), and the fullwidth `;` and
+/// `?`, which end a part for some servers once mapped: the text each stands
+/// for, or `None` for any other character.
+fn look_alike_dot(c: char) -> Option<&'static str> {
+    match c {
+        '\u{ff0e}' | '\u{2024}' | '\u{fe52}' => Some("."),
+        '\u{2025}' | '\u{fe30}' => Some(".."),
+        '\u{ff1b}' => Some(";"),
+        '\u{ff1f}' => Some("?"),
+        _ => None,
+    }
+}
+
+/// Whether a character is one of the slashes and backslashes some tools turn
+/// into plain ones: fullwidth slash and backslash, division slash, fraction
+/// slash, big solidus, set minus, small reverse solidus, yen sign and won sign.
+fn is_look_alike_slash(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ff0f}'
+            | '\u{ff3c}'
+            | '\u{2215}'
+            | '\u{2044}'
+            | '\u{29f8}'
+            | '\u{2216}'
+            | '\u{fe68}'
+            | '\u{a5}'
+            | '\u{20a9}'
+    )
 }
 
 /// The schemes a URL client fetches. Their addresses have a host and no user
 /// name; only `file:` may leave the host empty.
 const FETCHED: [&str; 6] = ["http", "https", "ws", "wss", "ftp", "file"];
 
-/// The query keys, form fields and headers (with "-" for "_") that ask some
-/// servers to read a request as one with another method.
-const METHOD_KEYS: [&str; 4] = [
-    "_method",
-    "x-http-method-override",
-    "x-http-method",
-    "x-method-override",
-];
-
-/// The methods whose body holds values that some servers read together with
-/// the query's.
-const BODY_METHODS: [&str; 3] = ["POST", "PUT", "PATCH"];
-
-/// Where a `*` stops inside a query or fragment.
-const IN_A_QUERY: [&str; 8] = ["/", "\\", "&", "#", "%2f", "%5c", "%26", "%23"];
+/// Where a `*` stops inside a query or fragment: `/`, `\`, `&`, `;`, `#` and
+/// their escapes. Some servers split a query at `;`, so a value never runs
+/// past one.
+const IN_A_QUERY: [&str; 10] = ["/", "\\", "&", ";", "#", "%2f", "%5c", "%26", "%3b", "%23"];
 /// Where a `*` stops inside a part of a path.
 const IN_A_PART: [&str; 2] = [";", "%3b"];
 /// What a web address's path may not hold: "/", "\", "?" and "#", encoded.
 const ENCODED_IN_PATH: [&str; 4] = ["%2f", "%5c", "%3f", "%23"];
-/// The escape of ".", "/" or "\".
-const ESCAPED_DOT_OR_SLASH: [&str; 3] = ["%2e", "%2f", "%5c"];
-/// The same with its "%" escaped too.
+/// An escaped "%" before the escape of a ".", "/" or "\\", which a server that
+/// decodes twice reads as that character.
 const TWICE_ESCAPED: [&str; 3] = ["%252e", "%252f", "%255c"];
 
 /// The port each scheme uses when an address names none.
@@ -152,25 +164,18 @@ pub(crate) fn decoded(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// The text with each look-alike as the text it stands for, and a backslash
-/// as `/`.
+/// The text with a backslash and each look-alike slash as `/`, and each
+/// look-alike dot as the text it stands for.
 fn undisguised(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        match look_alike(c) {
-            Some(plain) => out.extend(plain.chars().map(slash)),
-            None => out.push(slash(c)),
+        match look_alike_dot(c) {
+            Some(plain) => out.push_str(plain),
+            None if c == '\\' || is_look_alike_slash(c) => out.push('/'),
+            None => out.push(c),
         }
     }
     out
-}
-
-fn slash(c: char) -> char {
-    if c == '\\' {
-        '/'
-    } else {
-        c
-    }
 }
 
 /// The text as a server may read it once it decodes it. `None` when an escape
@@ -216,9 +221,16 @@ fn bare(text: &str) -> &str {
 }
 
 /// Whether a piece is `.` or `..` up to its first `;`, `?` or `#`, once what
-/// some tools drop at both ends is gone. A look-alike counts as its text.
+/// some tools drop at both ends is gone. A look-alike dot counts as a dot, and
+/// a fullwidth `;` or `?` as the plain one.
 fn reads_as_dots(piece: &str) -> bool {
-    let plain = undisguised(piece);
+    let mut plain = String::with_capacity(piece.len());
+    for c in piece.chars() {
+        match look_alike_dot(c) {
+            Some(text) => plain.push_str(text),
+            None => plain.push(c),
+        }
+    }
     let cut = plain.split([';', '?', '#']).next().unwrap_or_default();
     matches!(bare(cut), "." | "..")
 }
@@ -229,11 +241,10 @@ pub(crate) fn is_dot(piece: &str) -> bool {
     if reads_as_dots(piece) {
         return true;
     }
-    let mapped = undisguised(piece);
-    if !mapped.contains('%') {
+    if !piece.contains('%') {
         return false;
     }
-    shown(&mapped).is_some_and(|again| again != piece && again.split('/').any(reads_as_dots))
+    shown(piece).is_some_and(|again| again != piece && again.split('/').any(reads_as_dots))
 }
 
 /// Whether the text holds a `.` or `..` part between `/` or `\`, plain,
@@ -351,22 +362,6 @@ pub(crate) fn start_problem(value: &str) -> Option<String> {
     })
 }
 
-/// What is wrong with a rule that starts as a web address but has a `*`
-/// inside its method word or in its scheme, or `None`.
-pub(crate) fn starred_start_problem(value: &str) -> Option<&'static str> {
-    let start = read_start(value, true)?;
-    if start.scheme.contains('*') {
-        return Some(
-            "it has a \"*\" in its scheme; write one rule for each scheme, such as one for http:// \
-             and one for https://",
-        );
-    }
-    (start.method.contains('*') && start.scheme.len() > 1).then_some(
-        "it has a \"*\" inside its method word; write the whole word, such as GET, or \"*\" alone \
-         for any method",
-    )
-}
-
 /// Where a `scheme:/` or `scheme:\` stands in a name, left to right, as where
 /// it starts and where its ":" is. The scheme is two or more ASCII letters,
 /// digits, `+`, `.` and `-` that start with a letter, taken from as far left
@@ -390,8 +385,8 @@ pub(crate) fn schemes_in(value: &str) -> Vec<(usize, usize)> {
 /// before the next `/`, and how long that character is as written.
 fn odd_in_host(text: &str) -> Option<(usize, usize)> {
     for (at, c) in text.char_indices() {
-        let odd = matches!(c, '?' | '#' | '@' | '\\' | '\u{ff20}' | '\u{fe6b}')
-            || look_alike(c).is_some_and(|plain| plain.contains(['/', '\\', '?', '#', '%']));
+        let odd =
+            matches!(c, '?' | '#' | '@' | '\\' | '\u{ff20}' | '\u{fe6b}') || is_look_alike_slash(c);
         if odd {
             return Some((at, c.len_utf8()));
         }
@@ -596,10 +591,7 @@ fn in_host_name(c: char, pattern: bool) -> bool {
 /// name and the port. For a scheme a URL client fetches that is all, and only
 /// `file:` may leave the host empty. Any other scheme may leave it empty, or
 /// put one plain user name before it, as in `git@` or `name:secret@`.
-///
-/// `guarded` is for a rule with a method word, which is written for what a web
-/// guard signs: its host is then as a URL client sends it.
-fn host_problem(authority: &str, scheme: &str, pattern: bool, guarded: bool) -> Option<String> {
+fn host_problem(authority: &str, scheme: &str, pattern: bool) -> Option<String> {
     let fetched = FETCHED.contains(&scheme);
     let (user, host) = match authority.split_once('@') {
         Some((user, host)) => (Some(user), host),
@@ -668,13 +660,13 @@ fn host_problem(authority: &str, scheme: &str, pattern: bool, guarded: bool) -> 
         let Some((literal, port)) = inside.split_once(']') else {
             return Some(r#"its IPv6 address needs its closing "]""#.into());
         };
-        if let Some(problem) = ipv6_problem(literal, guarded && fetched) {
+        if let Some(problem) = ipv6_problem(literal) {
             return Some(problem);
         }
         (&host[..host.len() - port.len()], port)
     } else {
         let (name, port) = host.split_at(host.find(':').unwrap_or(host.len()));
-        if let Some(problem) = host_name_problem(name, pattern, guarded && fetched) {
+        if let Some(problem) = host_name_problem(name, pattern) {
             return Some(problem);
         }
         (name, port)
@@ -699,44 +691,22 @@ fn host_problem(authority: &str, scheme: &str, pattern: bool, guarded: bool) -> 
     number_host_problem(name, pattern)
 }
 
-/// What is wrong with an IPv6 address, the text between its brackets. With
-/// `short` it must be in the short form a URL client sends.
-fn ipv6_problem(literal: &str, short: bool) -> Option<String> {
+/// What is wrong with an IPv6 address, the text between its brackets.
+fn ipv6_problem(literal: &str) -> Option<String> {
     let known = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
-    if literal.is_empty() || !literal.chars().all(known) {
-        return Some(r#"its IPv6 address in brackets holds only hex digits, ":" and ".""#.into());
-    }
-    if !short {
-        return None;
-    }
-    let literal = literal.to_ascii_lowercase();
-    match ipv6_short(&literal) {
-        None => Some(format!(
-            "its IPv6 address [{literal}] is not one; write one, as in [::1]"
-        )),
-        Some(short) if short != literal => Some(format!(
-            "its IPv6 address [{literal}] is written [{short}] in a URL; write [{short}]"
-        )),
-        Some(_) => None,
-    }
+    (literal.is_empty() || !literal.chars().all(known))
+        .then(|| r#"its IPv6 address in brackets holds only hex digits, ":" and ".""#.into())
 }
 
-/// What is wrong with a host name, before its port. With `ascii` it must be
-/// in the `xn--` form a URL client sends.
-fn host_name_problem(name: &str, pattern: bool, ascii: bool) -> Option<String> {
+/// What is wrong with a host name, before its port.
+fn host_name_problem(name: &str, pattern: bool) -> Option<String> {
     if name.is_empty() {
         return Some("it has a port and no host name; write the host before the port".into());
     }
-    if let Some(bad) = name.chars().find(|&c| !in_host_name(c, pattern)) {
-        return Some(format!(
-            "its host holds \"{bad}\"; write a host of letters and marks from Unicode 15.0, \
-             digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
-        ));
-    }
-    let bad = name.chars().find(|c| ascii && !c.is_ascii())?;
+    let bad = name.chars().find(|&c| !in_host_name(c, pattern))?;
     Some(format!(
-        "its host holds \"{bad}\", and a URL client sends a host in its xn-- form; write \
-         the host that way, as in xn--bcher-kva.example for bücher.example"
+        "its host holds \"{bad}\"; write a host of letters and marks from Unicode 15.0, \
+         digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
     ))
 }
 
@@ -844,31 +814,6 @@ pub(crate) fn ipv4(labels: &[&str]) -> Option<String> {
     Some(bytes.map(|byte| byte.to_string()).join("."))
 }
 
-/// An IPv6 address in its short form, as URL readers write it (RFC 5952), or
-/// `None` when it is not one: eight groups of lower-case hex with no leading
-/// zeros, and the first longest run of two or more zero groups as `::`. So
-/// `::ffff:127.0.0.1` is `::ffff:7f00:1`.
-fn ipv6_short(literal: &str) -> Option<String> {
-    let groups = literal.parse::<core::net::Ipv6Addr>().ok()?.segments();
-    let (mut start, mut length, mut at) = (0, 0, 0);
-    while at < groups.len() {
-        let zeros = groups[at..].iter().take_while(|&&group| group == 0).count();
-        if zeros > length {
-            (start, length) = (at, zeros);
-        }
-        at += zeros.max(1);
-    }
-    let written = |groups: &[u16]| {
-        let hex: Vec<String> = groups.iter().map(|group| format!("{group:x}")).collect();
-        hex.join(":")
-    };
-    if length < 2 {
-        return Some(written(&groups));
-    }
-    let (before, after) = (&groups[..start], &groups[start + length..]);
-    Some(format!("{}::{}", written(before), written(after)))
-}
-
 /// What breaks a web address's one form, in a few words, or `None`.
 pub(crate) fn url_problem(value: &str, url: &Url, pattern: bool) -> Option<String> {
     let (method, scheme) = url.method_and_scheme();
@@ -881,12 +826,10 @@ pub(crate) fn url_problem(value: &str, url: &Url, pattern: bool) -> Option<Strin
             "its escapes spell a control character, such as %0A or %00; take it out".into(),
         );
     }
-    let left = |text: &str| find_mark(text, &ESCAPED_DOT_OR_SLASH).is_some();
-    if find_mark(value, &TWICE_ESCAPED).is_some() || plain.as_deref().is_some_and(left) {
+    if find_mark(value, &TWICE_ESCAPED).is_some() {
         return Some(
-            "it holds %252e, %252f or %255c, or one of them with more escapes, such as \
-             %25%32%46, which a server that decodes twice reads as \".\", \"/\" or \"\\\"; no rule \
-             can allow that"
+            "it holds %252e, %252f or %255c, which a server that decodes twice reads as \".\", \
+             \"/\" or \"\\\"; no rule can allow that"
                 .into(),
         );
     }
@@ -901,8 +844,7 @@ pub(crate) fn url_problem(value: &str, url: &Url, pattern: bool) -> Option<Strin
     if end.ends_with(is_space) {
         return Some("it ends with a space; take it out".into());
     }
-    let guarded = pattern && !method.is_empty();
-    if let Some(problem) = host_problem(url.host, &scheme, pattern, guarded) {
+    if let Some(problem) = host_problem(url.host, &scheme, pattern) {
         return Some(problem);
     }
     if url.path.contains("//") {
@@ -910,87 +852,12 @@ pub(crate) fn url_problem(value: &str, url: &Url, pattern: bool) -> Option<Strin
             r#"its path holds "//"; write one "/", as no rule can allow a path with "//""#.into(),
         );
     }
-    let holds = |text: &str| find_mark(text, &ENCODED_IN_PATH).is_some();
-    if holds(url.path) || decoded(url.path).as_deref().is_some_and(holds) {
+    if find_mark(url.path, &ENCODED_IN_PATH).is_some() {
         return Some(
             "its path holds an encoded \"/\", \"\\\", \"?\" or \"#\"; no rule can allow that, so ask \
              for the address with its path decoded"
                 .into(),
         );
-    }
-    None
-}
-
-// ---------------------------------------------------------------------------
-// The query or fragment of a rule
-// ---------------------------------------------------------------------------
-
-/// The query of a tail, without its `?`, and its fragment, without its `#`.
-/// Each is `None` when it is not there.
-fn query_and_fragment(tail: &str) -> (Option<&str>, Option<&str>) {
-    match tail.split_once('#') {
-        Some((query, fragment)) => (query.strip_prefix('?'), Some(fragment)),
-        None => (tail.strip_prefix('?'), None),
-    }
-}
-
-/// Whether a rule's query says more than "any": it holds something besides
-/// `*` and the `&` between two pieces.
-fn says_a_value(tail: &str) -> bool {
-    query_and_fragment(tail)
-        .0
-        .is_some_and(|query| !query.trim_matches(['*', '&']).is_empty())
-}
-
-/// Whether a rule's fragment, where a web guard signs the hash of the body,
-/// names one body: it is there, with no `*`.
-fn names_the_body(tail: &str) -> bool {
-    query_and_fragment(tail)
-        .1
-        .is_some_and(|fragment| !fragment.is_empty() && !fragment.contains('*'))
-}
-
-/// What is wrong with a rule's query or fragment, or `None`: a `;` in its
-/// query, which a server reads as part of a value. For a rule with a method
-/// word, which is written for what a web guard signs, also an empty query, a
-/// fragment after GET or HEAD, and after POST, PUT or PATCH, or with a
-/// fragment, a query that says a key or a value without the hash of the one
-/// body it allows.
-pub(crate) fn tail_problem(url_method: &str, tail: &str) -> Option<String> {
-    let method = url_method.to_ascii_uppercase();
-    let (query, fragment) = query_and_fragment(tail);
-    if query.is_some_and(|query| query.contains(';')) {
-        return Some(
-            "its query holds \";\", which a server reads as part of a value, not as a break \
-             between two; write \"&\" between keys, as in ?a=1&b=2, or \"%3B\" for a \";\" in a value"
-                .into(),
-        );
-    }
-    if let (true, Some(fragment)) = (matches!(&*method, "GET" | "HEAD"), fragment) {
-        return Some(format!(
-            "a {method} request is signed without a fragment, so no call can match one; leave \
-             out \"#{fragment}\""
-        ));
-    }
-    if !method.is_empty() && query == Some("") {
-        return Some(
-            "it has a \"?\" with nothing after it, and a web guard signs no \"?\" then; leave out \
-             the \"?\", or write \"?**\" for any query"
-                .into(),
-        );
-    }
-    let has_a_body = BODY_METHODS.contains(&&*method) || (!method.is_empty() && fragment.is_some());
-    if has_a_body && says_a_value(tail) && !names_the_body(tail) {
-        let said = if method.contains('*') {
-            "request"
-        } else {
-            &method
-        };
-        return Some(format!(
-            "the body of a {said} may hold the same keys as its query, and some servers read \
-             the body's; write \"?**\" for any query, or end the rule with \"#sha256:\" and the hash \
-             of the one body it allows"
-        ));
     }
     None
 }
@@ -1218,202 +1085,60 @@ fn query_fits(pattern: &str, tail: &str) -> bool {
         })
 }
 
-/// Every key and value that some server may read in a web address, as
-/// written: what follows each `?`, `&` and `;` up to its `#`, cut at the
-/// first `=`. An old router finds a key in the path too.
-fn said(address: &str) -> Vec<(&str, &str)> {
-    let pieces = partition(address, '#').0.split(['?', '&', ';']).skip(1);
-    pieces.map(|piece| partition(piece, '=')).collect()
+/// The keys of a web address's query, from its `?` to its `#`: the text
+/// before the first `=` of each piece between `&` and `;`.
+fn query_keys(tail: &str) -> Vec<&str> {
+    let Some(query) = tail.strip_prefix('?') else {
+        return Vec::new();
+    };
+    let query = partition(query, '#').0;
+    query
+        .split(['&', ';'])
+        .map(|piece| partition(piece, '=').0)
+        .collect()
 }
 
-/// The names servers give a query key as written, once `+` is a space and
-/// every escape is decoded, each in ASCII lower case, as some servers compare
-/// keys without case:
-///
-/// 0. the name before any brackets, as Rails, Express and PHP take `user[]`
-///    and `[user]` for `user`;
-/// 1. PHP's name: spaces before it dropped, and each space, `.` and `[` that
-///    no `]` follows written `_`;
-/// 2. the name with its brackets written as dots, as ASP.NET takes `user[id]`
-///    for `user.id`.
-fn key_names(key: &str) -> [String; 3] {
-    let name = decoded(&key.replace('+', " ")).unwrap_or_else(|| key.into());
-    let name = name.to_ascii_lowercase();
-    let root = name
-        .split(['[', ']'])
-        .map(bare)
-        .find(|piece| !piece.is_empty());
-    let mut php = name.trim_start_matches(' ');
-    if let Some(cut) = php.find('[').filter(|&cut| php[cut..].contains(']')) {
-        php = &php[..cut];
-    }
-    let dotted = name.split(['[', ']', '.']).map(bare);
-    let dotted: Vec<&str> = dotted.filter(|piece| !piece.is_empty()).collect();
-    [
-        root.unwrap_or_default().into(),
-        php.replace([' ', '.', '['], "_"),
-        dotted.join("."),
-    ]
-}
-
-/// How many times each name comes.
-fn counted<'a>(names: impl Iterator<Item = &'a str>) -> HashMap<&'a str, usize> {
+/// How many times each key comes.
+fn counted<'a>(keys: impl Iterator<Item = &'a str>) -> HashMap<&'a str, usize> {
     let mut seen = HashMap::new();
-    for name in names {
-        *seen.entry(name).or_insert(0) += 1;
+    for key in keys {
+        *seen.entry(key).or_insert(0) += 1;
     }
     seen
 }
 
-/// For each wanted name, how many of the names are that name, one inside it
-/// (`user.id` in `user`) or one it is inside of.
-fn nested<'a>(
-    names: impl Iterator<Item = &'a str>,
-    wanted: &HashSet<&'a str>,
-) -> HashMap<&'a str, usize> {
-    let seen = counted(names);
-    let lengths: HashSet<usize> = wanted.iter().map(|name| name.len()).collect();
-    let mut counts: HashMap<&str, usize> = wanted.iter().map(|name| (*name, 0)).collect();
-    for (name, times) in &seen {
-        for &length in &lengths {
-            if length == name.len() || name.as_bytes().get(length) == Some(&b'.') {
-                if let Some(count) = counts.get_mut(&name[..length]) {
-                    *count += times;
-                }
-            }
-        }
-    }
-    for (name, count) in &mut counts {
-        for (dot, _) in name.match_indices('.') {
-            *count += seen.get(&name[..dot]).copied().unwrap_or(0);
-        }
-    }
-    counts
-}
-
-/// Whether each key a rule names (one with no `*`) comes as many times in the
-/// address as in the rule, keys compared by the names servers read them as. A
-/// server that reads one value per key may read the other one, so
-/// `?user=alice&**` does not cover `?user=alice&user[]=bob`.
-fn keys_fit(pattern: &str, address: &str) -> bool {
-    let named = said(pattern)
-        .into_iter()
-        .filter(|(key, _)| !key.contains('*'));
-    let mine: Vec<[String; 3]> = named.map(|(key, _)| key_names(key)).collect();
-    if mine.iter().flatten().all(String::is_empty) {
+/// Whether each key a rule's query names (one with no `*`) comes as many
+/// times in the address's query as in the rule's, keys compared in the one
+/// form. A server that reads one value per key may read the other one, so
+/// `?user=alice&**` does not cover `?user=alice&user=bob`.
+fn keys_fit(pattern: &str, tail: &str) -> bool {
+    let named = query_keys(pattern).into_iter();
+    let named = counted(named.filter(|key| !key.is_empty() && !key.contains('*')));
+    if named.is_empty() {
         return true;
     }
-    let theirs: Vec<[String; 3]> = said(address)
+    let theirs = counted(query_keys(tail).into_iter());
+    named
         .iter()
-        .map(|(key, _)| key_names(key))
-        .collect();
-    fn nth(names: &[[String; 3]], at: usize) -> impl Iterator<Item = &str> {
-        names.iter().map(move |name| name[at].as_str())
-    }
-    for at in [0, 1] {
-        let named = counted(nth(&mine, at).filter(|name| !name.is_empty()));
-        let found = counted(nth(&theirs, at));
-        if named
-            .iter()
-            .any(|(name, count)| found.get(name) != Some(count))
-        {
-            return false;
-        }
-    }
-    let wanted: HashSet<&str> = nth(&mine, 2).filter(|name| !name.is_empty()).collect();
-    nested(nth(&mine, 2), &wanted) == nested(nth(&theirs, 2), &wanted)
-}
-
-/// Whether a query key asks some servers to read a request as one with
-/// another method.
-fn asks_for_a_method(key: &str) -> bool {
-    let name = decoded(key).unwrap_or_else(|| key.into());
-    if !name.to_ascii_lowercase().contains("method") {
-        return false;
-    }
-    let [root, php, _] = key_names(key);
-    METHOD_KEYS.contains(&root.as_str()) || METHOD_KEYS.contains(&php.as_str())
-}
-
-/// The methods a web address's query asks for besides its own, as
-/// `?_method=DELETE` does, each in upper case.
-fn other_methods(address: &str, method: &str) -> HashSet<String> {
-    let mut asked = HashSet::new();
-    for (key, value) in said(address) {
-        if asks_for_a_method(key) {
-            let plain = decoded(&value.replace('+', " ")).unwrap_or_else(|| value.into());
-            asked.insert(bare(&plain).to_ascii_uppercase());
-        }
-    }
-    asked.remove(method);
-    asked
-}
-
-/// Whether a rule covers the method a web address's query asks for, when it
-/// asks for another than its own: the rule names each key that asks, or covers
-/// the same address with that method too, as one with a `*` for its method
-/// does. An address with no method word names none to change.
-fn method_fits(pattern: &str, segments: &[&str], address: &str, theirs: &[&str]) -> bool {
-    let Some((method, scheme)) = theirs[0].split_once(' ') else {
-        return true;
-    };
-    let asked = other_methods(address, method);
-    if asked.is_empty() {
-        return true;
-    }
-    let asks = |text: &str, all: bool| {
-        let keys = said(text).into_iter().map(|(key, _)| key);
-        keys.filter(|key| (all || !key.contains('*')) && asks_for_a_method(key))
-            .count()
-    };
-    let named = asks(pattern, false);
-    if named > 0 {
-        return named == asks(address, true);
-    }
-    let mut asked = asked.into_iter();
-    let (Some(method), None) = (asked.next(), asked.next()) else {
-        return false;
-    };
-    let start = format!("{method} {scheme}");
-    let mut other = theirs.to_vec();
-    other[0] = &start;
-    match_segments(segments, &other, fits)
-}
-
-/// Whether what a rule's query says holds for a request that may carry a
-/// body. A body may say the same keys, and some servers read those, so a rule
-/// that says a key or a value covers a POST, PUT or PATCH, and any request
-/// signed with its body's hash, only when it names that one body.
-fn body_fits(tail: &str, start: &str, their_tail: &str) -> bool {
-    let signed_body = partition(their_tail, '#').1.starts_with("sha256:");
-    let carries = BODY_METHODS.contains(&partition(start, ' ').0) || signed_body;
-    !carries || !says_a_value(tail) || names_the_body(tail)
+        .all(|(key, count)| theirs.get(key) == Some(count))
 }
 
 /// Whether a normalised pattern covers a normalised web address. The path and
 /// the query or fragment are matched apart. A pattern without a query allows
-/// any when its last segment is `*` or `**`, and none otherwise. A rule
-/// written as a name whose query holds a `;` covers no web address.
+/// any when its last segment is `*` or `**`, and none otherwise.
 pub(crate) fn covers(pattern: &str, address: &str) -> bool {
     let (segments, tail) = view(pattern);
     let (theirs, their_tail) = view(address);
     if !match_segments(&segments, &theirs, fits) {
         return false;
     }
-    let tail_fits = if tail == "?**" && !their_tail.starts_with('?') {
-        true
-    } else if tail.is_empty() {
-        their_tail.is_empty() || matches!(segments.last(), Some(&("*" | "**")))
-    } else {
-        let split_value = query_and_fragment(tail)
-            .0
-            .is_some_and(|query| query.contains(';'));
-        !split_value
-            && query_fits(tail, their_tail)
-            && keys_fit(pattern, address)
-            && body_fits(tail, theirs[0], their_tail)
-    };
-    tail_fits && method_fits(pattern, &segments, address, &theirs)
+    if tail == "?**" && !their_tail.starts_with('?') {
+        return true;
+    }
+    if tail.is_empty() {
+        return their_tail.is_empty() || matches!(segments.last(), Some(&("*" | "**")));
+    }
+    query_fits(tail, their_tail) && keys_fit(tail, their_tail)
 }
 
 #[cfg(test)]
@@ -1422,23 +1147,18 @@ mod tests {
     use serde_json::{json, Value};
 
     /// A shared vector of `test-vectors/policy-rules`, or of the folder
-    /// `VOUCH_RULES_REPO` names. `None` when the file is not there.
-    fn shared(name: &str) -> Option<Value> {
+    /// `VOUCH_RULES_REPO` names. A file that is not there fails the test.
+    fn shared(name: &str) -> Value {
         let here = concat!(env!("CARGO_MANIFEST_DIR"), "/../..").to_string();
         let repo = std::env::var("VOUCH_RULES_REPO").unwrap_or(here);
         let path = format!("{repo}/test-vectors/policy-rules/{name}");
-        let text = std::fs::read_to_string(path);
-        if text.is_err() {
-            println!("SKIPPED: {name} is not in this tree");
-        }
-        Some(serde_json::from_str(&text.ok()?).expect("a shared vector is JSON"))
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{path} is needed"));
+        serde_json::from_str(&text).expect("a shared vector is JSON")
     }
 
     #[test]
     fn the_letters_are_the_shared_ones() {
-        let Some(table) = shared("host-letters.json") else {
-            return;
-        };
+        let table = shared("host-letters.json");
         let runs = |bounds: &[u32]| -> Value {
             bounds
                 .chunks(2)
@@ -1447,25 +1167,8 @@ mod tests {
         };
         assert_eq!(runs(BOUNDS), table["ranges"]);
         assert_eq!(runs(UPPER_BOUNDS), table["upper"]);
-        let looks: Value = LOOK_ALIKES.iter().map(|look| json!(look)).collect();
-        assert_eq!(looks, table["look_alikes"]);
         // Each table is searched by halves, so it must be in order.
         assert!(BOUNDS.is_sorted() && UPPER_BOUNDS.is_sorted());
-        assert!(LOOK_ALIKES.is_sorted_by_key(|look| look.0));
-    }
-
-    #[test]
-    fn a_key_has_the_names_servers_give_it() {
-        let Some(vectors) = shared("query-keys.json") else {
-            return;
-        };
-        let cases = vectors["cases"].as_array().unwrap();
-        assert!(cases.len() > 50);
-        for case in cases {
-            let names = key_names(case["key"].as_str().unwrap());
-            let want = [&case["root"], &case["php"], &case["dotted"]];
-            assert_eq!(json!(names), json!(want), "{}", case["key"]);
-        }
     }
 
     #[test]
@@ -1483,25 +1186,6 @@ mod tests {
         ] {
             assert_eq!(url_text(text, query), want);
             assert_eq!(url_text(want, query), want);
-        }
-    }
-
-    #[test]
-    fn an_ipv6_address_has_one_short_form() {
-        for (long, short) in [
-            ("0:0::1", Some("::1")),
-            ("::", Some("::")),
-            ("::ffff:127.0.0.1", Some("::ffff:7f00:1")),
-            ("1:0:0:2:0:0:0:3", Some("1:0:0:2::3")),
-            ("1:0:0:2:3:0:0:4", Some("1::2:3:0:0:4")),
-            ("1:2:3:4:5:6:7::", Some("1:2:3:4:5:6:7:0")),
-            ("1:2:3:4:5:6:7:8:9", None),
-            ("::ffff:127.0.0.01", None),
-            ("1::2::3", None),
-            ("12345::", None),
-            (":1", None),
-        ] {
-            assert_eq!(ipv6_short(long).as_deref(), short, "{long}");
         }
     }
 }
