@@ -834,9 +834,10 @@ Returns True when the agent was frozen.</p>
             <div class="docstring"><p>Validate a heartbeat request dict and emit a (possibly empty) result.</p>
 
 <p>With <a href="../telemetry.html">vouch.telemetry</a> on, each call is one <code><a href="../heartbeat.html">vouch.heartbeat</a></code> span:
-the agent, session and interval, the decision with its first fixed
-reason, and a <code>vouch.heartbeat.equivocation</code> or
-<code>vouch.voucher.issued</code> event when one happened.</p>
+the decision with its first fixed reason, the interval, agent and
+session only for an accepted heartbeat, and a
+<code>vouch.heartbeat.equivocation</code> or <code>vouch.voucher.issued</code> event
+when one happened.</p>
 </div>
 
 

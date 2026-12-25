@@ -143,6 +143,9 @@
                         <li>
                                 <a class="variable" href="#Call.amount">amount</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Call.log_args">log_args</a>
+                        </li>
                 </ul>
 
             </li>
@@ -1438,7 +1441,12 @@ published documents such as A2A cards).</li>
 <li><strong>tier:</strong>  the consequence tier; None means the allowing rule's, else the
 policy's default.</li>
 <li><strong>session_voucher:</strong>  a SessionVoucher that came with the call.</li>
-<li><strong>log_resource:</strong>  what the decision log line shows for the call.</li>
+<li><strong>log_resource:</strong>  what the decision log line shows for what the call acts
+on. A refused line shows its digest. With <code><a href="#Call.log_args">log_args</a></code> set, None
+means the line shows the arguments' digest alone.</li>
+<li><strong>log_args:</strong>  the digest of the call's arguments (<code>args=sha256:...</code>, or
+<code>args=-</code>), set by an adapter that has one. Both lines show it after
+the resource, as it is.</li>
 <li><strong>resource_error:</strong>  set by an adapter that could not compute the resource
 (the error's type name, for the log only).</li>
 <li><strong>peer_spiffe_id:</strong>  the caller's SPIFFE ID, read from its verified mTLS
@@ -1481,7 +1489,7 @@ credential that passed every other check.</li>
                             <div id="Call.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1640,6 +1648,18 @@ credential that passed every other check.</li>
         
     </div>
     <a class="headerlink" href="#Call.amount"></a>
+    
+    
+
+                            </div>
+                            <div id="Call.log_args" class="classattr">
+                                <div class="attr variable">
+            <span class="name">log_args</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.log_args"></a>
     
     
 
@@ -3471,9 +3491,10 @@ Returns True when the agent was frozen.</p>
             <div class="docstring"><p>Validate a heartbeat request dict and emit a (possibly empty) result.</p>
 
 <p>With <a href="vouch/telemetry.html">vouch.telemetry</a> on, each call is one <code><a href="vouch/heartbeat.html">vouch.heartbeat</a></code> span:
-the agent, session and interval, the decision with its first fixed
-reason, and a <code>vouch.heartbeat.equivocation</code> or
-<code>vouch.voucher.issued</code> event when one happened.</p>
+the decision with its first fixed reason, the interval, agent and
+session only for an accepted heartbeat, and a
+<code>vouch.heartbeat.equivocation</code> or <code>vouch.voucher.issued</code> event
+when one happened.</p>
 </div>
 
 
