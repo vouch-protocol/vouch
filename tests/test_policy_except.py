@@ -26,7 +26,7 @@ from vouch.policy import Policy, load_policy
 from vouch.policy.rules import (
     REASON_RESOURCE_OUTSIDE_SCOPE,
     RuleSet,
-    is_plain,
+    _plain_problem,
     load_policy_rules,
     load_rules,
 )
@@ -291,14 +291,15 @@ def test_without_a_chain_the_excepts_of_every_block_hold():
         ("reports/caf\u00e9", False),
     ],
 )
-def test_is_plain(written, plain):
-    assert is_plain(written) is plain
+def test_plain_problem(written, plain):
+    assert (_plain_problem(written) is None) is plain
 
 
 def test_a_star_is_plain_in_an_except_alone():
-    assert is_plain("reports/*/pay*", pattern=True) and not is_plain("reports/*/pay*")
-    assert is_plain("* https://*.example:*/x/**", pattern=True)
-    assert not is_plain("reports/*.", pattern=True)
+    assert _plain_problem("reports/*/pay*", pattern=True) is None
+    assert _plain_problem("reports/*/pay*") is not None
+    assert _plain_problem("* https://*.example:*/x/**", pattern=True) is None
+    assert _plain_problem("reports/*.", pattern=True) is not None
 
 
 def test_64_long_excepts_against_a_long_name_answer_at_once():
@@ -467,6 +468,22 @@ def test_a_block_did_no_caller_can_present_does_not_load_through_either_loader(d
     with pytest.raises(RuleError, match="no caller's DID matches it"):
         load_policy_rules(blocks)
     assert load_rules({"version": 2, "rules": blocks}).malformed_reason is not None
+
+
+@pytest.mark.parametrize("did", [" did:web:me.example", "alice", "did:web:me.example ", ""])
+def test_a_block_with_an_except_and_no_did_does_not_load_on_its_own(did):
+    """The stand-alone rules loader takes a block name that is not a DID, but
+    not for a block with an except, as that except would hold for nobody."""
+    entry = {**FENCED, "resource": "**", "except": ["reports/private"]}
+    assert load_rules({"version": 2, "rules": [{"did": did, "allow": [entry]}]}).malformed_reason
+    plain = {**FENCED, "resource": "**"}
+    if did:
+        assert load_rules({"version": 2, "rules": [{"did": did, "allow": [plain]}]}).ok
+
+
+def test_the_every_caller_block_loads_with_an_except():
+    entry = {**FENCED, "resource": "**", "except": ["reports/private"]}
+    assert load_rules({"version": 2, "rules": [{"did": "*", "allow": [entry]}]}).ok
 
 
 def test_a_did_the_words_say_to_write_always_loads():
@@ -677,6 +694,45 @@ def test_policy_init_writes_except_like_resource(here, capsys):
     assert not rules.check(root, "read", "anything", "reports/private/q3")
     assert not rules.check(root, "read", "anything", "reports/hr/eu/q3")
     assert rules.check(root, "read", "anything", "reports/public/q3")
+
+
+@pytest.mark.parametrize(
+    "resource,excepts,example",
+    [
+        ("reports", ["reports/private"], "reports/q3.txt"),
+        ("reports", ["reports/q3.txt"], "reports/notes.txt"),
+        ("reports/q3.txt", ["reports/q3.txt/a"], "reports/q3.txt"),
+        ("https://api.example/**", ["https://api.example/admin"], "https://api.example/x"),
+        ("https://api.example/**", ["https://api.example/x"], "https://api.example"),
+        ("data/*.csv", ["data/a.csv"], None),
+        ("**", ["reports"], "notes.txt"),
+        ("**", ["reports", "notes.txt"], None),
+    ],
+)
+def test_the_except_note_shows_a_call_the_rule_allows_and_no_except_covers(
+    resource, excepts, example
+):
+    from vouch.cli import _plain_example
+
+    assert _plain_example(resource, excepts) == example
+
+
+def test_the_except_note_drops_its_example_when_none_fits(here, capsys):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", "data/*.csv"]
+    code, out, err = run(capsys, *argv, "--except", "data/a.csv")
+    assert code == 0, err
+    assert "a resource of its own, written plain. A tool" in out
+    assert "such as" not in out
+
+
+def test_the_except_note_never_shows_a_call_an_except_covers(here, capsys):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", "reports"]
+    code, out, err = run(capsys, *argv, "--except", "reports/q3.txt")
+    assert code == 0, err
+    assert "such as reports/notes.txt." in out
+    assert "such as reports/q3.txt" not in out
 
 
 def test_policy_init_shows_a_call_that_fits_a_web_resource(here, capsys):

@@ -35,7 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `[ ]`, `{ }` or a quote;
     - a shell sign, such as `$name`, `&` or `~`;
     - a dot at the end of a name;
-    - a `+` in the scheme of a web address, as in `git+https`;
+    - a `+` or a `.` in the scheme of a web address, as in `git+https` or `compress.zlib`;
+    - a scheme that opens a file on its own computer, such as `php://`, `phar://` or `zip://`;
+    - a part that ends in `$`, as in `//localhost/c$/reports`, which Windows reads as the drive `C:`;
+    - an option word with a `:`, as in `/out:reports/x` or `-Path:reports/x`;
+    - a Windows web folder, as in `//fs.example@SSL/hr` or `//169.254.169.254@80/latest`;
     - a web address inside a name, as in `--url=https://host` or `jdbc:mysql://host`;
     - an IPv6 address, with or without its brackets;
     - a port written with a sign or a `_`, as in `api.example:+443` or `api.example:4_43`;
@@ -43,15 +47,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The query of a web address, after its `?`, may hold `*`, `&` and `$`. It may not hold an escape such as `%20`. It may not hold a part that starts with a space or a `:`, or one that ends in a dot or a space.
   - A name counts the way common tools read it:
     - `@reports/private/x`, `--file=reports/private/x`, `-freports/private/x` and `GET reports/private/x` all count as `reports/private/x`.
+    - The value may come after a group of short options, as tar and curl take it. So `-xf/etc/shadow` and `-xvf/etc/shadow` count as `/etc/shadow`, and `-xfreports/private/x` counts as `reports/private/x`.
     - `--host=2852039166` counts as the host `169.254.169.254`. `--url=//api.example/admin` counts as the address `api.example/admin`.
     - A drive counts with or without its `/`. So `c:/reports/private` and `C:reports/private` are covered by an `except` for `reports/private`, and by one for `c:/reports/private`. Write an `except` with a drive with its `/`, as in `C:/secret`.
     - A `file:` address counts as its path. So `file:///C:/reports/private` and `/reports/private` are covered by an `except` for `reports/private` too.
     - A `file:` address with a host, such as `file://fs.example/hr/x`, also counts as that host and path on every scheme. Windows opens it over the network.
+    - An address on another scheme with no host, or the host `localhost`, also counts as its path. So `compress.zlib:///etc/shadow` counts as `/etc/shadow`.
+    - `//fs.example/DavWWWRoot/hr/x` also counts as `//fs.example/hr/x`, as Windows reads it.
   - Ports. For web addresses, an `except` covers its host on every port unless it names one. Naming the scheme's own port, such as `:443` for https, counts as naming none.
   - Schemes. An `except` covers the same host and path on every scheme but `file:`. So an `except` for `postgres://db.example/app` also covers `postgresql://db.example/app`. One for `ssh://h.example/x` also covers `sftp://h.example/x` and `ssh://h.example/~/x`. An `except` for `GET` also covers `HEAD`.
-  - No scheme. An `except` written without a scheme, such as `169.254.169.254`, `localhost` or `2852039166`, covers that host on every scheme. A call written without a scheme, such as `x.example/admin`, counts as a web address too. So an `except` for `https://*/admin` covers it. A plain name such as `reports/admin` stays a name.
+  - No scheme. An `except` written without a scheme, such as `169.254.169.254`, `localhost` or `2852039166`, covers that host on every scheme. A call written without a scheme, such as `x.example/admin`, counts as a web address too. So an `except` for `https://*/admin` covers it, and so does `x@intranet/admin` or `--url=//intranet/admin`. A plain name such as `reports/admin` stays a name. An IP address counts however its number is written, also with zeros in front, as in `00000000000251.254.169.254`.
   - Web guards and an `except` that names only a host. In the FastAPI guard and the TypeScript `checkRequest`, the client picks the host it sends in the Host header. So there an `except` covers its path on every host. An `except` that names a host and no path, such as `169.254.169.254` or `https://admin.corp.example`, then refuses every request that its entry's action and target cover. So put such an `except` on the entry for the tool that fetches web addresses, with its own action or target. Do not put it on an entry for `*`.
-  - An `except` must sit in a block whose DID a caller can have. These stop the policy from loading:
+  - An `except` must sit in a block whose DID a caller can have, or in the block for everyone (`"*"`). These stop the policy, or a rules file on its own, from loading:
+    - a name that is not a DID, such as `alice`;
     - a DID with a space, `#` or `?`, or one that ends in `:`;
     - a method that is not in lower case;
     - a `did:web` or `did:webvh` that a caller cannot present, such as a domain with an upper-case letter, an escape, an empty part or a dot at its end, or a port with a leading zero;

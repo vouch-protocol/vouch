@@ -16,7 +16,7 @@ import {
   policyFromObject,
   refusalPayload,
 } from '../src';
-import { isPlain } from '../src/policy/rules';
+import { plainProblem } from '../src/policy/rules';
 import type { Decision } from '../src';
 
 const TARGET = 'files';
@@ -223,14 +223,14 @@ describe('the rules on their own', () => {
     ['ssh://127.1/x', false],
     ['ssh://git@127.1:22/x', false],
     ['reports/caf\u00e9', false],
-  ])('isPlain(%j) is %s', (written, plain) => {
-    expect(isPlain(written)).toBe(plain);
+  ])('plainProblem(%j) is null: %s', (written, plain) => {
+    expect(plainProblem(written) === null).toBe(plain);
   });
 
   test('a * is plain in an except alone', () => {
-    expect([isPlain('reports/*/pay*', true), isPlain('reports/*/pay*')]).toEqual([true, false]);
-    expect(isPlain('* https://*.example:*/x/**', true)).toBe(true);
-    expect(isPlain('reports/*.', true)).toBe(false);
+    expect([plainProblem('reports/*/pay*', true), plainProblem('reports/*/pay*') === null]).toEqual([null, false]);
+    expect(plainProblem('* https://*.example:*/x/**', true)).toBeNull();
+    expect(plainProblem('reports/*.', true)).not.toBeNull();
   });
 
   test("a scheme named like an object's own word has no port of its own", () => {

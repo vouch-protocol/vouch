@@ -10626,7 +10626,7 @@
         "go"
       ],
       "tests": [
-        "tests/test_policy_except.py::test_is_plain",
+        "tests/test_policy_except.py::test_plain_problem",
         "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
         "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
         "go-sidecar/policy::TestPlainProblem",
@@ -10651,6 +10651,38 @@
         "tests/test_policy_rules_vectors.py::test_shield_vector",
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-windows-web-folder-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 954,
+      "text": "A name whose first part names a Windows web folder, as in `//fs.example@SSL/hr` or `//169.254.169.254@80/latest`, which Windows reaches over HTTPS or HTTP, is refused there.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
+        "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "spec-except-too-many-forms-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 955,
+      "text": "A word that gives more than 64 forms, or has a group of short options longer than 64 signs, is refused there.",
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ],
+      "tests": [
+        "tests/test_policy_rules_vectors.py::test_shield_vector",
+        "packages/sdk-ts/src/policy/rules.test.ts::loads the shared rules file",
         "go-sidecar/policy::TestTheSharedRuleCases"
       ]
     },
@@ -10723,7 +10755,7 @@
         "go"
       ],
       "tests": [
-        "tests/test_policy_except.py::test_is_plain",
+        "tests/test_policy_except.py::test_plain_problem",
         "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
         "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
         "go-sidecar/policy::TestPlainProblem",
