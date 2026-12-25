@@ -31,6 +31,7 @@ credentials produced here.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import functools
 import inspect
@@ -565,32 +566,41 @@ def _answer() -> _Answer:
     elif inside is not None and inside.running:  # never a look inside a look
         answer = (None, INSIDE, False, time.monotonic())
     else:
-        look, error, entered = _Look(), None, None
-        try:
-            entered = _LOOKING.set(look)
-            for _ in range(2):
-                token = _GENERATION
-                kept = token.answer
-                look.seen, look.problem = (kept[1] if kept is not None else None), None
-                try:
-                    found = _build_default_signer(look)
-                    answer, error = (found, look.problem, False, time.monotonic()), None
-                except Exception as e:
-                    answer, error = (None, str(e), True, time.monotonic()), e
-                if token is _GENERATION:  # an answer a reset overtook is never kept
-                    token.keep(answer)
-                    break
-            for level, message, args in look.lines:  # once kept: a log handler that signs finds it
-                logger.log(level, message, *args)
-        finally:
-            look.running = False
-            if entered is not None:
-                _LOOKING.reset(entered)
+        # The look runs in a copy of this context, so it is never left marked
+        # here: a Ctrl-C at any moment, even as the look ends, cannot leave
+        # every later call of this thread refused with INSIDE.
+        answer, error = contextvars.copy_context().run(_look)
         if error is not None:
             _USED.set((answer[1], True))
             raise error
     _USED.set((answer[1], answer[2]))
     return answer
+
+
+def _look() -> Tuple[_Answer, Optional[Exception]]:
+    """One look for the identity, and the error it failed with, if any. Run
+    it in a context of its own (see :func:`_answer`): it marks that context
+    as looking and never unmarks it."""
+    look, error = _Look(), None
+    _LOOKING.set(look)
+    try:
+        for _ in range(2):
+            token = _GENERATION
+            kept = token.answer
+            look.seen, look.problem = (kept[1] if kept is not None else None), None
+            try:
+                found = _build_default_signer(look)
+                answer, error = (found, look.problem, False, time.monotonic()), None
+            except Exception as e:
+                answer, error = (None, str(e), True, time.monotonic()), e
+            if token is _GENERATION:  # an answer a reset overtook is never kept
+                token.keep(answer)
+                break
+        for level, message, args in look.lines:  # once kept: a log handler that signs finds it
+            logger.log(level, message, *args)
+    finally:
+        look.running = False  # for a context copied during the look
+    return answer, error
 
 
 def _look_again(answer: _Answer) -> bool:

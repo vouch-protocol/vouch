@@ -33,7 +33,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared import exceptions as _exceptions  # noqa: E402
 
-from vouch import Agent, _operator_grant, autosign  # noqa: E402
+from vouch import Agent, _operator_grant, autosign, timefmt  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -144,7 +144,9 @@ class Place:
             "valid_seconds": 3600,
             **options,
         }
-        self.write(self.grant, self.owner.delegate(**given))
+        made = self.owner.delegate(**given)
+        self.write(self.grant, made)
+        return made
 
     @property
     def command(self):
@@ -3432,8 +3434,11 @@ def test_a_grant_that_ends_while_the_assistant_runs(place, run):
 
     async def work(session):
         out = [await said(session, "buy", path="a", cost=1)]
-        place.hand(valid_seconds=1)
-        await anyio.sleep(1.6)
+        # Whole seconds, the fraction dropped: a grant of one second can end
+        # before the owner gets it back on a slow machine. Wait for its end.
+        made = place.hand(valid_seconds=2)
+        ends = timefmt.parse_protocol_time_ns(made["validUntil"]) / 1e9 - time.time()
+        await anyio.sleep(max(0.0, ends) + 0.6)
         out.append(await said(session, "buy", path="b", cost=1))
         place.hand()
         return [*out, await said(session, "buy", path="c", cost=1)]

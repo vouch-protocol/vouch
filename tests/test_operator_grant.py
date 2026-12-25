@@ -14,7 +14,7 @@ import time
 import pytest
 
 import vouch
-from vouch import Agent, KeyPair, Signer, _operator_grant, autosign
+from vouch import Agent, KeyPair, Signer, _operator_grant, autosign, timefmt
 from vouch.autosign import SigningRefusedError, current_credential, reset_default_signer
 from vouch.cli import main as cli_main
 
@@ -58,10 +58,23 @@ class Process:
         self.path.write_text(json.dumps(grant))
         return grant
 
+    def hand_ended(self):
+        """Hand a grant that has ended by the time this returns. A grant's
+        times are whole seconds, the fraction dropped, so a grant of one
+        second can end before the owner gets it back on a slow machine. This
+        one is for two seconds, and the wait is for its own end."""
+        ends = seconds_left(self.hand(valid_seconds=2))
+        time.sleep(max(0.0, ends) + 0.1)
+
 
 @pytest.fixture
 def process(monkeypatch, tmp_path):
     return Process(monkeypatch, tmp_path)
+
+
+def seconds_left(grant):
+    """The seconds until ``grant`` ends, as written in it."""
+    return timefmt.parse_protocol_time_ns(grant["validUntil"]) / 1e9 - time.time()
 
 
 def _links(credential):
@@ -224,8 +237,7 @@ def test_a_grant_that_cannot_be_used_stops_every_call(process, run, tmp_path):
 
 @pytest.mark.parametrize("run", CLIENTS)
 def test_an_expired_grant_stops_the_call(process, run):
-    process.hand(valid_seconds=1)
-    time.sleep(1.1)
+    process.hand_ended()
     assert "expired" in _refused(run, "read")
 
 
@@ -742,8 +754,7 @@ def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process,
         server._check_grant_at_startup()
         process.path.unlink()
         server._check_grant_at_startup()
-        process.hand(valid_seconds=1)
-        time.sleep(1.1)
+        process.hand_ended()
         server._check_grant_at_startup()
         process.hand(to=process.helper.did)
         server._check_grant_at_startup()
