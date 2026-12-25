@@ -2554,6 +2554,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 refusal["iss"] = issuer
             if reason in _NO_STATUS:
                 refusal["status_lists"] = _status_lists_of(credential)
+            _with_help(refusal, shown, reason)
             print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
@@ -2608,6 +2609,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 lines.append(f"   {_PARENT_MISMATCH_NOTE}")
         for line in lines + keystore_notes(False):
             print(line)
+        # The same help --json gives: for the reason as shown, else the code.
+        if sub_grant_alone:
+            _say_help(_refusal_help(_SUB_GRANT_ALONE, reason))
+        elif reason == REASON_CHAIN_REQUIRED:
+            _say_help(_refusal_help(_NOT_TRUSTED_NO_GRANT, reason))
+        else:
+            _say_help(_refusal_help(reason or "verification_failed"))
         return 1
 
     except Exception as e:
@@ -2742,14 +2750,17 @@ def _verify_grant_chain(
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
     you trust down to the agent that holds the chain."""
+    from vouch._help import grant_code_for
     from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
     lines: List[str] = []
     leaf = None
+    code: Optional[str] = None
     reason = _not_a_grant_chain(grants)
     if reason is not None:
+        code = grant_code_for(reason)
         lines = [f"   Reason: {reason}"]
         if reason == _SUB_GRANT_ALONE:
             # Never advise trusting its issuer, which holds a grant itself.
@@ -2768,17 +2779,20 @@ def _verify_grant_chain(
         leaf = result.leaf if result.ok else None
         if leaf is None:
             reason = result.reason or "verification_failed"
+            code = result.code
             lines = _chain_reason(grants, reason, lookups, network)
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
             if root is not None:
                 refusal["delegation_root"] = root
+            _with_help(refusal, reason, code=code)
             print(json.dumps(refusal, indent=2))
         else:
             print("❌ INVALID")
             for line in lines:
                 print(line)
+            _say_help(_refusal_help(reason))
         return 1
     holder = (leaf.intent or {}).get("delegatee")
     if as_json:
@@ -2818,13 +2832,55 @@ def _print_refused(
 ) -> int:
     if as_json:
         shown: Dict[str, Any] = {"valid": False, "reason": reason}
-        print(json.dumps({**shown, **({"iss": issuer} if issuer else {})}, indent=2))
+        print(
+            json.dumps(
+                _with_help({**shown, **({"iss": issuer} if issuer else {})}, reason), indent=2
+            )
+        )
     else:
         print("❌ INVALID")
         print(f"   Reason: {reason}")
         for line in more:
             print(line)
+        _say_help(_refusal_help(reason))
     return 1
+
+
+def _refusal_help(*reasons: Optional[str]) -> Optional[str]:
+    """The help for the first of ``reasons`` the help table knows, else None.
+    The help is fixed text, never anything the credential says."""
+    from vouch._help import help_for
+
+    for reason in reasons:
+        found = help_for(reason)
+        if found is not None:
+            return found
+    return None
+
+
+def _with_help(
+    refusal: Dict[str, Any], *reasons: Optional[str], code: Optional[str] = None
+) -> Dict[str, Any]:
+    """``refusal`` with ``code`` and then ``help`` added as its last keys, when
+    the help table has them for one of ``reasons``. ``code`` is the exact code
+    when the check gave one. The keys before them stay as they were."""
+    from vouch._help import code_for
+
+    code = code or next(filter(None, map(code_for, reasons)), None)
+    if code is not None:
+        refusal["code"] = code
+    found = _refusal_help(*reasons)
+    if found is not None:
+        refusal["help"] = found
+    return refusal
+
+
+def _say_help(found: Optional[str]) -> None:
+    """The "What to do" line on stderr, after the verdict on stdout."""
+    from vouch.cli import _help_line
+
+    sys.stdout.flush()
+    _help_line.say(found)
 
 
 def _cli_policy(path: Optional[str] = None) -> Optional[Any]:
@@ -6251,7 +6307,18 @@ def main(argv: "list[str] | None" = None) -> int:
     ``argv`` defaults to ``sys.argv[1:]`` when None, and may be passed
     explicitly (e.g. from tests) to drive the CLI without touching the process
     arguments.
+
+    When a command fails, one more line follows its error on stderr: "What to
+    do: " and one or two plain sentences on what to do next (see
+    :mod:`vouch.cli._help_line`). The exit code stays as it was.
     """
+    from vouch.cli import _help_line
+
+    return _help_line.run(_main, argv)
+
+
+def _main(argv: "list[str] | None" = None) -> int:
+    """The commands themselves; :func:`main` adds the help line."""
     _console_safe_output()
     parser = argparse.ArgumentParser(
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"

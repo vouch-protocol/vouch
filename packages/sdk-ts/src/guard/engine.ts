@@ -31,6 +31,7 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
+import { codeFor, helpFor, type RefusalCode } from '../help';
 import { canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
@@ -276,6 +277,14 @@ export interface Decision {
   issuer?: string;
   /** For the operator's log line only. */
   note?: string;
+  /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
+  help?: string;
+  /**
+   * The exact fixed code, when a chain of grants was refused or the credential was already used (see `REFUSAL_CODES`).
+   * It can say more than `reason` and `detail` do, so it is for your own code and your log. To a caller send
+   * `codeFor(decision.reason, decision.detail)`, as `refusalPayload` does. Never let it decide whether a call may run.
+   */
+  code?: RefusalCode;
 }
 
 /**
@@ -360,6 +369,13 @@ export type GuardLogSink = (line: string, decision: Decision) => void;
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
   const out: Record<string, unknown> = { error: 'refused', reason: decision.reason, tool: name };
   if (decision.detail) out.detail = decision.detail;
+  // The code of exactly what is sent here, so it says no more than the reason and
+  // the detail do. `decision.code` can say more, and stays on this side.
+  const code = codeFor(decision.reason, decision.detail);
+  if (code !== undefined) out.code = code;
+  // Last, so every existing key keeps its place. Fixed text, never built from the call.
+  const help = helpFor(decision.reason, decision.detail);
+  if (help !== undefined) out.help = help;
   return out;
 }
 
@@ -449,9 +465,9 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
  *
  * @example
  * ```ts
- * import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',
@@ -584,6 +600,11 @@ export class Guard {
       });
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
+    }
+    if (!decision.allowed) {
+      const { reason, detail } = decision;
+      // A code from the verifier is the exact one, and is kept.
+      decision = withExtra(decision, { help: helpFor(reason, detail), code: codeFor(reason, detail) });
     }
     this.log(decision, call);
     return decision;
@@ -865,7 +886,7 @@ export class Guard {
         else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
-      return [withExtra(refusal, { note }), undefined, undefined];
+      return [withExtra(refusal, { note, code: result.code }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -1071,6 +1092,10 @@ export class Guard {
       detail = loggable(decision.reason ?? '');
       if (decision.detail) detail += ` (${loggable(cut(decision.detail))})`;
       if (decision.note) detail += ` [${loggable(cut(decision.note))}]`;
+      // The exact code, only when it says more than the reason and the detail do.
+      if (decision.code !== undefined && decision.code !== codeFor(decision.reason, decision.detail)) {
+        detail += ` code=${decision.code}`;
+      }
     }
     let shown = call.logResource;
     if (shown === undefined) {

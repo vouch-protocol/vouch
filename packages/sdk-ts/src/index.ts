@@ -45,7 +45,7 @@ export {
   untrustedRootReason,
   REASON_BUDGET,
 } from './verifier';
-export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions } from './verifier';
+export type { VerifyOptions, PublicKeyInput, StructureOnlyOptions, TrustedRoot } from './verifier';
 
 // Flat delegation chains: a sub-grant names its parent grant by digest, and a
 // delegatee is handed the grant chain (a list of grants, root first).
@@ -154,9 +154,13 @@ export type {
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
-export { Agent } from './agent';
+export { Agent, AgentIdentity } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
+// Help for refusals and errors: what to do next, in plain words. And the fixed
+// codes for a problem with a chain of grants and for a credential used twice.
+export { helpFor, helpForMessage, helpForGroup, codeFor, REFUSAL_CODES } from './help';
+export type { RefusalCode } from './help';
 // The receiving side: one guard engine reading one policy.
 export {
   Guard,
@@ -292,6 +296,7 @@ export type {
   VerificationResult,
   CredentialPassport,
   CredentialVerificationResult,
+  VerifyOutcome,
   SignerConfig,
   VerifierConfig,
   JWKKey,
@@ -854,6 +859,7 @@ export {
   buildRootOfTrust,
   buildRecognizedIssuer,
   buildAgentIdentity,
+  buildAgentIdentityCredential,
   verifyIdentityChain,
   registerRecognizedIssuer,
 } from './root-of-trust';
@@ -862,6 +868,7 @@ export type {
   BuildRootOfTrustOptions,
   BuildRecognizedIssuerOptions,
   BuildAgentIdentityOptions,
+  BuildAgentIdentityCredentialOptions,
   VerifyIdentityChainOptions,
 } from './root-of-trust';
 
@@ -926,7 +933,9 @@ export {
 
 export type { RuleDecision, Rule } from './policy/rules';
 
-export const VERSION = '1.1.0';
+// The version of this package, kept equal to package.json (src/version.ts is
+// written from it by scripts/write-version.mjs, first thing in the build).
+export { VERSION } from './version';
 
 // Robotics issuer binding: every robotics verifier binds a credential's proof
 // to its issuer DID through this helper, and threshold predicates count

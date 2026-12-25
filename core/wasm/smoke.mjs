@@ -823,5 +823,48 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
 }
 
+// Refusal help: fixed text from the shared table, shared cases for every language.
+{
+  const cases = rd('../../test-vectors/refusal-help/cases.json');
+  let bad = 0;
+  let badCodes = 0;
+  for (const r of cases.reasons) {
+    // A reason that is not text has no help; JavaScript callers check the type first.
+    const got = typeof r.reason === 'string'
+      ? core.helpFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((got === undefined ? null : got) !== r.help) bad++;
+    const code = typeof r.reason === 'string'
+      ? core.codeFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((code === undefined ? null : code) !== r.code) badCodes++;
+  }
+  for (const m of cases.messages) {
+    const text = typeof m.message === 'string' ? m.message : '';
+    if (core.helpForMessage(text, Number.isInteger(m.exit) ? m.exit : undefined) !== m.help) bad++;
+  }
+  ok('helpFor and helpForMessage match the shared refusal-help cases', bad === 0 && cases.reasons.length > 0);
+  ok('unknown reason has no help', core.helpFor('no such reason anywhere') === undefined);
+  ok('codeFor matches the shared refusal-help cases', badCodes === 0);
+  ok('unknown reason has no code', core.codeFor('no such reason anywhere') === undefined);
+
+  // A refused chain names its code, and a verified one has none.
+  const chains = rd('../../test-vectors/refusal-help/fleet-codes.json').cases;
+  let badChains = 0;
+  for (const c of chains) {
+    const roots = {};
+    for (const [did, multikey] of Object.entries(c.trustedRoots)) {
+      roots[did] = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey }))).publicKey;
+    }
+    const got = JSON.parse(core.verifyDelegatedChain(
+      JSON.stringify(c.credentials.map((x) => JSON.stringify(x))),
+      JSON.stringify(roots),
+      JSON.stringify({ nowIso: '2026-11-10T12:00:00Z' })
+    ));
+    if (got.ok !== false || got.reason !== c.reason || (got.code ?? null) !== c.code) badChains++;
+  }
+  ok('verifyDelegatedChain matches the shared fleet codes', badChains === 0 && chains.length > 0);
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

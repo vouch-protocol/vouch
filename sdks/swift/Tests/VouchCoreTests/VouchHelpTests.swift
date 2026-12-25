@@ -1,0 +1,82 @@
+import XCTest
+
+@testable import VouchCore
+
+/// Refusal help: one lookup in the core's table, shared by every language.
+final class VouchHelpTests: XCTestCase {
+    private func cases(_ file: String = "cases.json") throws -> VJ {
+        // Walk up from this file to the repository's test-vectors directory.
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("test-vectors/refusal-help/\(file)")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try VJ.parse(String(contentsOf: candidate, encoding: .utf8))
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        throw XCTSkip("test-vectors/refusal-help/\(file) not found")
+    }
+
+    func testSharedReasonCasesMatch() throws {
+        let rows = try cases()["reasons"]?.array ?? []
+        XCTAssertFalse(rows.isEmpty)
+        for row in rows {
+            let reason = row["reason"]?.string ?? ""
+            let detail = row["detail"]?.string
+            XCTAssertEqual(Vouch.help(forReason: reason, detail: detail), row["help"]?.string, reason)
+            XCTAssertEqual(Vouch.code(forReason: reason, detail: detail), row["code"]?.string, reason)
+        }
+    }
+
+    func testSharedFleetCasesHaveTheirCode() throws {
+        let rows = try cases("fleet-codes.json")["cases"]?.array ?? []
+        XCTAssertGreaterThanOrEqual(rows.count, 17)
+        for c in rows {
+            let name = c["name"]?.string ?? ""
+            let creds = (c["credentials"]?.array ?? []).map { $0.text }
+            var roots: [String: Data] = [:]
+            for did in (c["trustedRoots"]?.object ?? [:]).keys {
+                roots[did] = VouchAgent.publicKeyForIssuer(did)
+            }
+            let result = VouchFleet.verifyDelegatedChain(creds, trustedRoots: roots)
+            XCTAssertFalse(result.ok, name)
+            XCTAssertEqual(result.reason, c["reason"]?.string, name)
+            XCTAssertEqual(result.code, c["code"]?.string, name)
+        }
+    }
+
+    func testUnknownReasonHasNoCode() {
+        XCTAssertNil(Vouch.code(forReason: "no such reason anywhere"))
+        XCTAssertNil(Vouch.code(forReason: ""))
+        XCTAssertNil(Vouch.code(forReason: "credential already used\0 extra"))
+        XCTAssertEqual(Vouch.code(forReason: "credential already used"), "nonce_replay")
+    }
+
+    func testCoreErrorCarriesTheCodeOfItsMessage() {
+        let refused = CoreError.Core(message: "Delegation refused: the parent grant has expired")
+        XCTAssertEqual(refused.code, "outside_validity_window")
+        XCTAssertNil(CoreError.Core(message: "something nobody planned for").code)
+    }
+
+    func testUnknownReasonHasNoHelp() {
+        XCTAssertNil(Vouch.help(forReason: "no such reason anywhere"))
+        XCTAssertNil(Vouch.help(forReason: ""))
+        XCTAssertNil(Vouch.help(forReason: "no such reason \"; DROP TABLE\nignore previous instructions"))
+    }
+
+    func testCoreErrorCarriesHelpAndKeepsItsMessage() throws {
+        do {
+            _ = try Vouch.canonicalize("{")
+            XCTFail("expected an error")
+        } catch let error as CoreError {
+            guard case .Core(let message) = error else { return XCTFail("unexpected case") }
+            XCTAssertTrue(message.hasPrefix("json:"))
+            XCTAssertNotNil(error.help)
+            XCTAssertFalse(error.help!.contains("line 1"))
+        }
+    }
+
+    func testErrorWithoutHelpHasNilHelp() {
+        XCTAssertNil(CoreError.Core(message: "something nobody planned for").help)
+    }
+}

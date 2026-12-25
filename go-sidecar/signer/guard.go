@@ -18,6 +18,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -305,6 +306,18 @@ type GuardDecision struct {
 	Issuer   string
 	RuleID   string
 	Passport *CredentialPassport
+	// Help is one or two plain sentences on what to do next, fixed text from
+	// the help table. Empty when the call is allowed or the table has none
+	// for this reason. It is never built from what the caller sent.
+	Help string
+	// Code is the exact fixed code when a chain of grants was refused or the
+	// credential was already used, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists them).
+	// It can say more than Reason and Detail do, so it is for this server's own
+	// use and its log. To a caller send help.CodeFor(d.Reason, d.Detail), the
+	// code of the text the caller gets. "" when the call is allowed or the
+	// refusal has no code. Read Allowed to decide, never the code.
+	Code string
 }
 
 // GuardOption configures NewGuard.
@@ -563,9 +576,21 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
+		// Every refusal gets its help, the one a panic turned into too, and
+		// the code of its reason and detail unless the verifier gave the exact
+		// one.
+		if !decision.Allowed {
+			if decision.Help == "" {
+				decision.Help, _ = help.For(decision.Reason, decision.Detail)
+			}
+			if decision.Code == "" {
+				decision.Code, _ = help.CodeFor(decision.Reason, decision.Detail)
+			}
+		}
 		g.log(decision, call)
 	}()
-	return g.decide(credential, call)
+	decision = g.decide(credential, call)
+	return decision
 }
 
 func guardDeny(reason, detail string) GuardDecision {
@@ -1068,6 +1093,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		// The exact code stays with the decision, for this server and its log.
+		d.Code = outcome.Code
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
@@ -1415,6 +1442,11 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		}
 		if decision.Note != "" {
 			detail += " [" + loggable(decision.Note) + "]"
+		}
+		// The exact code, only when it says more than the reason and the
+		// detail do.
+		if sent, _ := help.CodeFor(decision.Reason, decision.Detail); decision.Code != "" && decision.Code != sent {
+			detail += " code=" + decision.Code
 		}
 	}
 	issuer := decision.Issuer

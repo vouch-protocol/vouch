@@ -65,11 +65,11 @@ def verdict(credential, holder: Signer):
     outcome = Verifier.verify(
         credential,
         public_key=holder.get_public_key_multikey(),
-        trusted_roots=[alice.did],
+        trusted_root=[alice.did],
         now=NOW,
     )
     ok = outcome.valid
-    chain_reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    chain_reason = verify_delegation_chain(credential, trusted_root=[alice.did], now=NOW)
     # A refused chain is never allowed, and a refusal always has a reason:
     # the chain's own, or the verifier's when the chain itself was fine.
     assert chain_reason is None or not ok, f"allowed a chain refused for {chain_reason}"

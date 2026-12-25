@@ -8,7 +8,17 @@ namespace VouchProtocol.Core;
 /// <summary>Thrown when the Vouch Protocol core reports an error.</summary>
 public sealed class VouchException : Exception
 {
-    public VouchException(string message) : base(message) { }
+    public VouchException(string message) : base(message)
+    {
+        Help = Vouch.HelpFor(message);
+        Code = Vouch.CodeFor(message);
+    }
+
+    /// <summary>What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.</summary>
+    public string? Help { get; }
+
+    /// <summary>One fixed word when a chain of grants was refused or a credential was already used, such as <c>scope_exceeds_parent</c>, or null when there is none. It is spelled the same in every language.</summary>
+    public string? Code { get; }
 }
 
 /// <summary>
@@ -23,6 +33,36 @@ public static class Vouch
 
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
     [DllImport(Lib)] private static extern IntPtr vouch_version();
+    // Returns a fixed string owned by the library (never freed), or IntPtr.Zero.
+    [DllImport(Lib)] private static extern IntPtr vouch_help_for([MarshalAs(UnmanagedType.LPUTF8Str)] string reason, [MarshalAs(UnmanagedType.LPUTF8Str)] string? detail);
+    // As vouch_help_for: a fixed string that is never freed, or IntPtr.Zero.
+    [DllImport(Lib)] private static extern IntPtr vouch_code_for([MarshalAs(UnmanagedType.LPUTF8Str)] string reason, [MarshalAs(UnmanagedType.LPUTF8Str)] string? detail);
+
+    /// <summary>Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.</summary>
+    public static string? HelpFor(string reason, string? detail = null) => FixedText(vouch_help_for, reason, detail);
+
+    /// <summary>The fixed code for a refusal reason (and its detail), such as <c>scope_exceeds_parent</c> or <c>nonce_replay</c>: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.</summary>
+    public static string? CodeFor(string reason, string? detail = null) => FixedText(vouch_code_for, reason, detail);
+
+    private delegate IntPtr FixedTextLookup(string reason, string? detail);
+
+    private static string? FixedText(FixedTextLookup lookup, string reason, string? detail)
+    {
+        // The core reads text up to a zero byte. Text holding one gets no answer,
+        // as in every other language, so a cut-off prefix is never looked up.
+        if (string.IsNullOrEmpty(reason) || reason.IndexOf('\0') >= 0 || (detail != null && detail.IndexOf('\0') >= 0)) return null;
+        IntPtr p;
+        try
+        {
+            p = lookup(reason, string.IsNullOrEmpty(detail) ? null : detail);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // A core library built before this lookup existed. The error itself still reaches the caller.
+            return null;
+        }
+        return p == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(p);
+    }
     [DllImport(Lib)] private static extern IntPtr vouch_canonicalize([MarshalAs(UnmanagedType.LPUTF8Str)] string json, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_generate_ed25519(out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_sign([MarshalAs(UnmanagedType.LPUTF8Str)] string cred, [MarshalAs(UnmanagedType.LPUTF8Str)] string seedB64, [MarshalAs(UnmanagedType.LPUTF8Str)] string vm, [MarshalAs(UnmanagedType.LPUTF8Str)] string created, out IntPtr err);
@@ -37,6 +77,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_slhdsa128_verify([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_ed25519_from_did_key([MarshalAs(UnmanagedType.LPUTF8Str)] string did, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string grantJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_authority_state_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_authority_state_bound([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
@@ -114,7 +155,11 @@ public static class Vouch
     public static string GenerateEd25519()
         => Take(vouch_generate_ed25519(out var err), err);
 
-    /// <summary>Sign a credential (eddsa-jcs-2022), returning the credential with a proof attached.</summary>
+    /// <summary>Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. <see cref="Sign"/> is the earlier name for the same call.</summary>
+    public static string AttachProof(string credentialJson, string seedB64, string verificationMethod, string created)
+        => Sign(credentialJson, seedB64, verificationMethod, created);
+
+    /// <summary>Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. <see cref="AttachProof"/> is the same call under the name every SDK shares.</summary>
     public static string Sign(string credentialJson, string seedB64, string verificationMethod, string created)
         => Take(vouch_sign(credentialJson, seedB64, verificationMethod, created, out var err), err);
 
@@ -133,6 +178,10 @@ public static class Vouch
     /// <summary>The replay key for a credential (hex of SHA-256(issuer || 0x00 || SHA-256(proofValue))). The core keeps no state: keep a replay store keyed by this.</summary>
     public static string ReplayKey(string issuer, string proofValue)
         => Take(vouch_replay_key(issuer, proofValue, out var err), err);
+
+    /// <summary>The Ed25519 public key a did:key carries, as base64 (32 bytes). Refused (a VouchException) when the DID is not an Ed25519 did:key, or its key is not a usable Ed25519 public key: not on the curve, spelled two ways, or of small order. The same rule every core check uses to read a did:key.</summary>
+    internal static string Ed25519FromDidKey(string did)
+        => Take(vouch_ed25519_from_did_key(did, out var err), err);
 
     /// <summary>The digest of a signed grant (a JSON object, proof included): "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its direct parent grant's digest in credentialSubject.parentGrantDigest; digests compare as exact strings.</summary>
     public static string GrantDigest(string grantJson)
@@ -186,7 +235,51 @@ public static class Vouch
     public static IReadOnlyList<string> FleetRevocationCandidates(IReadOnlyList<string> credentials)
         => JsonSerializer.Deserialize<List<string>>(Take(vouch_fleet_revocation_candidates(JsonSerializer.Serialize(credentials), out var err), err))!;
 
-    /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both). Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key (slhdsaPublicB64) for the proofs the set carries; a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum proof of every grant. Status and replay are the caller's.</summary>
+    /// <summary>
+    /// Verify a credential with the keys you hold, with named options. This is
+    /// the form every Vouch Protocol SDK shares: C++, Java and Swift use the
+    /// same option names. It checks the signatures, the dates and the chain of
+    /// grants. The Ed25519 signature is always needed. Every other signature on
+    /// the credential (ML-DSA-44, SLH-DSA) must check out too, with its key
+    /// from the options, and giving one of those keys makes that signature
+    /// required. <see cref="VerifyOptions.TrustedRoot"/> says who may start a
+    /// chain of grants: one DID, a list of DIDs, or a map from DID to key. With
+    /// none, a credential that carries a chain is refused. A map of keys cannot
+    /// be used together with a post-quantum key or
+    /// <see cref="VerifyOptions.RequirePostQuantum"/>: for that, use
+    /// <see cref="VerifyCredentialRequest"/> with <c>grantKeys</c>. Status is
+    /// not checked here (see <see cref="CheckCredentialStatus"/>) and used
+    /// credentials are not remembered (see <see cref="ReplayKey"/>). Returns
+    /// JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
+    /// positional <c>VerifyWithKeys</c>, <see cref="VerifyWithRoots"/> and
+    /// <see cref="VerifyWithRootKeys"/> are the earlier forms of this call and
+    /// give the same answer.
+    /// </summary>
+    public static string VerifyWithKeys(string credentialJson, VerifyOptions options)
+    {
+        if (options is null) throw new ArgumentNullException(nameof(options));
+        if (string.IsNullOrEmpty(options.PublicKeyB64))
+        {
+            throw new ArgumentException("PublicKeyB64 is required: give the issuer's Ed25519 public key", nameof(options));
+        }
+        string now = options.Now ?? VouchAgent.Iso(DateTimeOffset.UtcNow);
+        TrustedRoot root = options.TrustedRoot ?? default;
+        if (root.HasKeys)
+        {
+            if (options.Mldsa44PublicKeyB64 is not null || options.Slhdsa128PublicKeyB64 is not null || options.RequirePostQuantum)
+            {
+                throw new ArgumentException(
+                    "a trusted root given as a map of keys cannot be used with Mldsa44PublicKeyB64, Slhdsa128PublicKeyB64 or RequirePostQuantum: use VerifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys",
+                    nameof(options));
+            }
+            return VerifyWithRootKeys(credentialJson, options.PublicKeyB64, now, root.Keys, options.ClockSkewSeconds);
+        }
+        return VerifyWithKeys(credentialJson, options.PublicKeyB64, options.Mldsa44PublicKeyB64, now,
+            JsonSerializer.Serialize(root.Dids), options.RequirePostQuantum, options.ClockSkewSeconds,
+            options.Slhdsa128PublicKeyB64);
+    }
+
+    /// <summary>The earlier, positional form of <see cref="VerifyWithKeys(string, VerifyOptions)"/>. It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both. Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key (slhdsaPublicB64) for the proofs the set carries; a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum proof of every grant. Status and replay are the caller's.</summary>
     public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30, string? slhdsaPublicB64 = null)
         => Take(vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, out var err), err);
 
@@ -206,7 +299,11 @@ public static class Vouch
     public static bool VerifyProofSet(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string? slhdsaPublicB64)
         => AsBool(Take(vouch_verify_proof_set(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, out var err), err));
 
-    /// <summary>Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url).</summary>
+    /// <summary>Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). It is named like <see cref="GenerateEd25519"/> and <see cref="GenerateMldsa44"/>. <see cref="Slhdsa128Generate"/> is the earlier name for the same call.</summary>
+    public static string GenerateSlhdsa128()
+        => Slhdsa128Generate();
+
+    /// <summary>Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). <see cref="GenerateSlhdsa128"/> is the same call under the name every SDK shares.</summary>
     public static string Slhdsa128Generate()
         => Take(vouch_slhdsa128_generate("{}", out var err), err);
 

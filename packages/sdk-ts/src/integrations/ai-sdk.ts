@@ -5,14 +5,15 @@
  * `generateText` / `streamText` (a record of `tool({...})` objects) and
  * returns the same record with each `execute` signed: before a tool runs, the
  * call is signed as a Vouch Credential naming the tool (action), a target and
- * the call's resource. Under a grant (`parent`), a call outside the grant is
- * not run.
+ * the call's resource. With an `AgentIdentity` or a `Signer` as the signer,
+ * that credential carries one signature, Ed25519. Under a grant
+ * (`parentCredential`), a call outside the grant is not run.
  *
  * ```ts
  * import { generateText, tool } from 'ai';
- * import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create();
+ * const agent = await AgentIdentity.create();
  * const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
  * await generateText({ model, tools, prompt: 'Weather in Paris?' });
  * ```
@@ -21,7 +22,9 @@
  * SDK stays an optional peer dependency.
  */
 
+import { codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
+import { oneOf } from '../names';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
@@ -43,12 +46,18 @@ export interface AiSdkSignOptions {
   /**
    * The grant (or grant chain, root first) every call is signed under. A call
    * outside it is not run. Default: the grant the environment variable
-   * `VOUCH_GRANT` names, when there is one.
+   * `VOUCH_GRANT` names, when there is one. This option has the same name in
+   * every Vouch Protocol SDK.
+   */
+  parentCredential?: unknown;
+  /**
+   * The earlier name of `parentCredential`. It keeps working and means the
+   * same. Give one of the two names, never both.
    */
   parent?: unknown;
   /** The intent's action. Default: the tool's name in the record. */
   action?: string | ((toolName: string) => string);
-  /** Default: the granted target under `parent`, else `'ai-sdk:tool'`. */
+  /** Default: the granted target under `parentCredential`, else `'ai-sdk:tool'`. */
   target?: AiSdkIntentField;
   /**
    * Default: the JCS of the call's input, which a Vouch Protocol guard
@@ -77,16 +86,29 @@ export interface AiSdkSignOptions {
 /** A call that could not be signed, and so did not run. */
 export class AiSdkSigningRefused extends Error {
   readonly toolName: string;
-  constructor(toolName: string, message: string) {
+  /** What to do next, in one or two plain sentences, when the table has help for the refusal. The message is unchanged. */
+  declare readonly help?: string;
+  /** One fixed word for the refusal, when the grant does not allow the call (see `REFUSAL_CODES`). */
+  declare readonly code?: RefusalCode;
+  /** `code` is the code of the reason inside the message. Left out: the one the message itself has in the table. */
+  constructor(toolName: string, message: string, code: RefusalCode | undefined = codeFor(message)) {
     super(message);
     this.name = 'AiSdkSigningRefused';
     this.toolName = toolName;
+    const help = helpFor(message);
+    if (help !== undefined) this.help = help;
+    if (code !== undefined) this.code = code;
   }
 }
 
 /** The text a refused call answers the model with. */
 export function aiSdkRefusalText(error: Error): string {
-  return `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  const said = `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  // An error's own help is repeated only when it is the table's fixed text.
+  const known = (error as { help?: unknown }).help;
+  const help = isTableText(known) ? (known as string) : helpFor(error.message);
+  // The help sentence goes last, so the model reads what to do next.
+  return help === undefined ? said : `${said} ${help}`;
 }
 
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');
@@ -220,6 +242,16 @@ function plainInput(input: unknown): Record<string, unknown> {
 }
 
 /**
+ * The grant the options name, as `parentCredential` (the shared name) or
+ * `parent` (the earlier one).
+ *
+ * @throws TypeError both were given.
+ */
+function parentOf(options: AiSdkSignOptions): unknown {
+  return oneOf('parentCredential', options.parentCredential, 'parent', options.parent);
+}
+
+/**
  * Sign every tool in an AI SDK tool record. Returns a new record; the tools
  * you passed are left as they are. A tool with no `execute` (one the client
  * runs, or a provider tool) is passed through, since nothing runs here.
@@ -229,8 +261,11 @@ function plainInput(input: unknown): Record<string, unknown> {
  * instance, a URL, a Date, a Map or Set, a typed array or a function is
  * refused, and the tool does not run.
  *
- * @throws TypeError the record or an entry is not a tool object, or no signer
- *   is given.
+ * Each call's credential carries one signature, Ed25519, when the signer is
+ * an `AgentIdentity` or a `Signer`.
+ *
+ * @throws TypeError the record or an entry is not a tool object, no signer
+ *   is given, or `parentCredential` and `parent` are both given.
  */
 export function signAiSdkTools<T extends Record<string, unknown>>(tools: T, options: AiSdkSignOptions): T {
   return signToolRecord(tools, options, 'ai-sdk:tool');
@@ -251,6 +286,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
   if (options.onRefused !== undefined && options.onRefused !== 'answer' && options.onRefused !== 'throw') {
     throw new TypeError("onRefused is 'answer' or 'throw'");
   }
+  parentOf(options); // both names of the grant given is refused here, before any tool is signed
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(tools)) {
     if (!entry || typeof entry !== 'object') {
@@ -274,7 +310,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
         // (a getter, or code that runs while the signer works) reaches one
         // and not the other.
         input = inputCopy(given);
-        under = await grantFor(options.signer, options.parent);
+        under = await grantFor(options.signer, parentOf(options));
         credential = await signCall(name, input, options, under.parent, defaultTarget);
       } catch (error) {
         const why = (error as Error).message;
@@ -282,6 +318,7 @@ export function signToolRecord<T extends Record<string, unknown>>(
         const refused = new AiSdkSigningRefused(
           name,
           `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
+          codeFor(why),
         );
         if (options.onRefused === 'throw') throw refused;
         return aiSdkRefusalText(refused);

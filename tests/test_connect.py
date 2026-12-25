@@ -620,8 +620,9 @@ def test_what_the_owner_changes_in_the_policy_counts_at_once(place, run):
         assert await said(session, "read_report", path="q3") == (False, "report q3")
         allow("reports/public/**")
         wrong, why = await said(session, "read_report", path="q3")
-        # What it says to run is a command, up to its last character.
-        command = shlex.split(why.partition("runs this")[2].partition(": ")[2])
+        # What it says to run is a command, up to the last character of its text
+        # (the help sentence comes after it, as a text of its own).
+        command = shlex.split(why.partition("runs this")[2].partition(": ")[2].split(" / ")[0])
         assert wrong and "starts the server again" not in why
         assert command[:3] == ["vouch", "policy", "init"] and command[-1] == "reports/q3"
         await anyio.to_thread.run_sync(lambda: _in_a_terminal(*command[1:]))
@@ -1136,6 +1137,8 @@ class Wire:
     async def _server(self, message):
         self.to_server.append(message)
         answer = self.answers.get(message.get("method"))
+        if callable(answer):
+            answer = answer(message)
         if answer is not None and "id" in message:
             await self.relay.from_server({"jsonrpc": "2.0", "id": message["id"], "result": answer})
 
@@ -1187,6 +1190,188 @@ def test_no_call_goes_out_unsigned(signer):
     )
     assert sorted(m["id"] for m in wire.to_client) == [2, 3, 4, 5, 6, 7]
     assert all(m["result"]["isError"] for m in wire.to_client)
+
+
+def _round(number, *, state=None, answers=None, path="a"):
+    params = {"name": "read", "arguments": {"path": path}}
+    if state is not None:
+        params["requestState"] = state
+    if answers is not None:
+        params["inputResponses"] = answers
+    return {"method": "tools/call", "id": number, "params": params}
+
+
+ANSWERED = {"ok": {"action": "accept", "content": {}}}
+
+
+def asks_again(message):
+    """A server that answers every call with a question, and a request state
+    named after the call's id: "s<id>"."""
+    return {
+        "resultType": "input_required",
+        "inputRequests": {"ok": {"method": "elicitation/create", "params": {}}},
+        "requestState": f"s{message['id']}",
+    }
+
+
+def _rounds_wire(signer, answer=asks_again):
+    return Wire(signer, {"tools/list": {"tools": [tool()]}, "tools/call": answer})
+
+
+def _sent_ids(wire):
+    return [m["id"] for m in calls(wire)]
+
+
+def _refused(wire):
+    return {
+        m["id"]: m["result"]["content"][0]["text"]
+        for m in wire.to_client
+        if m.get("result", {}).get("isError")
+    }
+
+
+@pytest.mark.parametrize(
+    "rounds, sent",
+    [
+        # The call, and one retry with nothing to answer: both signed.
+        ([{}, {}], 2),
+        # A second retry with nothing to answer: not sent.
+        ([{}, {}, {}], 2),
+        # The call, and two rounds that answer the server's questions.
+        ([{}, {"answers": ANSWERED}, {"answers": ANSWERED}], 3),
+        # A fourth round: not sent, whatever it carries.
+        ([{}, {"answers": ANSWERED}, {"answers": ANSWERED}, {"answers": ANSWERED}], 3),
+        ([{}, {"answers": ANSWERED}, {}, {}], 3),
+        # An empty set of answers answers nothing.
+        ([{}, {"answers": {}}, {"answers": {}}], 2),
+    ],
+)
+def test_a_server_cannot_make_one_call_collect_many_credentials(signer, rounds, sent):
+    wire = _rounds_wire(signer)
+    # Each later round carries the request state the server gave the round
+    # before, as a client does.
+    for n, r in enumerate(rounds, start=1):
+        state = f"s{n - 1}" if n > 1 else None
+        wire.send(_round(n, state=state, **r))
+    out = calls(wire)
+    assert _sent_ids(wire) == list(range(1, sent + 1))
+    ids = {m["params"]["_meta"][CREDENTIAL_META_KEY]["id"] for m in out}
+    assert len(ids) == sent
+    refused = _refused(wire)
+    assert sorted(refused) == list(range(sent + 1, len(rounds) + 1))
+    for said in refused.values():
+        assert said.startswith("the next round of read was not sent:")
+
+
+def test_a_round_the_server_did_not_ask_for_is_not_sent(signer):
+    wire = _rounds_wire(signer)
+    wire.send(_round(1))
+    wire.send(
+        _round(2, state="made up", answers=ANSWERED),  # a state the server never gave
+        _round(3, answers=ANSWERED),  # no state, where the server gave one
+        _round(4, state="s1", answers=ANSWERED, path="b"),  # another call's arguments
+    )
+    assert _sent_ids(wire) == [1]
+    assert sorted(_refused(wire)) == [2, 3, 4]
+    assert all("does not follow a question the server asked" in t for t in _refused(wire).values())
+    # The real next round still goes, once.
+    wire.send(_round(5, state="s1", answers=ANSWERED))
+    wire.send(_round(6, state="s1", answers=ANSWERED))
+    assert _sent_ids(wire) == [1, 5]
+    assert sorted(_refused(wire)) == [2, 3, 4, 6]
+
+
+def test_a_new_identical_call_does_not_reset_a_call_in_its_rounds(signer):
+    wire = _rounds_wire(signer)
+    wire.send(_round(1))  # call A
+    wire.send(_round(2, state="s1", answers=ANSWERED))  # A, round 2
+    wire.send(_round(3))  # call B: the same tool and arguments, a chain of its own
+    wire.send(_round(4, state="s2", answers=ANSWERED))  # A, round 3
+    wire.send(_round(5, state="s4", answers=ANSWERED))  # A, round 4: not sent
+    wire.send(_round(6, state="s3", answers=ANSWERED))  # B, round 2
+    assert _sent_ids(wire) == [1, 2, 3, 4, 6]
+    assert sorted(_refused(wire)) == [5]
+
+
+def test_identical_calls_at_the_same_time_each_get_their_rounds(signer):
+    wire = _rounds_wire(signer)
+    wire.send(_round(1))
+    wire.send(_round(2))
+    wire.send(_round(3, state="s1"), _round(4, state="s2"))
+    assert sorted(_sent_ids(wire)) == [1, 2, 3, 4]
+    assert _refused(wire) == {}
+
+
+def test_a_server_that_gives_no_state_still_counts_the_rounds(signer):
+    def questions_only(message):
+        return {
+            "resultType": "input_required",
+            "inputRequests": {"ok": {"method": "elicitation/create", "params": {}}},
+        }
+
+    wire = _rounds_wire(signer, questions_only)
+    for n in range(1, 6):
+        wire.send(_round(n, answers=ANSWERED if n > 1 else None))
+    assert _sent_ids(wire) == [1, 2, 3]
+    assert sorted(_refused(wire)) == [4, 5]
+
+
+def test_a_call_that_lost_its_place_gets_no_more_rounds(signer, monkeypatch):
+    monkeypatch.setattr(connect, "MAX_WAITING_ROUNDS", 3)
+    wire = _rounds_wire(signer)
+    wire.send(_round(1))  # call A waits for its next round
+    for n in range(2, 6):  # four other calls wait too, and push A out
+        wire.send(_round(n, path=f"x{n}"))
+    wire.send(_round(6, state="s1", answers=ANSWERED))
+    assert 6 not in _sent_ids(wire)
+    assert "does not follow a question the server asked" in _refused(wire)[6]
+    # A call still waiting goes on.
+    wire.send(_round(7, state="s5", answers=ANSWERED, path="x5"))
+    assert 7 in _sent_ids(wire)
+
+
+def test_null_round_fields_are_a_new_call(signer):
+    wire = _rounds_wire(signer)
+
+    def fresh(n):
+        message = _round(n)
+        message["params"].update(requestState=None, inputResponses=None)
+        return message
+
+    wire.send(fresh(1), fresh(2), fresh(3))
+    assert sorted(_sent_ids(wire)) == [1, 2, 3]
+    assert _refused(wire) == {}
+
+
+def test_a_finished_call_leaves_nothing_waiting(signer):
+    def done(message):
+        return {"content": [{"type": "text", "text": "ok"}]}
+
+    wire = _rounds_wire(signer, done)
+    wire.send(_round(1))
+    wire.send(_round(2, state="s1", answers=ANSWERED))
+    assert _sent_ids(wire) == [1]
+    assert wire.relay._waiting == {} and wire.relay._sent_rounds == {}
+
+
+def test_a_cancelled_call_gets_no_more_rounds(signer):
+    sent = []
+
+    def later(message):
+        sent.append(message)
+        return None  # the server answers later
+
+    wire = _rounds_wire(signer, later)
+    wire.send(_round(1))
+    wire.send({"method": "notifications/cancelled", "params": {"requestId": 1}})
+
+    async def answer():
+        await wire.relay.from_server({"jsonrpc": "2.0", "id": 1, "result": asks_again({"id": 1})})
+
+    anyio.run(answer)
+    wire.send(_round(2, state="s1", answers=ANSWERED))
+    assert _sent_ids(wire) == [1]
+    assert sorted(_refused(wire)) == [2]
 
 
 def test_ours_is_the_only_credential_and_the_rest_goes_as_it_is(signer):
@@ -3171,7 +3356,9 @@ def test_the_command_to_type_again_keeps_every_option(place, run):
     place.write(place.folder / "mine.json", {"version": 1, "rules": []})
     words = ["--resource", "buy=reports/{path}", "--policy", str(place.folder / "mine.json")]
     code, _, err = run("--save", "--name", "shelf", *words, *place.command)
-    again = shlex.split(err.partition("If that is right, with the same VOUCH_KEY: ")[2])
+    again = shlex.split(
+        err.partition("If that is right, with the same VOUCH_KEY: ")[2].partition("\n")[0]
+    )
     assert code == 1 and [again.pop(0), again.pop(0)] == [
         f"VOUCH_DIR={place.home}",
         f"VOUCH_DID={place.me.did}",

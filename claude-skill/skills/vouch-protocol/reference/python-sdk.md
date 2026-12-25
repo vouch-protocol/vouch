@@ -2,7 +2,7 @@
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 42 names most programs need (`Agent`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 44 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -65,10 +65,10 @@ signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
 signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.com")
 ```
 
-For everyday use, `Agent` keeps the identity for you:
+For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
-- `Agent()` makes an identity and saves it to the most secure store available. `Agent(persist=False)` keeps it in memory.
-- `Agent.load(private_key_jwk, did)` loads one back.
+- `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
+- `AgentIdentity.load(private_key_jwk, did)` loads one back.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
@@ -105,18 +105,19 @@ signed = signer.sign(
 
 ## Post-quantum issuance
 
-Post-quantum signing adds a second signature that future quantum computers can't forge:
+Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
 
 ```python
 keys_pq = generate_identity("agent.example.com", post_quantum=True)
 signer_pq = Signer(private_key=keys_pq.private_key_jwk, did=keys_pq.did)
-signed_pq = signer_pq.sign_hybrid(
+signed_pq = signer_pq.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
-# signed_pq["proof"] is an array of two proofs, one "eddsa-jcs-2022"
-# and one "mldsa44-jcs-2024", over the same document
+# signed_pq["proof"] is an array of proofs over the same document: one
+# "eddsa-jcs-2022" and one "mldsa44-jcs-2024" (and "slhdsa128-jcs-2024"
+# when the signer holds an SLH-DSA key)
 
 # The post-quantum library is bundled with pip install vouch-protocol. The
 # verifier needs the ML-DSA-44 key as well as the Ed25519 key. A did:web DID
@@ -155,9 +156,9 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or the `trust.roots` of a policy you pass as `policy=`). An empty list (`trusted_roots=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_root=`, or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
-  - If you run more than one server, give them one shared store: `replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379"))`.
+  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))`. The earlier name, `RedisNonceTracker`, still works.
   - Turn it off for one check with `replay_store=False`.
   - Single use covers credentials valid for 12 hours or less. A longer-lived one, such as a badge, is meant to be shown many times and isn't remembered (`max_replay_window=` moves that line).
 
@@ -190,6 +191,17 @@ The same engine sits behind `vouch.guard.require` for functions, `vouch.guard.mc
 By default, every guard keeps a credential to one hour, binds it to the exact call, accepts it once, and always applies the rules. See `reference/integrations.md` for the code.
 
 To sign a list of tools in one line, use `vouch.sign_tools([...])`.
+
+To write the rules in Python, with no JSON, use `vouch.policy.Rules`:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=[boss_did]).allow("read_customer", resource="customers/**")
+guard = Guard(rules)
+```
+
+`Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
 ## Session Vouchers (Heartbeat Protocol)
 
@@ -353,7 +365,7 @@ Anyone can make a did:key in a moment. So a verifier given no key source accepts
 ```python
 import vouch
 
-ok, passport = vouch.verify(credential, trusted_roots=["did:key:z6Mk..."])
+ok, passport = vouch.verify(credential, trusted_root=["did:key:z6Mk..."])
 # or pass its key:     vouch.verify(credential, public_key=issuer_key)
 # or a policy that names it: vouch.verify(credential, policy=policy)
 ```
@@ -377,7 +389,7 @@ You can put a spending cap in a grant, and every call under it must state its am
 - Under a capped grant, a call that states no amount, or one over the cap, doesn't run.
 
 ```python
-tools = vouch.sign_tools([charge], signer=agent, parent=grant,
+tools = vouch.sign_tools([charge], signer=agent, parent_credential=grant,
                          target="api.bank", resource="invoices/{invoice_id}",
                          amount="total")
 ```

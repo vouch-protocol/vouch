@@ -236,6 +236,7 @@ jobs:
       run: |
         pytest tests/test_mcp_*.py tests/test_integration_mcp_*.py tests/test_guard_mcp*.py tests/test_grant_chain_rules.py \
           tests/test_connect.py tests/test_workspace_certificate_servers.py tests/test_wave3_mcp_server.py \
+          tests/test_notebook_lessons.py \
           -v --tb=short --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
 
   lint:

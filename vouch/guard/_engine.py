@@ -30,7 +30,9 @@ The steps, in order. The first failure wins.
 
 Every refusal is a fixed string (see the ``REASON_`` and ``DETAIL_``
 constants). Nothing fetched is ever echoed, and the arguments are never
-logged, only a digest.
+logged, only a digest. A refusal also carries ``help``: one or two plain
+sentences from the help table on what to do next, and ``code``: one fixed word
+for a refused chain of grants or a credential used again.
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ from typing import (
 )
 
 from vouch import _forksafe
+from vouch._help import REFUSAL_CODES, code_for, help_for
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
@@ -234,9 +237,9 @@ class Call:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -268,11 +271,22 @@ class Call:
 class Decision:
     """The guard's answer. ``reason`` and ``detail`` are fixed strings.
 
+    A refusal also has ``help``: what the caller can do next, in one or two
+    plain sentences.
+
+    A refused chain of grants, or a credential used again, also has ``code``:
+    one fixed word that is spelled the same in every language, such as
+    ``scope_exceeds_parent`` or ``nonce_replay``. It is None for every other
+    refusal. ``code`` is for this server: its tests and its log. It can say
+    more than ``reason`` and ``detail`` do, so do not send it to a caller.
+    :meth:`refusal` gives the caller the code that fits the text it is sent.
+    Read ``allowed`` to decide, never the code.
+
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -282,6 +296,7 @@ class Decision:
       credential = agent.sign(action="read", target="ledger", resource="accounts/7")
       decision = guard.check(credential, Call(action="transfer", resource="accounts/7"))
       print(decision.allowed, decision.reason)  # False credential does not match request
+      print(decision.help)  # The credential names a different action from the one called. ...
       ```
     """
 
@@ -292,17 +307,53 @@ class Decision:
     rule_id: Optional[str] = None
     issuer: Optional[str] = None
     note: Optional[str] = None
+    code: Optional[str] = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        # Always a word from the fixed list, whoever built the decision.
+        code = None
+        if not self.allowed:
+            code = self.code
+            if code not in REFUSAL_CODES:
+                code = code_for(self.reason, self.detail)
+        object.__setattr__(self, "code", code)
 
     def __bool__(self) -> bool:
         return self.allowed
 
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, for a refusal.
+
+        The text comes from the help table for ``reason`` (and ``detail``,
+        when it has a row of its own). It is fixed text, so it never repeats
+        anything the caller sent. None when the call was allowed, or when the
+        table has no help for this reason.
+        """
+        if self.allowed:
+            return None
+        return help_for(self.reason, self.detail)
+
+    def _sent_code(self) -> Optional[str]:
+        """The code that goes with the reason and detail as they are worded."""
+        return None if self.allowed else code_for(self.reason, self.detail)
+
     def refusal(self, name: str) -> Dict[str, Any]:
         """The structured refusal a transport sends back:
-        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...}``
-        (``detail`` left out when empty)."""
+        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
+        "code": ..., "help": ...}`` (``detail`` left out when empty, ``code``
+        and ``help`` when the table has none for this reason; ``help`` is
+        always last). The code is the one for the reason and detail sent here,
+        so it tells the caller nothing more than they do."""
         out: Dict[str, Any] = {"error": "refused", "reason": self.reason, "tool": name}
         if self.detail:
             out["detail"] = self.detail
+        code = self._sent_code()
+        if code is not None:
+            out["code"] = code
+        text = self.help
+        if text is not None:
+            out["help"] = text
         return out
 
     def refusal_text(self, name: str) -> str:
@@ -374,9 +425,9 @@ class Guard:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -413,8 +464,13 @@ class Guard:
         if not isinstance(policy, Policy):
             from vouch.policy import resolve_policy
 
-            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping)):
-                raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
+            from vouch.policy import Rules
+
+            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping, Rules)):
+                raise PolicyError(
+                    "Guard takes a vouch.policy.Policy, vouch.policy.Rules, a policy file path "
+                    "or a dict"
+                )
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):
@@ -717,7 +773,9 @@ class Guard:
 
             replica = replica_chain_problem(passport)
             if replica is not None:
-                refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
+                refusal = _deny(
+                    REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica, code=code_for(replica)
+                )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
         rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
@@ -963,7 +1021,11 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
         is_valid, passport = outcome
         if not is_valid or passport is None:
-            refusal = _verify_refusal(getattr(outcome, "reason", None))
+            # The exact code stays with the decision, for this server and its log.
+            refusal = _with(
+                _verify_refusal(getattr(outcome, "reason", None)),
+                code=getattr(outcome, "code", None),
+            )
             from vouch.delegation.replica import replica_chain_problem
 
             replica = replica_chain_problem(None, credential)
@@ -1076,6 +1138,9 @@ class Guard:
                 detail += f" ({_loggable(_cut(decision.detail))})"
             if decision.note:
                 detail += f" [{_loggable(_cut(decision.note))}]"
+            if decision.code is not None and decision.code != decision._sent_code():
+                # The reason and detail do not say this much on their own.
+                detail += f" code={decision.code}"
         shown = call.log_resource
         if shown is None:
             r = call.resource
@@ -1305,6 +1370,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         "rule_id": decision.rule_id,
         "issuer": decision.issuer,
         "note": decision.note,
+        "code": decision.code,
     }
     for key, value in extra.items():
         if value is not None and values.get(key) is None:

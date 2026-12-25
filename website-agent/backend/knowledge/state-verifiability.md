@@ -175,12 +175,12 @@ comes from an authority source you give the guard. That's a function that return
 with `trusted_authorities`).
 
 ```python
-from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
+from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
 from vouch.guard import AuthorityFacts
 from vouch.credential import sign_session_voucher
 from vouch.status.authority import sign_authority_state, verify_authority_state
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 validator_key = Signer.from_keypair(generate_identity())
 authority = Signer.from_keypair(generate_identity())
 
@@ -237,6 +237,8 @@ c3 = agent.sign(action="transfer", target="invoice:42", resource=RESOURCE)
 d3 = guard3.check(c3, Call(action="transfer", resource=RESOURCE, tier="sensitive", session_voucher=voucher))
 print(d3.allowed, d3.reason)
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 The same credential passes a guard once. A second check of it is refused with
 `credential already used`. Sign a fresh credential for each call.

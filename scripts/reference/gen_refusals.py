@@ -17,7 +17,7 @@ Collects every fixed reason string a credential check can give:
   and request reasons (``integrations/ros2/vouch_ros2``).
 
 Each reason needs a plain-English meaning and fix in ``refusals.json`` next to
-this script. The generator stops when a reason has none, or when that file
+this script. The help a reader sees comes from ``help.json`` (see gen_help.py). The generator stops when a reason has none, or when that file
 explains a reason the code no longer gives. Writes
 ``website/src/app/reference/_data/refusals.json``.
 
@@ -279,6 +279,21 @@ def collect() -> Dict[str, Dict[str, Any]]:
     return found
 
 
+def help_text(reason: str) -> Any:
+    """The help a reader sees for this reason (from scripts/reference/help.json),
+    or None when it has none, as for robotics reasons for now."""
+    from vouch._help import help_for
+
+    found = help_for(reason)
+    if found is not None:
+        return found
+    table = json.loads((REPO / "scripts" / "reference" / "help.json").read_text())
+    for entry in table["reasons"].values():
+        if reason in entry.get("details", {}):
+            return entry["details"][reason]
+    return None
+
+
 def build() -> Dict[str, Any]:
     found = collect()
     catalog = json.loads(CATALOG.read_text())
@@ -306,6 +321,7 @@ def build() -> Dict[str, Any]:
                 "reason": reason,
                 "meaning": catalog[reason]["meaning"],
                 "fix": catalog[reason]["fix"],
+                "help": help_text(reason),
                 "sources": entry["sources"],
             }
             for reason, entry in found.items()

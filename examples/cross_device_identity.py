@@ -16,7 +16,7 @@ Shows the whole cross-device custody story end to end:
 Run: python cross_device_identity.py
 """
 
-from vouch import Agent, Signer
+from vouch import AgentIdentity, Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 from vouch.identity.recovery import recover_identity, split_identity
 
@@ -30,18 +30,18 @@ def rule(title):
 # ---------------------------------------------------------------------------
 rule("1. Root identity")
 # allow_key_export=True lets us split the root for recovery later (step 5). By
-# default an Agent keeps its private key in and signs on your behalf; exporting
+# default an AgentIdentity keeps its private key in and signs on your behalf; exporting
 # the key is an explicit, opt-in action.
-root = Agent(persist=False, allow_key_export=True)
-trusted_roots = {root.did: root.public_key_jwk}
+root = AgentIdentity(persist=False, allow_key_export=True)
+trusted_root = {root.did: root.public_key_jwk}
 print(f"   Root DID: {root.did}")
 
 # ---------------------------------------------------------------------------
 # 2. Enroll two devices. Each mints its own key; the root delegates a scope.
 # ---------------------------------------------------------------------------
 rule("2. Enroll a phone and a laptop (each holds its own key)")
-phone = Agent(persist=False)  # did:key minted on the phone
-laptop = Agent(persist=False)  # did:key minted on the laptop
+phone = AgentIdentity(persist=False)  # did:key minted on the phone
+laptop = AgentIdentity(persist=False)  # did:key minted on the laptop
 registry = DeviceRegistry()
 
 phone_grant = enroll_device(
@@ -76,7 +76,7 @@ phone_action = phone.sign(
 )
 result = verify_delegated_chain(
     [phone_grant, phone_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Verified: {result.ok}  (issued by {result.leaf.issuer[:24]}...)")
@@ -88,7 +88,7 @@ rule("4. The phone is lost: revoke it")
 registry.revoke(phone.did)
 after_revoke = verify_delegated_chain(
     [phone_grant, phone_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Phone action still valid? {after_revoke.ok}  ({after_revoke.reason})")
@@ -101,7 +101,7 @@ laptop_action = laptop.sign(
 )
 laptop_ok = verify_delegated_chain(
     [laptop_grant, laptop_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Laptop still works? {laptop_ok.ok}")
@@ -119,7 +119,7 @@ recovered_signer = Signer.from_keypair(recovered)
 print(f"   Recovered root DID matches: {recovered.did == root.did}")
 
 # The recovered root can enroll a new device, proving it is the same identity.
-new_tablet = Agent(persist=False)
+new_tablet = AgentIdentity(persist=False)
 tablet_grant = enroll_device(
     recovered_signer,
     device_did=new_tablet.did,
@@ -135,7 +135,7 @@ tablet_action = new_tablet.sign(
 )
 tablet_ok = verify_delegated_chain(
     [tablet_grant, tablet_action],
-    trusted_roots={recovered.did: recovered.public_key_jwk},
+    trusted_root={recovered.did: recovered.public_key_jwk},
 )
 print(f"   Recovered root enrolled a new tablet, verified? {tablet_ok.ok}")
 

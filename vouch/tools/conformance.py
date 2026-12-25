@@ -170,7 +170,8 @@ def check_validity_window() -> CheckResult:
 
 def check_nonce_replay() -> CheckResult:
     """Replay resistance: a verifier with a replay store accepts a credential
-    once and refuses the same credential the second time."""
+    once and refuses the same credential the second time, with the code
+    ``nonce_replay``."""
     kp = keys.generate_identity("conformance.test")
     signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
     credential = signer.sign(
@@ -184,9 +185,13 @@ def check_nonce_replay() -> CheckResult:
     first, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
     if not first:
         return CheckResult("nonce_replay", Status.FAIL, "a first presentation was rejected")
-    second, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
-    if second:
+    second = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
+    if second.valid:
         return CheckResult("nonce_replay", Status.FAIL, "a replayed credential was accepted")
+    if second.code != "nonce_replay":
+        return CheckResult(
+            "nonce_replay", Status.FAIL, f"a replay was refused with the code {second.code}"
+        )
     other = signer.sign(
         intent={
             "action": "conformance_probe",
@@ -341,6 +346,15 @@ def check_delegation_narrowing() -> CheckResult:
             "delegation_narrowing",
             Status.FAIL,
             "a broadening chain was not rejected by the verifier",
+        )
+    refused = Verifier.verify(
+        widened, public_key=child_signer.get_public_key_multikey(), trusted_roots=[root.did]
+    )
+    if refused.valid or refused.code != "scope_exceeds_parent":
+        return CheckResult(
+            "delegation_narrowing",
+            Status.FAIL,
+            f"a broadening chain was refused with the code {refused.code}",
         )
 
     # No fixed depth bound (v1.7): a deep restate-only chain must be accepted.

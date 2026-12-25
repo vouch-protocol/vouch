@@ -7,7 +7,7 @@ credential sent in the Vouch-Credential header.
 Try it:
   1. Make a key and a signed credential (an in-memory did:key identity):
        import json, vouch
-       agent = vouch.Agent(persist=False)
+       agent = vouch.AgentIdentity(persist=False)
        print("PUBKEY:", agent.public_key_jwk)
        print("CRED:", json.dumps(agent.sign(action="read", target="inbox",
              resource="https://example.com/api/inbox")))

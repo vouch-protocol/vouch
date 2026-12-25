@@ -21,14 +21,14 @@ print("=" * 50)
 
 # The auditor is the authority that issues certificates. allow_key_export lets
 # us hand its key to the Auditor class. Both identities are did:key, in memory.
-auditor_identity = vouch.Agent(persist=False, allow_key_export=True)
+auditor_identity = vouch.AgentIdentity(persist=False, allow_key_export=True)
 auditor = Auditor(
     private_key_json=auditor_identity.private_key_jwk,
     issuer_did=auditor_identity.did,
 )
 
 # The agent whose actions we log.
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 
 print(f"Auditor DID: {auditor.get_issuer_did()}")
 print(f"Agent DID:   {agent.did}")
@@ -54,8 +54,8 @@ print(f"   For agent: {agent.did}")
 
 # The certificate is an ordinary credential, so anyone who trusts the auditor
 # can verify it. Anyone can make a did:key, so a verifier names the ones it
-# trusts (here in trusted_roots).
-ok, _ = vouch.verify(certificate, trusted_roots=[auditor_identity.did])
+# trusts (here in trusted_root).
+ok, _ = vouch.verify(certificate, trusted_root=[auditor_identity.did])
 print(f"   Certificate verifies: {ok}")
 
 # =============================================================================
@@ -104,7 +104,7 @@ print(f"\n   Total logged events: {len(audit_log)}")
 export_data = []
 for i, entry in enumerate(audit_log):
     is_valid, passport = vouch.verify(
-        entry["credential"], trusted_roots=[agent.did], replay_store=False
+        entry["credential"], trusted_root=[agent.did], replay_store=False
     )
 
     if is_valid and passport:

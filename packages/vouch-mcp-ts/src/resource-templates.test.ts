@@ -100,6 +100,35 @@ it('tells agents what to sign, in the description and in _meta', async () => {
   expect((await (await client(quiet)).listTools()).tools[0].description).toBe('Reads.');
 });
 
+it('says in _meta what to sign for every guarded tool, as the Python guard does', async () => {
+  const s = server({ roots: ['did:web:yourcompany.com'] });
+  const body = async () => said('ok');
+  const inputSchema = { to: z.string(), amount: z.number() };
+  s.registerTool('all_args', { inputSchema }, body);
+  s.registerTool('all_args_spend', { inputSchema, amount: 'amount' }, body);
+  s.registerTool('template', { inputSchema, resource: 'pay/{to}', amount: 'amount' }, body);
+  s.registerTool('resource_fn', { inputSchema, resource: (args) => `pay/${args.to as string}` }, body);
+  s.registerTool('amount_fn', { inputSchema, resource: 'pay/{to}', amount: (args) => args.amount as number }, body);
+  s.registerTool('all_args_amount_fn', { inputSchema, amount: (args) => args.amount as number }, body);
+  s.registerTool('open', { inputSchema, unprotected: true }, body);
+  const tools = (await (await client(s)).listTools()).tools;
+  const intent = Object.fromEntries(
+    tools.map((t) => [t.name, (t._meta as Args | undefined)?.['com.vouch-protocol/intent']]),
+  );
+  expect(intent).toEqual({
+    all_args: { arguments: 'all' },
+    all_args_spend: { arguments: 'all', amount: 'amount' },
+    template: { resource: 'pay/{to}', amount: 'amount' },
+    // A function is known only to the server: half of what to sign would be wrong.
+    resource_fn: undefined,
+    amount_fn: undefined,
+    all_args_amount_fn: undefined,
+    open: undefined,
+  });
+  // The same text, key for key, as the Python guard writes.
+  expect(JSON.stringify(intent.all_args_spend)).toBe('{"arguments":"all","amount":"amount"}');
+});
+
 it('refuses a template that could not work', () => {
   const s = server({ roots: ['did:web:yourcompany.com'] });
   const inputSchema = { path: z.string() };
@@ -311,6 +340,9 @@ describe('guardServer', () => {
       'Reads.\n\nSign each call with resource = "reports/{path}", filled from its arguments, defaults included.',
     );
     expect(tools[0]._meta).toEqual({ 'com.vouch-protocol/intent': { resource: 'reports/{path}' } });
+    // A tool with no template signs all its arguments, and says so.
+    expect(tools[1]._meta).toEqual({ 'com.vouch-protocol/intent': { arguments: 'all' } });
+    expect(tools[1].description).toBeUndefined();
     // The owner hears about the other tool, once, with a line that works.
     expect(advised()).toHaveLength(1);
     expect(advised()[0]).toContain('calls to ping.');

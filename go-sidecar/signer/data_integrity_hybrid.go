@@ -158,7 +158,10 @@ func SLHDSA128Verify(public, message, signature []byte) bool {
 	return core.Into(answer, &got) == nil && got.Valid
 }
 
-// BuildDualProofOptions configures BuildDualProof, BuildProofSet and SignDual.
+// BuildDualProofOptions configures BuildDualProof and SignDual. The same type
+// under the name BuildProofSetOptions configures BuildProofSet and
+// SignProofSet. The Ed25519 key always signs; the ML-DSA-44 key and the
+// SLH-DSA key each add their own signature.
 type BuildDualProofOptions struct {
 	Ed25519PrivateKey ed25519.PrivateKey
 	// MLDSA44PrivateKey adds an mldsa44-jcs-2024 proof.
@@ -183,6 +186,16 @@ type BuildDualProofOptions struct {
 	Created      time.Time
 }
 
+// BuildProofSetOptions configures BuildProofSet and SignProofSet: the keys
+// and the key names of a proof set. It is BuildDualProofOptions under the
+// name every Vouch Protocol SDK uses: one type, two names, so a value of
+// either goes to any of these calls.
+//
+// The Ed25519 key is required and always signs. MLDSA44PrivateKey adds the
+// ML-DSA-44 signature and SLHDSA128SecretKey adds the SLH-DSA signature; a
+// proof set needs at least one of those two.
+type BuildProofSetOptions = BuildDualProofOptions
+
 // BuildDualProof builds the two-proof set for a credential: an eddsa-jcs-2022
 // proof and an mldsa44-jcs-2024 proof, each over the same unsecured document
 // with its own proof configuration. The caller attaches the returned slice as
@@ -196,12 +209,12 @@ func BuildDualProof(credential map[string]any, opts BuildDualProofOptions) ([]an
 }
 
 // BuildProofSet builds a proof set for a credential: the eddsa-jcs-2022 proof
-// first, then an mldsa44-jcs-2024 proof and an slhdsa128-jcs-2024 proof for
-// each post-quantum key in opts, each over the same unsecured document with
-// its own proof configuration. At least one post-quantum key is required. The
-// core writes each unsigned proof and its signing input and encodes each
-// signature; the keys sign here.
-func BuildProofSet(credential map[string]any, opts BuildDualProofOptions) ([]any, error) {
+// (Ed25519) first, then an mldsa44-jcs-2024 proof (ML-DSA-44) and an
+// slhdsa128-jcs-2024 proof (SLH-DSA) for each post-quantum key in opts, each
+// over the same unsecured document with its own proof configuration. At
+// least one post-quantum key is required. The core writes each unsigned proof
+// and its signing input and encodes each signature; the keys sign here.
+func BuildProofSet(credential map[string]any, opts BuildProofSetOptions) ([]any, error) {
 	if opts.Ed25519PrivateKey == nil {
 		return nil, errors.New("Ed25519PrivateKey is required")
 	}
@@ -291,8 +304,10 @@ func SignDual(credential map[string]any, opts BuildDualProofOptions) (map[string
 }
 
 // SignProofSet builds a proof set (BuildProofSet) and returns the credential
-// with "proof" set to it. Any existing proof on the input is replaced.
-func SignProofSet(credential map[string]any, opts BuildDualProofOptions) (map[string]any, error) {
+// with "proof" set to it: the Ed25519 signature, with the ML-DSA-44
+// signature, the SLH-DSA signature or both, one for each post-quantum key in
+// opts. Any existing proof on the input is replaced.
+func SignProofSet(credential map[string]any, opts BuildProofSetOptions) (map[string]any, error) {
 	proof, err := BuildProofSet(credential, opts)
 	if err != nil {
 		return nil, err

@@ -528,7 +528,7 @@ class VouchIntegrator:
             args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             vouch_signature: Any = "unsigned"
             agent_id = self._did
-            signing_refused = False
+            refusal: Union[str, SigningRefusedError] = ""
             if execution_allowed:
                 credential, refusal = self._sign_call(
                     tool_name,
@@ -543,8 +543,7 @@ class VouchIntegrator:
                 elif refusal:
                     # Never run unsigned: a call that cannot be signed is refused.
                     execution_allowed = False
-                    signing_refused = True
-                    error_msg = refusal
+                    error_msg = str(refusal)
 
             # Step 4: Create audit log entry
             log_entry = AuditLogEntry(
@@ -565,8 +564,10 @@ class VouchIntegrator:
 
             # Step 6: Execute or block
             if not execution_allowed:
-                if signing_refused:
-                    raise SigningRefusedError(error_msg)
+                if refusal:
+                    refused = SigningRefusedError(error_msg)
+                    refused._signer_said = getattr(refusal, "_signer_said", None)
+                    raise refused
                 raise PermissionError(error_msg)
 
             # Record high-risk execution for cooldown
@@ -617,10 +618,10 @@ class VouchIntegrator:
         signing: Dict[str, Any],
         defaults: Dict[str, Any],
         through: Union[bool, str] = False,
-    ) -> Tuple[Optional[Dict[str, Any]], str]:
+    ) -> Tuple[Optional[Dict[str, Any]], Union[str, SigningRefusedError]]:
         """Sign one call with ``signing`` (the integrator's settings, and the
         tool's earlier ones): ``(credential, "")``, or ``(None, why it was not
-        signed)``. The reason starts with the tool's name. ``(None, "")`` when
+        signed)``, as text or as the error that says so. The reason starts with the tool's name. ``(None, "")`` when
         no identity can sign it and a person let such calls run unsigned. A
         call refused for its own arguments never runs. ``through``: the call
         passed its arguments by position into a decorator's ``*args`` (see
@@ -629,12 +630,12 @@ class VouchIntegrator:
 
         def cannot(
             cause: str, parent: Any = None, error: Optional[BaseException] = None
-        ) -> Tuple[None, str]:
+        ) -> Tuple[None, Union[str, SigningRefusedError]]:
             try:
                 parent = signing.get("parent") if parent is None else parent
                 cannot_sign(tool_name, cause, parent, error)
             except SigningRefusedError as e:
-                return None, str(e)
+                return None, e
             return None, ""  # a person let such calls run unsigned
 
         resource_field = signing.get("resource")
@@ -646,7 +647,7 @@ class VouchIntegrator:
         try:
             given_under = signing_grant(tool_name, signer, signing.get("parent"))
         except SigningRefusedError as e:
-            return None, str(e)
+            return None, e
         parent, under = given_under.parent, given_under.words
         # What the call is signed for comes from its own arguments first: a
         # call refused for them never runs, whatever the admin account set.

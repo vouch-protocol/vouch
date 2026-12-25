@@ -454,7 +454,7 @@ A credential is single use. A guard remembers each credential it accepts, so a
 second use is refused with `credential already used`. By default that memory is
 one store per process, shared by every guard in it. With several workers, set
 `VOUCH_REPLAY_STORE=redis://...` (or `network.replayStore` in the policy), or pass
-`replay_store=RedisNonceTracker(...)` from `vouch.replay`.
+`replay_store=RedisReplayStore(...)` from `vouch.replay`.
 
 ## Runtime protection for the tools you grant
 

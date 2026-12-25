@@ -415,7 +415,7 @@ def test_check_action_allows_and_denies(server_with_identity, tmp_path):
         stranger = server.check_action(
             "read_file", "filesystem", "reports/q3.txt", "did:web:stranger.example"
         )
-        assert stranger == "DENY: unknown did"
+        assert stranger == server.with_help("DENY: unknown did")
     finally:
         server._use_policy(None)
 
@@ -498,7 +498,7 @@ def test_disclose_ai_origin_signs_a_verifiable_credential(server_with_identity):
     # did:web, which is not published anywhere, it uses its own key.
     assert server.verify(out).startswith("VERIFIED")
     # Each credential verifies once.
-    assert server.verify(out) == "REJECTED: this credential was already used"
+    assert server.verify(out) == server.with_help("REJECTED: this credential was already used")
 
 
 # --- Tier 3: accountability -------------------------------------------------

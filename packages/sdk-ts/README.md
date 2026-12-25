@@ -59,13 +59,13 @@ const credential = await signer.sign({
 
 // Verify on the receiving side
 const result = await Verifier.verify(credential, keys.publicKeyJwk);
-if (result.isValid) {
+if (result.valid) {
   console.log('Verified agent:', result.passport!.iss);
   console.log('Authorized intent:', result.passport!.intent);
 }
 ```
 
-A verifier accepts each credential once, so verifying the same credential a second time returns `isValid: false` with the reason "this credential was already used". To check one again in a demo, pass `replayStore: false` in the options: `verify(credential, key, { replayStore: false })`.
+A verifier accepts each credential once, so verifying the same credential a second time returns `valid: false` with the reason "this credential was already used". To check one again in a demo, pass `replayStore: false` in the options: `verify(credential, key, { replayStore: false })`.
 
 ## Verifying credentials
 
@@ -76,14 +76,14 @@ import { verify } from '@vouch-protocol-official/sdk';
 
 // With no key, a did:web issuer's key is read from its DID document (only a
 // key listed under assertionMethod). A did:key is accepted once you list it.
-const r = await verify(credential, undefined, { trustedRoots: [issuerDid] });
+const r = await verify(credential, undefined, { trustedRoot: issuerDid });
 
 // Offline, with a key you already hold.
 const r2 = await verify(credential, issuerPublicKey);
 
 // A credential that carries a delegation chain needs the chain's trusted
 // starting point. A bare domain means its did:web.
-const r3 = await verify(credential, issuerPublicKey, { trustedRoots: ['yourcompany.com'] });
+const r3 = await verify(credential, issuerPublicKey, { trustedRoot: 'yourcompany.com' });
 ```
 
 What the verifier checks, in order:
@@ -91,15 +91,24 @@ What the verifier checks, in order:
 1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
 2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, the links must run unbroken from a trusted root to the issuer, and every grant must be bound to the grant before it (`delegation_parent_mismatch` otherwise), all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
 3. The delegation chain, from the trusted root down: every grant's signature, linkage and window, and that no step is broader than the one before it. Each DID in the chain, and the issuer at the end of it, is looked up only after the grant that names it has verified, so a DID no trusted party named is never fetched. A credential whose chain and own proof are both broken reports the chain's reason.
-4. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
+4. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. The Ed25519 proof is always needed, and a post-quantum proof set needs every proof in it to verify: the ML-DSA-44 proof and the SLH-DSA proof too, when it carries them. When you pass `mldsa44PublicKey`, `slhdsa128PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes a post-quantum key, an Ed25519 proof alone is refused.
 5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
 6. Replay. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A second presentation of a credential valid for 12 hours or less is refused with "this credential was already used"; `maxReplayWindowSeconds` changes the 12 hours. `verify()` keeps one in-memory store and each `Verifier` keeps its own; if you run more than one server, give them one shared store (`replayStore`, for example Redis), or pass `replayStore: false` to turn this off.
 
 DID documents and status lists are fetched over https from public addresses only: an address that is private, loopback or link-local, and `localhost`, is refused, and on Node every address a name resolves to is checked and the connection goes to a checked one. One verification spends at most 20 seconds fetching (`maxFetchMs`).
 
-The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
+The refusal reason is in `result.reason`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
 
-Trusted roots come from the call (`trustedRoots`) and nowhere else: the verifier reads no environment variable and no saved list. A guard reads them from `trust.roots` in its policy file. With none given, a chained credential is refused with "the chain's starting point is not trusted".
+When a chain of grants is refused, or a credential was already used, the result also has a `code`. It is one fixed word, spelled the same in every language of Vouch Protocol, so your program can match on it:
+
+```typescript
+const again = await verify(credential, issuerPublicKey);
+if (again.code === 'nonce_replay') console.log('This credential was already used. Ask for a new one.');
+```
+
+`scope_exceeds_parent`, for example, means that a grant gives more than the grant above it. `REFUSAL_CODES` lists every code, and `codeFor(reason, detail)` gives the code of a reason you already have. When there is no `code`, match on `reason`. The result of `verifyDelegatedChain` has a `code` too, and so do the errors `SidecarError` and `AiSdkSigningRefused`.
+
+Trusted roots come from the call (`trustedRoot`: one DID, a list of DIDs, or a map of DIDs to their keys) and nowhere else: the verifier reads no environment variable and no saved list. An empty list trusts nobody. A guard reads them from `trust.roots` in its policy file. With none given, a chained credential is refused with "the chain's starting point is not trusted".
 
 With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root, and one without a chain is refused with `delegation_chain_required`. That way leaving the chain off never steps outside a grant. A host that applies its own chain rule can pass `chainRequiredOutsideRoots: false`; the guard does this, because it has its own chain rule. A verified result also carries `issuerKey`, the key the proof was checked against.
 
@@ -110,11 +119,13 @@ A did:key issuer is accepted only once you name it (as above, or by passing its 
 `signAiSdkTools` signs each tool you hand to `generateText` or `streamText` (AI SDK 5 and later, an optional peer dependency):
 
 ```typescript
-import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
-const agent = await Agent.create();
+const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. Import `AgentIdentity` from `@vouch-protocol-official/sdk` 5.5.0 or newer.
 
 The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
 
@@ -125,10 +136,10 @@ A call that cannot be signed answers the model with the reason, or throws with `
 `signMastraTools` signs the record of tools (made with `createTool`) you give a Mastra Agent. It takes the same options as `signAiSdkTools`, and `@mastra/core` is an optional peer dependency:
 
 ```typescript
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
-const me = await VouchAgent.create();
-const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+const me = await AgentIdentity.create();
+const tools = signMastraTools({ readDay }, { signer: me, parentCredential: grant, resource: 'calendar:{user}/{day}' });
 ```
 
 Each tool keeps its class, so Mastra still treats it as a Mastra tool. The tool runs only with the credential the signer made for that very call, and its context carries that credential as `vouchCredential`. The default target is `mastra:tool`.
@@ -205,6 +216,8 @@ Add `resource: 'reports/{path}'` to those options to say what a call acts on, fi
 
 The credential comes in the handler's `credential` argument (removed before the handler runs). Each credential must name exactly this call, come from a trusted issuer and live no longer than `credential.maxLifetime` (1 hour by default), and it is accepted once. A refusal throws `Refused`, and its `decision.reason` is one of the fixed reasons.
 
+The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when its reason and detail have one, such as `nonce_replay` for a credential that was already used. For your own log, `decision.code` holds the exact code.
+
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
 ### The SPIFFE bridge
@@ -224,11 +237,11 @@ const credential = await sidecar.sign({
 });
 ```
 
-The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `postQuantum`. With `postQuantum: true` the credential carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the sidecar's identity has that key. The client waits `timeoutSeconds` for an answer (10 by default). A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
-The optional post-quantum profile signs a credential with a proof set: two separate Data Integrity proofs, an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44), over the same canonical bytes. Each proof verifies on its own, and a verifier accepts the credential only when both do. A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third member, and `postQuantumSuites` on `signHybrid` chooses the post-quantum proofs by name. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
+The optional post-quantum profile signs a credential with a proof set: separate Data Integrity proofs over the same canonical bytes, one for each signature. `signPostQuantum` makes an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44). A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third, and `postQuantumSuites` chooses the post-quantum proofs by name, so a set can be Ed25519 with ML-DSA-44, SLH-DSA, or both. Each proof verifies on its own, and a verifier accepts the credential only when every proof in the set does. `attachProofSet` adds the same proofs to a credential you built yourself. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
 
 ```typescript
 import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
@@ -237,7 +250,7 @@ const keys = await generateIdentity('agent.example.org');
 const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
 
 // The signer makes its ML-DSA-44 key the first time it signs under the profile.
-const credential = await signer.signHybrid({
+const credential = await signer.signPostQuantum({
   intent: {
     action: 'read_database',
     target: 'users_table',
@@ -256,6 +269,28 @@ Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-D
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
+## One name in every SDK
+
+The same thing has the same name in every Vouch Protocol SDK. This page uses those shared names. Each one stands beside an earlier TypeScript name, which keeps working and gives the same answer:
+
+| Shared name | Earlier name | Where |
+|---|---|---|
+| `trustedRoot` | `trustedRoots` | the options of `verify`, `Verifier`, `verifyDelegationChain` and `verifyDelegatedChain` |
+| `pinnedKeys` | `trustedRoots` | the options of `verifyIdentityChain`: the keys you already hold |
+| `valid`, `reason` | `isValid`, `error` | the answer of `verify` (its type is also named `VerifyOutcome`) |
+| `signPostQuantum` | `signHybrid` | `Signer` |
+| `attachProofSet` | `attachProofHybrid` | `Signer` |
+| `postQuantum` | `hybrid` | the options of `SidecarClient.sign` |
+| `timeoutSeconds` (seconds) | `timeout` (milliseconds) | the options of `SidecarClient` |
+| `parentCredential` | `parent` | the options of `signAiSdkTools` and `signMastraTools` |
+| `buildAgentIdentityCredential` | `buildAgentIdentity` | a function |
+
+Give an option under one of its two names. A call that gives both is refused with a `TypeError`, so the two can never disagree. In `verifyIdentityChain`, `trustedRoot` (the one root you trust) and `pinnedKeys` are two different things, so they go together.
+
+`valid` and `reason` always read the same as `isValid` and `error`. They are left out when a result is printed or turned into JSON, so that output is unchanged. `VERSION` is the version of this package, the same as in its `package.json`.
+
+The shared names are in `@vouch-protocol-official/sdk` 5.5.0 and newer.
+
 ## Saved identities
 
 `EncryptedFileKeyStore` keeps identities in `~/.vouch/keys`, in the same files `vouch init` writes. An identity made by `vouch init` opens here, and one saved here opens in `vouch init`, `vouch sidecar` and the Go sidecar. Each file holds the Ed25519 key and, when the identity has one, its ML-DSA-44 key in the `#key-2` slot. With a passphrase, both private keys are sealed with scrypt and ChaCha20-Poly1305.
@@ -268,7 +303,7 @@ const identity = await store.load('did:web:agent.example.com');
 identity.additionalKeys; // [{ id: '#key-2', alg: 'ML-DSA-44', publicKey, privateKey }]
 ```
 
-The store creates new identity files and never replaces or changes one that is already saved. Saving an identity that is already saved changes nothing, and `Agent.create('agent.example', { password })` keeps and loads the identity it saved on an earlier run, as `vouch init` keeps an existing identity. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
+The store creates new identity files and never replaces or changes one that is already saved. Saving an identity that is already saved changes nothing, and `AgentIdentity.create('agent.example', { password })` keeps and loads the identity it saved on an earlier run, as `vouch init` keeps an existing identity. To add a post-quantum key to a saved identity, run `vouch init --did <your DID> --add-post-quantum-key`.
 
 The store reads identity files by the same rules as the Python and Go readers: a regular file of at most 1 MiB, holding UTF-8 JSON whose stated public key matches its private key. The JSON must be strict: no repeated member names, no NaN or Infinity, no number longer than 4300 digits, and no nesting deeper than 64 levels.
 
@@ -364,6 +399,7 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `openKeystore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
+- `helpFor`, `helpForMessage`, `helpForGroup`, `codeFor`, `REFUSAL_CODES`, what to do next after a refusal, and its fixed code
 - `SidecarClient`, `SidecarError`, `delegationLinks`, the sidecar client
 
 ## License

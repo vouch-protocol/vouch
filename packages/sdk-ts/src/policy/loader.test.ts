@@ -266,6 +266,20 @@ describe('the document', () => {
     expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
   });
 
+  // A policy built in code can hold numbers a file cannot. Each is refused
+  // where a number goes, as in Python and Go.
+  it.each([
+    [{ freshness: { tiers: { sensitive: { trustThreshold: NaN } } } }, '/freshness/tiers/sensitive/trustThreshold: must be a number'],
+    [{ freshness: { tiers: { sensitive: { trustThreshold: Infinity } } } }, '/freshness/tiers/sensitive/trustThreshold: must be between'],
+    [{ heartbeat: { validator: { initialTrust: NaN } } }, '/heartbeat/validator/initialTrust: must be a number'],
+    [{ heartbeat: { validator: { decayLambda: NaN } } }, '/heartbeat/validator/decayLambda: must be a number'],
+    [{ heartbeat: { validator: { maxMissed: NaN } } }, '/heartbeat/validator/maxMissed: must be an integer'],
+    [{ credential: { maxBytes: Infinity } }, '/credential/maxBytes: must be an integer'],
+  ])('refuses a number a file cannot hold in a policy built in code (%#)', (sections, expected) => {
+    const lines = errorsOf(base(sections as Record<string, unknown>));
+    expect(lines.some((line) => line.startsWith(`<memory>: ${expected}`))).toBe(true);
+  });
+
   it('needs a top-level target for a rule without one', () => {
     const doc = base({ rules: [{ did: '*', allow: [{ action: 'a', resource: '**' }] }] });
     delete doc.target;

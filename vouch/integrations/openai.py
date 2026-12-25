@@ -418,8 +418,13 @@ def _sign_function_tool(
 
 def refusal_text(error: BaseException) -> str:
     """What a tool the Agents SDK runs answers the model when Vouch Protocol
-    refused to sign the call: the tool did not run, and why."""
-    return f"Refused by Vouch Protocol, so the tool did not run: {error}"
+    refused to sign the call: the tool did not run, and why, then what to do
+    next, when the help table says."""
+    from vouch.integrations._toolsign import refusal_help
+
+    said = f"Refused by Vouch Protocol, so the tool did not run: {error}"
+    found = refusal_help(error)
+    return said if found is None else f"{said} {found}"
 
 
 def sign_tool_call(

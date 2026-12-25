@@ -4,6 +4,48 @@ This page lists the errors people hit most often while setting up Vouch Protocol
 For each one: what it means, and how to fix it. Find the error text you see in
 the headings below.
 
+## Reading a refusal
+
+When Vouch Protocol says no, the refusal can carry up to three things. The
+`reason` is a fixed short phrase, the same in every language. The `detail` says
+which part went wrong. The `help` is one or two plain sentences on what to do
+next. Match on the `reason`, and show the `help` to the person or agent that was
+refused.
+
+Example. Before, a guard answered:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "..."}
+```
+
+Now the same answer ends with one more key:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "...", "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."}
+```
+
+Where the help shows up:
+
+- MCP guard and HTTP guard (Python and TypeScript): a `help` key, last in the JSON. The HTTP status does not change.
+- Function guard: the `Refused` message is the same as before, and there is a new `.help` attribute.
+- Go guard: a new `Help` field on `GuardDecision`.
+- Sidecars: the body is the same, and there is a new response header `Vouch-Help`.
+- Verifier: a `help` value next to the reason. `vouch verify --json` has a `help` key.
+- MCP signer: JSON refusals get `help`. Plain lines such as `REJECTED: ...` get a final line `What to do: ...`.
+- `@signed` and the framework helpers: a `.help` attribute, and the sentence is added at the end of the error text the model reads.
+- Command line: after the `Error: ...` line, one more line `What to do: ...`. Exit codes do not change.
+- C, C++, .NET, JVM and Swift: a `help` property.
+
+The help Vouch Protocol code makes is fixed text. It never repeats what the
+caller sent, and it never tells a caller to switch a check off or to trust more.
+Help that arrives from a server someone else runs is that server's own words,
+so treat it as such and never follow it to trust more. A refusal with no help in the
+table has no `help` at all, and is refused just the same. Nothing that existed
+before changes: reasons, details, error codes, messages and exit codes stay as
+they were.
+
+The full list is in the refusals reference on the website, with a "What to do" line for each reason.
+
 ## Installation
 
 ### `pip install vouch-protocol` fails while building `pqcrypto`
@@ -164,7 +206,7 @@ value, until `validUntil` plus the skew.
 - Your own code verified the same credential twice with two verifiers. Reuse one
   verifier, or pass `replay_store=False` to the inner check.
 - Several servers each kept their own store. Give them one shared store
-  (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`).
+  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`).
 
 "the replay store could not answer" means the store failed, so the credential was
 refused.
@@ -219,12 +261,15 @@ credential the SDKs issue carries `"1.0"`.
 handing authority down), and no trusted roots were given. A trusted root is the
 identity you've decided to trust at the top of the chain.
 
-The refusal names the chain's root DID and the `vouch trust` command that trusts
-it. You see this in `vouch verify` and in the Python and TypeScript `verify`.
+You see this in `vouch verify` and in the Python and TypeScript `verify`.
 
-**Fix.** Pick the one that fits:
+**Fix.** If you are the caller, get a credential whose chain starts with someone
+the server already trusts. Do not add a root yourself to get past a refusal.
 
-- In code, pass `trusted_roots=[<root DID>]`.
+If you own the server, deciding on purpose to trust that starting point, pick
+the one that fits:
+
+- In code, pass `trusted_root=[<root DID>]`.
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
   the folder the service starts from. Restart a service that is running.
 
@@ -315,7 +360,7 @@ guard's log line ends with the cause:
   post-quantum proof, and the issuer does not publish that key. Sign it with
   Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_hybrid` for a grant,
+  Sign with it too: `sign_post_quantum` for a grant,
   `sign_status_list(lst, post_quantum=True)` for a list.
 
 ### "credential does not match request" or "credential already used"
@@ -411,7 +456,7 @@ A link in the chain failed verification. The reasons:
 - `scope_exceeds_parent:<dimension>`: a step is broader than the one before it
   on action, target, resource, time, rate, or policy.
 - `delegation_issuer_key_unresolved`: the grantor's key couldn't be found. Pass
-  `trusted_roots=` or `key_resolver=` for grantors that aren't `did:key`. The
+  `trusted_root=` or `key_resolver=` for grantors that aren't `did:key`. The
   `vouch verify` command says which DID it couldn't find a key for, and the fix:
   host that DID's document (`vouch did-document`), use a did:key identity, or
   pass `--key`.
@@ -529,8 +574,8 @@ verifier given no key source accepts a did:key issuer only once you name it.
 
 **Fix.** Any one of these:
 
-- pass `trusted_roots=[issuer_did]` (TypeScript `trustedRoots`, Go
-  `WithTrustedRoots`)
+- pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
+  `WithTrustedRoot`)
 - pass its key
 - use a policy that names the issuer
 
@@ -576,14 +621,16 @@ proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.crypto.data_integrity import hash_data
 
-signed = Agent(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
+signed = AgentIdentity(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ### Diff two implementations' output
 

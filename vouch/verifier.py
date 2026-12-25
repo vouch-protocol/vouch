@@ -25,7 +25,8 @@ The order of the checks, the same on every path:
      grant before it, before any signature is checked;
   3. the delegation chain's grants, from the trusted root down: each DID in
      the chain is resolved only after the grant that names it has verified;
-  4. the issuer's keys, then the proof (or both proofs of a proof set);
+  4. the issuer's keys, then the proof (or every proof of a proof set:
+     Ed25519 with ML-DSA-44, SLH-DSA, or both);
   5. the credential's status (credentialStatus), on by default;
   6. replay, when a replay store is given.
 """
@@ -59,6 +60,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from jwcrypto import jwk
 
 from vouch import _corecall, _forksafe
+from vouch._help import code_for, help_for
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
@@ -184,6 +186,11 @@ class VerifyOutcome(tuple):
 
     It also carries ``reason``: None when valid, otherwise a short, fixed
     explanation of the first check that failed (it never holds fetched data).
+    Beside it, ``help`` says what to do next in one or two plain sentences
+    (None when valid, or when the help table has nothing for the reason).
+    ``code`` is one fixed word for a refused chain of grants or a credential
+    used again, spelled the same in every language, such as ``nonce_replay``
+    (None when valid, or when the refusal has no code).
 
     It also carries ``issuer_key``: the issuer's Ed25519 key the signature
     was checked with (an ``Ed25519PublicKey``), when valid.
@@ -201,13 +208,17 @@ class VerifyOutcome(tuple):
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       outcome = vouch.verify(credential, agent.public_key_jwk)
       print(outcome.valid, outcome.reason)  # True None
       ok, passport = outcome  # it also unpacks as a pair
+      again = vouch.verify(credential, agent.public_key_jwk)
+      print(again.reason)  # this credential was already used
+      print(again.help)  # This credential was already accepted once, ...
+      print(again.code)  # nonce_replay
       ```
     """
 
@@ -246,6 +257,30 @@ class VerifyOutcome(tuple):
     def passport(self) -> Optional["CredentialPassport"]:
         """What the accepted credential says (None when it was refused)."""
         return self[1]
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next when the credential was refused, in one or two
+        plain sentences from the help table for ``reason``.
+
+        It is fixed text, so it never repeats anything from the credential.
+        None when the credential was accepted, or when the table has no help
+        for the reason.
+        """
+        if self.valid:
+            return None
+        return help_for(self.reason)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code of a refusal, one of a short list that is spelled the
+        same in every language, for example ``scope_exceeds_parent``.
+
+        It never holds anything from the credential. It is for showing,
+        logging and testing: read ``valid`` to decide. None when the
+        credential was accepted, or when the refusal has no code.
+        """
+        return None if self.valid else code_for(self.reason)
 
 
 def _refuse(
@@ -310,9 +345,9 @@ class Passport:
 
     Example:
       ```python
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
       print(passport.iss == agent.did, passport.intent["action"])  # True read
@@ -374,9 +409,10 @@ class CredentialPassport:
     """
     Verified Verifiable Credential issued under Vouch Protocol v1.0.
 
-    Returned by `Verifier.verify()` and
-    `Verifier.check_vouch_credential()`. Parallel to the legacy `Passport`
-    dataclass; new code should prefer this type.
+    Returned by `vouch.verify()`, `Verifier.verify()` and
+    `Verifier.check_vouch_credential()`: what verify tells you about a
+    credential it accepted. `Passport` belongs to the earlier token format;
+    this is the type every verify call returns.
 
     Attributes:
       sub: credentialSubject.id (the agent's DID)
@@ -396,6 +432,18 @@ class CredentialPassport:
         made under a trusted chain is checked with its grant chain, by
         verifying a credential signed under it or the chain presented as a
         fleet chain (`vouch.identity.fleet.verify_delegated_chain`).
+
+    Example:
+      ```python
+      import vouch
+      from vouch import AgentIdentity, CredentialPassport
+
+      agent = AgentIdentity(persist=False)
+      credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
+      ok, passport = vouch.verify(credential, agent.public_key_jwk)
+      print(isinstance(passport, CredentialPassport))  # True
+      print(passport.iss == agent.did, passport.action, passport.resource)  # True read reports/q3
+      ```
     """
 
     sub: str
@@ -1146,7 +1194,8 @@ def _trusted_root_key(key: str) -> jwk.JWK:
 
 class Verifier:
     """
-    Verifies Vouch Credentials using Ed25519 (and ML-DSA-44) public keys.
+    Verifies Vouch Credentials: the Ed25519 signature always, and the
+    ML-DSA-44 and SLH-DSA signatures of a proof set.
 
     Validates the Data Integrity proof, the validity window, the intent, any
     delegation chain, and the credential's status, and finds the issuer's key
@@ -1158,9 +1207,9 @@ class Verifier:
 
     Example:
       ```python
-      from vouch import Agent, Verifier
+      from vouch import AgentIdentity, Verifier
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       verifier = Verifier()  # keep one verifier: it remembers used credentials
       ok, passport = verifier.verify(credential, agent.public_key_jwk)
@@ -1192,15 +1241,22 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_suites: Optional[Iterable[str]] = None,
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ):
         """
         Initialize the Verifier.
 
         Args:
-          trusted_roots: Dict mapping DIDs (or bare domains, short for their
-            did:web) to their public JWK strings. These keys are used for those
-            issuers, and these DIDs are the trusted starting points of
-            delegation chains.
+          trusted_root: Who you trust to start a delegation chain: one DID,
+            a list of DIDs, or a map from DID to its public key (a bare
+            domain is short for its did:web). With a map, the keys are also
+            used for those issuers. A DID given without a key may start a
+            chain, and its key is found as for any other issuer. An empty
+            list or map trusts nobody. This is the name every Vouch Protocol
+            SDK uses.
+          trusted_roots: The earlier name of ``trusted_root``, for a map
+            from DID to public key. It means the same and keeps working.
+            Give one of the two.
           allow_did_resolution: If True, fetch did:web documents and did:webvh
             logs for keys.
           clock_skew_seconds: Allowed clock drift for timestamp validation,
@@ -1209,7 +1265,7 @@ class Verifier:
             (valid 12 hours or less) it accepts until it expires, so the same
             credential can never be used twice.
             By default this verifier keeps its own in-memory store. Pass a
-            shared store (for example vouch.replay.RedisNonceTracker) when
+            shared store (for example vouch.replay.RedisReplayStore) when
             several servers verify, or False to turn replay protection off.
           check_status: Check a credential's credentialStatus (default on).
           status_fetch: Optional ``url -> status list credential`` fetcher.
@@ -1240,11 +1296,20 @@ class Verifier:
           ValueError: the clock skew is outside 0 to 120 seconds, or a
             ``trusted_roots`` entry names no DID or carries a key that is
             not a JWK.
-          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
+          TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable,
+            or ``trusted_root`` and ``trusted_roots`` are both given.
         """
+        from vouch._names import one_of
         from vouch.replay import MemoryNonceTracker
         from vouch.trusted_roots import normalize_root
 
+        roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
+        # Under the shared name, one DID or a list of DIDs is taken too.
+        # Those DIDs may start a chain and bring no key with them.
+        root_dids: List[str] = []
+        if trusted_root is not None and not isinstance(trusted_root, Mapping):
+            root_dids = _normalize_trusted_roots(trusted_root)[1] or []
+            roots = {}
         timefmt.check_clock_skew(clock_skew_seconds)
         _webvh_record(did_webvh_record)  # a bad choice fails here, not per credential
         self._webvh_record_choice = did_webvh_record
@@ -1266,10 +1331,11 @@ class Verifier:
         # roots it names; leaving trusted_roots unset is the only way to
         # trust any issuer. An entry that does not read is an error, so a
         # typo can never turn a configured map into "trust anyone".
-        self._roots_given = trusted_roots is not None
+        self._roots_given = roots is not None
+        self._root_dids = root_dids
 
-        if trusted_roots:
-            for did, key_json in trusted_roots.items():
+        if roots:
+            for did, key_json in roots.items():
                 root = normalize_root(did)
                 try:
                     self._trusted_roots[root] = _trusted_root_key(key_json)
@@ -1416,6 +1482,7 @@ class Verifier:
         as_grant: bool = False,
         revoked_list: Optional[str] = None,
         fetch_hosts: Collection[str] = (),
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1433,7 +1500,7 @@ class Verifier:
              verified.
           4. Find the issuer's key: `public_key` when given; otherwise the
              issuer's did:key (accepted only when the caller pinned or listed
-             it: `public_key`, `key_resolver` or `trusted_roots` names it;
+             it: `public_key`, `key_resolver` or `trusted_root` names it;
              anyone can make a did:key), or the key its did:web document (or the latest
              state of its did:webvh log) lists under assertionMethod for the
              verificationMethod the proof names. No key means "not valid".
@@ -1466,10 +1533,14 @@ class Verifier:
             key when `public_key` is not given, and for the keys of the
             delegation chain's grant issuers. Returning None passes the
             question on to did:key, did:web and did:webvh resolution.
-          trusted_roots: The trusted starting points for a delegation chain:
+          trusted_root: Who you trust to start a delegation chain: one DID,
             a list of DIDs (a bare domain means its did:web), or a
             `{did: key}` map (its keys are also used for those issuers). When
-            None, there are none, and a chained credential is refused.
+            None, there are none, and a chained credential is refused. An
+            empty list trusts nobody. This is the name every Vouch Protocol
+            SDK uses.
+          trusted_roots: The earlier name of `trusted_root`. It means the
+            same and keeps working. Give one of the two.
           now: Evaluation time, timezone-aware (default: now, UTC). A naive
             datetime is refused.
           mldsa44_public_key: The issuer's ML-DSA-44 public key (1312 raw bytes
@@ -1482,7 +1553,7 @@ class Verifier:
             `slhdsa128-jcs-2024`). A credential without one of them is
             refused. The Ed25519 proof is always required.
           allow_did_resolution: Fetch did:web documents and did:webvh logs for
-            keys (default True). With False only `public_key`, `trusted_roots` keys,
+            keys (default True). With False only `public_key`, `trusted_root` keys,
             `key_resolver` and did:key are used.
           require_post_quantum: Require the post-quantum proof on the
             credential and on every delegation grant.
@@ -1539,9 +1610,13 @@ class Verifier:
             carries a post-quantum proof, and no ML-DSA-44 key was given.
           vouch.timefmt.ProtocolTimeError: `now` is naive or the skew is out
             of range.
-          TypeError: `trusted_roots` is not a list of DIDs or a map, or
+          TypeError: `trusted_root` is not a DID, a list of DIDs or a map,
+            `trusted_root` and `trusted_roots` are both given, or
             `did_webvh_record` or `did_log_fetcher` is not usable.
         """
+        from vouch._names import one_of
+
+        trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
         moment = timefmt.resolve_now(now)
         timefmt.check_clock_skew(clock_skew_seconds)
         return _verify(
@@ -1640,6 +1715,7 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         require_pinned_did_key: bool = True,
         slhdsa128_public_key: Optional[Union[bytes, str]] = None,
+        trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
     ) -> VerifyOutcome:
         """
         Verify a W3C Vouch Credential, finding the issuer's key from this
@@ -1651,12 +1727,16 @@ class Verifier:
         `mldsa44_public_key` or the issuer's DID document; a did:key issuer
         has none, so its post-quantum credential is refused. When the issuer's
         DID document publishes an ML-DSA-44 key, its credentials must carry
-        the post-quantum proof.
+        the post-quantum proof. The SLH-DSA key comes from
+        `slhdsa128_public_key` or the issuer's DID document in the same way.
+        The Ed25519 signature is always needed.
 
         Delegation-chain grant issuers resolve through `key_resolver` when
         given, otherwise through this verifier's trusted roots and DID
-        resolution. The chain's trusted starting points are `trusted_roots`,
-        else this verifier's trusted roots.
+        resolution. The chain's trusted starting points are `trusted_root`
+        (one DID, a list of DIDs, or a `{did: key}` map; `trusted_roots` is
+        its earlier name, so give one of the two), else this verifier's
+        trusted roots.
 
         Other options default to this verifier's settings; see
         :meth:`Verifier.verify`. `did_webvh_record` replaces this verifier's
@@ -1667,6 +1747,7 @@ class Verifier:
             credential,
             key_resolver=key_resolver,
             trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
             mldsa44_public_key=mldsa44_public_key,
             slhdsa128_public_key=slhdsa128_public_key,
             now=now,
@@ -1699,14 +1780,20 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_pinned_did_key: bool = True,
+        trusted_root: Optional[Any] = None,
     ) -> VerifyOutcome:
         """One verification with this verifier's settings (shared by
         check_vouch_credential and acheck_vouch_credential)."""
+        from vouch._names import one_of
+
+        roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
-        roots = trusted_roots
         if roots is None and (self._roots_given or self._trusted_roots):
+            # The roots this verifier was given with their keys, then the
+            # ones it was given as DIDs alone.
             roots = list(self._trusted_roots)
+            roots += [did for did in self._root_dids if did not in self._trusted_roots]
         if replay_store is False:
             store = None
         elif replay_store is None or replay_store is True:
@@ -2279,17 +2366,9 @@ def _verify_core(
     # remembered (so the store never keeps anything past that window).
     replay = decision.get("replay")
     if replay_store is not None and replay and replay.get("singleUse"):
-        from vouch.replay import NonceStoreError
-
-        mark = getattr(replay_store, "check_and_mark_sync", None)
-        if not callable(mark):
-            return _refuse("the replay store has no synchronous check-and-mark")
-        try:
-            first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError):
-            return _refuse("the replay store could not answer")
-        if first_use is not True:
-            return _refuse(REASON_REPLAYED)
+        refusal = _mark_used(replay_store, replay, moment)
+        if refusal is not None:
+            return _refuse(refusal)
 
     issuer_key = decision.get("issuerKey")
     return VerifyOutcome(
@@ -2298,6 +2377,23 @@ def _verify_core(
         None,
         _coerce_ed25519_public_key(issuer_key) if isinstance(issuer_key, str) else None,
     )
+
+
+def _mark_used(replay_store: Any, replay: Dict[str, Any], moment: datetime) -> Optional[str]:
+    """Mark one credential used (``replay`` is the core's ``{"key",
+    "expiresAt"}``): None the first time, else the refusal."""
+    from vouch.replay import NonceStoreError
+
+    mark = getattr(replay_store, "check_and_mark_sync", None)
+    if not callable(mark):
+        return "the replay store has no synchronous check-and-mark"
+    try:
+        first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
+    except (NonceStoreError, TypeError, ValueError):
+        return "the replay store could not answer"
+    if first_use is not True:
+        return REASON_REPLAYED
+    return None
 
 
 def _passport(
@@ -2367,13 +2463,14 @@ def verify(
     as_grant: bool = False,
     revoked_list: Optional[str] = None,
     fetch_hosts: Collection[str] = (),
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
     The receiving-side counterpart to ``vouch.sign_tools`` / ``vouch.sign_intent``::
 
         ok, passport = vouch.verify(credential)
-        ok, passport = vouch.verify(credential, trusted_roots=["yourcompany.com"])
+        ok, passport = vouch.verify(credential, trusted_root="yourcompany.com")
 
     Args:
       credential: a Vouch Credential dict or JSON string. If ``None``, verifies
@@ -2393,9 +2490,13 @@ def verify(
       allow_did_resolution: set ``False`` to forbid network DID resolution
         (offline-only).
       key_resolver: see :meth:`Verifier.verify`; used for the delegation chain.
-      trusted_roots: the trusted starting points of a delegation chain (a bare
-        domain means its did:web). When omitted there are none, and a chained
-        credential is refused.
+      trusted_root: who you trust to start a delegation chain: one DID, a
+        list of DIDs, or a ``{did: key}`` map (a bare domain means its
+        did:web). When omitted there are none, and a chained credential is
+        refused. An empty list trusts nobody. This is the name every Vouch
+        Protocol SDK uses.
+      trusted_roots: the earlier name of ``trusted_root``. It means the same
+        and keeps working. Give one of the two.
       mldsa44_public_key: the issuer's ML-DSA-44 key for a post-quantum proof
         (raw bytes or Multikey). Without it, a did:web issuer's DID document
         (or a did:webvh issuer's latest state) is consulted.
@@ -2411,31 +2512,48 @@ def verify(
         credential can never be used twice. By default
         the store is in memory, shared with ``Verifier.verify`` in this process;
         if you run more than one server, give them one shared store (for
-        example ``vouch.replay.RedisNonceTracker``). False turns it off.
+        example ``vouch.replay.RedisReplayStore``). False turns it off.
       now, expected_resource, check_status, require_post_quantum,
       status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,
       max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
       every one is passed through.
-      policy: a :class:`vouch.policy.Policy`, a policy file path or a policy
-        dict. Its ``trust``, ``credential``, ``checks`` and ``network``
-        sections then apply too (see :func:`_policy_options`): the issuer
-        must be one the policy trusts, the credential must fit its size,
-        lifetime, resource and chain rules, and its clock skew, post-quantum,
-        status, DID resolution, fetch budget and replay store settings are
-        used. Arguments given here still apply where they are stricter.
+      policy: a :class:`vouch.policy.Policy`, :class:`vouch.policy.Rules`, a
+        policy file path or a policy dict. Its ``trust``, ``credential``,
+        ``checks``, ``network`` and ``rules`` sections then apply too (see
+        :func:`_policy_options`): the issuer must be one the policy trusts,
+        the credential must fit its size, lifetime, resource and chain rules,
+        its action, target and resource must be allowed by the policy's
+        rules (when it has a rules section; ``Rules()`` with no rule allows
+        nothing; the rules are checked once the credential has verified),
+        and its clock skew, post-quantum, status, DID resolution,
+        fetch budget and replay store settings are used. Arguments given
+        here still apply where they are stricter.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
-        is passed, or ``key_resolver`` or ``trusted_roots`` names it (default
+        is passed, or ``key_resolver`` or ``trusted_root`` names it (default
         True). Anyone can make a did:key, so pass False only when your own
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+        With a policy, a grant (a credential whose intent names a
+        ``delegatee``) is accepted only this way: a grant is never the
+        credential for a call, so without ``as_grant`` it is refused. And
+        with ``as_grant``, a credential that is not a grant is refused. A
+        grant is not a call, so the policy's rules do not apply to it; they
+        apply to each call made under it.
       revoked_list: the text of a revoked list (the file ``vouch revoke``
         keeps). What it names is refused, and so is everything when the text
         is not such a list. It counts beside the policy's own.
       fetch_hosts: the only hosts to fetch DID documents and status lists
         from. With a policy that names some too, a host must be in both.
+
+    Which signatures: the Ed25519 signature is always needed, and every other
+    signature the credential carries (ML-DSA-44, SLH-DSA) must check out too.
+    Giving ``mldsa44_public_key`` or ``slhdsa128_public_key`` makes that
+    signature required, and so does a DID document that publishes the key.
+    ``require_post_quantum`` needs one of the two, and ``require_suites``
+    names the ones needed.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2444,18 +2562,22 @@ def verify(
     Raises:
       vouch.exceptions.PolicyError: ``policy`` is a path or dict that does
         not load.
+      TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
 
     Example:
       ```python
       import vouch
-      from vouch import Agent
+      from vouch import AgentIdentity
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = vouch.verify(credential, agent.public_key_jwk)
       print(ok, passport.iss == agent.did)  # True True
       ```
     """
+    from vouch._names import one_of
+
+    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     if credential is None:
         # Lazy import avoids a hard dependency cycle at module load time.
         from vouch.autosign import current_credential
@@ -2476,9 +2598,20 @@ def verify(
             key_resolver=key_resolver,
             trusted_roots=trusted_roots,
             replay_store=replay_store,
+            as_grant=as_grant,
         )
         if isinstance(options, str):
             return _refuse(options)
+        if not as_grant and _names_delegatee(credential):
+            # A grant hands authority on to its delegatee, which signs its own
+            # credential for each call: a grant is never the credential for a
+            # call, as a guard reading the same policy says too.
+            return _refuse(REASON_POLICY_GRANT)
+        if as_grant and not _names_delegatee(credential):
+            # Checked as a grant, a credential must be one: a call credential
+            # never escapes the policy's rules this way.
+            return _refuse(REASON_POLICY_NOT_GRANT)
+        rules = options["rules"]
         public_key = options["public_key"]
         mldsa44_public_key = options["mldsa44_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
@@ -2503,6 +2636,54 @@ def verify(
         )
 
         fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
+
+        if rules is not None:
+            # The rules decide only for a credential that verifies, as in a
+            # guard: verified first and not marked used, so a credential that
+            # does not verify learns nothing of the rules, and one the rules
+            # refuse can still be used once.
+            moment = timefmt.resolve_now(now)
+            outcome = Verifier.verify(
+                credential,
+                public_key=public_key,
+                clock_skew_seconds=clock_skew_seconds,
+                key_resolver=key_resolver,
+                trusted_roots=trusted_roots,
+                now=moment,
+                mldsa44_public_key=mldsa44_public_key,
+                allow_did_resolution=allow_did_resolution,
+                require_post_quantum=require_post_quantum,
+                expected_resource=expected_resource,
+                check_status=check_status,
+                status_fetch=status_fetch,
+                replay_store=False,
+                max_depth=max_depth,
+                mldsa44_key_resolver=mldsa44_key_resolver,
+                max_replay_window=max_replay_window,
+                fetch_budget_seconds=fetch_budget_seconds,
+                did_webvh_record=did_webvh_record,
+                did_log_fetcher=did_log_fetcher,
+                require_pinned_did_key=require_pinned_did_key,
+                slhdsa128_public_key=slhdsa128_public_key,
+                require_suites=require_suites,
+                slhdsa128_key_resolver=slhdsa128_key_resolver,
+                as_grant=as_grant,
+                revoked_list=revoked_list,
+                fetch_hosts=fetch_hosts,
+            )
+            passport = outcome.passport
+            if not outcome.valid or passport is None:
+                return outcome
+            refusal = _rules_refusal(rules, passport.intent, passport.iss)
+            if refusal is None:
+                refusal = _use_once(
+                    passport.raw_credential,
+                    replay_store,
+                    clock_skew_seconds,
+                    max_replay_window,
+                    moment,
+                )
+            return outcome if refusal is None else _refuse(refusal)
 
     return Verifier.verify(
         credential,
@@ -2538,6 +2719,22 @@ def verify(
 REASON_POLICY_UNTRUSTED_ISSUER = "the policy does not trust this issuer"
 REASON_POLICY_TOO_LARGE = "credential too large"
 REASON_POLICY_KEY_NOT_PINNED = "the public key given is not the key the policy pins for this issuer"
+REASON_POLICY_GRANT = (
+    "a delegation grant is not a call credential: to check a grant, pass as_grant=True"
+)
+REASON_POLICY_NOT_GRANT = (
+    "as_grant=True checks a delegation grant, and this credential is not one "
+    "(its intent names no delegatee)"
+)
+
+
+def _names_delegatee(credential: Any) -> bool:
+    """True when the credential's intent names a delegatee (with any value),
+    so it is a grant. The guard reads it the same way."""
+    cred = _parse_credential(credential)
+    subject = cred.get("credentialSubject") if cred is not None else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return isinstance(intent, dict) and "delegatee" in intent
 
 
 def _same_ed25519(given: Any, pinned: Any) -> bool:
@@ -2615,6 +2812,56 @@ def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
     return cred
 
 
+#: A credential checked under a policy's rules must say what they check.
+REASON_POLICY_NO_INTENT = (
+    "the credential does not say the action, target and resource the policy's rules check"
+)
+
+
+def _rules_refusal(rules: Any, intent: Any, issuer: str) -> Optional[str]:
+    """Why ``rules`` do not allow a verified credential's intent for its
+    issuer, or None when they do."""
+    said = [intent.get(key) if isinstance(intent, dict) else None for key in _RULE_KEYS]
+    if not all(isinstance(value, str) and value for value in said):
+        return REASON_POLICY_NO_INTENT
+    action, target, resource = said
+    decision = rules.check(issuer, action, target, resource)
+    return None if decision.allow else str(decision.reason)
+
+
+def _use_once(
+    credential: Dict[str, Any],
+    replay_store: Any,
+    clock_skew_seconds: int,
+    max_replay_window: Union[int, float],
+    moment: datetime,
+) -> Optional[str]:
+    """Mark a credential that passed every check as used, as
+    :func:`_verify_core` does: None when it may be accepted, else the
+    refusal. A credential valid longer than the replay window is not
+    remembered."""
+    store = _replay_store_for(replay_store, default_replay_store)
+    if store is None:
+        return None
+    replay = _ask(
+        "replay_identity",
+        {
+            "credential": credential,
+            "now": _micro(moment),
+            "clockSkewSeconds": clock_skew_seconds,
+            "maxReplayWindowSeconds": max_replay_window,
+        },
+    )
+    if isinstance(replay, str):
+        return replay
+    if not replay.get("singleUse"):
+        return None
+    return _mark_used(store, replay, moment)
+
+
+_RULE_KEYS = ("action", "target", "resource")
+
+
 def _policy_options(
     policy: Any,
     credential: Any,
@@ -2625,13 +2872,14 @@ def _policy_options(
     trusted_roots: Optional[Any],
     replay_store: Optional[Any],
     slhdsa128_public_key: Any = None,
+    as_grant: bool = False,
 ) -> Union[str, Dict[str, Any]]:
     """What a policy adds to one ``vouch.verify`` call: the refusal (a
     string) when the credential breaks one of its rules, else the options.
 
-    The rules are read from the credential before any signature is checked;
-    verification then proves what they read, so nothing is marked used for a
-    credential the policy refuses.
+    The sections below other than ``rules`` are read from the credential
+    before any signature is checked; verification then proves what they
+    read, so nothing is marked used for a credential the policy refuses.
 
     - ``trust``: the issuer must be in ``issuers`` or ``keys``, be a root, or
       (with ``acceptDelegates``, on by default with roots) carry a chain,
@@ -2647,6 +2895,12 @@ def _policy_options(
       credential without a chain), ``revocation`` (status checks).
     - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
       ``replayStore``.
+    - ``rules``: when the policy has a rules section, the credential's
+      action, target and resource must be allowed for its issuer, as a guard
+      reading the same policy checks a call. They are returned as
+      ``options["rules"]``, for ``vouch.verify`` to apply once the
+      credential has verified. A grant checked as a grant (``as_grant``) is
+      not a call, so the rules do not apply to it (None).
     """
     from vouch.policy import replay_store_for, resolve_policy
     from vouch.policy._revoked import RevokedList
@@ -2723,6 +2977,7 @@ def _policy_options(
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
+        "rules": policy.rules if policy.rules.written and not as_grant else None,
     }
 
 
@@ -2745,10 +3000,20 @@ def verify_delegation_chain(
     did_webvh_record: Optional[Any] = None,
     did_log_fetcher: Optional[Callable[[str], Any]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
 ) -> Optional[str]:
     """
     Verify a credential's embedded `delegationChain`. Returns None when the
     chain is valid (or absent), otherwise a stable reason code.
+
+    `trusted_root` says who you trust to start the chain: one DID, a list of
+    DIDs, or a `{did: key}` map. `trusted_roots` is its earlier name and means
+    the same, so give one of the two (both is a TypeError). With neither, or
+    with an empty list, nobody is trusted and a chain is refused.
+
+    Which signatures: each grant's Ed25519 signature is always checked. With
+    `require_post_quantum`, each grant needs a post-quantum signature too
+    (ML-DSA-44 or SLH-DSA).
 
     First, before any signature is checked:
 
@@ -2761,7 +3026,7 @@ def verify_delegation_chain(
       - the chain is encoded no larger than 1 MiB (and no
         longer than `max_depth` links, when given; there
         is no fixed depth limit)                        -> verifier_budget_exceeded
-      - trusted starting points are known: `trusted_roots`
+      - trusted starting points are known: `trusted_root`
                                                         -> untrusted_principal
       - from the link fields alone: each link's issuer is
         the previous link's subject, the last subject is
@@ -2803,7 +3068,7 @@ def verify_delegation_chain(
         rate, or policy (`vouch.delegation.attenuation.non_expansion`; the leaf credential
         is the last step)                           -> scope_exceeds_parent:<dimension>
 
-    Keys resolve from `trusted_roots` (when it is a `{did: key}` map), then
+    Keys resolve from `trusted_root` (when it is a `{did: key}` map), then
     `key_resolver`, then `did:key` (offline), then (with
     `allow_did_resolution`) the did:web or did:webvh document's assertionMethod
     key that the grant's proof names. A did:webvh log is checked against
@@ -2812,6 +3077,9 @@ def verify_delegation_chain(
     not checked here; the full verifier checks a grant's credentialStatus with
     the credential's.
     """
+    from vouch._names import one_of
+
+    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     moment = timefmt.resolve_now(now)
     timefmt.check_clock_skew(clock_skew_seconds)
     webvh_record = _webvh_record(did_webvh_record)

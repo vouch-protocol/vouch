@@ -25,7 +25,16 @@ _SERVER = ("url", "command", "cwd")
 
 
 class ConnectError(Exception):
-    """The connection cannot be used, in words for the owner."""
+    """The connection cannot be used, in words for the owner. ``help`` says
+    what to do next, in one or two plain sentences from the help table."""
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next. Fixed text, found from the message."""
+        from vouch._help import help_for_group, help_for_message
+
+        found = help_for_message(str(self))
+        return found if found != help_for_group("unexpected-error") else help_for_group("connect")
 
 
 def folder() -> str:

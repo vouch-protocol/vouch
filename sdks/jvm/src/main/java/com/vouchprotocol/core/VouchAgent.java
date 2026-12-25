@@ -27,10 +27,13 @@ import java.util.UUID;
  * self-certifying {@code did:key}. The credential body is built in-language, the
  * same way the Python, TypeScript, and Go SDKs build it, and signed through the
  * core.
+ *
+ * {@link AgentIdentity} is the clearer name for this class. It is a
+ * VouchAgent, so it works everywhere a VouchAgent is taken.
  */
-public final class VouchAgent {
+public class VouchAgent {
 
-    private static final int DEFAULT_EXPIRY_SECONDS = 300;
+    static final int DEFAULT_EXPIRY_SECONDS = 300;
 
     private final String did;
     private final String seedB64;
@@ -41,7 +44,9 @@ public final class VouchAgent {
     private final Map<String, String> trusted = new HashMap<>();
     private final Map<String, Double> seen = new HashMap<>();
 
-    private VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds) {
+    // Package-private: only AgentIdentity, in this package, derives from this
+    // class. The methods are final, so it signs and verifies exactly as this does.
+    VouchAgent(String did, String seedB64, String publicB64, int defaultExpirySeconds) {
         this.did = did;
         this.seedB64 = seedB64;
         this.publicB64 = publicB64;
@@ -68,25 +73,25 @@ public final class VouchAgent {
         return new VouchAgent(did, seedB64, publicB64, DEFAULT_EXPIRY_SECONDS);
     }
 
-    public String did() {
+    public final String did() {
         return did;
     }
 
-    public String publicKeyB64() {
+    public final String publicKeyB64() {
         return publicB64;
     }
 
     /** Package-private: the raw seed, for same-package ergonomic layers (e.g. VouchFleet). */
-    String seedB64() {
+    final String seedB64() {
         return seedB64;
     }
 
     /** Sign an intent as a Vouch Protocol credential, returning the signed credential JSON. */
-    public String sign(String action, String target, String resource) {
+    public final String sign(String action, String target, String resource) {
         return sign(action, target, resource, defaultExpirySeconds);
     }
 
-    public String sign(String action, String target, String resource, int validSeconds) {
+    public final String sign(String action, String target, String resource, int validSeconds) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         String validFrom = iso(now);
         String validUntil = iso(now.plusSeconds(validSeconds));
@@ -101,7 +106,7 @@ public final class VouchAgent {
      * agent's own DID and the issuers named here are accepted; a did:key is
      * accepted only once it is named here with its key.
      */
-    public synchronized void trust(String issuerDid, String issuerPublicB64) {
+    public final synchronized void trust(String issuerDid, String issuerPublicB64) {
         if (issuerDid == null || issuerDid.isEmpty() || issuerPublicB64 == null || issuerPublicB64.isEmpty()) {
             throw new IllegalArgumentException("trust needs a DID and its public key");
         }
@@ -115,7 +120,7 @@ public final class VouchAgent {
      * hold; and a short-lived credential is accepted once.
      */
     @SuppressWarnings("unchecked")
-    public synchronized boolean verify(String credentialJson) {
+    public final synchronized boolean verify(String credentialJson) {
         StringBuilder keys = new StringBuilder("{");
         keys.append(VouchCredentials.str(did)).append(':').append(VouchCredentials.str(jwkText(publicB64)));
         for (Map.Entry<String, String> e : trusted.entrySet()) {

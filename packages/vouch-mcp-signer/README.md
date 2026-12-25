@@ -63,6 +63,10 @@ vouch policy init ~/.vouch/policy.json --signer --action read,send_email
 Run it again with another action to allow more. When the server refuses a request,
 the `fix` in its answer is that command, ready to run. Then start the server again.
 
+A refusal also says what to do next, in one or two plain sentences: a JSON
+refusal ends with a `help` key, and a refusal in words (`REJECTED: ...`,
+`DENY ...`) ends with one more line, `What to do: ...`.
+
 `vouch policy check` prints every problem in a file. What a file looks like:
 
 ```json

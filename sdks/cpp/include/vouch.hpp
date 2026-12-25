@@ -1,12 +1,14 @@
 // Vouch Protocol C++ ergonomic layer (header-only).
 //
-// Mirrors the Agent helper in the Python and TypeScript SDKs over the C ABI in
+// Mirrors the AgentIdentity helper (also called Agent) in the Python and
+// TypeScript SDKs over the C ABI in
 // vouch_core.h: one object that holds an identity and signs and verifies, so
 // callers do not build credential JSON or pass seeds and public keys by hand.
 // The credential body is built in-language, the same way the other SDKs build
 // it, and the crypto goes through the core. The wire format is unchanged.
+// vouch::AgentIdentity and vouch::Agent are the same class; Agent keeps working.
 //
-//   vouch::Agent agent = vouch::Agent::create("agent.example");
+//   vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 //   std::string signed_cred = agent.sign("read", "did:web:files", "https://files/x");
 //   bool ok = agent.verify(signed_cred);
 
@@ -31,8 +33,54 @@ namespace vouch {
 
 class VouchError : public std::runtime_error {
  public:
-  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {}
+  explicit VouchError(const std::string& msg) : std::runtime_error(msg) {
+    // One lookup in the core's help table. The text is fixed and never repeats
+    // what the caller sent. The message itself is unchanged.
+    // The core reads text up to a zero byte. A message holding one gets no
+    // help, as in every other language, so a cut-off prefix is never looked up.
+    if (msg.find('\0') != std::string::npos) return;
+    if (const char* found = vouch_help_for(msg.c_str(), nullptr)) {
+      help_ = found;
+      has_help_ = true;
+    }
+    if (const char* found = vouch_code_for(msg.c_str(), nullptr)) code_ = found;
+  }
+  // What to do next, in one or two plain sentences. Empty when there is none.
+  const std::string& help() const noexcept { return help_; }
+  bool has_help() const noexcept { return has_help_; }
+  // One fixed word when a chain of grants was refused or a credential was
+  // already used, such as "scope_exceeds_parent", spelled the same in every
+  // language. Empty when there is none.
+  const std::string& code() const noexcept { return code_; }
+  bool has_code() const noexcept { return !code_.empty(); }
+
+ private:
+  std::string help_;
+  bool has_help_ = false;
+  std::string code_;
 };
+
+// Help for a refusal reason (and its detail) from the core's table. Returns an
+// empty string when there is none.
+inline std::string help_for(const std::string& reason, const std::string& detail = std::string()) {
+  if (reason.find('\0') != std::string::npos || detail.find('\0') != std::string::npos) {
+    return std::string();
+  }
+  const char* found = vouch_help_for(reason.c_str(), detail.empty() ? nullptr : detail.c_str());
+  return found != nullptr ? std::string(found) : std::string();
+}
+
+// The fixed code for a refusal reason (and its detail), such as
+// "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in every
+// language. Returns an empty string when there is none. Use it to show, log or
+// test a refusal. The check itself decides whether a call may run.
+inline std::string code_for(const std::string& reason, const std::string& detail = std::string()) {
+  if (reason.find('\0') != std::string::npos || detail.find('\0') != std::string::npos) {
+    return std::string();
+  }
+  const char* found = vouch_code_for(reason.c_str(), detail.empty() ? nullptr : detail.c_str());
+  return found != nullptr ? std::string(found) : std::string();
+}
 
 namespace detail {
 
@@ -465,6 +513,11 @@ class Agent {
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
 };
 
+// Another name for Agent, and the clearer one: it holds an identity and signs
+// with it. It is the same class (a type alias), so code that uses vouch::Agent
+// keeps working unchanged.
+using AgentIdentity = Agent;
+
 // The digest of a signed grant (a JSON object, proof included): "u" +
 // base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its
 // direct parent grant's digest in credentialSubject.parentGrantDigest; digests
@@ -483,6 +536,11 @@ inline std::string slhdsa128_generate() {
   char* err = nullptr;
   return detail::take(vouch_slhdsa128_generate("{}", &err), err);
 }
+
+// Make an SLH-DSA key pair (SLH-DSA-SHA2-128s): the same call as
+// slhdsa128_generate, under the name every Vouch Protocol SDK shares. It is
+// named like generate_mldsa44.
+inline std::string generate_slhdsa128() { return slhdsa128_generate(); }
 
 // {"secretKey"} (base64, 64 bytes) to {"publicKey", "publicKeyMultibase"}. A
 // secret key that does not hold its own public key throws VouchError.
@@ -797,7 +855,19 @@ inline void check_json_no_duplicates(const std::string& text) {
   detail::json_call(vouch_check_json_no_duplicates, text);
 }
 
-// An eddsa-jcs-2022 proof for a credential (the proof object, JSON).
+// Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished
+// credential, and return the credential with that proof on it. A proof that
+// was already there is replaced. seed_b64 is the 32-byte Ed25519 seed. Every
+// Vouch Protocol SDK that has this call names it attachProof.
+inline std::string attach_proof(const std::string& credential_json, const std::string& seed_b64,
+                                const std::string& verification_method, const std::string& created) {
+  char* err = nullptr;
+  return detail::take(vouch_sign(credential_json.c_str(), seed_b64.c_str(), verification_method.c_str(),
+                                 created.c_str(), &err),
+                      err);
+}
+
+// One Ed25519 proof (eddsa-jcs-2022) for a credential (the proof object, JSON).
 inline std::string build_proof(const std::string& credential_json, const std::string& seed_b64,
                                const std::string& verification_method, const std::string& created) {
   char* err = nullptr;
@@ -843,9 +913,10 @@ inline std::string verify_with_root_keys(const std::string& credential_json, con
                       err);
 }
 
-// The verifier for every proof shape. An empty mldsa44_public_b64 or
-// slhdsa128_public_b64 means none; a key given makes that suite's proof
-// required.
+// The earlier, positional form of verify_with_keys(credential_json, options).
+// It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519
+// with ML-DSA-44, SLH-DSA, or both. An empty mldsa44_public_b64 or
+// slhdsa128_public_b64 means none; a key given makes that signature required.
 inline std::string verify_with_keys(const std::string& credential_json, const std::string& ed25519_public_b64,
                                     const std::string& mldsa44_public_b64, const std::string& now_iso,
                                     int64_t clock_skew_seconds, const std::string& trusted_roots_json,
@@ -857,6 +928,111 @@ inline std::string verify_with_keys(const std::string& credential_json, const st
                              slhdsa128_public_b64.empty() ? nullptr : slhdsa128_public_b64.c_str(), now_iso.c_str(),
                              clock_skew_seconds, trusted_roots_json.c_str(), require_post_quantum ? 1 : 0, &err),
       err);
+}
+
+// Who you trust to start a chain of grants: one DID, a list of DIDs, or a map
+// from each DID to its Ed25519 public key (base64). A string, a vector of
+// strings or a map turns into one on its own, so
+//   options.trusted_root = "did:web:yourcompany.com";
+// works as written. An empty list trusts nobody, and so does a TrustedRoot
+// that was never set.
+class TrustedRoot {
+ public:
+  TrustedRoot() = default;
+  TrustedRoot(const char* did) {
+    if (did != nullptr) dids_.emplace_back(did);
+  }
+  TrustedRoot(const std::string& did) : dids_{did} {}
+  TrustedRoot(const std::vector<std::string>& dids) : dids_(dids) {}
+  TrustedRoot(const std::map<std::string, std::string>& keys_by_did) : keys_(keys_by_did), has_keys_(true) {}
+
+  // True when the roots came with their keys.
+  bool has_keys() const noexcept { return has_keys_; }
+  // The root DIDs as a JSON array, when they came without keys.
+  std::string dids_json() const {
+    std::string out = "[";
+    for (size_t i = 0; i < dids_.size(); i++) {
+      if (i > 0) out.push_back(',');
+      out += "\"" + detail::json_escape(dids_[i]) + "\"";
+    }
+    out.push_back(']');
+    return out;
+  }
+  // The root DIDs with their keys as a JSON object.
+  std::string keys_json() const {
+    std::string out = "{";
+    for (const auto& entry : keys_) {
+      if (out.size() > 1) out.push_back(',');
+      out += "\"" + detail::json_escape(entry.first) + "\":\"" + detail::json_escape(entry.second) + "\"";
+    }
+    out.push_back('}');
+    return out;
+  }
+
+ private:
+  std::vector<std::string> dids_;
+  std::map<std::string, std::string> keys_;
+  bool has_keys_ = false;
+};
+
+// The options of verify_with_keys(credential_json, options). The .NET, Java
+// and Swift SDKs use the same option names.
+struct VerifyOptions {
+  // The issuer's Ed25519 public key, base64. Required.
+  std::string public_key_b64;
+  // The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44
+  // signature required. Empty: none.
+  std::string mldsa44_public_key_b64;
+  // The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it
+  // makes the SLH-DSA signature required. Empty: none.
+  std::string slhdsa128_public_key_b64;
+  // The time to check at, as protocol time text such as
+  // "2026-12-01T10:01:00Z". Empty: the current time.
+  std::string now;
+  // How far two clocks may differ, in seconds, from 0 to 120.
+  int64_t clock_skew_seconds = 30;
+  // Who may start a chain of grants. Not set: nobody, so a credential with a
+  // chain is refused.
+  TrustedRoot trusted_root;
+  // Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential
+  // and on every grant.
+  bool require_post_quantum = false;
+};
+
+// Verify a credential with the keys you hold, with named options. This is the
+// form every Vouch Protocol SDK shares. It checks the signatures, the dates
+// and the chain of grants: {proofValid, timeValid, chainValid, valid,
+// chainReason}. The Ed25519 signature is always needed. Every other signature
+// on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from
+// the options, and giving one of those keys makes that signature required.
+// trusted_root says who may start a chain of grants; with none, a credential
+// that carries a chain is refused. A map of keys cannot be used together with
+// a post-quantum key or require_post_quantum: for that, use
+// verify_credential_request with "grantKeys". Status is not checked here (see
+// check_credential_status) and used credentials are not remembered (see
+// replay_key). The positional verify_with_keys, verify_with_roots and
+// verify_with_root_keys are the earlier forms of this call and give the same
+// answer. Throws VouchError when the public key is missing, or a map of keys
+// is given together with a post-quantum option.
+inline std::string verify_with_keys(const std::string& credential_json, const VerifyOptions& options) {
+  if (options.public_key_b64.empty()) {
+    throw VouchError("public_key_b64 is required: give the issuer's Ed25519 public key");
+  }
+  const std::string now = options.now.empty() ? detail::iso_now() : options.now;
+  if (options.trusted_root.has_keys()) {
+    if (!options.mldsa44_public_key_b64.empty() || !options.slhdsa128_public_key_b64.empty() ||
+        options.require_post_quantum) {
+      throw VouchError(
+          "a trusted root given as a map of keys cannot be used with mldsa44_public_key_b64, "
+          "slhdsa128_public_key_b64 or require_post_quantum: use verify_credential_request, with the roots in "
+          "trustedRoots and their keys in grantKeys");
+    }
+    return verify_with_root_keys(credential_json, options.public_key_b64, now, options.clock_skew_seconds,
+                                 options.trusted_root.keys_json());
+  }
+  return verify_with_keys(credential_json, options.public_key_b64, options.mldsa44_public_key_b64, now,
+                          options.clock_skew_seconds, options.trusted_root.dids_json(),
+                          options.require_post_quantum, options.slhdsa128_public_key_b64);
 }
 
 // A credential's BitstringStatusList entry against the lists fetched
@@ -913,13 +1089,14 @@ inline bool verify_chain_time_bound(const std::string& chain_json, const std::st
 }
 
 // A fleet chain (credential texts as a JSON array, root first), with the
-// fleet's roots ({DID: base64 key}) and options: {"ok", "reason", "leaf",
-// "rootDid"}.
+// trusted root (who may issue the first credential, as {DID: base64 Ed25519
+// key}; an empty object trusts nobody) and options: {"ok", "reason", "leaf",
+// "rootDid"}. Each credential is checked with one signature (Ed25519).
 inline std::string verify_delegated_chain(const std::string& credentials_json,
-                                          const std::string& trusted_roots_json,
+                                          const std::string& trusted_root_json,
                                           const std::string& options_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_delegated_chain(credentials_json.c_str(), trusted_roots_json.c_str(),
+  return detail::take(vouch_verify_delegated_chain(credentials_json.c_str(), trusted_root_json.c_str(),
                                                    options_json.c_str(), &err),
                       err);
 }

@@ -19,7 +19,7 @@ print("=" * 50)
 # =============================================================================
 
 # A did:key identity kept in memory (nothing is hosted or saved).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 
 print(f"Agent DID: {agent.did}")
 

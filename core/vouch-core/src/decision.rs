@@ -274,6 +274,18 @@ pub struct Decision {
 }
 
 impl Decision {
+    /// The fixed code of a refusal ([`crate::help::REFUSAL_CODES`]), the same
+    /// in every language, such as `link_signature_invalid`. `None` when the
+    /// credential is valid, or when the refusal has no code. It is for showing,
+    /// logging and testing: read `valid` to decide. [`decide_json`] does not
+    /// carry it.
+    pub fn code(&self) -> Option<&'static str> {
+        if self.valid {
+            return None;
+        }
+        crate::help::code_for(self.reason.as_deref()?, None)
+    }
+
     fn refuse(reason: impl Into<String>) -> Self {
         Self {
             valid: false,

@@ -25,6 +25,7 @@
 import { checkValidSeconds } from './lifetime';
 import { b64, ruleCall, toJsonText, unb64 } from './core';
 import { jsonText } from './jcs';
+import { oneOf } from './names';
 import { isWellFormedText, nestingTooDeep } from './pycompat';
 import { proofCall } from './proof-rules';
 import type { Signer } from './signer';
@@ -108,8 +109,14 @@ export interface BuildAgentIdentityOptions {
   credentialId?: string;
 }
 
+/**
+ * Options for {@link buildAgentIdentityCredential}. The shared name of
+ * {@link BuildAgentIdentityOptions}: the same type.
+ */
+export type BuildAgentIdentityCredentialOptions = BuildAgentIdentityOptions;
+
 export interface VerifyIdentityChainOptions {
-  /** The Vouch root DID the verifier pins. */
+  /** The Vouch Protocol root DID the verifier pins: the one root you trust. */
   trustedRoot: string;
   /** Optional agent action credential to bind to the identity. */
   actionCredential?: Record<string, unknown>;
@@ -119,7 +126,22 @@ export interface VerifyIdentityChainOptions {
   requiredAction?: string;
   /** Allow network did:web resolution. Defaults false. */
   allowDidResolution?: boolean;
-  /** Optional map of DID -> public key (JWK JSON or Multikey) for offline pinning. */
+  /**
+   * Keys you already hold: a map of DID -> public key, so nothing is fetched
+   * for those DIDs. Default: none. JWK JSON is read by every check here; the
+   * identity credentials also take a Multikey. It goes together with
+   * `trustedRoot`, which names the one root you trust. For an action
+   * credential whose issuer is not a did:key, the DIDs in this map are also
+   * that credential's trusted starting points: the agent's own DID, or the
+   * root its delegation chain starts at. This option has the same name in
+   * every Vouch Protocol SDK.
+   */
+  pinnedKeys?: Record<string, string>;
+  /**
+   * The earlier name of `pinnedKeys`. It keeps working and means the same.
+   * Give the map under one of the two names, never both. It is a different
+   * thing from `trustedRoot`, so those two go together.
+   */
   trustedRoots?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
   clockSkewSeconds?: number;
@@ -211,6 +233,9 @@ export async function buildRecognizedIssuer(
  * Here the issuer differs from the subject: a recognized issuer binds the
  * agent's DID to real attributes. This turns a self-asserted agent DID into an
  * identity a third party stands behind.
+ *
+ * The credential carries one signature: the issuer's Ed25519 proof.
+ * {@link buildAgentIdentityCredential} is the shared name of this call.
  */
 export async function buildAgentIdentity(
   issuerSigner: Signer,
@@ -227,6 +252,16 @@ export async function buildAgentIdentity(
     credentialId: opts.credentialId,
   });
 }
+
+/**
+ * Build the credential that says who an agent is: a recognized issuer signs
+ * an `AgentIdentityCredential` about someone else's agent. The shared name of
+ * {@link buildAgentIdentity}, the same in every Vouch Protocol SDK. It is the
+ * same function, so both names make the same credential.
+ *
+ * The credential carries one signature: the issuer's Ed25519 proof.
+ */
+export const buildAgentIdentityCredential = buildAgentIdentity;
 
 // ---------------------------------------------------------------------------
 // Verification
@@ -376,15 +411,23 @@ export async function walkChain(
  * anchors at `trustedRoot`, the ONE DID the verifier trusts up front.
  *
  * With did:key identities this runs fully offline; other issuers need their
- * keys pinned in `trustedRoots`.
+ * keys given in `pinnedKeys` (or `trustedRoots`, its earlier name).
+ *
+ * Each credential in the chain needs one signature, its issuer's Ed25519
+ * proof. The action credential is checked as `verify` checks it: the Ed25519
+ * proof always, and the ML-DSA-44 and SLH-DSA proofs too when it carries them.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
+ * @throws TypeError `pinnedKeys` and `trustedRoots` are both given.
  */
 export async function verifyIdentityChain(
   identityCredential: Record<string, unknown>,
   recognizedIssuerCredential: Record<string, unknown>,
   opts: VerifyIdentityChainOptions
 ): Promise<IdentityChainResult> {
+  // Checked first, before any credential is read. `trustedRoot` is another
+  // thing (the one root you trust), so it goes together with either name.
+  const pinnedKeys = oneOf('pinnedKeys', opts.pinnedKeys, 'trustedRoots', opts.trustedRoots);
   const clockSkew = opts.clockSkewSeconds ?? 30;
   const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;
   let actionPassport: CredentialPassport | undefined;
@@ -400,13 +443,13 @@ export async function verifyIdentityChain(
       clockSkewSeconds: clockSkew,
     },
     { recognized: recognizedIssuerCredential, identity: identityCredential },
-    opts,
+    { trustedRoots: pinnedKeys, isRevoked: opts.isRevoked },
     async () => {
       // Checked without marking: the action is marked as used only once every
       // check of the binding has passed, so a refused binding does not use it up.
       const { passport } = await verifyActionCredential(
         opts.actionCredential as Record<string, unknown>,
-        opts.trustedRoots,
+        pinnedKeys,
         clockSkew
       );
       actionPassport = passport ?? undefined;

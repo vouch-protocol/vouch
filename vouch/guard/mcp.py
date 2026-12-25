@@ -26,6 +26,13 @@ Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
 extension that wraps tool calls, and on mcp 2.x before any middleware.
 
+A refused call is answered with an error result holding the refusal as JSON:
+``{"error": "refused", "reason": ..., "tool": ..., "detail": ..., "code": ...,
+"help": ...}``. ``code`` is one fixed word for a refused chain of grants or a
+credential used again, and is left out for any other refusal. ``help`` comes
+last and says what the caller can do next, in one or two plain sentences; it is
+left out for a reason the help table does not know.
+
 A call binds to the tool name and, by default, the JCS of every argument the
 client sent (as sent, or with the defaults the tool lists filled in). A value
 the SDK makes for a call by itself, such as a Pydantic ``default_factory``, is
@@ -33,6 +40,13 @@ not one a client sends, so it is not part of what is signed. ``resource=``
 on a tool says what the call acts on instead, as a path a grant can cover and a
 rule can match: ``@mcp.tool(resource="reports/{path}")``. The server tells agents
 about it.
+
+Every guarded tool's listing says what to sign, in its ``_meta`` under
+``com.vouch-protocol/intent``: ``{"resource": "reports/{path}"}`` for a
+template, ``{"arguments": "all"}`` for a tool that signs all its arguments, and
+``"amount"`` beside either when the tool names one. A ``resource=`` function
+says nothing there, as only the server can run it. ``Agent.call`` reads this
+listing and signs exactly what it says.
 
 ``guard_server(server, guard=...)`` guards a server that is already built: an
 SDK low-level ``Server`` or the SDK's own ``FastMCP`` / ``MCPServer``, by gating
@@ -914,12 +928,12 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         return added
 
     def _vouch_publish(self, tool_name: str, served: Any) -> None:
-        """Say in the tool's listing what resource to sign, when ``resource=``
-        is a template: in its ``_meta`` for programs, and in its description
-        for an agent that reads (unless ``credential_hint=False``)."""
+        """Say in a guarded tool's listing what to sign: in its ``_meta`` for
+        programs, and for a template also in its description, for an agent
+        that reads (unless ``credential_hint=False``)."""
         mark = _wrapped.own_mark(served, _wrapped.REGISTERED)
         tool = next((t for t in self._vouch_tools() if getattr(t, "fn", None) is served), None)
-        if tool is None or mark is None:
+        if tool is None or mark is None or not mark.facts.get("guarded"):
             return
         spec, note = _to_publish(mark.facts["resource"], mark.facts["amount"])
         if spec and hasattr(tool, "meta"):
@@ -1196,9 +1210,18 @@ def _to_publish(
     resource: Optional[Resource], amount: Optional[Amount]
 ) -> Tuple[Dict[str, str], str]:
     """What a tool's listing says to sign: for programs, and for an agent
-    that reads."""
-    given = {"resource": resource, "amount": amount}
-    spec = {name: value for name, value in given.items() if isinstance(value, str)}
+    that reads. For programs, a template is ``{"resource": "reports/{path}"}``,
+    and a tool that signs all of its arguments (the default) says
+    ``{"arguments": "all"}``. A tool whose resource or amount is a function
+    says nothing for programs: only the server knows the function, and half
+    of what to sign would make a client sign the wrong thing."""
+    if callable(resource) or callable(amount):
+        spec: Dict[str, str] = {}
+    else:
+        given = {"resource": resource, "amount": amount}
+        spec = {name: value for name, value in given.items() if isinstance(value, str)}
+        if resource is None:
+            spec = {"arguments": "all", **spec}
     notes = [] if resource is None else [_resource_note(resource)]
     if amount is not None:
         named = isinstance(amount, str)

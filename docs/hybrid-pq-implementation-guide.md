@@ -89,14 +89,16 @@ signer = Signer(private_key=jwk_str, did="did:web:agent.example.com")
 
 # Issue under the post-quantum profile. The signer transparently generates
 # the ML-DSA-44 keypair if one is not already provisioned.
-credential = signer.sign_hybrid(
+credential = signer.sign_post_quantum(
   action="submit_clinical_finding",
   target="trial:NCT00000001",
   resource="https://fda-submissions.example.com/api/findings",
 )
 
-# credential["proof"] is an array of two Data Integrity proofs, one
-# "eddsa-jcs-2022" and one "mldsa44-jcs-2024", over the same document.
+# credential["proof"] is an array of Data Integrity proofs over the same
+# document: one "eddsa-jcs-2022" and one "mldsa44-jcs-2024", and one
+# "slhdsa128-jcs-2024" too when the signer holds an SLH-DSA key.
+# sign_post_quantum was called sign_hybrid before; that name still works.
 
 # To check it, the verifier needs the ML-DSA-44 key as well as the Ed25519 key.
 # A did:web DID lists it in its DID document; for a local check, pass it:
@@ -116,7 +118,7 @@ import { Signer, verify } from '@vouch-protocol-official/sdk';
 const signer = new Signer({ privateKey, did });
 
 // The signer makes its ML-DSA-44 key the first time it signs under the profile.
-const credential = await signer.signHybrid({
+const credential = await signer.signPostQuantum({
  intent: {
   action: 'submit_clinical_finding',
   target: 'trial:NCT00000001',
@@ -144,7 +146,7 @@ s, _ := signer.New(signer.Config{
   Ed25519Seed: ed25519Seed, // 32-byte seed
 })
 
-cred, _ := s.SignHybrid(signer.SignOptions{
+cred, _ := s.SignPostQuantum(signer.SignOptions{
   Intent: map[string]any{
     "action": "submit_clinical_finding",
     "target": "trial:NCT00000001",
@@ -289,8 +291,9 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 ```
 
 A signer that holds the key adds the third proof on its own. To choose the
-post-quantum proofs by name, pass `suites=` to `sign_hybrid` in Python,
-`postQuantumSuites` to `signHybrid` in TypeScript, or `PostQuantumSuites` in
+post-quantum proofs by name, pass `post_quantum_suites=` (earlier name
+`suites=`) to `sign_post_quantum` in Python,
+`postQuantumSuites` to `signPostQuantum` in TypeScript, or `PostQuantumSuites` in
 Go's `SignOptions`.
 
 A verifier finds the key in the issuer's DID document, or takes it from the

@@ -79,9 +79,9 @@ print("PART 3: AutoGen WITH Vouch Protocol")
 print("=" * 60)
 
 # Each agent gets its own identity (a did:key kept in memory)
-assistant = vouch.Agent(persist=False)
-user_proxy = vouch.Agent(persist=False)
-coder = vouch.Agent(persist=False)
+assistant = vouch.AgentIdentity(persist=False)
+user_proxy = vouch.AgentIdentity(persist=False)
+coder = vouch.AgentIdentity(persist=False)
 
 print(f"\n   Assistant DID:  {assistant.did[:45]}...")
 print(f"   UserProxy DID:  {user_proxy.did[:45]}...")
@@ -150,7 +150,7 @@ signed_conversation = [
     ("Assistant -> UserProxy", token4),
 ]
 for label, credential in signed_conversation:
-    is_valid, passport = vouch.verify(credential, trusted_roots=[user_proxy.did])
+    is_valid, passport = vouch.verify(credential, trusted_root=[user_proxy.did])
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(f"   OK {label} | chain_depth={chain_depth} | DID={passport.issuer[:25]}...")
@@ -164,7 +164,7 @@ print("PART 4: Attack Defeated - Injection Detected")
 print("=" * 60)
 
 # Attacker tries to forge a message claiming to be from Coder
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 forged = message(
     attacker,
     "assistant",
@@ -191,7 +191,7 @@ print(f"   Reason: {outcome.reason}")
 print(f"   Sender is a conversation member: {attacker.did in members}")
 
 # Real Coder message still verifies (replay_store=False: it was accepted above)
-is_valid, _ = vouch.verify(token3, trusted_roots=[user_proxy.did], replay_store=False)
+is_valid, _ = vouch.verify(token3, trusted_root=[user_proxy.did], replay_store=False)
 print(f"\n   Real Coder message still valid? {is_valid}")
 
 print("""

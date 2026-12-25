@@ -9,6 +9,7 @@
  * {@link Refused}. Mirrors vouch/guard/function.py.
  */
 
+import { codeFor, helpFor, type RefusalCode } from '../help';
 import { PolicyError } from '../policy';
 import { checkResource, resourceProblem, type Resource } from '../template';
 import { callSpend, checkAmount, type Amount } from './amount';
@@ -17,10 +18,21 @@ import { callResource, type Decision, type Guard } from './engine';
 /** A guarded call was refused. `decision` says why, in the fixed vocabulary. */
 export class Refused extends Error {
   readonly decision: Decision;
+  /** What to do next, in one or two plain sentences. The message is unchanged. */
+  declare readonly help?: string;
+  /**
+   * The fixed code for the message, when it has one (see `REFUSAL_CODES`). It says no more than the message does, so
+   * it can go to a caller, as some web frameworks send it. The exact one, for your own log, is `decision.code`.
+   */
+  declare readonly code?: RefusalCode;
   constructor(decision: Decision, readonly tool?: string) {
     super(decision.detail ? `${decision.reason} (${decision.detail})` : decision.reason ?? 'refused');
     this.name = 'Refused';
     this.decision = decision;
+    const help = decision.help ?? helpFor(decision.reason, decision.detail);
+    if (help !== undefined) this.help = help;
+    const code = codeFor(decision.reason, decision.detail);
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -49,9 +61,9 @@ const GUARDED = new WeakMap<object, Guard>();
  *
  * @example
  * ```ts
- * import { Agent, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',

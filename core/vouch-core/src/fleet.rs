@@ -58,8 +58,10 @@ use serde_json::{json, Map, Value};
 
 use crate::attenuation;
 use crate::credentials;
+use crate::decision;
 use crate::delegation::{self, ChainOptions};
 use crate::grant_chain::{self, py_repr, py_repr_str, truthy};
+use crate::help;
 use crate::status_list;
 use crate::time::parse_protocol_time_ns;
 
@@ -111,12 +113,19 @@ pub struct FleetResult {
     /// The verifier budget limit reached ("size" or "depth"), when the
     /// reason is `verifier_budget_exceeded`.
     pub limit: Option<&'static str>,
+    /// One fixed word for the refusal ([`crate::help::REFUSAL_CODES`]), the
+    /// same in every language, such as `scope_exceeds_parent`. It can say more
+    /// than `reason` does, so it is for the server's own code and log. `None`
+    /// when the chain verified, or when the refusal has no code. Read `ok` to
+    /// decide, never the code.
+    pub code: Option<&'static str>,
 }
 
 impl FleetResult {
     fn fail(reason: String) -> Self {
         FleetResult {
             ok: false,
+            code: help::code_for(&reason, None),
             reason: Some(reason),
             leaf: None,
             root_did: None,
@@ -124,8 +133,9 @@ impl FleetResult {
         }
     }
 
-    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`, and
-    /// `"limit"` when a verifier budget was reached.
+    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`, `"limit"`
+    /// when a verifier budget was reached, and `"code"` on a refusal that has
+    /// one.
     pub fn to_json(&self) -> Value {
         crate::nesting::deep_guard!(Value::Null; self);
         let mut out = json!({
@@ -136,6 +146,9 @@ impl FleetResult {
         });
         if let Some(limit) = self.limit {
             out["limit"] = json!(limit);
+        }
+        if let (false, Some(code)) = (self.ok, self.code) {
+            out["code"] = json!(code);
         }
         out
     }
@@ -212,6 +225,46 @@ fn status_ok(cred: &Value, cred_key: &[u8], opts: &FleetOptions) -> bool {
         }
     }
     true
+}
+
+/// The code of a credential of the chain that did not verify, read from the
+/// verifier's own reason for the same credential, keys, clock and settings
+/// ([`decision::decide`]). The refusal itself is already made: no answer from
+/// the verifier, or one that accepts, gives no code and changes nothing.
+fn verification_code(
+    cred: &Value,
+    given: Option<&Vec<u8>>,
+    role: credentials::SubjectRole,
+    opts: &FleetOptions,
+) -> Option<&'static str> {
+    let entry = |key: &Vec<u8>| decision::KeyEntry::Ed25519(key.clone());
+    let mut input = decision::DecisionInput::new(cred.clone(), opts.now_iso);
+    input.clock_skew_seconds = opts.clock_skew_seconds;
+    input.public_key = given.map(entry);
+    input.trusted_roots = Some(decision::TrustedRoots {
+        dids: opts.trusted_roots.keys().cloned().collect(),
+        keys: opts
+            .trusted_roots
+            .iter()
+            .map(|(did, key)| (did.clone(), entry(key)))
+            .collect(),
+    });
+    input.check_status = opts.check_status;
+    input.status_lists = opts.status_lists.cloned().unwrap_or_default();
+    input.max_depth = opts.max_depth;
+    input.credential_role = role;
+    let reason = decision::decide(&input).ok()?.reason?;
+    code_in_chain(&reason, role)
+}
+
+/// The code of `reason` for a credential of the chain: a grant above the leaf
+/// has a grant's code, the leaf a plain credential's.
+fn code_in_chain(reason: &str, role: credentials::SubjectRole) -> Option<&'static str> {
+    if role == credentials::SubjectRole::Grant {
+        help::grant_code_for(reason)
+    } else {
+        help::code_for(reason, None)
+    }
 }
 
 /// True if the child's validity window sits inside the parent's.
@@ -345,16 +398,19 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Some(k) => Some(k.clone()),
             None => crate::keys::did_key_to_ed25519(&issuer).ok(),
         };
-        let failed = || FleetResult::fail(format!("credential {index} failed verification"));
-        let Some(key) = key else {
-            return failed();
-        };
         // Every credential before the leaf is a grant the next one is
         // checked against; the leaf is the credential presented to act on.
         let role = if index + 1 < credentials.len() {
             credentials::SubjectRole::Grant
         } else {
             credentials::SubjectRole::Leaf
+        };
+        let failed = || FleetResult {
+            code: verification_code(cred, given, role, opts),
+            ..FleetResult::fail(format!("credential {index} failed verification"))
+        };
+        let Some(key) = key else {
+            return failed();
         };
         let verdict = credentials::verify_with_keys(
             cred,
@@ -379,7 +435,10 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                     && !r.proof_valid
                     && post_quantum_proof(cred)
                 {
-                    return FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"));
+                    return FleetResult {
+                        code: code_in_chain(decision::MISSING_MLDSA44_KEY, role),
+                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"))
+                    };
                 }
                 return failed();
             }
@@ -491,11 +550,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             != Some(expected)
         {
             return FleetResult {
-                ok: false,
-                reason: Some(format!("leaf intent.{field} != {}", py_repr_str(expected))),
                 leaf: Some(leaf.clone()),
-                root_did: None,
-                limit: None,
+                ..FleetResult::fail(format!("leaf intent.{field} != {}", py_repr_str(expected)))
             };
         }
     }
@@ -506,6 +562,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         leaf: Some(leaf.clone()),
         root_did: Some(issuers[0].clone()),
         limit: None,
+        code: None,
     }
 }
 
