@@ -82,7 +82,9 @@ class VouchRoboticsScopeTest {
             if (fn.equals("verify_physical_scope_credential")) {
                 assertEquals(c.get("expect"), Json.parse(VouchRobotics.verifyPhysicalScopeCredential(Json.write(request))), (String) c.get("name"));
             } else if (fn.equals("verify_geoscoped_sub_grant")) {
-                assertEquals(c.get("expect"), Json.parse(VouchRobotics.verifyGeoscopedSubGrant(Json.write(request.get("params")))), (String) c.get("name"));
+                Map<String, Object> params = new java.util.LinkedHashMap<>((Map<String, Object>) request.get("params"));
+                if (request.get("now") != null) params.put("now", request.get("now"));
+                assertEquals(c.get("expect"), Json.parse(VouchRobotics.verifyGeoscopedSubGrant(Json.write(params))), (String) c.get("name"));
             }
         }
     }

@@ -79,7 +79,9 @@ public class VouchRoboticsScopeTests
             }
             else if (fn == "verify_geoscoped_sub_grant")
             {
-                string got = Text(JsonNode.Parse(VouchRobotics.VerifyGeoscopedSubGrant(c["request"]!["params"]!.ToJsonString())));
+                var p = c["request"]!["params"]!.DeepClone().AsObject();
+                if (c["request"]!["now"] != null) p["now"] = c["request"]!["now"]!.DeepClone();
+                string got = Text(JsonNode.Parse(VouchRobotics.VerifyGeoscopedSubGrant(p.ToJsonString())));
                 Assert.True(got == expect, $"{c["name"]}: {got}");
             }
         }

@@ -54,7 +54,9 @@ final class VouchRoboticsScopeTests: XCTestCase {
                 let got = try VJ.parse(try VouchRobotics.verifyPhysicalScopeCredential(requestJson: c["request"]!.text))
                 XCTAssertTrue(VJ.same(got, c["expect"], 1e-12), name)
             case "verify_geoscoped_sub_grant":
-                let got = try VJ.parse(try VouchRobotics.verifyGeoscopedSubGrant(paramsJson: c["request"]!["params"]!.text))
+                var params = c["request"]!["params"]!.object
+                if let now = c["request"]!["now"] { params["now"] = now }
+                let got = try VJ.parse(try VouchRobotics.verifyGeoscopedSubGrant(paramsJson: VJ.obj(params).text))
                 XCTAssertTrue(VJ.same(got, c["expect"], 1e-12), name)
             default:
                 continue
