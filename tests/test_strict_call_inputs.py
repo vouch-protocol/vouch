@@ -24,6 +24,7 @@ from vouch.guard import Guard, http_resource
 from vouch.keys import generate_identity
 from vouch.policy import Policy
 from vouch.replay import MemoryNonceTracker
+from vouch.telemetry import log_digest
 
 CARD_RULE = {
     "did": "*",
@@ -523,8 +524,13 @@ def test_the_log_names_the_address(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("INFO", logger="vouch.guard"):
         decision = _check(_card_guard(signer), _sign_as_is(signer, card))
     assert decision.detail == "an address in the card does not belong to the agent that signed it"
-    assert "supportedInterfaces[0].url" in caplog.records[-1].getMessage()
-    assert OTHERS not in caplog.records[-1].getMessage()
+    # The decision says where; the log line gives a digest of it, since the
+    # member names in a card are the caller's own words.
+    assert decision.note == "supportedInterfaces[0].url"
+    said = caplog.records[-1].getMessage()
+    assert f"[{log_digest('supportedInterfaces[0].url')}]" in said
+    assert "supportedInterfaces" not in said
+    assert OTHERS not in said
 
 
 def test_signing_names_the_member_on_one_short_line() -> None:
