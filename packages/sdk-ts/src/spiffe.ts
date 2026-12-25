@@ -34,7 +34,8 @@ import { randomUUID } from 'crypto';
 import { buildProof, ed25519RawPublicKey, verifyProof } from './data-integrity';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { canonicalize } from './jcs';
-import { fullPath, readRegularFile } from './readfile';
+import { pathAsFound, pathAsWritten } from './paths';
+import { expandHome, readRegularFile } from './readfile';
 import { formatProtocolTime, isProtocolTime, parseProtocolTime, windowState, checkClockSkew } from './timefmt';
 import { showableDid } from './verifier';
 
@@ -452,7 +453,7 @@ function bundleFile(domain: string, named: string): string[] {
   let text = named;
   if (!named.includes('-----BEGIN')) {
     try {
-      text = readRegularFile(fullPath(named), MAX_BUNDLE_BYTES).toString('latin1');
+      text = readRegularFile(pathAsFound(expandHome(named)), MAX_BUNDLE_BYTES).toString('latin1');
     } catch (error) {
       const why = (error as NodeJS.ErrnoException).code ?? (error as Error).message;
       throw new TypeError(`the bundle for ${domain} cannot be read (${why})`);
@@ -1110,7 +1111,7 @@ export class SpiffeBindings {
     this.skew = checkClockSkew(options.clockSkewSeconds ?? 30);
     this.max = options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS;
     if (typeof bindings === 'string') {
-      this.file = fullPath(bindings);
+      this.file = pathAsWritten(expandHome(bindings));
       const text = readBindings(this.file);
       const { held, wrong } = this.verified(bindingsIn(text), this.resolver && askedOnce(this.resolver));
       if (wrong.length > 0) throw wrong[0];
@@ -1178,7 +1179,7 @@ export class SpiffeBindings {
         if (!(error instanceof SpiffeError)) throw error;
         const issuer = (binding as Obj | null)?.issuer;
         const by = showableDid(issuer) ? `, by ${issuer}` : '';
-        wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${this.file}${by}`));
+        wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${pathAsFound(this.file ?? '')}${by}`));
       }
     });
     return { held, wrong };
@@ -1241,7 +1242,7 @@ export class SpiffeBindings {
     if (why !== this.told) {
       this.told = why;
       // eslint-disable-next-line no-console
-      console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${this.file})`);
+      console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${pathAsFound(this.file)})`);
     }
     return added;
   }

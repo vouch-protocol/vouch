@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 )
 
 // The desktop options: what the separate signing daemon (vouch-bridge) used
@@ -309,7 +310,7 @@ func verifyContentSignature(content string, answer map[string]any) bool {
 // tokenFromFile returns the token saved in dir/sidecar-token, making and
 // saving one (readable only by its owner) when there is none.
 func tokenFromFile(dir string) (string, string, error) {
-	path := filepath.Join(dir, tokenFileName)
+	path := paths.Join(dir, tokenFileName)
 	saved, err := readTokenFile(path)
 	var private *privateFileError
 	switch {

@@ -43,6 +43,7 @@ from typing import (
 )
 
 from vouch import timefmt
+from vouch._paths import path_as_found
 from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
 from vouch.signer import ParentCredential, Signer
@@ -590,7 +591,7 @@ def read_operator_grant(source: str) -> Tuple[str, Union[Dict[str, Any], List[An
         raise OperatorGrantError(f"{GRANT_ENV} is set but empty: give it the path of the grant")
     if source.lstrip().startswith(("{", "[")):
         raise OperatorGrantError(f"{GRANT_ENV} takes the path of the grant file, not the grant")
-    path = os.path.abspath(os.path.expanduser(source))
+    path = path_as_found(os.path.expanduser(source))
     try:
         raw = read_regular_file(path, MAX_GRANT_FILE_BYTES)
         return path, parse_grant_text(raw.decode("utf-8"))

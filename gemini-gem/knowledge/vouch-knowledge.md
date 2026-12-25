@@ -8043,7 +8043,11 @@ value, until `validUntil` plus the skew.
   (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`).
 
 "the replay store could not answer" means the store failed, so the credential was
-refused.
+refused. The in-memory store also says it for a while when a server's clock jumps
+ahead and is set back: it cannot tell what was used before. In Python, a shared
+Redis store (`RedisNonceTracker`) keeps each used credential until a minute
+after it ends. Keep the clocks of your servers and of the Redis server within a
+minute of each other (NTP). In TypeScript and Go, pass a shared store in code.
 
 #### A long-lived credential verifies every time it is shown
 
@@ -8241,6 +8245,14 @@ written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
 (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),
 replace it with `VOUCH_KEY`. To bring an older key file across, run
 `vouch keys convert <file> --out <new file>`.
+
+#### A path starts with ~name and TypeScript refuses it
+
+`VOUCH_DIR`, `VOUCH_KEY`, `VOUCH_GRANT` and a file of SPIFFE bindings can start
+with `~`. `~/vouch` is the folder `vouch` in your home folder. `~name/vouch` is
+the folder `vouch` in the home folder of the user `name`, in Python and Go. The
+TypeScript SDK can look up only the user it runs as, so for another user it asks
+for the full path, such as `VOUCH_DIR=/home/name/vouch`.
 
 #### A `SignEachCall` refusal
 

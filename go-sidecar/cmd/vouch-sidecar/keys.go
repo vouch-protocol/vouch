@@ -20,6 +20,7 @@ import (
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -232,7 +233,7 @@ func defaultKeystoreDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "keys")
+	return paths.Join(dir, "keys")
 }
 
 // isFolder says whether path is a folder, or a link to one.
@@ -422,106 +423,18 @@ func keystorePath(dir, did string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("%q is not a usable identity name", did)
 	}
-	path := filepath.Join(dir, name+".json")
+	path := paths.Join(dir, name+".json")
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
-	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
+	if filepath.Dir(paths.Real(path)) != paths.Real(dir) {
 		return path, fmt.Errorf("the keystore file for %q leads outside the keystore", did)
 	}
 	return path, nil
 }
 
-// realpathLoose finds a path's real path the way Python's os.path.realpath
-// does (posixpath._joinrealpath): component by component, each link followed
-// before the ".." after it applies, parts that do not exist kept as written,
-// and a loop of links left as written from the link where it starts. hops
-// bounds the links followed in all.
-func realpathLoose(path string) string {
-	hops := 0
-	found, _ := joinRealpath("", path, map[string]*string{}, &hops)
-	if abs, err := filepath.Abs(found); err == nil {
-		return abs
-	}
-	return filepath.Clean(found)
-}
-
-const maxLinkHops = 255
-
-func joinRealpath(path, rest string, seen map[string]*string, hops *int) (string, bool) {
-	if strings.HasPrefix(rest, "/") {
-		rest = rest[1:]
-		path = "/"
-	}
-	for rest != "" {
-		var name string
-		name, rest, _ = strings.Cut(rest, "/")
-		if name == "" || name == "." {
-			continue
-		}
-		if name == ".." {
-			if path != "" {
-				var tail string
-				path, tail = splitPath(path)
-				if tail == ".." {
-					path = joinPath(joinPath(path, ".."), "..")
-				}
-			} else {
-				path = ".."
-			}
-			continue
-		}
-		next := joinPath(path, name)
-		info, err := os.Lstat(next)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			path = next
-			continue
-		}
-		if known, ok := seen[next]; ok {
-			if known != nil {
-				path = *known
-				continue
-			}
-			return joinPath(next, rest), false // a loop
-		}
-		*hops++
-		target, err := os.Readlink(next)
-		if err != nil || *hops > maxLinkHops {
-			return joinPath(next, rest), false
-		}
-		seen[next] = nil
-		resolved, ok := joinRealpath(path, target, seen, hops)
-		if !ok {
-			return joinPath(resolved, rest), false
-		}
-		path = resolved
-		seen[next] = &resolved
-	}
-	return path, true
-}
-
-// joinPath and splitPath are posixpath.join and posixpath.split.
-func joinPath(a, b string) string {
-	if strings.HasPrefix(b, "/") {
-		return b
-	}
-	if a == "" || strings.HasSuffix(a, "/") {
-		return a + b
-	}
-	return a + "/" + b
-}
-
-func splitPath(p string) (head, tail string) {
-	at := strings.LastIndex(p, "/") + 1
-	head, tail = p[:at], p[at:]
-	if strings.Trim(head, "/") != "" {
-		head = strings.TrimRight(head, "/")
-	}
-	return head, tail
-}
-
 // listKeystore returns the DIDs of the identities saved in dir, sorted.
 func listKeystore(dir string) []string {
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -529,10 +442,10 @@ func listKeystore(dir string) []string {
 	var dids []string
 	for _, file := range files {
 		// Hidden files are skipped, as the reference reader's glob skips them.
-		if strings.HasPrefix(filepath.Base(file), ".") {
+		if name := file.Name(); strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		_, entry, err := readIdentityFile(file, false)
+		_, entry, err := readIdentityFile(paths.Join(dir, file.Name()), false)
 		if err != nil {
 			continue
 		}
@@ -589,9 +502,10 @@ func linkIsHarmless(path string) bool {
 	if !info.Mode().IsRegular() {
 		return true
 	}
-	target := realpathLoose(path)
+	target := paths.Real(path)
 	name := filepath.Base(target)
-	if filepath.Dir(target) == realpathLoose(filepath.Dir(path)) &&
+	folder, _ := filepath.Split(path)
+	if filepath.Dir(target) == paths.Real(folder) &&
 		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
 		return true
 	}
@@ -679,7 +593,7 @@ func keystoreProblem(dir string) error {
 		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		path := filepath.Join(dir, name)
+		path := paths.Join(dir, name)
 		if entry.Type()&os.ModeSymlink != 0 {
 			if link == nil && !linkIsHarmless(path) {
 				link = linkProblem(path)

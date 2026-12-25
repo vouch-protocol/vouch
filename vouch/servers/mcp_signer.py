@@ -123,6 +123,7 @@ from vouch._operator_grant import (
     grant_for,
     grant_at_start,
 )
+from vouch._paths import path_as_found
 from vouch.autosign import (
     check_amount,
     NO_IDENTITY_PROBLEM,
@@ -2704,7 +2705,7 @@ class _StateError(Exception):
 
 def _state_dir() -> Optional[str]:
     """The state folder, as an absolute path, or None (in memory)."""
-    return os.path.abspath(_STATE_DIR) if _STATE_DIR else None
+    return path_as_found(_STATE_DIR) if _STATE_DIR else None
 
 
 def _prepare_state_dir(folder: str) -> None:

@@ -35,7 +35,8 @@ import {
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantDigest } from './grant-chain';
 import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
-import { fullPath, readRegularFile } from './readfile';
+import { pathAsFound } from './paths';
+import { expandHome, readRegularFile } from './readfile';
 import { MAX_CLOCK_SKEW_SECONDS, tryParseProtocolTimeNs } from './timefmt';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -574,7 +575,12 @@ function readGrant(source: string): { file: string; grant: Parent } {
   if (/^\s*[{[]/.test(source)) {
     throw new OperatorGrantError(`${GRANT_ENV} takes the path of the grant file, not the grant`);
   }
-  const file = fullPath(source);
+  let file: string;
+  try {
+    file = pathAsFound(expandHome(source, undefined, GRANT_ENV));
+  } catch (error) {
+    throw new OperatorGrantError((error as Error).message);
+  }
   const refuse = (why: string): never => {
     throw new OperatorGrantError(`the grant ${GRANT_ENV} names cannot be used: ${why}`, file);
   };

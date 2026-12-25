@@ -27,8 +27,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +39,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -725,22 +724,16 @@ func LoadBindings(path string, o BindingsOptions) (*Bindings, error) {
 	if err != nil {
 		return nil, err
 	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		path = home + path[1:]
-	}
-	if b.file, err = filepath.Abs(path); err != nil {
+	if path, err = paths.ExpandHome(path); err != nil {
 		return nil, err
 	}
+	b.file = paths.AsWritten(path)
 	_, wrong, err := b.readFile(askedOnce(o.KeyResolver, ""))
 	if err == nil && len(wrong) > 0 {
 		err = wrong[0]
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", b.file, err)
+		return nil, fmt.Errorf("the SPIFFE bindings in %s cannot be used: %w", paths.AsFound(b.file), err)
 	}
 	return b, nil
 }
@@ -884,14 +877,14 @@ func (b *Bindings) heldFor(did string) []*kept {
 			why = err.Error()
 		}
 		for _, one := range wrong {
-			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, b.file)
+			log.Printf("Vouch Protocol: a SPIFFE binding does not count: %s, in %s", one, paths.AsFound(b.file))
 		}
 		inFile = held
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if why != "" && why != b.told {
-		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, b.file)
+		log.Printf("Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: %s (%s)", why, paths.AsFound(b.file))
 	}
 	b.told = why
 	return append(append([]*kept(nil), b.byDID[did]...), inFile[did]...)

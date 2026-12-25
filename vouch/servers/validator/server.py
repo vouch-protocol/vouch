@@ -103,6 +103,7 @@ from fastapi import FastAPI, Request, Response  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 
+from vouch._paths import path_as_found
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES, parse_authority_state_text
 from vouch.heartbeat.session import (
     MAX_EVIDENCE_ITEMS,
@@ -1219,7 +1220,7 @@ class _FileRevocationStore(MemoryRevocationStore):
                 indent=1,
                 sort_keys=True,
             ).encode("utf-8")
-            folder = os.path.dirname(os.path.abspath(self._path))
+            folder = os.path.dirname(self._path) or "."
             temporary = f"{self._path}.{os.getpid()}.{threading.get_ident()}.tmp"
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
@@ -1257,7 +1258,7 @@ def _default_data_dir() -> str:
     """Next to the keystore: ~/.vouch/validator (in the container, /data/.vouch)."""
     from vouch.keys import KeyManager
 
-    return os.path.join(os.path.dirname(os.path.abspath(KeyManager().key_dir)), "validator")
+    return os.path.join(os.path.dirname(path_as_found(KeyManager().key_dir)), "validator")
 
 
 # The data directories this process holds, each with its lock open for as

@@ -10,10 +10,10 @@
  */
 
 import * as fs from 'fs';
-import * as path from 'path';
 
 import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
+import { inFolder, pathAsWritten } from '../paths';
 import { shellQuote, vouchDir } from '../readfile';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
@@ -957,7 +957,7 @@ export { vouchDir };
 
 /** The command-line tools' personal policy: `$VOUCH_DIR/policy.json`. */
 export function cliPolicyPath(env: Record<string, string | undefined> = process.env): string {
-  return path.join(vouchDir(env), CLI_POLICY_FILE);
+  return inFolder(vouchDir(env), CLI_POLICY_FILE);
 }
 
 /** The file the search order names, or undefined. */
@@ -1126,7 +1126,7 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  return Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: path.resolve(found) });
+  return Object.freeze({ ...policyFromObject(document, { source: found, env, problems }), file: pathAsWritten(found) });
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */

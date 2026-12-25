@@ -243,6 +243,11 @@ type GuardPolicy struct {
 	// Revoked is the server's own list of revoked agents and grants, or nil
 	// for none. It is asked for every call.
 	Revoked GuardRevokedList
+	// ReplayStore is network.replayStore: "" or "memory" for the in-memory
+	// store, else a Redis URL. This package does not open a Redis store, so
+	// NewGuard refuses a Redis URL unless WithGuardReplayStore gives a
+	// shared store.
+	ReplayStore string
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -549,6 +554,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		opt(g)
 	}
 	if isNilStore(g.store) {
+		if p.ReplayStore != "" && p.ReplayStore != "memory" {
+			// Never echo the value: a Redis URL can carry a password.
+			return nil, fmt.Errorf("%w: network.replayStore names a Redis store, which this package cannot open by itself: "+
+				"pass a shared store in code (signer.WithGuardReplayStore)", ErrGuardPolicy)
+		}
 		// One store for every guard in the process, as in Python and
 		// TypeScript, so two guards never both accept one credential.
 		g.store = DefaultReplayStore()

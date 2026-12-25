@@ -3,6 +3,7 @@
 //   LD_LIBRARY_PATH=../lib ./test_agent
 
 #include <cassert>
+#include <clocale>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -405,6 +406,51 @@ int main() {
     const std::string bare =
         vouch::check_parent_grants("{\"parentCredential\":{\"issuer\":\"did:web:a.example\"},\"now\":\"2026-01-01T00:00:00Z\"}");
     check(bare.find("Delegation refused: the parent grant") != std::string::npos, "a grant with no proof is refused");
+  }
+
+  // The clock jumps ahead, entries are dropped, and it is set back. The replay
+  // memory cannot say what was used before, so it refuses, the same as in
+  // every language.
+  {
+    const double t = 1796389509;
+    vouch::detail::ReplayMemory memory;
+    check(memory.remember("used", t + 300, t), "a first use is accepted");
+    check(memory.remember("ahead", t + 3900, t + 3600), "the clock jumps ahead");
+    bool refused = true;
+    for (double moment : {t, t + 10, t + 300}) {
+      refused = refused && !memory.remember("used", t + 300, moment) && !memory.remember("new", t + 600, moment);
+    }
+    check(refused, "after the clock is set back, it refuses");
+    check(memory.remember("new", t + 600, t + 301), "once what it dropped has ended, it can say again");
+    check(!memory.remember("new", t + 600, t + 302), "and a replay is refused");
+
+    vouch::detail::ReplayMemory little;
+    little.remember("used", t + 30, t);
+    little.remember("other", t + 400, t + 60);
+    check(!little.remember("used", t + 30, t + 29) && little.remember("third", t + 400, t + 29),
+          "a clock set back a little changes nothing");
+  }
+
+  // A number reads the same whatever the computer's region (a region with a
+  // decimal comma, when this computer has one installed).
+  {
+    const char* region = nullptr;
+    for (const char* name : {"fi_FI.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "ru_RU.UTF-8"}) {
+      if (std::setlocale(LC_ALL, name) != nullptr) {
+        region = name;
+        break;
+      }
+    }
+    std::printf("  (region for the number test: %s)\n", region ? region : "none installed, C only");
+    check(vouch::detail::json_number("1767225630.123456") == 1767225630.123456, "a number keeps its fraction");
+    bool threw = false;
+    try {
+      vouch::detail::json_number("1767225630,5");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a decimal comma is not a JSON number");
+    std::setlocale(LC_ALL, "C");
   }
 
   if (failures == 0) {

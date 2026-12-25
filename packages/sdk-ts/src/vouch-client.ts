@@ -104,7 +104,10 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
     const home = os.homedir();
     // An empty HOME is no folder: the current one is never taken for it.
     if (!home || !path.isAbsolute(home)) return undefined;
-    file = path.join(home, '.vouch', 'sidecar-token');
+    // Joined as text, the way inFolder in ./paths joins: path.join would take
+    // a ".." out before a link is followed. ./paths is not imported here, as
+    // this file loads no Node module until it runs (it also runs in browsers).
+    file = path.sep === '/' ? `${home}/.vouch/sidecar-token` : path.join(home, '.vouch', 'sidecar-token');
   } catch {
     return undefined; // no home folder, so no saved token
   }

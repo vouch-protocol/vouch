@@ -54,6 +54,7 @@ from vouch._operator_grant import (
     grant_for,
     parse_grant_text,
 )
+from vouch._paths import path_as_found
 from vouch.exceptions import PolicyError
 from vouch.signer import Signer
 from vouch.delegation.grants import (
@@ -2967,7 +2968,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             return _no_server_policy()
         # The policy of this computer's own signer counts when it is named.
         by_name = args.policy or os.environ.get("VOUCH_POLICY")
-        path = None if personal and not by_name else os.path.abspath(path)
+        path = None if personal and not by_name else path_as_found(path)
         policy = None if path is None else load_policy(path, env={})
         beside = None if args.policy else find_policy_file(None, {})
         if beside is not None and path is not None and not os.path.samefile(beside, path):
@@ -3178,7 +3179,7 @@ def _set_up_list(args: argparse.Namespace, path: str) -> int:
                 mounts += f" -e {shlex.quote(named)}"
             print(f"   A server in a container {also}: {mounts}")
         if os.path.isfile(done.was) and not os.path.samefile(done.was, done.path):
-            there = shlex.join(["vouch", "revoke", "--list", os.path.abspath(done.path)])
+            there = shlex.join(["vouch", "revoke", "--list", path_as_found(done.path)])
             print(
                 f"   If another server uses {done.was} too, run this with the name of its policy: "
                 f"{there} --policy ITS-POLICY.json"
@@ -3708,7 +3709,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     settings: Dict[str, str] = {}
     folder = os.environ.get("VOUCH_DIR")
     if folder:
-        settings["VOUCH_DIR"] = os.path.abspath(os.path.expanduser(folder))
+        settings["VOUCH_DIR"] = path_as_found(os.path.expanduser(folder))
     try:
         km = KeyManager()
         held = {entry.get("did"): entry for entry in km.list_identities()}
@@ -3750,7 +3751,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
             return _SignerHere(settings, ["VOUCH_KEY"], sidecar)
         is_file = spec.kind == "file"
         settings["VOUCH_KEY"] = (
-            os.path.abspath(spec.value) if is_file else f"{spec.kind}:{spec.value}"
+            path_as_found(spec.value) if is_file else f"{spec.kind}:{spec.value}"
         )
         return _SignerHere(settings, [], sidecar)
 
@@ -3772,7 +3773,7 @@ def _vouch_program() -> str:
     virtual environment."""
     beside = shutil.which("vouch", path=os.path.dirname(sys.executable))
     found = beside or shutil.which("vouch")
-    return "vouch" if found is None else os.path.abspath(found)
+    return "vouch" if found is None else path_as_found(found)
 
 
 def _add_to_client(client: str, name: str, words: str, settings: Dict[str, str]) -> str:
@@ -3921,7 +3922,7 @@ def _policy_init(args: argparse.Namespace) -> int:
         if added is not None:
             print("   A server that is running reads it when it starts again.")
         found = is_personal(path) and not os.environ.get("VOUCH_POLICY")
-        mcp = "" if found else f" --policy {shlex.quote(os.path.abspath(path))}"
+        mcp = "" if found else f" --policy {shlex.quote(path_as_found(path))}"
         by_sidecar = not is_personal(path) and not is_yaml  # which reads JSON only
         if here is None:
             print(
@@ -3989,7 +3990,7 @@ def _policy_init(args: argparse.Namespace) -> int:
     elif not option:
         print("   Start your server in this folder. It reads the file by itself.")
     else:
-        print(f"   Start your server with VOUCH_POLICY={shlex.quote(os.path.abspath(path))}")
+        print(f"   Start your server with VOUCH_POLICY={shlex.quote(path_as_found(path))}")
     if roots:
         print("   Then give each agent a grant, as the company named above:")
         resource = next(filter(None, map(_under_pattern, args.resource or [])), "TOOL")
@@ -4105,9 +4106,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             from vouch.keys import KEYS_DIR
 
             # Where `vouch validator` keeps its data by default: next to the keystore.
-            default_validator = os.path.join(
-                os.path.dirname(os.path.abspath(KEYS_DIR)), "validator"
-            )
+            default_validator = os.path.join(os.path.dirname(path_as_found(KEYS_DIR)), "validator")
         except Exception:  # noqa: BLE001 - no key directory configured
             default_validator = None
         if default_validator and os.path.isdir(default_validator):

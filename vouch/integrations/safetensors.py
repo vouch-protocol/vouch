@@ -284,7 +284,7 @@ def sign_safetensors(
         header_bytes = _header_bytes(signed)
         mode = stat.S_IMODE(os.fstat(src.fileno()).st_mode)
 
-        folder = os.path.dirname(os.path.abspath(destination))
+        folder = os.path.dirname(destination) or "."
         fd, temporary = tempfile.mkstemp(prefix=".vouch-sign-", dir=folder)
         try:
             with os.fdopen(fd, "wb") as out:

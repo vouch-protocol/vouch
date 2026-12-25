@@ -75,15 +75,28 @@ export interface MemoryReplayStoreOptions {
 export const DEFAULT_REPLAY_STORE_ENTRIES = 1_000_000;
 
 /**
+ * How long the store keeps an entry after its end, if there is room (the same
+ * in every language). A check that began a moment ago, or a clock that is set
+ * back a little, still gets an answer.
+ */
+const KEEP_ENDED_MS = 120_000;
+
+/**
  * A replay store in this process's memory. When it is full it first drops the
  * entries that have expired (in expiry order, so this is cheap), and if it is
  * still full it refuses (throws) rather than forget a live entry, since
  * forgetting one would let that credential be presented again.
+ *
+ * Set the clock back to before the end of an entry that was dropped, and the
+ * store cannot say what was used before: it throws until the clock is past that
+ * end.
  */
 export class MemoryReplayStore implements ReplayStore {
   private readonly seen = new Map<string, number>();
   // A min-heap of [expiresAt, key], so expired entries are found in order.
   private readonly heap: Array<[number, string]> = [];
+  // The latest end of any entry that is no longer held.
+  private dropped = -Infinity;
   private readonly maxEntries: number;
   private readonly clock: () => number;
 
@@ -103,14 +116,23 @@ export class MemoryReplayStore implements ReplayStore {
     const now = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : this.clock();
     const until = this.seen.get(key);
     if (until !== undefined && until > now) return false;
+    if (this.dropped > now) {
+      throw new ReplayStoreError('the clock was set back, so the replay store cannot say what was used before');
+    }
     if (until === undefined && this.seen.size >= this.maxEntries) {
-      this.purge(now);
+      // Entries go by the store's own clock, never by a later moment a caller
+      // passes in, so a check at another time cannot drop what the live clock
+      // still holds.
+      const at = Math.min(now, this.clock());
+      this.purge(at - KEEP_ENDED_MS);
+      if (this.seen.size >= this.maxEntries) this.purge(at);
       if (this.seen.size >= this.maxEntries) {
         throw new ReplayStoreError('the replay store is full of live entries');
       }
     }
-    this.seen.set(key, expiresAtMs);
-    this.push([expiresAtMs, key]);
+    const end = Math.max(expiresAtMs, until ?? expiresAtMs);
+    this.seen.set(key, end);
+    this.push([end, key]);
     return true;
   }
 
@@ -123,7 +145,10 @@ export class MemoryReplayStore implements ReplayStore {
     while (this.heap.length && this.heap[0][0] <= now) {
       const [at, key] = this.pop();
       // A key marked again later has a newer expiry; only drop the current one.
-      if (this.seen.get(key) === at) this.seen.delete(key);
+      if (this.seen.get(key) === at) {
+        this.seen.delete(key);
+        this.dropped = Math.max(this.dropped, at);
+      }
     }
   }
 

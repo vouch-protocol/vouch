@@ -24,7 +24,6 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { PrivateFileError, linkOwnerProblem, privateFileProblem, readPrivateFile } from './file-mode';
@@ -42,6 +41,7 @@ import {
   encodeEd25519Public,
   encodeMLDSA44Public,
 } from './multikey';
+import { expandHome } from './readfile';
 import { Signer } from './signer';
 
 export const KEY_ENV = 'VOUCH_KEY';
@@ -170,12 +170,6 @@ function looksLikeRawKey(text: string): boolean {
   return HEX_SEED.test(text) || BASE64_RUN.test(text);
 }
 
-function expandHome(p: string): string {
-  if (p === '~') return os.homedir();
-  if (p.startsWith('~/') || p.startsWith(`~${path.sep}`)) return path.join(os.homedir(), p.slice(2));
-  return p;
-}
-
 /**
  * Read one `VOUCH_KEY` value.
  *
@@ -223,7 +217,12 @@ export function parseKeySpec(value: string): KeySpec {
   if (text.startsWith('z') && !text.includes(path.sep) && !text.includes('/') && !fs.existsSync(text)) {
     return { kind: 'inline', value: privateMultikeyToJwk(text) };
   }
-  const file = expandHome(text);
+  let file: string;
+  try {
+    file = expandHome(text, undefined, 'VOUCH_KEY');
+  } catch (error) {
+    throw new KeySourceError((error as Error).message);
+  }
   if (looksLikeRawKey(text) && !fs.existsSync(file)) throw new KeySourceError(RAW_KEY_MESSAGE);
   return { kind: 'file', value: file };
 }

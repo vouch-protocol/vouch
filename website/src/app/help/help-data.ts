@@ -775,6 +775,8 @@ Azure Key Vault doesn't offer Ed25519 keys, so it can't sign these credentials. 
 
 With \`VOUCH_KEY\` unset, the keystore folder is used. That's \`$VOUCH_DIR/keys\`, which is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`. \`VOUCH_DID\` says which identity in it.
 
+\`VOUCH_DIR\`, \`VOUCH_KEY\` and \`VOUCH_GRANT\` can start with \`~\`. \`~/vouch\` is the folder \`vouch\` in your home folder. \`~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as, so for another user give the full path, such as \`/home/name/vouch\`.
+
 \`vouch init --env\` prints the \`export VOUCH_DID=...\` and \`export VOUCH_KEY=...\` lines for the identity you saved.
 
 There is one key file format: JSON with an \`id\` and a \`verificationMethod\` list of W3C Multikey entries (each with a \`secretKeyMultibase\`). If you have an older key, convert it once. That covers a JWK, an identity file, a keystore identity, or a key an earlier release kept in the keyring:
@@ -3374,11 +3376,13 @@ A refusal answers with a status code, and the body carries the reason from a fix
 - **503** when the guard couldn't answer: busy, or the status or replay store isn't available.
 - **413** when the request is too large.
 
-## Each credential works once
+## Each credential works once {#replay-memory}
 
 A guard remembers every credential it accepts until it expires, so the same credential can't be used twice. The second use gets a 401 with \`credential already used\`.
 
 That memory belongs to one process. With several workers, give them one shared store in the policy: \`"network": {"replayStore": "redis://..."}\` (needs the \`redis\` extra).
+
+The memory keeps each credential for two more minutes after it ends. So setting the server's clock back by two minutes or less changes nothing, unless the store is full. If the clock jumped further ahead and is then set back, the guard can't tell which credentials were used before. It then refuses calls with "the replay store could not answer", until the clock passes the end of every credential it no longer holds. In Python, a shared Redis store keeps each credential until a minute after it ends. Keep the clocks of the guards and of the Redis server within a minute of each other (NTP). In TypeScript and Go, pass a shared store in code.
 
 The caller signs a new credential for every request.
 

@@ -295,15 +295,39 @@ def _rust_test_exists(text: str, name: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _sdk_test_exists(path: str, text: str, name: str) -> bool:
+    """A test of one of the SDKs over the Rust core: a .NET ``[Fact]``, a
+    JUnit ``@Test`` method, a Swift ``func test...`` or a C++ ``check(...)``
+    whose last argument is the name."""
+    word = re.escape(name)
+    if path.endswith(".cs"):
+        pattern = (
+            r"\[(?:Fact|Theory|Test)\b[^\]]*\]\s*(?:\[[^\]]*\]\s*)*"
+            r"public\s+(?:async\s+)?(?:void|Task)\s+" + word + r"\s*\("
+        )
+    elif path.endswith(".java"):
+        pattern = r"@Test\b\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:public\s+)?void\s+" + word + r"\s*\("
+    elif path.endswith(".swift"):
+        if not name.startswith("test"):
+            return False
+        pattern = r"\bfunc\s+" + word + r"\s*\("
+    else:
+        literal = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        pattern = r"\bcheck\s*\([^;]*,\s*" + re.escape(literal) + r"\s*\)\s*;"
+    return re.search(pattern, text) is not None
+
+
 def test_exists(ref: str, root: Path = ROOT) -> bool:
     """``path.py::name`` or ``path.py::Class::method``, ``go/dir::TestName``,
-    ``path.test.ts::title`` (the title of an ``it(`` or ``test(``) or
-    ``path.rs::fn_name`` (a ``#[test]`` function)."""
+    ``path.test.ts::title`` (the title of an ``it(`` or ``test(``),
+    ``path.rs::fn_name`` (a ``#[test]`` function), ``path.cs::Method``,
+    ``path.java::method``, ``path.swift::testName`` or ``path.cpp::name`` (the
+    name a ``check(...)`` gives)."""
     if "::" not in ref:
         return False
     path, name = ref.split("::", 1)
     target = root / path
-    if path.endswith((".py", ".ts", ".rs")):
+    if path.endswith((".py", ".ts", ".rs", ".cs", ".java", ".swift", ".cpp")):
         if not target.is_file():
             return False
         text = target.read_text(encoding="utf-8")
@@ -311,7 +335,9 @@ def test_exists(ref: str, root: Path = ROOT) -> bool:
             return _py_test_exists(text, name)
         if path.endswith(".ts"):
             return name in _ts_test_titles(text)
-        return _rust_test_exists(text, name)
+        if path.endswith(".rs"):
+            return _rust_test_exists(text, name)
+        return _sdk_test_exists(path, text, name)
     if target.is_dir():
         for f in target.glob("*_test.go"):
             if re.search(rf"^func {re.escape(name)}\(", f.read_text(encoding="utf-8"), re.M):

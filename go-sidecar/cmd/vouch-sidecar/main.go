@@ -72,12 +72,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -161,7 +161,7 @@ func main() {
 		if err != nil {
 			fatal(fmt.Errorf("network.allowedOrigins needs %s or a home folder for the token file", tokenEnv))
 		}
-		if token, tokenFile, err = tokenFromFile(filepath.Join(home, ".vouch")); err != nil {
+		if token, tokenFile, err = tokenFromFile(paths.Join(home, ".vouch")); err != nil {
 			fatal(err)
 		}
 	}

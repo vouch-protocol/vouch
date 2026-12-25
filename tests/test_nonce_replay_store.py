@@ -11,6 +11,7 @@ import pytest
 from vouch.replay import (
     MemoryNonceTracker,
     NonceStoreError,
+    KEEP_ENDED_SECONDS,
     NonceStoreFullError,
     NonceTrackerInterface,
     RedisNonceTracker,
@@ -103,10 +104,14 @@ def test_expiry_follows_the_callers_clock():
     assert t.check_and_mark_sync("k", now + 30, now=now + 30.5) is True
 
 
-def test_already_expired_key_is_not_stored():
-    t = MemoryNonceTracker()
-    assert t.check_and_mark_sync("k", time.time() - 1) is True
-    assert t.stats["active"] == 0
+def test_an_already_expired_key_is_kept_only_for_the_keep_time():
+    t = MemoryNonceTracker(cleanup_interval=0)
+    now = time.time()
+    assert t.check_and_mark_sync("k", now - 1) is True
+    assert t.stats["active"] == 1
+    t._clock = lambda: now + KEEP_ENDED_SECONDS + 1
+    assert t.check_and_mark_sync("other", now + 600, now=now + KEEP_ENDED_SECONDS + 1) is True
+    assert t.stats["active"] == 1
 
 
 def test_keys_are_fixed_size_hashes():
@@ -390,3 +395,161 @@ def test_verifiers_refuse_a_bad_replay_window(bad):
     )
     with pytest.raises(ValueError):
         Verifier.verify(cred, public_key=kp.public_key_jwk, max_replay_window=bad)
+
+
+# ---------------------------------------------------------------------------
+# The clock jumps ahead, entries are dropped, and it is set back
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("interval, size", [(0, 100), (10**9, 1)])
+def test_after_the_clock_is_set_back_the_store_does_not_guess(interval, size):
+    """A store that cleans up each time, and one that does so when it is full."""
+    t = MemoryNonceTracker(max_size=size, cleanup_interval=interval)
+    now = 1_000_000.0
+    assert t.check_and_mark_sync("used", now + 300, now=now) is True
+    assert t.check_and_mark_sync("ahead", now + 7300, now=now + 7200) is True
+    for moment in (now, now + 10, now + 300):
+        with pytest.raises(NonceStoreError, match="clock"):
+            t.check_and_mark_sync("used", now + 300, now=moment)
+        with pytest.raises(NonceStoreError, match="clock"):
+            t.check_and_mark_sync("new", now + 600, now=moment)
+    # What it still holds, it knows.
+    assert t.check_and_mark_sync("ahead", now + 7300, now=now + 10) is False
+    # Once every entry it dropped has ended, it can say again.
+    if size > 1:
+        assert t.check_and_mark_sync("new", now + 600, now=now + 300.5) is True
+        assert t.check_and_mark_sync("new", now + 600, now=now + 301) is False
+
+
+def test_a_clock_that_is_set_back_a_little_changes_nothing():
+    """Also a check that started a moment before another one ended."""
+    t = MemoryNonceTracker(cleanup_interval=0)
+    now = 1_000_000.0
+    assert t.check_and_mark_sync("used", now + 30, now=now) is True
+    assert t.check_and_mark_sync("other", now + 400, now=now + 60) is True
+    assert t.check_and_mark_sync("used", now + 30, now=now + 29) is False
+    assert t.check_and_mark_sync("third", now + 400, now=now + 29) is True
+
+
+def test_a_key_shown_after_its_end_is_not_new_when_the_clock_is_set_back():
+    t = MemoryNonceTracker()
+    now = 1_000_000.0
+    assert t.check_and_mark_sync("used", now + 300, now=now) is True
+    assert t.check_and_mark_sync("used", now + 300, now=now + 7200) is True  # its window is over
+    assert t.check_and_mark_sync("used", now + 300, now=now + 10) is False
+    # One first shown after its window was over is kept for a while too.
+    assert t.check_and_mark_sync("late", now + 300, now=now + 7200) is True
+    assert t.check_and_mark_sync("late", now + 300, now=now + 10) is False
+
+
+def test_an_ended_credential_does_not_stop_the_next_one():
+    """One shown just after its end is kept like any other, so setting the
+    clock back by a second changes nothing (the same as in every language)."""
+    t = MemoryNonceTracker()
+    now = 1_000_000.0
+    assert t.check_and_mark_sync("a" * 64, now - 1, now=now) is True
+    assert t.check_and_mark_sync("b" * 64, now + 300, now=now - 2) is True
+    assert t.check_and_mark_sync("a" * 64, now - 1, now=now - 2) is False
+
+
+def test_a_check_at_another_time_does_not_stop_live_ones():
+    """A check at a moment far ahead drops nothing the store's own clock still
+    holds, so the live checks after it go on."""
+    t = MemoryNonceTracker(cleanup_interval=0)
+    now = time.time()
+    assert t.check_and_mark_sync("live", now + 3600) is True
+    assert t.check_and_mark_sync("ahead", now + 86400 + 300, now=now + 86400) is True
+    assert t.check_and_mark_sync("next", time.time() + 300) is True
+    assert t.check_and_mark_sync("live", now + 3600) is False
+    # A full store, too: it refuses rather than drop by the moment it is given.
+    full = MemoryNonceTracker(max_size=1, cleanup_interval=10**9)
+    assert full.check_and_mark_sync("live", now + 3600) is True
+    with pytest.raises(NonceStoreFullError):
+        full.check_and_mark_sync("ahead", now + 86400 + 300, now=now + 86400)
+    assert full.check_and_mark_sync("live", now + 3600) is False
+
+
+def test_the_two_step_form_does_not_guess_either(monkeypatch):
+    t, real = MemoryNonceTracker(), time.time()
+    moment = [real]
+    monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
+
+    async def run():
+        await t.mark_used("used", real + 300)
+        moment[0] = real + 7200
+        assert await t.is_used("used") is False
+        assert await t.cleanup_expired() <= 1
+        moment[0] = real + 10
+        for jti in ("used", "new"):
+            with pytest.raises(NonceStoreError, match="clock"):
+                await t.is_used(jti)
+        moment[0] = real + 301
+        assert await t.is_used("new") is False
+
+    asyncio.run(run())
+
+
+def test_cleaning_up_goes_on_after_the_clock_is_set_back(monkeypatch):
+    moment = [2_000_000.0]
+    monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
+    t = MemoryNonceTracker(cleanup_interval=60)
+    moment[0] += 10**7
+    t.check_and_mark_sync("ahead", moment[0] + 1)
+    moment[0] -= 10**7
+    t.check_and_mark_sync("here", moment[0] + 1)
+    for _ in range(3):
+        moment[0] += 200
+        t.check_and_mark_sync(f"later {moment[0]}", moment[0] + 1)
+    assert t.stats["active"] <= 3
+
+
+def test_a_used_credential_is_refused_when_the_clock_is_set_back():
+    from _guard_kit import identity
+    from vouch import Verifier
+
+    (did, agent), store = identity(), MemoryNonceTracker(cleanup_interval=0)
+    signed = agent.sign({"action": "read", "target": "files", "resource": "r"}, valid_seconds=300)
+    real = datetime.now(timezone.utc)
+    # The computer's clock jumps ahead with the verifier's, and is set back.
+    store._clock = lambda: real.timestamp() + 7200
+
+    def check(credential, moment):
+        return Verifier.verify(
+            credential,
+            trusted_roots=[did],
+            replay_store=store,
+            now=moment,
+            require_pinned_did_key=False,
+        )
+
+    assert check(signed, real).valid
+    ahead = agent.sign(
+        {"action": "read", "target": "files", "resource": "r"},
+        valid_seconds=300,
+        valid_from=real + timedelta(hours=2),
+    )
+    assert check(ahead, real + timedelta(hours=2, seconds=1)).valid
+    again = check(signed, real + timedelta(seconds=5))
+    assert not again.valid and again.reason == "the replay store could not answer"
+
+
+def test_cleaning_up_by_hand_keeps_what_ended_a_moment_ago(monkeypatch):
+    """Setting the clock back by a second after a clean-up changes nothing."""
+    moment = [2_000_000.0]
+    monkeypatch.setattr("vouch.replay.time.time", lambda: moment[0])
+    t = MemoryNonceTracker()
+
+    async def run():
+        assert t.check_and_mark_sync("c", moment[0] + 1) is True
+        moment[0] += 2
+        assert await t.cleanup_expired() == 0
+        assert await t._cleanup_internal() == 0
+        moment[0] -= 1
+        assert t.check_and_mark_sync("d", moment[0] + 300) is True
+        assert t.check_and_mark_sync("c", moment[0] + 1) is False
+        # Once it ended more than the keep time ago, it goes.
+        moment[0] += KEEP_ENDED_SECONDS + 5
+        assert await t.cleanup_expired() == 1
+
+    asyncio.run(run())

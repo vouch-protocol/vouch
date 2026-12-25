@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import copy
 import random
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -27,7 +28,7 @@ from vouch import timefmt
 from vouch.status.authority import authority_state_digest, sign_authority_state
 from vouch.delegation.grants import chain_links, grant_chain
 from vouch.policy import load_policy
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryNonceTracker, NonceStoreError, NonceStoreFullError
 from vouch.profiles import governor as gv
 from vouch.profiles.governor import uses
 from vouch.profiles.reasoning import (
@@ -1630,6 +1631,64 @@ def test_f5_the_use_counters_count_and_expire():
     for size in (0, True, "1"):
         with pytest.raises(ValueError):
             uses.MemoryUseCounter(max_size=size)
+
+
+def test_f5_the_use_counter_does_not_guess_after_the_clock_is_set_back():
+    """It is full, the clock jumps ahead, counts are dropped, and the clock is
+    set back. It cannot say how often a grant was used, so it does not guess."""
+    counter = uses.MemoryUseCounter(max_size=2)
+    assert counter.check_and_increment_sync("used", 1, 200.0, 100.0) is True
+    assert counter.check_and_increment_sync("soon", 1, 150.0, 100.0) is True
+    assert counter.check_and_increment_sync("ahead", 1, 9000.0, 8000.0) is True
+    for moment in (100.0, 150.0, 200.0):
+        for key in ("used", "new"):
+            with pytest.raises(NonceStoreError, match="clock"):
+                counter.check_and_increment_sync(key, 1, 400.0, moment)
+    # What it still holds, it knows.
+    assert counter.check_and_increment_sync("ahead", 1, 9000.0, 150.0) is False
+    # Once every count it dropped has ended, it can say again.
+    assert counter.check_and_increment_sync("new", 1, 400.0, 200.5) is True
+    assert counter.check_and_increment_sync("new", 1, 400.0, 201.0) is False
+
+
+def test_f5_a_count_that_starts_again_is_not_trusted_after_the_clock_is_set_back():
+    """A count whose window ended starts again. Set the clock back into the old
+    window, and the counter does not hand out a use the old count had used: it
+    cannot say, so it raises, for every key, until the clock is past the old end."""
+    counter = uses.MemoryUseCounter()
+    assert counter.check_and_increment_sync("k", 2, 100.0, 10.0) is True
+    assert counter.check_and_increment_sync("k", 2, 100.0, 10.0) is True
+    assert counter.check_and_increment_sync("k", 2, 300.0, 200.0) is True
+    for key in ("k", "other"):
+        with pytest.raises(NonceStoreError, match="clock"):
+            counter.check_and_increment_sync(key, 2, 300.0, 50.0)
+    assert counter.check_and_increment_sync("k", 2, 300.0, 201.0) is True
+    assert counter.check_and_increment_sync("k", 2, 300.0, 202.0) is False
+    assert counter.check_and_increment_sync("other", 2, 300.0, 101.0) is True
+
+
+def test_f5_a_count_used_up_still_says_no_after_the_clock_is_set_back():
+    """What it holds, it knows: a live count at its limit answers no, even
+    when the clock is set back past a count that was dropped."""
+    t = 1_000_000.0
+    counter = uses.MemoryUseCounter()
+    assert counter.check_and_increment_sync("a", 1, t + 10, t) is True
+    assert counter.check_and_increment_sync("b", 1, t + 100, t + 5) is True
+    assert counter.check_and_increment_sync("a", 1, t + 100, t + 11) is True
+    assert counter.check_and_increment_sync("b", 1, t + 100, t + 9) is False
+    with pytest.raises(NonceStoreError, match="clock"):
+        counter.check_and_increment_sync("c", 1, t + 100, t + 9)
+
+
+def test_f5_a_check_at_another_time_does_not_stop_live_counts():
+    """A full counter checked at a moment far ahead drops nothing this
+    computer's clock still holds; it refuses instead."""
+    now = time.time()
+    counter = uses.MemoryUseCounter(max_size=1)
+    assert counter.check_and_increment_sync("live", 1, now + 3600, now) is True
+    with pytest.raises(NonceStoreFullError):
+        counter.check_and_increment_sync("ahead", 1, now + 90000, now + 86400)
+    assert counter.check_and_increment_sync("live", 1, now + 3600, now + 1) is False
 
 
 def test_f5_the_standing_rate_bounds_each_task_grant(w):

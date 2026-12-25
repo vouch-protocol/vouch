@@ -16,11 +16,14 @@
 #include <algorithm>
 #include <ctime>
 #include <functional>
+#include <limits>
+#include <locale>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <cstdint>
 #include <cstring>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -281,6 +284,54 @@ inline std::string public_b64_for_did_key(const std::string& issuer) {
   }
 }
 
+// A JSON number as a double, the same on every computer whatever its region
+// (std::stod reads with the program's C locale, where a region may write a
+// decimal comma).
+inline double json_number(const std::string& text) {
+  std::istringstream in(text);
+  in.imbue(std::locale::classic());
+  double value = 0;
+  in >> value;
+  if (in.fail() || in.peek() != std::char_traits<char>::eof()) throw VouchError("not a number: " + text);
+  return value;
+}
+
+// The short-lived credentials an Agent has accepted (replay key to keep-until,
+// epoch seconds), the same rule as the Python, TypeScript and Go replay stores.
+// An entry is kept two minutes after its end. When the clock is set back to
+// before the end of an entry that was dropped, it cannot say what was used
+// before, so it refuses until the clock is past that end. The caller holds the
+// lock.
+class ReplayMemory {
+ public:
+  // Seconds an entry is kept after its end (the same in every language).
+  static constexpr double keep_ended_seconds = 120;
+
+  // Record key until expires. True for a first use; false for a replay, or
+  // when the clock was set back and it cannot say.
+  bool remember(const std::string& key, double expires, double now) {
+    auto held = seen_.find(key);
+    if (held != seen_.end() && now <= held->second) return false;
+    if (now <= dropped_) return false;
+    for (auto it = seen_.begin(); it != seen_.end();) {
+      if (it->second < now - keep_ended_seconds) {
+        dropped_ = std::max(dropped_, it->second);
+        it = seen_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    held = seen_.find(key);
+    seen_[key] = held == seen_.end() ? expires : std::max(held->second, expires);
+    return true;
+  }
+
+ private:
+  std::map<std::string, double> seen_;
+  // The latest end of any entry that is no longer held.
+  double dropped_ = -std::numeric_limits<double>::infinity();
+};
+
 }  // namespace detail
 
 // Build the unsigned Vouch Credential body. The shape matches the Rust core and
@@ -416,15 +467,10 @@ class Agent {
     if (replay.empty() || replay == "null") return true;
     if (detail::json_member(replay, "singleUse") != "true") return true;
     std::string key = detail::json_member_string(replay, "key");
-    double expires = std::stod(detail::json_member(replay, "expiresAt"));
+    double expires = detail::json_number(detail::json_member(replay, "expiresAt"));
     double now_s = static_cast<double>(std::time(nullptr));
     std::lock_guard<std::mutex> lock(*mutex_);
-    for (auto it = seen_->begin(); it != seen_->end();) {
-      it = it->second < now_s ? seen_->erase(it) : std::next(it);
-    }
-    if (seen_->count(key)) return false;
-    (*seen_)[key] = expires;
-    return true;
+    return seen_->remember(key, expires, now_s);
   }
 
   // Check a credential's signature and validity window under one key, with
@@ -461,7 +507,7 @@ class Agent {
   // Shared by copies of this Agent, so a copy remembers the same replays.
   std::shared_ptr<std::map<std::string, std::string>> trusted_ =
       std::make_shared<std::map<std::string, std::string>>();
-  std::shared_ptr<std::map<std::string, double>> seen_ = std::make_shared<std::map<std::string, double>>();
+  std::shared_ptr<detail::ReplayMemory> seen_ = std::make_shared<detail::ReplayMemory>();
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
 };
 

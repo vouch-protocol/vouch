@@ -11,6 +11,7 @@ import re
 import shlex
 from typing import Any, Dict, NamedTuple, Optional, Tuple
 
+from vouch._paths import path_as_found
 from vouch.policy._revoked import RevokedList, refused_by, words
 
 
@@ -89,7 +90,7 @@ def allow_it(
     )
     if source and source[:1] != "<" and plain and "," not in action:
         command = (
-            f"vouch policy init {shlex.quote(os.path.abspath(source))} --signer "
+            f"vouch policy init {shlex.quote(path_as_found(source))} --signer "
             f"--did {shlex.quote(did)} --action {shlex.quote(action)} "
             f"--target {shlex.quote(target)}"
         )
