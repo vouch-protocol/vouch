@@ -57,6 +57,7 @@ const (
 	GuardDetailGrantNotYetValid = "a delegating grant is not valid yet"
 	GuardDetailGrantWindow      = "validity window reaches outside the delegating grant's"
 	GuardDetailLifetime         = "validity window is longer than this server accepts"
+	GuardDetailGrantLifetime    = "a grant in the chain lasts longer than this server accepts"
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
 	GuardDetailResource         = "intent.resource does not match these arguments"
@@ -216,6 +217,7 @@ type GuardPolicy struct {
 	Revocation              bool
 	MaxLifetime             int64  // seconds, for a call (default 3600)
 	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
+	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
 	RequireSuites           []string // credential.requireSuites
@@ -482,6 +484,9 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.MaxPresentationLifetime == 0 {
 		p.MaxPresentationLifetime = 30 * 86400
 	}
+	if p.MaxGrantLifetime != 0 && (p.MaxGrantLifetime < MinGrantLifetime || p.MaxGrantLifetime > MaxGrantLifetimeLimit) {
+		return nil, fmt.Errorf("%w: credential.maxGrantLifetime must be between 1m and 400d", ErrGuardPolicy)
+	}
 	skew := int64(30)
 	if p.ClockSkew != nil {
 		skew = *p.ClockSkew
@@ -662,6 +667,17 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if d, refused := g.claimRefusal(passport.Intent, passport.ValidFrom, passport.ValidUntil, passport.Issuer, len(passport.DelegationChain) > 0, call, target, true); refused {
 		d.Issuer, d.Passport = shown, passport
 		return d
+	}
+	// credential.maxGrantLifetime, on the verified grants: their windows come
+	// from the signed grants, so a forged one has already failed.
+	if g.policy.MaxGrantLifetime != 0 {
+		windows := make([][2]any, len(passport.DelegationChain))
+		for i, link := range passport.DelegationChain {
+			windows[i] = [2]any{link.ValidFrom, link.ValidUntil}
+		}
+		if GrantTooLong(windows, g.policy.MaxGrantLifetime) >= 0 {
+			return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailGrantLifetime, Issuer: shown, Passport: passport}
+		}
 	}
 	allow, reason, ruleID, tier = p.Rules(passport.Issuer, call.Action, target, call.Resource)
 	if !allow {

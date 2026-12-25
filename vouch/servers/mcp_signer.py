@@ -2097,7 +2097,8 @@ def delegate(
         to: Optional DID of the intended sub-agent (audience binding). The
             rules must allow this DID the same action (see below).
         valid_seconds: Optional lifetime of the grant in seconds, at most
-            signing.maxValidity.
+            signing.maxValidity, and at most credential.maxGrantLifetime when
+            the policy sets it.
         reputation_score: Optional reputation score that this server (the
             issuer) states about itself on the grant. It is the issuer's own
             claim; nothing checks it, and it does not limit the sub-agent.
@@ -2139,9 +2140,20 @@ def delegate(
     signer = resolve_signer()
     if signer is None:
         return _no_identity_message()
+    requested = valid_seconds
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
         return problem
+    grant_limit = _policy().credential.max_grant_lifetime
+    if grant_limit is not None and requested is None:
+        # The default is cut to the limit; a longer one asked for is refused.
+        valid_seconds = min(valid_seconds, int(grant_limit))
+    if grant_limit is not None and valid_seconds > grant_limit:
+        # A server that holds grants to this limit makes none longer.
+        return (
+            f"Error: a grant may last at most {int(grant_limit)} seconds on this server "
+            "(credential.maxGrantLifetime in its policy)."
+        )
     under = NO_GRANT
     try:
         from vouch import delegate as _delegate

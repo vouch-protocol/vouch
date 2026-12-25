@@ -435,6 +435,17 @@ The sidecar's policy sets two limits. \`signing.defaultValidity\` (5 minutes unl
 The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours.`,
       },
       {
+        q: 'Can my server limit how long a grant may last?',
+        a: `Yes. Add \`maxGrantLifetime\` to the credential section of the server's policy:
+
+\`"credential": { "maxGrantLifetime": "30d" }\`
+
+Now a call is refused when any grant in its chain lasts longer than 30 days, or has no end date. Every grant counts, so a short grant at the end does not hide a long one above it. A grant that lasts exactly 30 days is fine.
+
+The limit can be from \`1m\` to \`400d\`. Leave it out and a grant lasts as long as whoever gave it chose. A sidecar or MCP signer with this setting also refuses to make a longer grant.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
         q: 'How do I stop an agent at my server right now?',
         a: `Run one command in the folder that holds the server's \`vouch-policy.json\`:
 

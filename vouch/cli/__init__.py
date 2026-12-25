@@ -64,6 +64,7 @@ from vouch.delegation.grants import (
 from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
+    REASON_POLICY_GRANT_LIFETIME,
     REASON_POLICY_KEY_NOT_PINNED,
     REASON_UNPINNED_DID_KEY,
     Verifier,
@@ -2447,6 +2448,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     notes.append(f"   DID log for {did} read from {where}")
             return notes
 
+        # credential.maxGrantLifetime, from a server's policy: the personal
+        # policy is no server's.
+        named = policy_file or os.environ.get("VOUCH_POLICY")
+        grant_limit = None
+        if policy is not None and (named or not is_personal(policy.source)):
+            grant_limit = policy.credential.max_grant_lifetime
+
         if is_chain:
             code = _verify_grant_chain(
                 credential,
@@ -2456,6 +2464,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 as_json=args.json,
                 file=policy_file,
                 from_keystore=from_keystore,
+                grant_limit=grant_limit,
             )
             if not args.json:
                 for note in keystore_notes(code == 0):
@@ -2464,7 +2473,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # The rules a server has for a call. A grant is no call, and the
         # personal policy is no server's.
         a_call = grant_delegatee is None and _is_a_call(credential)
-        named = policy_file or os.environ.get("VOUCH_POLICY")
         if policy is not None and a_call and (named or not is_personal(policy.source)):
             broken = _within_policy(policy, credential)
             if isinstance(broken, str):
@@ -2483,6 +2491,16 @@ def cmd_verify(args: argparse.Namespace) -> int:
         found = refused_by(revoked, credential) if valid else None
         if found is not None:
             return _print_refused(words(*found), issuer, args.json)
+        if valid and passport is not None and grant_limit is not None:
+            from vouch.policy import grant_too_long
+
+            windows = [(link.valid_from, link.valid_until) for link in passport.delegation_chain]
+            if grant_delegatee is not None:
+                windows.append((passport.valid_from, passport.valid_until))
+            if grant_too_long(windows, grant_limit) is not None:
+                return _print_refused(
+                    REASON_POLICY_GRANT_LIFETIME, issuer, args.json, _grant_limit_lines(grant_limit)
+                )
         if public_key:
             key_source = "the key you supplied"
         elif issuer in pinned:
@@ -2729,6 +2747,17 @@ def _chain_reason(
     return [f"   Reason: {_plain(reason)}"]
 
 
+def _grant_limit_lines(limit: Optional[float]) -> List[str]:
+    """What to do about a grant longer than credential.maxGrantLifetime."""
+    from vouch.policy import _human
+
+    most = _human(limit) if limit is not None else "the limit"
+    return [
+        f"   This server's policy lets a grant last at most {most}, and every grant must end",
+        f"   Ask whoever gave the grant to make it again with --valid-for {most} on vouch delegate",
+    ]
+
+
 def _verify_grant_chain(
     grants: List[Any],
     roots: Optional[List[str]],
@@ -2738,11 +2767,15 @@ def _verify_grant_chain(
     as_json: bool,
     file: Optional[str] = None,
     from_keystore: Sequence[str] = (),
+    grant_limit: Optional[float] = None,
 ) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
-    you trust down to the agent that holds the chain."""
+    you trust down to the agent that holds the chain. With ``grant_limit``
+    (the policy's credential.maxGrantLifetime), each verified grant must also
+    end, and last no longer than that."""
     from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
+    from vouch.policy import grant_too_long
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
@@ -2769,6 +2802,14 @@ def _verify_grant_chain(
         if leaf is None:
             reason = result.reason or "verification_failed"
             lines = _chain_reason(grants, reason, lookups, network)
+        elif (
+            grant_too_long([(g.get("validFrom"), g.get("validUntil")) for g in grants], grant_limit)
+            is not None
+        ):
+            # Every grant verified, so these are the windows their issuers signed.
+            leaf = None
+            reason = REASON_POLICY_GRANT_LIFETIME
+            lines = [f"   Reason: {reason}", *_grant_limit_lines(grant_limit)]
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}

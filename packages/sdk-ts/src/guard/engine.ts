@@ -39,6 +39,9 @@ import {
   chainRequired,
   chainRoots,
   delegatesAccepted,
+  grantTooLong,
+  MAX_GRANT_LIFETIME_LIMIT,
+  MIN_GRANT_LIFETIME,
   PolicyError,
   resolvePolicy,
   tierOf,
@@ -121,6 +124,7 @@ export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
 export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
 export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
+export const DETAIL_GRANT_LIFETIME = 'a grant in the chain lasts longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
@@ -158,6 +162,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT_NOT_YET_VALID,
   DETAIL_GRANT_WINDOW,
   DETAIL_LIFETIME,
+  DETAIL_GRANT_LIFETIME,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
@@ -680,7 +685,8 @@ export class Guard {
     refusal =
       intentMismatch(passport.intent, call, target) ??
       this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
-      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0);
+      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0) ??
+      this.grantLifetimeRefusal(passport);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
     rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource);
     if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown });
@@ -799,6 +805,17 @@ export class Guard {
       return deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_REQUIRED);
     }
     return undefined;
+  }
+
+  /**
+   * credential.maxGrantLifetime, on the verified grants: their windows come
+   * from the signed grants, so a forged one has already failed.
+   */
+  private grantLifetimeRefusal(passport: Record<string, unknown>): Decision | undefined {
+    const links = (passport.delegationChain ?? []) as Array<{ validFrom?: unknown; validUntil?: unknown }>;
+    const windows = links.map((link) => [link.validFrom, link.validUntil] as const);
+    if (grantTooLong(windows, this.policy.credential.maxGrantLifetime) === undefined) return undefined;
+    return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME);
   }
 
   private lifetimeRefusal(validFrom: unknown, validUntil: unknown, call: Call, strict: boolean): Decision | undefined {
@@ -1140,6 +1157,10 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   if (trust.acceptDelegates === true && trust.roots.length === 0) throw new PolicyError('accepting delegates needs trust.roots');
   if (policy.credential.maxLifetime < 1 || policy.credential.maxLifetime > 12 * 3600) {
     throw new PolicyError('credential.maxLifetime must be between 1s and 12h, so every accepted credential stays single use');
+  }
+  const grantLimit = policy.credential.maxGrantLifetime;
+  if (grantLimit !== undefined && !(grantLimit >= MIN_GRANT_LIFETIME && grantLimit <= MAX_GRANT_LIFETIME_LIMIT)) {
+    throw new PolicyError('credential.maxGrantLifetime must be between 1m and 400d');
   }
   for (const [name, tier] of policy.freshness.tiers) {
     if (!authoritySource && tier.authority && (tier.authority.enforceEpoch || tier.authority.requireLiveCosign)) {

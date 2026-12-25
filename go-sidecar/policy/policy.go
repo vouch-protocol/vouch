@@ -129,6 +129,10 @@ type Policy struct {
 	// when the policy names it (see RevokedList).
 	RevokedListFile string
 	MaxLifetime     int64
+	// MaxGrantLifetime is credential.maxGrantLifetime: the longest a grant
+	// may last, in seconds, or 0 for no limit. With it, every grant in a
+	// chain must end, and end at most this long after it starts.
+	MaxGrantLifetime int64
 	// RequireSuites lists the cryptosuites a credential's proofs must
 	// include (credential.requireSuites), in the order written. Empty: no
 	// such rule.
@@ -421,6 +425,7 @@ const (
 var limits = map[string][2]int64{
 	"maxLifetime":             {1, lifetimeMax},
 	"maxPresentationLifetime": {1, 366 * day},
+	"maxGrantLifetime":        {60, 400 * day},
 	"clockSkew":               {0, 120},
 	"statusMaxAge":            {0, 366 * day},
 	"intentSealMaxAge":        {1, day},
@@ -970,9 +975,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")

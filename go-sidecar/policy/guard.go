@@ -49,6 +49,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		Revocation:              p.Revocation,
 		MaxLifetime:             p.MaxLifetime,
 		MaxPresentationLifetime: p.MaxPresentationLifetime,
+		MaxGrantLifetime:        p.MaxGrantLifetime,
 		ClockSkew:               signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:      p.RequirePostQuantum,
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
