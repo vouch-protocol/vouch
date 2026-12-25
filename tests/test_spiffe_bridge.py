@@ -494,6 +494,10 @@ def test_a_binding_must_speak_for_its_own_issuer():
         lambda b: b["proof"].update(proofPurpose="authentication"),
         lambda b: b["proof"].update(verificationMethod="did:key:z6Mkother#z6Mkother"),
         lambda b: b.update(issuer="not-a-did"),
+        # Text that is not valid Unicode.
+        lambda b: b["proof"].update(verificationMethod=b["proof"]["verificationMethod"] + "\ud800"),
+        lambda b: b["proof"].update(proofPurpose="assertionMethod\ud800"),
+        lambda b: b["proof"].update(cryptosuite="eddsa-jcs-2022\ud800"),
     ],
 )
 def test_malformed_bindings_are_refused(mutate):
@@ -863,3 +867,17 @@ def test_the_binding_vector_is_reproduced_byte_for_byte():
     )
     assert jcs.canonicalize(made) == jcs.canonicalize(vector["binding"])
     assert sp.verify_binding(vector["binding"], now=at).valid
+
+
+def test_the_method_a_binding_names_is_one_of_its_agents():
+    """test-vectors/spiffe/binding-methods.json, which every SDK reads."""
+    from datetime import datetime
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    vector = json.loads((root / "test-vectors/spiffe/binding-methods.json").read_text())
+    at = datetime.fromisoformat(vector["now"].replace("Z", "+00:00"))
+    assert len(vector["cases"]) >= 12
+    for case in vector["cases"]:
+        check = sp.verify_binding(case["binding"], public_key=vector["publicKey"], now=at)
+        assert (check.valid, check.reason) == (case["valid"], case["reason"]), case["name"]

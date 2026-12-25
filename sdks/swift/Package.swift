@@ -41,14 +41,16 @@ let package = Package(
             // is a symlink to the canonical test-vectors/robotics/vector.json.
             // flat.json links test-vectors/delegation-chain/flat.json the same way,
             // composite-refusal.json links test-vectors/hybrid-eddsa-mldsa44/vector.json,
-            // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json and
-            // all-suites.json links test-vectors/proof-set/all-suites.json.
+            // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json,
+            // all-suites.json links test-vectors/proof-set/all-suites.json and
+            // proof-set-issuer.json links test-vectors/proof-set/issuer.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
                 .process("Resources/composite-refusal.json"),
                 .process("Resources/slhdsa128.json"),
                 .process("Resources/all-suites.json"),
+                .process("Resources/proof-set-issuer.json"),
             ]
         ),
     ]

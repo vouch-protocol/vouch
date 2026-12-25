@@ -325,8 +325,8 @@ def _proof_check(
         proof = classical[0]
     if not isinstance(proof, dict):
         return FAILED, "proof_missing"
-    vm = proof.get("verificationMethod")
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != signer_did:
+    # The full check's rule: a proof for assertionMethod naming the signer.
+    if not data_integrity._proof_bound_to_issuer(proof, signer_did):
         return FAILED, "proof_not_by_signer"
     key = keys.given(signer_did) if given_only else keys.get(signer_did)
     if key is None:
