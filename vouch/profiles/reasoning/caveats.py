@@ -194,13 +194,10 @@ def _proof_acceptable(link: Dict[str, Any], moment: datetime, skew: Union[int, f
     issuer = link.get("issuer")
     if not isinstance(proof, dict) or not isinstance(issuer, str):
         return False
-    vm = proof.get("verificationMethod")
     if (
         proof.get("type") != data_integrity.PROOF_TYPE
         or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
-        or proof.get("proofPurpose") != "assertionMethod"
-        or not isinstance(vm, str)
-        or not data_integrity.proof_names_issuer(proof, issuer)
+        or not data_integrity._proof_bound_to_issuer(proof, issuer)
         or not isinstance(proof.get("proofValue"), str)
     ):
         return False
