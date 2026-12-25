@@ -1220,7 +1220,7 @@ enum Share {
     /// A share: its bytes.
     Bytes(Zeroizing<Vec<u8>>),
     /// Base64 with no share in it, such as a made-up example of zeros.
-    NotAShare,
+    Example,
     /// Not even the first line is base64, as when the share was cut short.
     Damaged,
 }
@@ -1280,7 +1280,7 @@ fn share_bytes(value: &Text) -> (Share, usize) {
     }
     (
         if decoded {
-            Share::NotAShare
+            Share::Example
         } else {
             Share::Damaged
         },
@@ -1309,7 +1309,7 @@ fn recovery_shares(text: &Text) -> Vec<(Found, bool)> {
         let (share, used) = share_bytes(&text[start..end]);
         let label = format!("recovery share: {HIDDEN}");
         let raw = match share {
-            Share::NotAShare => continue,
+            Share::Example => continue,
             Share::Damaged => {
                 // Part of a share is part of the keys, so it is listed too.
                 let found =
