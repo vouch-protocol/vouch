@@ -22,11 +22,13 @@ can check later.
    hash.
 3. It escrows the justification (hands a copy to a third party) before it acts.
 
-An auditor can then prove three things:
+An auditor can then prove four things:
 
 - the reasoning wasn't made up: each anchor must resolve and its hash must match
 - it wasn't rewritten later: the justification must recompute to the committed
   digest
+- it is for this action: the justification must name the same intent as the
+  credential (checked when signing too)
 - it was committed before the action ran
 
 ```python
@@ -44,8 +46,9 @@ ok, subject = verify_reasoned_action(cred, k.public_key_jwk)
 good, reason = verify_justification(just, subject, resolver={"msg:1": {"text": "clean /tmp"}}.get)
 ```
 
-Structured reasons: `justification_digest_mismatch`, `evidence_unresolved`,
-`evidence_hash_mismatch`, `escrow_after_execution`.
+Structured reasons: `justification_digest_mismatch`,
+`justification_intent_mismatch`, `evidence_unresolved`, `evidence_hash_mismatch`,
+`escrow_after_execution`.
 
 ## Proof of Deliberation (`vouch.profiles.reasoning.deliberation`)
 
@@ -60,9 +63,43 @@ verifier accepts the execute credential:
 2. Wait out the window.
 3. Survive any veto.
 
-The agent can't shorten the window, because the verifier checks that the time
-has passed. And it can't clear its own veto, because the veto authority is a
-separate DID.
+The verifier decides, on its own clock. It refuses a closing time that is later
+than that clock, a risky action with no wait, an announcement whose signature
+does not verify, and an execution that names another announcement. A veto is
+signed by the person who may object, with their own key, so the agent cannot
+make one up. A veto counts for the exact action it was signed for (every member
+the same). It counts from anybody you gave a key for in `veto_public_keys`, even
+when the agent announces that exact action again without that person.
+
+The class is the agent's word. Pass your own rule for that kind of action as
+`min_class`, and a safer-looking class is refused (`class_below_minimum`).
+
+A witness says when the wait began. The wait starts at the witness, or at the
+opening time the agent wrote when that is later. Give one of these:
+
+- `seen_at`: when you first saw the announcement, from your own records. Keep it
+  under `announcement_digest(intent)`.
+- `escrow_receipt` and `escrow_public_key`: an escrow's receipt for that digest.
+- `log_receipt` and `log_public_key`: a transparency log's receipt for the
+  announcement.
+
+A witness is needed by default. An action that is risky, or that sets a wait,
+and comes with none of them is refused (`window_not_witnessed`). Pass
+`require_witness=False` to count the wait from the opening time the agent wrote
+instead. The escrow or log must be run by somebody other than the agent. An
+escrow receipt fixes only the time the announcement existed: the escrow takes a
+digest, so send the announcement itself to the people who may object.
+
+With a witness, the wait must be over on your own clock, and the closing time
+the agent wrote must be a full wait after the start too. A witness always comes
+a little after the announcement, so an agent that closes exactly one wait after
+its own opening time is refused: it executes again a little later. No clock
+skew shortens the wait.
+
+Pass `other_intents` with the announcements you kept, and the exact same action
+announced again with less care is refused. A kept announcement whose wait or
+people cannot be read counts as taking more care. `verify_execution` gives no
+reason: call `check_execution` to see it.
 
 ```python
 from vouch.profiles.reasoning.deliberation import (
@@ -73,11 +110,22 @@ intent = commit_intent(agent, intent={"action": "transfer_funds", "target": "acc
                        reversibility_class=CLASS_IRREVERSIBLE_FINANCIAL, min_seconds=900,
                        veto_authorities=["did:web:controller"])
 ex = execute(agent, intent_credential=intent)  # only accepted once the window has elapsed
-reason = check_execution(ex, intent, k.public_key_jwk)   # None, or challenge_window_not_elapsed / vetoed
+reason = check_execution(ex, intent, k.public_key_jwk,
+                         seen_at=first_seen,        # your own record of the announcement
+                         vetoes=vetoes, veto_public_keys={"did:web:controller": controller_key},
+                         min_class=CLASS_IRREVERSIBLE_FINANCIAL)  # your rule for transfers
+# None, or challenge_window_not_elapsed / vetoed
 ```
 
-Structured reasons: `challenge_window_not_elapsed`, `vetoed`, `intent_mismatch`,
-`unauthorized_executor`.
+Structured reasons: `challenge_window_not_elapsed`, `closed_in_future`,
+`window_missing`, `window_not_witnessed`, `class_below_minimum`, `vetoed`,
+`veto_not_checked:issuer=<did>` (a veto names that person and the key you gave
+does not verify it: you gave none, it names another key, or it was changed,
+its type or decision too.
+Fetch their current key. If it still does not verify, leave it out of
+`vetoes`. A veto with a proof set counts when its Ed25519 proof verifies), `intent_not_checked`, `intent_mismatch`, `intent_weakened`,
+`other_intent_not_checked` (the agent's key you gave does not verify a kept
+announcement, for example one made before the agent changed its key), `unauthorized_executor`.
 
 ## Executable Caveats (`vouch.profiles.reasoning.caveats`)
 

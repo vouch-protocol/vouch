@@ -620,6 +620,43 @@ static std::string with_members(const std::string& o, const std::vector<std::pai
   return out + "}";
 }
 
+// Who a proof speaks for (test-vectors/proof-set/issuer.json). Every signature
+// in the file is a real one. A proof set verifies only when every proof in it
+// names a key of the credential's issuer; the one-proof check answers for the
+// signature and the key it is given.
+static void proof_set_issuer_checks() {
+  const std::string text = read_file("../../../test-vectors/proof-set/issuer.json");
+  // The keys behind the vector's Multikeys.
+  const std::string hybrid = read_file("../../../test-vectors/hybrid-eddsa-mldsa44/vector.json");
+  const std::string slh_vector = read_file("../../../test-vectors/slhdsa128-jcs-2024/vector.json");
+  auto key = [](const std::string& holder, const char* name) {
+    const std::string quoted = minify(member(holder, name));
+    return quoted.substr(1, quoted.size() - 2);
+  };
+  const std::string ed = key(member(hybrid, "ed25519"), "public_key_b64");
+  const std::string ml = key(member(hybrid, "mldsa44"), "public_key_b64");
+  const std::string slh = key(member(slh_vector, "keys"), "publicKey_b64");
+  auto cases = items_of(member(text, "cases"));
+  const int failures_before = failures;
+  auto same = [&](bool got, const std::string& c, const char* want) {
+    if (got != (minify(member(c, want)) == "true")) {
+      std::printf("  %s: %s is %d\n", member(c, "name").c_str(), want, got);
+      failures++;
+    }
+  };
+  for (auto& c : cases) {
+    const std::string credential = member(c, "credential"), keys = member(c, "keys");
+    const std::string ml_key = keys.find("mldsa44") != std::string::npos ? ml : "";
+    const std::string slh_key = keys.find("slhdsa128") != std::string::npos ? slh : "";
+    same(vouch::verify_proof_set(credential, ed, ml_key, slh_key) == "true", c, "valid");
+    same(vouch::verify_dual(credential, ed, ml), c, "dual");
+  }
+  auto single = items_of(member(text, "singleCases"));
+  for (auto& c : single) same(vouch::verify_proof(member(c, "credential"), ed), c, "valid");
+  check(cases.size() >= 40 && single.size() >= 6 && failures == failures_before,
+        "a proof set speaks for the issuer it names");
+}
+
 static void segment_vector_checks() {
   std::ifstream in("../../../test-vectors/robotics/segment_vector.json", std::ios::binary);
   if (!in) {
@@ -978,6 +1015,7 @@ int main() {
   parity_checks();
   edge_and_binding_checks();
   segment_vector_checks();
+  proof_set_issuer_checks();
 
   if (failures == 0) {
     std::printf("ALL C++ ROBOTICS TESTS PASSED\n");

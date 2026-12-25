@@ -109,7 +109,9 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   signing (the host clock), unless the request gives "created";
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential;
+///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   "intent" must be this intent, else an error whose message names
+///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
 ///   requireEscrow, now?, clockSkewSeconds?, credentialUnreadable?} to
 ///   {reason} ("credentialUnreadable": the host's credential had no JSON
