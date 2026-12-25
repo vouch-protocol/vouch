@@ -355,6 +355,30 @@ fn every_python_verify_case_comes_out_no_looser() {
     );
 }
 
+/// `reply` without the help of its outcomes, once each help is found to be
+/// the help table's for its reason. The shared cases hold no help: it lives
+/// in test-vectors/refusal-help.
+fn without_help(mut reply: Value) -> Value {
+    for name in ["outcome", "ifFirst", "ifUsed", "ifFailed"] {
+        let one = match name {
+            "outcome" if reply.get("valid").is_some() => &mut reply,
+            _ => match reply.get_mut(name) {
+                Some(one) => one,
+                None => continue,
+            },
+        };
+        let Some(outcome) = one.as_object_mut() else {
+            continue;
+        };
+        let help = outcome.remove("help").expect("an outcome has help");
+        let want = outcome["reason"]
+            .as_str()
+            .and_then(|reason| vouch_core::help::help_for(reason, None));
+        assert_eq!(help, json!(want), "{}", outcome["reason"]);
+    }
+    reply
+}
+
 fn shared(file: &str) -> Value {
     let path = format!(
         "{}/../../test-vectors/verify-steps/{file}",
@@ -404,7 +428,7 @@ fn every_shared_round_gets_the_same_reply() {
     for steps in steps["cases"].as_array().unwrap() {
         let case = by_name(steps["case"].as_str().unwrap());
         for (i, round) in steps["rounds"].as_array().unwrap().iter().enumerate() {
-            let reply = call(&shared_request(&case, &round["answers"]));
+            let reply = call(&shared_request(&case, &round["answers"])).map(without_help);
             if reply.as_ref() != Ok(&round["reply"]) {
                 wrong.push(format!(
                     "{} (round {i}): {reply:?}\n  want {}",
@@ -434,6 +458,7 @@ fn every_shared_case_ends_as_written() {
             _ => "fresh",
         };
         let (outcome, _) = run(shared_request(case, &json!({})), &case["answers"], store);
+        let outcome = without_help(outcome);
         if outcome != case["expect"] {
             wrong.push(format!("{}: {}", case["name"], outcome["reason"]));
         }
@@ -514,6 +539,7 @@ fn its_own_credential_takes_a_document_of_another_did_as_one_not_fetched() {
         for answer in [document.clone(), json!(document.to_string()), Value::Null] {
             let host = json!({"documents": { did: answer }});
             let (outcome, _) = run(shared_request(&case, &json!({})), &host, "first");
+            let outcome = without_help(outcome);
             if outcome != case["expect"] {
                 wrong.push(format!("id {id}, answer {answer}: {}", outcome["reason"]));
             }
@@ -530,7 +556,7 @@ fn a_kept_list_is_only_one_that_says_kept_true() {
     let with = |answer: Value| {
         let mut host = case["answers"].clone();
         host["statusLists"][url] = answer;
-        run(shared_request(&case, &json!({})), &host, "first").0
+        without_help(run(shared_request(&case, &json!({})), &host, "first").0)
     };
     assert_eq!(with(list.clone()), case["expect"]);
     assert_eq!(with(json!({"kept": true, "list": list}))["valid"], true);
@@ -556,4 +582,88 @@ fn a_kept_list_is_only_one_that_says_kept_true() {
         assert_eq!(outcome["valid"], false, "{answer}");
         assert_eq!(outcome["reason"], failed["reason"], "{answer}");
     }
+}
+
+#[test]
+fn a_list_that_says_kept_is_never_one_to_keep() {
+    let case = shared_case("a status list that says active");
+    let url = "https://agent.example/status/1";
+    let list = case["answers"]["statusLists"][url].clone();
+    for answer in [
+        json!({"kept": false, "list": list}),
+        json!({"kept": false, "list": list.to_string()}),
+        json!({"kept": "no", "list": list}),
+    ] {
+        let mut host = case["answers"].clone();
+        host["statusLists"][url] = answer.clone();
+        let (outcome, _) = run(shared_request(&case, &json!({})), &host, "first");
+        assert_eq!(outcome["valid"], false, "{answer}");
+        assert_eq!(outcome["keep"], json!([]), "{answer}");
+    }
+}
+
+#[test]
+fn a_list_asked_for_again_must_be_fetched_just_now() {
+    let case = shared_case("a status list that says active");
+    let url = "https://agent.example/status/1";
+    let list = case["answers"]["statusLists"][url].clone();
+    let mut changed = list.clone();
+    changed["validFrom"] = json!("2020-01-01T00:00:00Z");
+    let with = |fresh: Value| {
+        let mut host = case["answers"].clone();
+        host["statusLists"][url] = json!({"kept": true, "list": changed});
+        host["freshStatusLists"] = json!({ url: fresh });
+        run(shared_request(&case, &json!({})), &host, "first")
+    };
+    let (outcome, fetches) = with(list.clone());
+    assert_eq!(outcome["valid"], true, "{outcome}");
+    assert!(fetches >= 2);
+    for fresh in [
+        json!({"kept": true, "list": list}),
+        json!({"kept": true, "list": list.to_string()}),
+        json!({"kept": false, "list": list}),
+        Value::Null,
+    ] {
+        let (outcome, _) = with(fresh.clone());
+        assert_eq!(outcome["valid"], false, "{fresh}");
+    }
+}
+
+#[test]
+fn a_document_that_cannot_be_read_refuses() {
+    let case = shared_case("post-quantum: its document publishes ML-DSA-44, its credential has none");
+    let did = "did:web:agent.example";
+    let text = case["answers"]["documents"][did].to_string();
+    let open = &text[..text.len() - 1];
+    let deep = format!("{open},\"x\":{}{}}}", "[".repeat(130), "]".repeat(130));
+    let mut wrong = Vec::new();
+    for answer in [
+        json!(format!("{open},\"x\":1,\"x\":2}}")),
+        json!(format!("{open},\"x\":NaN}}")),
+        json!(format!("{open},\"x\":{}}}", "9".repeat(400))),
+        json!(deep),
+        json!(format!("{open},\"x\":\"\\ud800\"}}")),
+        json!(open),
+        json!("[]"),
+        json!(5),
+        json!([text]),
+        json!(true),
+    ] {
+        // Its own credential, a trusted issuer, and a root pinned by key.
+        let key = case["own"]["ed25519PublicKey"].clone();
+        let mut trusted = shared_request(&case, &json!({}));
+        trusted["own"] = Value::Null;
+        trusted["trusted"] = json!({ did: {"ed25519": key} });
+        let mut root = shared_request(&case, &json!({}));
+        root["own"] = Value::Null;
+        root["trustedRoot"] = json!({ did: key });
+        for request in [shared_request(&case, &json!({})), trusted, root] {
+            let host = json!({"documents": { did: answer }});
+            let (outcome, _) = run(request, &host, "first");
+            if outcome["reason"] != "the DID document could not be read" {
+                wrong.push(format!("{answer:.60}: {}", outcome["reason"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

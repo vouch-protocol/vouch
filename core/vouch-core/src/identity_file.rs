@@ -947,7 +947,8 @@ fn open_bytes(raw: &[u8], did: &str, passphrase: Option<&str>) -> Opened<(Keys, 
     // place of another: it has to name this exact DID.
     if data.get("id").is_some_and(|id| !id.is(did)) {
         return Err(Refusal::Other(format!(
-            "the keystore file for {did} names a different identity"
+            "the keystore file for {} names a different identity",
+            crate::sign_request::plain_did(did)
         )));
     }
     open_data(&data, did, passphrase, None)
@@ -1014,9 +1015,10 @@ fn open_data(
     } else {
         if passphrase.is_some() {
             return Err(Refusal::Password(format!(
-                "the identity file for {did} is not locked, but a passphrase was given. If it \
+                "the identity file for {} is not locked, but a passphrase was given. If it \
                  was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise it may \
-                 have been replaced; check it before using it"
+                 have been replaced; check it before using it",
+                crate::sign_request::plain_did(did)
             )));
         }
         private_jwk = match data.get("private_key") {

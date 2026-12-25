@@ -67,6 +67,11 @@ pub(crate) fn field_names(template: &str) -> Vec<&str> {
     cut(template).1
 }
 
+/// The template's own text: the pieces around its fields, in order.
+pub(crate) fn fixed_texts(template: &str) -> Vec<&str> {
+    cut(template).0
+}
+
 /// Why a template could not work for any call, or None. The server's owner
 /// reads this, never a caller.
 pub fn template_problem(template: &str) -> Option<String> {

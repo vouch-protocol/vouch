@@ -18,7 +18,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -41,7 +40,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -50,7 +48,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -75,7 +72,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -98,7 +94,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -107,7 +102,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -132,7 +126,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -155,7 +148,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -164,7 +156,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -184,7 +175,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential expired",
-       "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -205,7 +195,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential is not yet valid",
-       "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -231,7 +220,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -254,7 +242,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -263,7 +250,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -283,7 +269,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential is not yet valid",
-       "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -304,7 +289,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -330,7 +314,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -353,7 +336,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -362,7 +344,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -382,7 +363,6 @@
       "outcome": {
        "valid": false,
        "reason": "intent.resource is not the expected resource",
-       "help": "The credential was signed for a different resource from the one expected here. Sign a new credential for this resource.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -403,7 +383,6 @@
       "outcome": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -443,7 +422,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -466,7 +444,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -475,7 +452,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -495,7 +471,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential is not a JSON object",
-       "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -516,7 +491,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential is not a JSON object",
-       "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -537,7 +511,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential is not a JSON object",
-       "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -558,7 +531,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -579,7 +551,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -600,7 +571,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -621,7 +591,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -642,7 +611,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -663,7 +631,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -684,7 +651,6 @@
       "outcome": {
        "valid": false,
        "reason": "intent.resource is missing or is not a non-empty string",
-       "help": "The credential does not name the resource it acts on. Sign again with a resource, such as the file or address the call is about.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -705,7 +671,6 @@
       "outcome": {
        "valid": false,
        "reason": "the issuer is not one of the trusted keys",
-       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -731,7 +696,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
        "passport": {
@@ -754,7 +718,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -763,7 +726,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -783,7 +745,6 @@
       "outcome": {
        "valid": false,
        "reason": "no key to check the signature with",
-       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -841,7 +802,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -864,7 +824,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -873,7 +832,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -913,7 +871,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -936,7 +893,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -945,7 +901,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -970,7 +925,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -993,7 +947,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1002,7 +955,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1059,7 +1011,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -1082,7 +1033,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1091,7 +1041,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1148,7 +1097,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -1171,7 +1119,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1180,7 +1127,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1237,7 +1183,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -1260,7 +1205,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1269,7 +1213,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1304,7 +1247,6 @@
       "outcome": {
        "valid": false,
        "reason": "no key to check the signature with",
-       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1325,7 +1267,6 @@
       "outcome": {
        "valid": false,
        "reason": "no key to check the signature with",
-       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1378,7 +1319,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1419,7 +1359,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -1442,7 +1381,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1451,7 +1389,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1471,7 +1408,6 @@
       "outcome": {
        "valid": false,
        "reason": "no key to check the signature with",
-       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1529,7 +1465,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -1552,7 +1487,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1561,7 +1495,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1581,7 +1514,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_chain_required",
-       "help": "The verifier only accepts this issuer under a grant chain from a trusted starting point, and the credential has no chain. Sign under a grant chain that starts with someone the verifier trusts.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1607,7 +1539,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -1644,7 +1575,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1653,7 +1583,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1678,7 +1607,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -1715,7 +1643,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1724,7 +1651,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1749,7 +1675,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -1786,7 +1711,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1795,7 +1719,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1815,7 +1738,6 @@
       "outcome": {
        "valid": false,
        "reason": "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot",
-       "help": "The grant chain starts with an identity that is not one of the starting points named in trustedRoot. Get a credential whose chain starts with one of them, or add this one to trustedRoot if you decide to trust it.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1836,7 +1758,26 @@
       "outcome": {
        "valid": false,
        "reason": "the chain's starting point is not trusted: name it in trustedRoot",
-       "help": "The grant chain starts with an identity this check was not told to trust. Name it in the trustedRoot option when you verify if you trust it, or get a credential whose chain starts with someone you already trust.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "under a grant from somebody not trusted, no trustedRoot given",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the chain's starting point is not trusted: name it in trustedRoot",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1894,7 +1835,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -1931,7 +1871,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1940,7 +1879,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -1975,7 +1913,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_issuer_key_unresolved",
-       "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2151,7 +2088,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:stranger.example",
        "passport": {
@@ -2201,7 +2137,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2210,7 +2145,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2295,7 +2229,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_issuer_key_unresolved",
-       "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2316,7 +2249,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_parent_mismatch",
-       "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2386,7 +2318,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -2411,7 +2342,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2422,7 +2352,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2493,7 +2422,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -2518,7 +2446,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2529,7 +2456,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2595,7 +2521,6 @@
       "outcome": {
        "valid": false,
        "reason": "revoked",
-       "help": "The issuer's status list marks this credential as revoked. Ask the issuer whether you should have a new credential.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2633,7 +2558,6 @@
       "outcome": {
        "valid": false,
        "reason": "status_unavailable",
-       "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2654,7 +2578,6 @@
       "outcome": {
        "valid": false,
        "reason": "status_unavailable",
-       "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2719,7 +2642,6 @@
       "outcome": {
        "valid": false,
        "reason": "status_unavailable",
-       "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2760,7 +2682,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -2785,7 +2706,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2796,7 +2716,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2823,7 +2742,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -2846,7 +2764,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2855,7 +2772,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2875,7 +2791,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -2976,7 +2891,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -3016,7 +2930,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3028,7 +2941,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3097,7 +3009,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_status_unavailable",
-       "help": "A grant's status list could not be fetched or trusted, so the grant's status is unknown. Try again later, and if it keeps happening, ask whoever gave the grant whether its status list is online.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3221,7 +3132,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:root.example",
        "passport": {
@@ -3246,7 +3156,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3257,7 +3166,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3316,7 +3224,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -3339,7 +3246,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3348,7 +3254,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3400,7 +3305,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3453,7 +3357,6 @@
       "outcome": {
        "valid": false,
        "reason": "no SLH-DSA key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3506,7 +3409,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3564,7 +3466,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -3587,7 +3488,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3596,7 +3496,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3653,7 +3552,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -3676,7 +3574,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3685,7 +3582,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3737,7 +3633,6 @@
       "outcome": {
        "valid": false,
        "reason": "no SLH-DSA key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3790,7 +3685,6 @@
       "outcome": {
        "valid": false,
        "reason": "no SLH-DSA key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3848,7 +3742,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -3871,7 +3764,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3880,7 +3772,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3932,7 +3823,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -3990,7 +3880,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4013,7 +3902,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4022,7 +3910,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4074,7 +3961,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4132,7 +4018,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4155,7 +4040,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4164,7 +4048,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4221,7 +4104,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4244,7 +4126,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4253,7 +4134,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4310,7 +4190,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4333,7 +4212,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4342,7 +4220,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4399,7 +4276,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4422,7 +4298,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4431,7 +4306,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4488,7 +4362,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4511,7 +4384,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4520,7 +4392,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4572,7 +4443,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4625,7 +4495,6 @@
       "outcome": {
        "valid": false,
        "reason": "no SLH-DSA key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4678,7 +4547,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4731,7 +4599,6 @@
       "outcome": {
        "valid": false,
        "reason": "a post-quantum proof is required",
-       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4789,7 +4656,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -4812,7 +4678,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4821,7 +4686,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4873,7 +4737,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential's proofs do not include a required cryptosuite",
-       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4926,7 +4789,6 @@
       "outcome": {
        "valid": false,
        "reason": "no SLH-DSA key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -4979,7 +4841,6 @@
       "outcome": {
        "valid": false,
        "reason": "a post-quantum proof is required",
-       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5032,7 +4893,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential's proofs do not include a required cryptosuite",
-       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5090,7 +4950,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -5113,7 +4972,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5122,7 +4980,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5174,7 +5031,6 @@
       "outcome": {
        "valid": false,
        "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5227,7 +5083,6 @@
       "outcome": {
        "valid": false,
        "reason": "a post-quantum proof is required",
-       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5280,7 +5135,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential's proofs do not include a required cryptosuite",
-       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5333,7 +5187,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential's proofs do not include a required cryptosuite",
-       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5391,7 +5244,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -5414,7 +5266,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5423,7 +5274,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5475,7 +5325,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5528,7 +5377,6 @@
       "outcome": {
        "valid": false,
        "reason": "a post-quantum proof is required",
-       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5586,7 +5434,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -5609,7 +5456,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5618,7 +5464,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5638,7 +5483,6 @@
       "outcome": {
        "valid": false,
        "reason": "the credential's proofs do not include a required cryptosuite",
-       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5698,7 +5542,286 @@
       "outcome": {
        "valid": false,
        "reason": "a post-quantum proof is required",
-       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a member named twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has NaN in it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": NaN}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a whole number past 64 bits",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has 130 levels of lists",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has half of a letter in it",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": \"\\ud800\"}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has text that is not JSON",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"]"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: its document publishes ML-DSA-44 and has a list in place of an object",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "[]"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
+       "code": null,
+       "issuer": null,
+       "passport": null,
+       "keep": []
+      },
+      "seen": {}
+     }
+    }
+   ]
+  },
+  {
+   "case": "post-quantum: a trusted document publishes ML-DSA-44 and names a member twice",
+   "rounds": [
+    {
+     "answers": {},
+     "reply": {
+      "next": "fetch",
+      "fetch": {
+       "documents": [
+        "did:web:agent.example"
+       ]
+      }
+     }
+    },
+    {
+     "answers": {
+      "documents": {
+       "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+      }
+     },
+     "reply": {
+      "next": "done",
+      "outcome": {
+       "valid": false,
+       "reason": "the DID document could not be read",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5756,7 +5879,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:web:agent.example",
        "passport": {
@@ -5779,7 +5901,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5788,7 +5909,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5840,7 +5960,6 @@
       "outcome": {
        "valid": false,
        "reason": "the signature does not verify",
-       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5866,7 +5985,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -5903,7 +6021,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5912,7 +6029,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5932,7 +6048,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_signature_invalid",
-       "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5953,7 +6068,6 @@
       "outcome": {
        "valid": false,
        "reason": "delegation_signature_invalid",
-       "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -5979,7 +6093,6 @@
       "ifFirst": {
        "valid": true,
        "reason": null,
-       "help": null,
        "code": null,
        "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
        "passport": {
@@ -6016,7 +6129,6 @@
       "ifUsed": {
        "valid": false,
        "reason": "this credential was already used",
-       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -6025,7 +6137,6 @@
       "ifFailed": {
        "valid": false,
        "reason": "the replay store could not answer",
-       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
        "code": null,
        "issuer": null,
        "passport": null,
@@ -6071,35 +6182,35 @@
   },
   {
    "name": "an outcome that does not say valid",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is the text true",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":\"true\",\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":\"true\",\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is the number 1",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":1,\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":1,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "valid is null",
-   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":null,\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
+   "reply": "{\"next\":\"done\",\"outcome\":{\"valid\":null,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"seen\":{}}"
   },
   {
    "name": "mark, with no outcome for the first use",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79\",\"expiresAt\":1777637160.0},\"seen\":{},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new credential for each call.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"help\":\"The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"6085abb73f67c834c5499d30e86ce3fcdcd6c4174e8de8bec1934089002f1d79\",\"expiresAt\":1777637160.0},\"seen\":{},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "mark, with no key",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new credential for each call.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"help\":\"The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "mark, with no time",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new credential for each call.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"help\":\"The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "mark, with nothing to mark",
-   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"help\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new credential for each call.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"help\":\"The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
+   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"valid\":true,\"reason\":null,\"code\":null,\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"passport\":{\"sub\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"iss\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null},\"keep\":[]},\"ifUsed\":{\"valid\":false,\"reason\":\"this credential was already used\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]},\"ifFailed\":{\"valid\":false,\"reason\":\"the replay store could not answer\",\"code\":null,\"issuer\":null,\"passport\":null,\"keep\":[]}}"
   },
   {
    "name": "fetch, with nothing to fetch",

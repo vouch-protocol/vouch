@@ -874,14 +874,16 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     } else {
         Value::Null
     };
-    Ok(json!({
-        "host": at.host,
-        "port": at.port,
-        "tls": at.tls,
-        "addresses": addresses,
-        "tokenSent": token.is_some(),
-        "bytesB64": b64(bytes.as_bytes()),
-    }))
+    // The bytes hold the token, so their text is moved into the answer, which
+    // the caller wipes. json! would copy it and drop the first copy unwiped.
+    let mut answer = Map::new();
+    answer.insert("host".into(), Value::String(at.host));
+    answer.insert("port".into(), json!(at.port));
+    answer.insert("tls".into(), Value::Bool(at.tls));
+    answer.insert("addresses".into(), addresses);
+    answer.insert("tokenSent".into(), Value::Bool(token.is_some()));
+    answer.insert("bytesB64".into(), Value::String(b64(bytes.as_bytes())));
+    Ok(Value::Object(answer))
 }
 
 /// A sidecar's address, taken apart.

@@ -127,12 +127,15 @@ fn no_rule_leaves_a_key_in_freed_memory() {
     };
     let (ed_multibase, ml_multibase) = (multibase(0), multibase(1));
     let passphrase = "a long passphrase that nobody else should ever read";
-    let token = "TOKEN-0123456789-abcdefghijklmnopqrstuvwxyz-TOKEN";
+    // One letter again and again: its base64 reads the same at any of the
+    // three places the token can start in the request bytes.
+    let token = format!("TOKEN-{}", "x".repeat(60));
+    let token_b64 = "eHh4".repeat(8);
     let locked = call(&json!({"fn": "sealFile", "keys": keys, "passphrase": passphrase}))["text"]
         .as_str()
         .unwrap()
         .to_string();
-    let needles: [(&str, &[u8]); 11] = [
+    let needles: [(&str, &[u8]); 12] = [
         ("the seed", seed.as_bytes()),
         ("the raw seed", &raw_seed),
         ("the base64url seed", url_seed.as_bytes()),
@@ -147,6 +150,7 @@ fn no_rule_leaves_a_key_in_freed_memory() {
         ),
         ("the passphrase", passphrase.as_bytes()),
         ("the sidecar token", token.as_bytes()),
+        ("the sidecar token in base64", token_b64.as_bytes()),
     ];
     look_for(&needles);
 
@@ -163,7 +167,7 @@ fn no_rule_leaves_a_key_in_freed_memory() {
     };
     let grant = json!({"action": "read", "target": "t", "resource": "r",
                        "delegatee": "did:web:b.example", "validSeconds": 600});
-    let big = json!({"intent": {"a": "x".repeat(5000)}});
+    let big = json!({"intent": {"a": "y".repeat(5000)}});
     let rules = [
         ("load", json!({"fn": "load", "keys": keys})),
         (

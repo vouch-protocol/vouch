@@ -55,17 +55,18 @@ Each entry of `cases` is one whole check.
 | `checkStatus` | Whether status lists are read. |
 | `requirePostQuantum`, `requireSuites`, `expectedResource`, `clockSkewSeconds`, `fetchHosts` | When given, as their names say. The skew is 30 seconds when left out. |
 | `can` | What this host can be asked for: `documents`, `statusLists`. What it cannot be asked for counts as a failed fetch. |
-| `answers` | What the host says when asked: `{"documents": {did: DID document}, "statusLists": {url: status list}}`. An answer may be an object or its JSON text. Null is a failed fetch. |
+| `answers` | What the host says when asked: `{"documents": {did: DID document}, "statusLists": {url: status list}}`. An answer may be an object or its JSON text. Null is a failed fetch, and the only way to say so: a document that is there but is not one JSON object (a member named twice, NaN, a whole number past 64 bits, more than 128 levels, half of a letter) refuses with "the DID document could not be read". A status list that holds `kept` is never one fetched just now. |
 | `store` | What the replay store says: `first`, `used`, or `error` (it does not answer). |
 | `expect` | The outcome, below. |
 | `replay` | What the store was asked to mark, or null when it was not asked. |
 | `asked` | Everything the host was asked for, by kind, in order. |
 
-The outcome is `{"valid", "reason", "help", "code", "issuer", "passport",
-"keep"}`:
+The outcome is `{"valid", "reason", "code", "issuer", "passport", "keep"}`.
+`verifyStep` adds `help` too, the help for the reason. The cases leave it
+out: help lives in `test-vectors/refusal-help`, so a runner checks it there.
 
-- `reason` and `help` are fixed words, null when valid. `code` is null until
-  the refusal codes land.
+- `reason` is fixed words, null when valid. `code` is null until the refusal
+  codes land.
 - `issuer` is the verified issuer's DID, null when refused.
 - `passport` is the verified credential, as the core's decision gives it, or null.
 - `keep` lists the status lists that were fetched and pass every check of a

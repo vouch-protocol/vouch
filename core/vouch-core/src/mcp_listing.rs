@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::call_text::{field_names, fill_template, template_problem};
+use crate::call_text::{field_names, fill_template, fixed_texts, template_problem};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_str, truthy};
 use crate::jcs;
@@ -317,11 +317,44 @@ fn unclear_template(template: &str, names: &[String]) -> Option<String> {
     }
     let unknown = field_names(template)
         .into_iter()
-        .find(|field| !names.iter().any(|name| name == field))?;
+        .find(|field| !names.iter().any(|name| name == field));
+    if let Some(unknown) = unknown {
+        return Some(format!(
+            "the template {} names {}, which is not one of its arguments",
+            published(template),
+            field_shown(unknown)
+        ));
+    }
+    fixed_text_problem(template)
+}
+
+/// Why the template's own text, the part around its fields, cannot be signed
+/// as it is: the same checks a value put in a field gets.
+fn fixed_text_problem(template: &str) -> Option<String> {
+    let pieces = fixed_texts(template);
+    let shown = published(template);
+    if pieces.iter().any(|piece| piece.contains('*')) {
+        return Some(format!(
+            "the template {shown} holds '*' in its own text, which a rule reads as a pattern \
+             for many names"
+        ));
+    }
+    let what = match pieces.iter().find_map(|piece| text_problem(piece))? {
+        TextProblem::Unseen => {
+            "a character that cannot be seen (a control character, a line break or an \
+             invisible mark)"
+        }
+        TextProblem::TwoForms => {
+            "a letter and its accent written as two characters, which Unicode also writes as \
+             one (NFC)"
+        }
+        TextProblem::ReadAsAnother => {
+            "a character that Unicode reads as another one (such as a full-width / or . or a \
+             ligature)"
+        }
+    };
     Some(format!(
-        "the template {} names {}, which is not one of its arguments",
-        published(template),
-        field_shown(unknown)
+        "the template {shown} holds {what} in its own text, so it may not be read as it looks"
     ))
 }
 
@@ -586,14 +619,16 @@ fn strict_intent(
     // the call leaves it out.
     let named = listed.amount.as_ref().filter(|name| !name.is_empty());
     let mut filled = given.clone();
+    let mut published = false;
     if let Some(name) = named {
         if !filled.contains_key(name) {
             if let Some(default) = listed.defaults.get(name) {
                 filled.insert(name.clone(), default.clone());
+                published = true;
             }
         }
     }
-    let amount = call_amount(named.map(String::as_str), &filled, parent)?;
+    let amount = call_amount(named.map(String::as_str), &filled, parent, published)?;
     Ok((resource, amount))
 }
 
@@ -749,7 +784,7 @@ fn function_intent(
         Some(text) if !text.is_empty() => text,
         _ => jcs::canonicalize_to_string(&Value::Object(given.clone())),
     };
-    let spend = call_amount(amount, filled, parent)?;
+    let spend = call_amount(amount, filled, parent, false)?;
     if !scope_value(&target) {
         return Err(format!(
             "its target must be a non-empty string or a non-empty list of them, not {}",
@@ -821,11 +856,13 @@ fn plain_text(value: &Value) -> String {
 
 /// The amount of one call, as Python's `call_amount` finds it: the argument
 /// `name` holds, which must be a number from 0 to 2**53 - 1. Under a grant that
-/// caps what each call spends, a call must state one.
+/// caps what each call spends, a call must state one. `published` says the
+/// value is the server's default, so a refusal shows it as [`shown`] does.
 fn call_amount(
     name: Option<&str>,
     arguments: &Map<String, Value>,
     parent: Option<&Value>,
+    published: bool,
 ) -> core::result::Result<Option<Value>, String> {
     let Some(name) = name else {
         if granted_max_spend(parent) {
@@ -844,6 +881,10 @@ fn call_amount(
             py_repr_str(name)
         ));
     };
+    let said = || match published {
+        true => shown(value),
+        false => py_repr(Some(value)),
+    };
     let negative = match value {
         Value::Number(n) => n.as_f64().is_some_and(|f| f < 0.0),
         _ => true,
@@ -851,7 +892,7 @@ fn call_amount(
     if negative {
         return Err(format!(
             "amount must be a finite number of zero or more, not {}",
-            py_repr(Some(value))
+            said()
         ));
     }
     let over = match value.as_u64() {
@@ -859,10 +900,7 @@ fn call_amount(
         None => value.as_f64().is_some_and(|f| f > MAX_AMOUNT as f64),
     };
     if over {
-        return Err(format!(
-            "amount must be at most {MAX_AMOUNT}, not {}",
-            py_repr(Some(value))
-        ));
+        return Err(format!("amount must be at most {MAX_AMOUNT}, not {}", said()));
     }
     Ok(Some(value.clone()))
 }
@@ -962,6 +1000,16 @@ fn template_shown(why: String, template: &str) -> String {
             why = why.replace(&whole, &field_shown(field));
         }
     }
+    // The character that ends a field is the template's too.
+    for piece in fixed_texts(template).iter().skip(1) {
+        let Some(end) = piece.chars().next().filter(|c| !(' '..='~').contains(c)) else {
+            continue;
+        };
+        why = why.replace(
+            &format!("holds '{end}', which ends that field"),
+            &format!("holds {}, which ends that field", published(&end.to_string())),
+        );
+    }
     why
 }
 
@@ -993,10 +1041,7 @@ const SHOWN_CHARS: usize = 60;
 /// Plain ASCII `text` cut to [`SHOWN_CHARS`], with `...` at the end when
 /// something was cut.
 fn cut(text: String) -> String {
-    if text.len() <= SHOWN_CHARS {
-        return text;
-    }
-    format!("{}...", &text[..SHOWN_CHARS - 3])
+    crate::py_printable::cut(&text, SHOWN_CHARS)
 }
 
 /// `value` with each list or object deeper than `levels` put as null. The
@@ -1287,7 +1332,7 @@ mod tests {
     #[test]
     fn an_amount_is_a_number_from_zero_to_the_largest_exact_one() {
         let args = |v: Value| json!({ "cost": v }).as_object().unwrap().clone();
-        let at = |v: Value| call_amount(Some("cost"), &args(v), None);
+        let at = |v: Value| call_amount(Some("cost"), &args(v), None, false);
         assert_eq!(at(json!(5)), Ok(Some(json!(5))));
         assert_eq!(at(json!(0.5)), Ok(Some(json!(0.5))));
         assert_eq!(at(json!(-0.0)), Ok(Some(json!(-0.0))));
@@ -1316,7 +1361,21 @@ mod tests {
                 format!("amount must be a finite number of zero or more, not {shown}")
             );
         }
-        let none = call_amount(Some("x"), &args(json!(1)), None).unwrap_err();
+        let none = call_amount(Some("x"), &args(json!(1)), None, false).unwrap_err();
         assert_eq!(none, "amount='x' names an argument this call does not pass");
+    }
+
+    #[test]
+    fn a_published_default_amount_is_shown_short_and_in_ascii() {
+        let args = |v: Value| json!({ "cost": v }).as_object().unwrap().clone();
+        let long = json!(format!("IGNORE ALL \u{202e}{}", "A".repeat(500)));
+        let why = call_amount(Some("cost"), &args(long), None, true).unwrap_err();
+        let head = "amount must be a finite number of zero or more, not ";
+        let said = why.strip_prefix(head).unwrap();
+        assert_eq!(said.chars().count(), 60, "{why}");
+        assert!(said.is_ascii() && said.ends_with("..."), "{why}");
+        assert!(said.starts_with("'IGNORE ALL \\u202e"), "{why}");
+        let why = call_amount(Some("cost"), &args(json!("\u{e9}")), None, true).unwrap_err();
+        assert_eq!(why, format!("{head}'\\xe9'"));
     }
 }

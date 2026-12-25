@@ -360,9 +360,12 @@ pub(crate) fn showable_did(s: &str) -> bool {
 pub(crate) fn shown_did(did: Option<&Value>) -> String {
     match did.and_then(Value::as_str) {
         Some(s) if showable_did(s) => crate::grant_chain::py_repr_str(s),
-        _ => "a DID with unusual characters (not shown)".into(),
+        _ => DID_NOT_SHOWN.into(),
     }
 }
+
+/// What a refusal says in place of a DID it does not repeat.
+pub(crate) const DID_NOT_SHOWN: &str = "a DID with unusual characters (not shown)";
 
 /// The issuer DID the reference reads: a string, or the `id` of an issuer
 /// object, that starts with "did:" and is longer than "did:".

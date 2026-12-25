@@ -159,7 +159,7 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
 }
 
 /// How many characters of the sidecar's own words a refusal repeats.
-pub(crate) const SIDECAR_WORDS: usize = 300;
+const SIDECAR_WORDS: usize = 300;
 
 /// The sidecar's words as a refusal repeats them: each character that is not
 /// plain printable ASCII becomes `?`, and the text is cut to
@@ -171,10 +171,7 @@ fn sidecar_words(said: &str) -> String {
         .chars()
         .map(|c| if (' '..='~').contains(&c) { c } else { '?' })
         .collect();
-    if plain.len() <= SIDECAR_WORDS {
-        return plain;
-    }
-    format!("{}...", &plain[..SIDECAR_WORDS - 3])
+    crate::py_printable::cut(&plain, SIDECAR_WORDS)
 }
 
 /// The next line from `start`: where it ends and where the next one starts.

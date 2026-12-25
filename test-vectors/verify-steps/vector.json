@@ -49,7 +49,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -94,7 +93,6 @@
    "expect": {
     "valid": false,
     "reason": "this credential was already used",
-    "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -125,7 +123,6 @@
    "expect": {
     "valid": false,
     "reason": "the replay store could not answer",
-    "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -156,7 +153,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential expired",
-    "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -184,7 +180,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential is not yet valid",
-    "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -212,7 +207,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -258,7 +252,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential is not yet valid",
-    "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -286,7 +279,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -315,7 +307,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -361,7 +352,6 @@
    "expect": {
     "valid": false,
     "reason": "intent.resource is not the expected resource",
-    "help": "The credential was signed for a different resource from the one expected here. Sign a new credential for this resource.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -389,7 +379,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -431,7 +420,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -476,7 +464,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential is not a JSON object",
-    "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -504,7 +491,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential is not a JSON object",
-    "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -532,7 +518,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential is not a JSON object",
-    "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -560,7 +545,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -588,7 +572,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -637,7 +620,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -665,7 +647,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -693,7 +674,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -721,7 +701,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -749,7 +728,6 @@
    "expect": {
     "valid": false,
     "reason": "intent.resource is missing or is not a non-empty string",
-    "help": "The credential does not name the resource it acts on. Sign again with a resource, such as the file or address the call is about.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -774,7 +752,6 @@
    "expect": {
     "valid": false,
     "reason": "the issuer is not one of the trusted keys",
-    "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -806,7 +783,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "passport": {
@@ -855,7 +831,6 @@
    "expect": {
     "valid": false,
     "reason": "no key to check the signature with",
-    "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -908,7 +883,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -965,7 +939,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1017,7 +990,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1084,7 +1056,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1158,7 +1129,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1231,7 +1201,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1285,7 +1254,6 @@
    "expect": {
     "valid": false,
     "reason": "no key to check the signature with",
-    "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1317,7 +1285,6 @@
    "expect": {
     "valid": false,
     "reason": "no key to check the signature with",
-    "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1367,7 +1334,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1404,7 +1370,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1478,7 +1443,6 @@
    "expect": {
     "valid": false,
     "reason": "no key to check the signature with",
-    "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1531,7 +1495,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -1581,7 +1544,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_chain_required",
-    "help": "The verifier only accepts this issuer under a grant chain from a trusted starting point, and the credential has no chain. Sign under a grant chain that starts with someone the verifier trusts.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1607,7 +1569,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -1667,7 +1628,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -1727,7 +1687,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -1787,7 +1746,6 @@
    "expect": {
     "valid": false,
     "reason": "the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot",
-    "help": "The grant chain starts with an identity that is not one of the starting points named in trustedRoot. Get a credential whose chain starts with one of them, or add this one to trustedRoot if you decide to trust it.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1812,7 +1770,33 @@
    "expect": {
     "valid": false,
     "reason": "the chain's starting point is not trusted: name it in trustedRoot",
-    "help": "The grant chain starts with an identity this check was not told to trust. Name it in the trustedRoot option when you verify if you trust it, or get a credential whose chain starts with someone you already trust.",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {}
+  },
+  {
+   "name": "under a grant from somebody not trusted, no trustedRoot given",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"subject\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"validFrom\":\"2026-05-01T11:58:00Z\",\"validUntil\":\"2026-05-01T12:58:00Z\",\"parentProofValue\":\"z4gvUCeVeCUT5HhEvfp9nvLM9QnvMCo4nBPjLdpburVF5wh1kVaam9ukBr2Dvd2G\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-05-01T11:58:00Z\",\"validUntil\":\"2026-05-01T12:58:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/\",\"delegatee\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4gvUCeVeCUT5HhEvfp9nvLM9QnvMCo4nBPjLdpburVF5wh1kVaam9ukBr2Dvd2GHLrzMgLLM5fRJkUiA6aEoM7nS\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"zbg6PfEafHxzNR66wzCyagBwhFbpLnw6N1CELbrfQC8zfgiHkVgPca8nhL65AjWAZoec2dueKo2L9Z5ZZ1CehnZ4\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "ed25519PublicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the chain's starting point is not trusted: name it in trustedRoot",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -1859,7 +1843,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -1924,7 +1907,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_issuer_key_unresolved",
-    "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2011,7 +1993,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:stranger.example",
     "passport": {
@@ -2127,7 +2108,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_issuer_key_unresolved",
-    "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2215,7 +2195,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_parent_mismatch",
-    "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2276,7 +2255,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -2360,7 +2338,6 @@
    "expect": {
     "valid": false,
     "reason": "this credential was already used",
-    "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2430,7 +2407,6 @@
    "expect": {
     "valid": false,
     "reason": "revoked",
-    "help": "The issuer's status list marks this credential as revoked. Ask the issuer whether you should have a new credential.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2468,7 +2444,6 @@
    "expect": {
     "valid": false,
     "reason": "status_unavailable",
-    "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2499,7 +2474,6 @@
    "expect": {
     "valid": false,
     "reason": "status_unavailable",
-    "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2560,7 +2534,6 @@
    "expect": {
     "valid": false,
     "reason": "status_unavailable",
-    "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2596,7 +2569,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -2647,7 +2619,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -2725,7 +2696,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -2814,7 +2784,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -2913,7 +2882,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_status_unavailable",
-    "help": "A grant's status list could not be fetched or trusted, so the grant's status is unknown. Try again later, and if it keeps happening, ask whoever gave the grant whether its status list is online.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3005,7 +2973,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:root.example",
     "passport": {
@@ -3080,7 +3047,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3150,7 +3116,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3203,7 +3168,6 @@
    "expect": {
     "valid": false,
     "reason": "no SLH-DSA key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3256,7 +3220,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3310,7 +3273,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3381,7 +3343,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3452,7 +3413,6 @@
    "expect": {
     "valid": false,
     "reason": "no SLH-DSA key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3506,7 +3466,6 @@
    "expect": {
     "valid": false,
     "reason": "no SLH-DSA key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3560,7 +3519,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3631,7 +3589,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3685,7 +3642,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3756,7 +3712,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -3811,7 +3766,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3883,7 +3837,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -3955,7 +3908,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -4027,7 +3979,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -4101,7 +4052,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -4175,7 +4125,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4232,7 +4181,6 @@
    "expect": {
     "valid": false,
     "reason": "no SLH-DSA key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4289,7 +4237,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4347,7 +4294,6 @@
    "expect": {
     "valid": false,
     "reason": "a post-quantum proof is required",
-    "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4405,7 +4351,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -4480,7 +4425,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential's proofs do not include a required cryptosuite",
-    "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4538,7 +4482,6 @@
    "expect": {
     "valid": false,
     "reason": "no SLH-DSA key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4596,7 +4539,6 @@
    "expect": {
     "valid": false,
     "reason": "a post-quantum proof is required",
-    "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4654,7 +4596,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential's proofs do not include a required cryptosuite",
-    "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4712,7 +4653,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -4787,7 +4727,6 @@
    "expect": {
     "valid": false,
     "reason": "no ML-DSA-44 key to check the post-quantum proof with",
-    "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4846,7 +4785,6 @@
    "expect": {
     "valid": false,
     "reason": "a post-quantum proof is required",
-    "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4905,7 +4843,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential's proofs do not include a required cryptosuite",
-    "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -4964,7 +4901,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential's proofs do not include a required cryptosuite",
-    "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5023,7 +4959,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -5095,7 +5030,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5151,7 +5085,6 @@
    "expect": {
     "valid": false,
     "reason": "a post-quantum proof is required",
-    "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5207,7 +5140,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -5282,7 +5214,6 @@
    "expect": {
     "valid": false,
     "reason": "the credential's proofs do not include a required cryptosuite",
-    "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5340,7 +5271,304 @@
    "expect": {
     "valid": false,
     "reason": "a post-quantum proof is required",
-    "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has a member named twice",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has NaN in it",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": NaN}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has a whole number past 64 bits",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has 130 levels of lists",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has half of a letter in it",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": \"\\ud800\"}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has text that is not JSON",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"]"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: its document publishes ML-DSA-44 and has a list in place of an object",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:web:agent.example",
+    "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "mldsa44PublicKey": "ezhk3S4pDirjZ4Zc5G8xS5Nj+RLSfGJcolyD4WUCTkVf3dclb4kbhiLnz3j9rtSbTvw5jW077iDZoypeupqLIBEBgWduzAwOSjUTbdbJ09IRbqXK2UzCSMS3CzD6Urk/ENeyWkq9L/wx/u50os0HKFSPY3CYCKDvDWElc7TuUa1J4ds9y60RBPia653JGzRJZyGgkLEGvn6gw+ucRYjqqgszVFN0UhWq/U0J/VOcMJyKFeF0LykJBqFj5YkhbviXWUPbw4VYee5/HY7g4d6iO6Vj16NpiMsLTcKhqlpI++yWDCjGgG0X0iyub26e0PLxLGUnvgCyhG3JEQbynZkJG0ECMDjrRfrfXJFRXqiM5ST1RiFwr91qBoCN/mlu4+OmKoIbnioRNzubcCutiXCFCMsssFTLiMFGjkzuUsLlARdHmp/xaOqVPf2fOkiOJc8FHIj8g5ujTcXVUiYt9PKIEZHO9jjb6Z96wqgPDF0i5883NW9YUKd/RvX+938s/TjmZNnZ4YuUpt4ctmat4m7tFfo6jbkDJtvQtem+RoJc4SC7NzOZaNGPCy6sQRDqq1WheB6aQlIBoGO2oieg/fJ26Fm2l4F1Ivk1ydk52zRxyy1PJXBR5x8OZr+bcXNNd8XroaA75F57rI/HC6pBjAT6T389asItBwuwSpjgVrAdjA1yaiBBwy3uEeiJBxtlPIHvbjlsSWKeIs/h8RnJOlFU/mqDvgY1Iuv92wS0I/2liLejsTrgPJihm4/Xz8syeDcX5e1I41bE96SxZoNp2pLHQzd6kWqlOkpZqf+/zHsH+u06UWui0b5GJbr4+XT5Dz8fY1tXGIKavT8OO0dv0ZMh17yJNOnTfPDoLNR6FEEePzlDCtyithP3zMvScgKb0VpKXlnxYXRrYx+4mNdvMhhDQ1qm2IxdzRcJUZyhYMcHomrANwQiQgmEj/7GkKfgofpHaVuXHS5Qm1m+2LA4a3L/MhlNQ5Qzj/9K3apeZBRiRyB8XWu03PWi7QBPInUE3901rUCF882o03OdOy4SjppKz7RzvxF65KXKS6AhoqomaGNyvvpibc1UssXaDjp+UCui6IG/IRIapR/gE1ExIQ1EOal8+CeiNUkDh600qYaK7fQp6LP/mx7NRajTmDaB28ikthgOpVBfYh2Xco7pR/Xaq3pUECP9kF0bXGZpLSVzdFS6mmIqxIke93fbBmVBCjtMqTB1q1tAENLgsyQ+6Eghg82RwQwf3B0NlzTJCMTC4tpZMiwZpxdfCoYp3pe46UPKrtSlxCPXfsMCBqqgtTSDRf0sjLiJ4V2yldqG/pZUSsH/pT+Wih6AbFz7xYT7SdtPBXB2HZWg0XFYtUa0vd9xBrR2dbiM0nzqyQ3UrJQ39URp20atvnzR7Tms3ayw/87v6C3GLsBV7J7tqlnkSK7Vd15D4e6ctdxLTkBUhf2KvGcDl2K/SwOK8ZlBR7lb5hPqe8qEM9gL075PJPJcT+aXtbn4McduIPYPiYPyWeHxkFGOIu3qK9B9SJRidCgJzudpndnOhqrAjJWCaj947pbuU+5UpmqF3QmBkgEKE4TQpfythqcqKAp+O3VLqLHt5ZJ5yV6OQuv7vzN04OHTXre4wd0R96WMKDSXGTPlgeX0visxULf2ydFZ2sTW2LmaBuyEm8JTKmAtgmwbCT6MRWZHfNlM8eGV0ZHc90LIK2cCW8fy7hkH/RzXMW7mkhQMWqG4a4NRX1CiC68K/wbme9VzAg==",
+    "slhdsa128PublicKey": "Fo0Nu+HyorD6tjV2w1iKpcLL1CVnEdpVeSERMcSzUrg="
+   },
+   "trusted": {},
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "[]"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
+    "code": null,
+    "issuer": null,
+    "passport": null,
+    "keep": []
+   },
+   "replay": null,
+   "asked": {
+    "documents": [
+     "did:web:agent.example"
+    ]
+   }
+  },
+  {
+   "name": "post-quantum: a trusted document publishes ML-DSA-44 and names a member twice",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:web:agent.example\",\"validFrom\":\"2026-05-01T11:59:00Z\",\"validUntil\":\"2026-05-01T12:04:00Z\",\"credentialSubject\":{\"id\":\"did:web:agent.example\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-05-01T11:59:00Z\",\"verificationMethod\":\"did:web:agent.example#key-1\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5pRopX9BdiK8EKMhjSU4iNenHQXkZGfHyMas7q41BbV9EJBz3KjTLUZYJGJr9yzkH6g5B4YvNvhMJjeNQsGH4bsK\"}}",
+   "now": "2026-05-01T12:00:00Z",
+   "own": {
+    "did": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+    "ed25519PublicKey": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w="
+   },
+   "trusted": {
+    "did:web:agent.example": {
+     "ed25519": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "checkStatus": true,
+   "can": [
+    "documents",
+    "statusLists"
+   ],
+   "answers": {
+    "documents": {
+     "did:web:agent.example": "{\"@context\": [\"https://www.w3.org/ns/did/v1\", \"https://w3id.org/security/multikey/v1\"], \"id\": \"did:web:agent.example\", \"verificationMethod\": [{\"id\": \"did:web:agent.example#key-1\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP\"}, {\"id\": \"did:web:agent.example#key-2\", \"type\": \"Multikey\", \"controller\": \"did:web:agent.example\", \"publicKeyMultibase\": \"z4sdjHqGpZdRNEwJ2yvjbDJT3LNk6B5pnkYJRqhAVB8hu2sUavi55buAkVSwotkBNkQhJBXTsSy8vuGYoxC4bWBZYFjfXz36iwgWQVJL42upz6x4rekXhMnc6ikkz3dkM1YeGnBZiU4Z5Cpe3hCSQCqm9KVuTzjLEbGccoLYCZje873Ym7SzniqzYGLL7edPWqRGQmEe6TZw9hveZ71xWyfYUXhauNhpprNC5WvRfm1oYbFKXiLiGwRFk4Y5xZAxdJfy3MY9NCFZEqmqwG3tr87WHp6N69d3EbveeVcwVVSfa3kiSPXenxUfgi1UFQFtgpLSR6F8eR1seYGhM4irTBCUPyuL7dq5pNq2zJ2F5XMMxyJ5es6b1bn1E1DuTGNseBzysf2TrYEjh1zZrS1iWtpTBtQ3FkiPKD5K8w8cSeeCSBLUa9C31TKBKJgLFc6dWeHKWxH5SCAB785zJ8LVpiaNEvyKbDuuCHMkz2T1kU2pyhwmMxgpyoDLtAcyv2LWrFKcGXqa3eKjMHnT1vBLPmxiWN4FcESs1WJ8oRqaVWKrEUgYMLyFJdcVvE9SN7J2zvewXJgxL5dcRSpFFmzeVraNkqR1U4K9BFrBTLwesbQ18zez52MF1N25HDq6Wm7KeDkSmzBh2F8CgJiBjhmmfnc9M4yZP3DcroJ2uWV4DCWqMoHPcfw3Hzys96gJ5ViCyf9TKU4zcG1do1ZtiEGGXnAMMjqAXpw94JhSAS2hvBYxMzf5MXWMu1G9wjcE9jA8bQg3yFWKLkFKrMQXMqKsfsi9oEfxSrLAFtL7kD4T5N5g9CqM86dFMwVbXezBEEKLrJ95dPfm75Kt39bivYMWGUsowsF1KTgRaWFKdAFCGXbd89B1QuZm3k4NtGjHhCa2LqfJsx5SBKUx8oEuuaM1hhp6QMHttvBQKB1qLw1TmNZWKcKTGGnPnqoictn82o37uaf3BdTifGdm3kzrtRiniHLB3wqzdogqzRfMoU86qJk757hLAkJrqRUAXKvCJaeTM43pvBFT3k9cAmEtNUbhF9RuBrgy6KQXyyJXdPSWs4qShfdPZNVFSKF2R6sfzuWungE1VgJMcFYF5YTCtSpDrb2yHPoV632SHvMVR4p9BnjXpDVX9ZxKbGJB2xNvqC1mrH2qZTmwvRqdwQSG5GcnToDHhi1dLLCMv3qMSU5Ud1DURiDn5TzFJGmKMzCvuXTWgMFhXw2WfCfvcPNJSbCg7YV1yLm9FUKYEFJArVNMjBWqFasNnHNpShZNcN9R8XsYoihdNhAa1JfWFke3EyHcvfo34EJdAJKj71WbKvV6PLw4aPY8zop3Ab7cyNYCgc89YD7Hn5LPjPemXQVP1Yhb5CHiNLJ15fhAfx6VyMHr6NR2kBrHqkZrZxbL7P4LcJztYhBCqYxvPYubUrs8Z8cuFKWDDk82rDbexBvkDNaqVEpzmXJPHsqnBCUY5bheoJAVGuoA4M417vbgNMsEJAh8Hk2KoWTUjccGPrgeDDwmPu7CiWZ8y6rnzzP77jJTBdjh5Zvp3BSGkE6d36U9UEwMpwDD6gUhwGVghjE7UmgiryMhTrMUSfcixpfGGHvdga3PSVEvJfNYb77XQx6qTYzygCHHkZG7ot8qjDETsvLFAREPyjDPDvYd1FRykakiHoNHXUZKm3K1Pj69Vg2rafebNQbi3v1kNYkvHW53rQ2NmxRkhL667xFYuusJZgpioN8oXPHZ5M4F7yXFCTkjUsnCAYz2zrkSQ3zComYi4yw3S7W499F5DYYy88DqAS9bbRhHDec1\"}], \"assertionMethod\": [\"did:web:agent.example#key-1\", \"did:web:agent.example#key-2\"], \"x\": 1, \"x\": 2}"
+    }
+   },
+   "store": "first",
+   "expect": {
+    "valid": false,
+    "reason": "the DID document could not be read",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5394,7 +5622,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:web:agent.example",
     "passport": {
@@ -5465,7 +5692,6 @@
    "expect": {
     "valid": false,
     "reason": "the signature does not verify",
-    "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5498,7 +5724,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {
@@ -5557,7 +5782,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_signature_invalid",
-    "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5586,7 +5810,6 @@
    "expect": {
     "valid": false,
     "reason": "delegation_signature_invalid",
-    "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
     "code": null,
     "issuer": null,
     "passport": null,
@@ -5615,7 +5838,6 @@
    "expect": {
     "valid": true,
     "reason": null,
-    "help": null,
     "code": null,
     "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
     "passport": {

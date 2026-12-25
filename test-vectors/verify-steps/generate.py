@@ -83,6 +83,7 @@ class Host:
         self.asked: Dict[str, List[str]] = {}
         self.missing: Dict[str, List[str]] = {}
         self.replay: Optional[Dict[str, Any]] = None
+        self.unreadable = False
 
     def get(self, kind: str, name: str) -> Any:
         if kind not in self.can:
@@ -104,6 +105,11 @@ class Host:
     def document(self, did: str, timeout: float) -> Any:
         from vouch.did import web
 
+        given = self.answers.get("documents", {}).get(did)
+        if given is not None and not _strictly_one_object(given):
+            # The core refuses a document it cannot read. The reference reads
+            # more, so the case says so, and the outcome is the core's words.
+            self.unreadable = True
         return web.DIDDocument.from_json(self.get("documents", did))
 
     def status_list(self, url: str) -> Any:
@@ -123,6 +129,57 @@ class Host:
         if self.store == "error":
             raise NonceStoreError("the replay store did not answer")
         return self.store == "first"
+
+
+#: What verifyStep says when a DID document was handed over that is not one
+#: JSON object under the core's strict reading.
+DOCUMENT_NOT_READ = "the DID document could not be read"
+#: The deepest the core reads JSON.
+MAX_NESTING = 128
+
+
+def _strictly_one_object(given: Any) -> bool:
+    """Whether a document answer is one JSON object as the core reads one: no
+    member named twice, no NaN or Infinity, no whole number outside 64 bits,
+    no half of a letter, and at most 128 levels deep."""
+    if isinstance(given, dict):
+        given = json.dumps(given)
+    if not isinstance(given, str):
+        return False
+
+    def unique(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        names = [name for name, _ in pairs]
+        if len(set(names)) != len(names):
+            raise ValueError("a member named twice")
+        return dict(pairs)
+
+    def whole(text: str) -> int:
+        value = int(text)
+        if not -(2**63) <= value < 2**64:
+            raise ValueError("outside 64 bits")
+        return value
+
+    def no_constant(text: str) -> Any:
+        raise ValueError(text)
+
+    try:
+        value = json.loads(
+            given, object_pairs_hook=unique, parse_int=whole, parse_constant=no_constant
+        )
+    except (ValueError, RecursionError):
+        return False
+
+    def fits(item: Any, depth: int) -> bool:
+        if isinstance(item, str):
+            return not any(0xD800 <= ord(c) <= 0xDFFF for c in item)
+        if isinstance(item, (dict, list)):
+            if depth >= MAX_NESTING:
+                return False
+            members = item.items() if isinstance(item, dict) else enumerate(item)
+            return all(fits(k, depth) and fits(v, depth + 1) for k, v in members)
+        return True
+
+    return isinstance(value, dict) and fits(value, 0)
 
 
 def _multikey(b64: str) -> str:
@@ -252,6 +309,12 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
         max_depth=None,
         pin_did_key=True,
     )
+    if host.unreadable:
+        # The core is stricter here on purpose: the reference may read such a
+        # document, or take text that is not JSON as a failed fetch. Nothing
+        # is marked.
+        host.replay = None
+        return verifier._refuse(DOCUMENT_NOT_READ), host
     return outcome, host
 
 
@@ -276,36 +339,28 @@ def _is_start_reason(reason: str, template: str) -> bool:
     )
 
 
-def _start_hidden(reason: Optional[str]) -> Optional[str]:
+def _start_hidden(reason: Optional[str], roots_named: bool) -> Optional[str]:
     """The refusal an identity gives for a chain from an unknown starting
     point: it names trustedRoot, and leaves out the DID, which the sender of
-    the credential chose."""
+    the credential chose. With no trustedRoot given, it says to name one."""
     from vouch import verifier
 
     if reason is None:
         return reason
     if _is_start_reason(reason, verifier.REASON_START_NOT_LISTED):
-        return START_NOT_IN_ROOTS
+        return START_NOT_IN_ROOTS if roots_named else START_NOT_NAMED
     if _is_start_reason(reason, verifier.REASON_UNTRUSTED_START) or reason == ROOTS_REQUIRED:
         return START_NOT_NAMED
     return reason
 
 
-def _help(reason: Optional[str], given: Optional[str]) -> Optional[str]:
-    """The help for an identity's reason: its own when the reason is one of
-    the two above, else the reference's."""
-    from vouch._help import help_for
-
-    return help_for(reason) if reason in (START_NOT_NAMED, START_NOT_IN_ROOTS) else given
-
-
-def outcome_of(outcome: Any, kept: List[str]) -> Dict[str, Any]:
-    """An outcome in the shape ``verifyStep`` answers with."""
+def outcome_of(outcome: Any, kept: List[str], case: Dict[str, Any]) -> Dict[str, Any]:
+    """An outcome in the shape ``verifyStep`` answers with, without its help:
+    help lives in test-vectors/refusal-help only."""
     passport = decision._passport(outcome.passport)
     return {
         "valid": outcome.valid,
-        "reason": _start_hidden(outcome.reason),
-        "help": _help(_start_hidden(outcome.reason), outcome.help),
+        "reason": _start_hidden(outcome.reason, "trustedRoot" in case),
         "code": None,
         "issuer": passport["iss"] if outcome.valid else None,
         "passport": passport,
@@ -357,7 +412,7 @@ def decide(case: Dict[str, Any]) -> Dict[str, Any]:
     if host.missing:
         raise AssertionError(f"{case['name']}: no answer in the case for {host.missing}")
     return {
-        "expect": outcome_of(outcome, kept_lists(case, host)),
+        "expect": outcome_of(outcome, kept_lists(case, host), case),
         "replay": host.replay,
         "asked": host.asked,
     }
@@ -373,16 +428,16 @@ def step(case: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, Any]:
         return {"next": "fetch", "fetch": {"statusLists": host.missing["statusLists"]}}
     kept = kept_lists(given, host)
     if host.replay is None:
-        return {"next": "done", "outcome": outcome_of(outcome, kept), "seen": {}}
+        return {"next": "done", "outcome": outcome_of(outcome, kept, case), "seen": {}}
     used = run(given, "used")[0]
     failed = run(given, "error")[0]
     return {
         "next": "mark",
         "replay": host.replay,
         "seen": {},
-        "ifFirst": outcome_of(outcome, kept),
-        "ifUsed": outcome_of(used, kept),
-        "ifFailed": outcome_of(failed, kept),
+        "ifFirst": outcome_of(outcome, kept, case),
+        "ifUsed": outcome_of(used, kept, case),
+        "ifFailed": outcome_of(failed, kept, case),
     }
 
 
@@ -723,6 +778,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
     )
     add("under a grant from somebody not trusted", chained, own=me, trustedRoot=mid.did)
     add("under a grant, no root and nobody trusted", chained)
+    add("under a grant from somebody not trusted, no trustedRoot given", chained, own=me)
     web_grant = sign(root, grant_intent, seconds=3600, offset=-60)
     add(
         "under a grant from a did:web root",
@@ -932,6 +988,31 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         sign(web),
         own=own_of(web, True, True),
         answers={"documents": {web.did: web.document(with_slh=False)}},
+    )
+    # A document that is there but cannot be read refuses. It never counts as
+    # one not fetched, which would drop the key it publishes.
+    published = json.dumps(web.document(with_slh=False))[:-1]
+    for label, odd in (
+        ("a member named twice", published + ', "x": 1, "x": 2}'),
+        ("NaN in it", published + ', "x": NaN}'),
+        ("a whole number past 64 bits", published + ', "x": ' + "9" * 400 + "}"),
+        ("130 levels of lists", published + ', "x": ' + "[" * 130 + "]" * 130 + "}"),
+        ("half of a letter in it", published + ', "x": "\\ud800"}'),
+        ("text that is not JSON", published),
+        ("a list in place of an object", "[]"),
+    ):
+        add(
+            f"post-quantum: its document publishes ML-DSA-44 and has {label}",
+            sign(web),
+            own=own_of(web, True, True),
+            answers={"documents": {web.did: odd}},
+        )
+    add(
+        "post-quantum: a trusted document publishes ML-DSA-44 and names a member twice",
+        sign(web),
+        own=me,
+        trusted={web.did: trusted_of(web)},
+        answers={"documents": {web.did: published + ', "x": 1, "x": 2}'}},
     )
 
     # The older name of the ML-DSA-44 suite: the identity's key checks it too.

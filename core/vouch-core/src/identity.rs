@@ -344,22 +344,18 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     Ok(out)
 }
 
-/// How to give an identity a post-quantum key, the same in every language.
-/// Each language names its own call, and says whether to save afterwards.
-const ADD_KEY: &str = "Add one with the identity's add-post-quantum-key call";
-
 /// The suites a post-quantum signature uses: `true` for the ML-DSA-44 key,
 /// and the SLH-DSA key too when the identity holds one, or a list of suite
 /// names, each held. Never a key made up on the spot, which no verifier could
 /// know.
 pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'static str>> {
-    // A DID with unusual characters is not repeated. The way to add a key
-    // is the identity's own call, which works for an identity in memory, in
-    // a key file or in a keyring alike.
-    let shown = sign_request::shown_did(&keys.did);
+    // A DID with unusual characters is not repeated. The text ends here:
+    // each language adds the name of its own call that adds a key, and
+    // whether to save afterwards.
+    let shown = sign_request::plain_did(&keys.did);
     let none_held = || {
         bad(format!(
-            "{shown} holds no post-quantum key, so it cannot sign with one. {ADD_KEY}"
+            "{shown} holds no post-quantum key, so it cannot sign with one"
         ))
     };
     let suites = match value {
@@ -382,8 +378,7 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
     };
     if suites.contains(&SLHDSA128_SUITE) && !keys.holds(SLHDSA128_SUITE) {
         return Err(bad(format!(
-            "{shown} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one. \
-             {ADD_KEY}, for the suite {SLHDSA128_SUITE}"
+            "{shown} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
         )));
     }
     if suites.contains(&MLDSA44_SUITE) && !keys.holds(MLDSA44_SUITE) {
@@ -471,7 +466,7 @@ fn add_key_json(request: &Value) -> Result<Value> {
             )))
         }
     };
-    let shown = sign_request::shown_did(&keys.did);
+    let shown = sign_request::plain_did(&keys.did);
     if keys.holds(suite) {
         return Err(bad(format!(
             "{shown} already holds an {name} key. A key is never replaced, because what \

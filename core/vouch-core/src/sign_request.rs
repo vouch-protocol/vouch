@@ -405,12 +405,12 @@ const GRANT_ENV: &str = "VOUCH_GRANT";
 /// one.
 const MAX_GRANT_FILE_BYTES: usize = 1024 * 1024 + 64 * 1024;
 
-/// A DID safe to print, as the reference shows one: plain characters only and
-/// not too long. Any other is not repeated.
-pub(crate) fn shown_did(did: &str) -> String {
+/// A DID safe to print, without quotes, as the reference shows one: plain
+/// characters only and not too long. Any other is not repeated.
+pub(crate) fn plain_did(did: &str) -> String {
     match crate::decision::showable_did(did) {
         true => did.into(),
-        false => "a DID with unusual characters (not shown)".into(),
+        false => crate::decision::DID_NOT_SHOWN.into(),
     }
 }
 
@@ -473,8 +473,8 @@ pub(crate) fn operator_grant_json(request: &Value) -> Result<Value> {
             return Ok(json!({
                 "refusal": format!(
                     "the grant {GRANT_ENV} names is for {}, and this signs as {}",
-                    shown_did(named),
-                    shown_did(did)
+                    plain_did(named),
+                    plain_did(did)
                 )
             }));
         }
@@ -523,7 +523,7 @@ mod tests {
 
     #[test]
     fn a_did_is_shown_only_when_it_is_plain() {
-        assert_eq!(shown_did("did:web:a.example"), "did:web:a.example");
+        assert_eq!(plain_did("did:web:a.example"), "did:web:a.example");
         for odd in [
             "did:web:a b",
             "did:Web:a",
@@ -531,7 +531,7 @@ mod tests {
             "not a did",
             "did:web:\u{1b}[2J",
         ] {
-            assert_eq!(shown_did(odd), "a DID with unusual characters (not shown)");
+            assert_eq!(plain_did(odd), "a DID with unusual characters (not shown)");
         }
     }
 

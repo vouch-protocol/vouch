@@ -27,14 +27,13 @@ use crate::decision::{self, key_entry_from_json, trusted_roots_from_json, KeyEnt
 use crate::did_web::{normalize_root, py_space};
 use crate::did_webvh::LogClock;
 use crate::error::Result;
-use crate::guard::{verify_credential, Answers, Halt, Host};
+use crate::guard::{plain_list, printable_did, verify_credential, Answers, Halt, Host};
 use crate::help::help_for;
 use crate::identity::{bad, bytes_member, fields, given, PublicKeys};
 use crate::keys::{strict_verifying_key, ED25519_PUBLIC_LEN};
 use crate::multikey;
 use crate::nesting::text_too_deep;
 use crate::pq::MLDSA44_PUBLIC_LEN;
-use crate::py_printable::is_printable;
 use crate::slh::SLHDSA128_PUBLIC_LEN;
 use crate::time::{clock_skew_from_json, parse_protocol_time_ns};
 
@@ -159,12 +158,6 @@ fn chain_of(credential: &Value) -> &[Value] {
         .and_then(|s| s.get("delegationChain"))
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
-}
-
-/// A DID for the outcome, or None when it is not a plain one.
-fn printable_did(did: &str) -> Option<String> {
-    let plain = did.chars().all(|c| is_printable(c) && !py_space(c));
-    (did.chars().count() <= 256 && plain).then(|| did.into())
 }
 
 /// A refusal: no issuer and no passport, as nothing was verified. `keep`
@@ -369,13 +362,9 @@ impl ListCheck<'_> {
         for kind in ["statusLists", "freshStatusLists"] {
             let fetched = answers.get(kind).and_then(Value::as_object);
             for (url, answer) in fetched.into_iter().flatten() {
-                let list = match answer {
-                    Value::Object(o) if o.contains_key("kept") => match o.get("kept") {
-                        Some(Value::Bool(false)) => o.get("list").and_then(object_of),
-                        _ => None,
-                    },
-                    other => object_of(other),
-                };
+                // The same reading the check gives it: a list that says
+                // "kept" is never one fetched just now.
+                let list = plain_list(answer);
                 if list.is_some_and(|l| self.passes(&l)) && !keep.contains(url) {
                     keep.push(url.clone());
                 }
@@ -591,6 +580,9 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         "now": decision::format_time_micros(now_ns)?,
         "checkStatus": check_status,
     });
+    // Whether the caller named the roots: a refusal names trustedRoot as
+    // given only then.
+    let roots_named = named_roots.is_some();
     // With roots named, a credential without a chain is taken only from a
     // root, as in the reference.
     match named_roots {
@@ -671,7 +663,7 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     plan_request["chainRequiredOutsideRoots"] = json!(false);
     let plan = decision::fetch_plan_json_with_clock(&plan_request, clock)?;
     if let Some(reason) = plan["refusal"].as_str() {
-        let reason = start_reason(reason).unwrap_or(reason);
+        let reason = start_reason(reason, roots_named).unwrap_or(reason);
         return Ok(done(refused(reason, Vec::new()), Map::new()));
     }
 
@@ -726,7 +718,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         }
         Err(Halt::Refused(why)) => {
             let keep = lists.to_keep(answers_value);
-            return Ok(done(refused(&refusal_text(&why.reason), keep), host.seen));
+            let reason = refusal_text(&why.reason, roots_named);
+            return Ok(done(refused(&reason, keep), host.seen));
         }
     };
     let passport = answer["passport"].take();
@@ -757,18 +750,13 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
 }
 
 /// `answers` with the DID document of `did` put as null, when the host
-/// answered with a document whose `id` is not `did`. None when nothing
-/// changes.
+/// answered with a readable document whose `id` is not `did`. None when
+/// nothing changes.
 fn without_document_of_another(answers: &Value, did: &str) -> Option<Value> {
-    let given = answers.get("documents")?.get(did)?;
-    let names_did = match given {
-        Value::Null => return None,
-        Value::String(text) => parse_json_no_duplicates(text)
-            .ok()
-            .is_some_and(|doc| doc.get("id").and_then(Value::as_str) == Some(did)),
-        doc => doc.get("id").and_then(Value::as_str) == Some(did),
-    };
-    if names_did {
+    // An answer that is not one readable object is left as it is, and the
+    // check refuses it: it is never quietly made a failed fetch.
+    let document = object_of(answers.get("documents")?.get(did)?)?;
+    if document.get("id").and_then(Value::as_str) == Some(did) {
         return None;
     }
     let mut corrected = answers.clone();
@@ -783,8 +771,8 @@ fn done(outcome: Value, seen: Map<String, Value>) -> Value {
 /// The reason the verifier gave, in the reference's words. A post-quantum
 /// proof this identity holds no key for is said plainly. An error of the
 /// core is never shown as a reason: it did not verify.
-fn refusal_text(reason: &str) -> String {
-    if let Some(start) = start_reason(reason) {
+fn refusal_text(reason: &str, roots_named: bool) -> String {
+    if let Some(start) = start_reason(reason, roots_named) {
         return start.into();
     }
     if reason.starts_with(ERROR_TEXT) && reason.contains(decision::MISSING_MLDSA44_KEY) {
@@ -825,10 +813,14 @@ fn is_start_reason(reason: &str, template: &str) -> bool {
 /// or None for any other reason. It names the trustedRoot option, the one
 /// thing that counts here: an identity reads no policy file, so a command
 /// that writes one would not help. The DID is left out, as whoever sent the
-/// credential chose it.
-fn start_reason(reason: &str) -> Option<&'static str> {
+/// credential chose it. When the caller gave no trustedRoot, the roots are
+/// this identity and the trusted issuers, and the refusal says to name one.
+fn start_reason(reason: &str, roots_named: bool) -> Option<&'static str> {
     if is_start_reason(reason, decision::REASON_START_NOT_LISTED) {
-        Some(REASON_START_NOT_IN_ROOTS)
+        Some(match roots_named {
+            true => REASON_START_NOT_IN_ROOTS,
+            false => REASON_START_NOT_NAMED,
+        })
     } else if is_start_reason(reason, decision::REASON_UNTRUSTED_START)
         || reason == crate::delegation::REASON_TRUSTED_ROOTS_REQUIRED
     {
