@@ -1242,6 +1242,34 @@ Set a short `validUntil` on the grant. Vouch Protocol remembers every short-live
 
 If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisNonceTracker`).
 
+### End every grant an agent holds, at once (grant epochs)
+
+A grant can carry a number, `intent.delegateeEpoch`. Raise the agent's number and every grant with the old number stops working.
+
+Example: a worker agent has three grants, all with the number 0. The authority publishes the worker's next state with the number 1. A guard that has heard of it refuses all three.
+
+- Python, TypeScript and Go check this.
+- A guard checks it when you give it the epochs (`Guard(policy, epochs=...)` in Python, `GuardOptions.epochs` in TypeScript, `WithGuardEpochs` in Go), or an authority source that serves them.
+- The match is exact. A grant behind the number has ended. A grant ahead of it waits until the guard hears the new number.
+- Publish the new number to every guard first, and only then give grants with it.
+- A guard that has not heard the new number still accepts old grants until they end.
+- Once a guard checks numbers, it also refuses a grant with no number, and an agent whose number it has not heard. So publish the first number, and put it in every grant, before you turn this on.
+
+### What a credential and a chain must hold
+
+A verifier refuses a credential that leaves out any of these: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` and `proof.created`. Every call Vouch Protocol signs has them already.
+
+- `intent.action` and `intent.target` are text, or a list of texts, and never empty.
+- Only a grant may leave the target out, and only where it is checked as a grant.
+- Every link in a chain holds `parentProofValue`, `validFrom`, `validUntil`, an `intent` with its `resource`, and the whole signed grant. Anything less is `malformed_delegation`.
+- Nobody may be in a chain twice. That is refused as `delegation_cycle`.
+
+### What you cannot put in a grant, and who a "*" rule is for
+
+- `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**` too, and prints what to type instead.
+- A rule for `"*"` in a policy is for the callers you trust. The sidecar and the MCP signer sign by it only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots`. Otherwise run `vouch policy init --signer --action ACTION` to write a rule for your signer.
+- When the operator sets `VOUCH_GRANT`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave `parent` or `parentCredential` out.
+
 ---
 
 ## Root of Trust for Machine Identity
@@ -2124,6 +2152,13 @@ The full design is in `docs/dtn-bounded-staleness-revocation.md`. It includes a
 matching proof-of-freshness on the presenter's side: a relay-issued
 `FreshnessToken` bound to a monotonic DTN epoch. See also the
 `disconnected-edge` reference and `examples/disconnected_exchange_demo.py`.
+
+### When a shared stop list or a helper is stopped
+
+- Make a shared list once: `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`. For every other server, run it without `--new-list`.
+- A shared list that goes missing makes every call refused until you put it back.
+- You can stop a helper of your server too: a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.
+- If only that authority had suspended an agent or ended its grants, stop the agent yourself.
 
 ---
 
@@ -3340,6 +3375,10 @@ the grants it carries.
   earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, or another suite no
   verifier accepts. Issue it again as a proof set.
 
+### A post-quantum key from your own lookup
+
+When your own key lookup (such as `mldsa44_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.
+
 ---
 
 ## Threshold Signing Reference
@@ -3853,6 +3892,13 @@ The shared test vectors live in `test-vectors/`. The strongest one is the
 eddsa-jcs-2022 vector. Every SDK makes the exact same proofValue from the same
 inputs and verifies the same signed credential. If two SDKs ever disagreed, a
 build would fail.
+
+### Text rules in C++, .NET and Java
+
+- A call that sends text holding a zero character stops with a clear error.
+- .NET and Java refuse text that holds half of a character pair the same way.
+- Java sends text to the core as UTF-8 on every computer.
+- Java reads a credential or an answer as JSON only. A key named twice, a number such as `+1` or `01`, or nesting deeper than 1,024 levels is refused.
 
 ---
 
@@ -4916,6 +4962,22 @@ A practical checklist:
 - The action is internal and trusted? Often skip Vouch Protocol and save the latency.
 
 The cost is small: single-digit milliseconds for signing, about 3 ms for the post-quantum profile. The audit trail is worth a lot.
+
+### Tool-call governor profile (Python)
+
+A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
+
+Example: the owner asks to email one report to Ana. The agent gets a grant to call `send_email` once, to that address. A call to another address is refused.
+
+Install it with `pip install "vouch-protocol[governor]"` and use `vouch.profiles.governor`. The full guide is `docs/integrations/tool-governor.md`. It is in the Python SDK only.
+
+### Signing a signed tool again
+
+Signing a signed function again changes the settings you give and keeps every other one. So a grant, a signer or a spending cap on a tool stays.
+
+### A LangGraph agent with an MCP server
+
+A full working example is in `examples/langgraph_mcp`.
 
 ---
 
@@ -10850,6 +10912,10 @@ using VouchProtocol.Core;
 bool ok = VouchRobotics.VerifyRobotCredential(credentialJson, ed25519PublicB64);
 string report = VouchRobotics.CheckConformance(credentialsJson, "eu-ai-act-high-risk");
 ```
+
+### One robot per permission
+
+A robot permission must name one robot by its DID. The MCP signer's `robot_check_action` says no to one that does not.
 
 ---
 

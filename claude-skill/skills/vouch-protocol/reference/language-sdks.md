@@ -158,3 +158,10 @@ The shared test vectors live in `test-vectors/`. The strongest one is the
 eddsa-jcs-2022 vector. Every SDK makes the exact same proofValue from the same
 inputs and verifies the same signed credential. If two SDKs ever disagreed, a
 build would fail.
+
+## Text rules in C++, .NET and Java
+
+- A call that sends text holding a zero character stops with a clear error.
+- .NET and Java refuse text that holds half of a character pair the same way.
+- Java sends text to the core as UTF-8 on every computer.
+- Java reads a credential or an answer as JSON only. A key named twice, a number such as `+1` or `01`, or nesting deeper than 1,024 levels is refused.

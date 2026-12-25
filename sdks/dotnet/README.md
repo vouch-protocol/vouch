@@ -47,6 +47,10 @@ var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid,
 Binary values are base64 strings; credentials and proofs are JSON strings.
 Methods throw `VouchException` on error.
 
+## Text rules
+
+A call that sends text holding a zero character, or half of a character pair, stops with a clear error.
+
 ## Help for errors
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.

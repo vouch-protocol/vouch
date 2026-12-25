@@ -629,6 +629,10 @@ if (res) vouch_string_free(res); else vouch_string_free(err);
 
 The header also has \`vouch_sign\`, \`vouch_verify\`, delegation, checking the post-quantum (ML-DSA-44) second proof, and revocation lists (BitstringStatusList). A credential checked from C sees exactly the same bytes as every other SDK.
 
+## Text rules in C++, .NET and Java {#native-text-rules}
+
+A call that sends text holding a zero character stops with a clear error. In .NET and Java, text that holds half of a character pair is refused too. Java sends text to the core as UTF-8 on every computer, and reads answers as JSON only: a key named twice in one object is refused.
+
 ## Browser and Node (WebAssembly) {#quickstart-wasm}
 
 ### Install
@@ -792,6 +796,16 @@ Sometimes the identity can't be used: several are saved and none is named, it's 
 
 - \`vouch.autosign.identity_problem()\` returns that reason ("no identity is saved: run \`vouch init\`" when there is none), or \`None\` when an identity was found. When looking for the identity fails, a signed call is refused with that error in its message, and \`identity_problem()\` returns "looking for the identity failed (...)". The next look comes two seconds later.
 - \`current_credential()\` is \`None\` after a call that couldn't be signed.
+
+## New keys and key files {#key-files}
+
+Python, TypeScript and Go refuse a private key file that other users can read or change (on every system but Windows), and print the fix:
+
+\`\`\`bash
+chmod 600 path/to/key.json
+\`\`\`
+
+Making a key in a script? \`vouch init --yes\` locks the new key with \`VOUCH_KEY_PASSPHRASE\` when that is set. \`--no-passphrase\` saves it without one, and asks nothing.
 
 ## Key rotation
 
@@ -1331,6 +1345,10 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 - the issuer's DID document publishes an ML-DSA-44 key
 
 **Servers in Go** need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves.
+
+## Each proof names the issuer
+
+In a set of proofs, every proof must name the credential's issuer. This holds in the two checks for a set of proofs too: \`verify_proof_set\` and \`verify_dual\` in Python, \`verifyProofSet\` and \`verifyDualProof\` in TypeScript, and \`VerifyProofSet\` and \`VerifyDualProof\` in Go.
 
 ## DID Document layout
 
@@ -1995,6 +2013,45 @@ print(ok)   # True
 
 Passing the map as \`trusted_roots=keys\` works too, if it lists every DID in the chain, the signer included. But then every DID in the map is also a trusted starting point. So the \`key_resolver\` form above, with \`trusted_roots\` naming only the root, is the tighter choice.
 
+## End every grant at once (grant epochs) {#grant-epochs}
+
+A grant can carry a number, \`intent.delegateeEpoch\`. It is the number the agent holds when the grant is made. Raise the agent's number, publish it to your guards, and every grant with the old number stops working.
+
+\`\`\`python
+from vouch.guard import Guard
+from vouch.status.authority import AuthorityEpochs, sign_authority_state
+
+epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
+guard = Guard(policy, authority_source=epochs)
+
+# Put the worker's number into each grant you give it:
+# intent={..., "delegatee": worker.did, "delegateeEpoch": 0}
+
+# To end every grant the worker holds, publish the next number to every guard:
+epochs.publish(sign_authority_state(authority, 1, subject_did=worker.did))
+\`\`\`
+
+- Python, TypeScript (\`GuardOptions.epochs\`) and Go (\`WithGuardEpochs\`) check this.
+- Publish to every guard first. Give grants with the new number only after that.
+- A guard that has not heard the new number refuses the new grants, and still accepts the old ones until they end.
+- Once a guard checks numbers, it also refuses a grant with no number, and an agent whose number it has not heard. So publish the first number, and put it in every grant, before you turn this on.
+
+## What a credential and a chain must hold {#what-a-credential-must-hold}
+
+A verifier refuses a credential that leaves out any of these: the Vouch Protocol context in \`@context\`, a DID in \`credentialSubject.id\`, \`intent.action\`, \`intent.target\` and \`proof.created\`. Every call Vouch Protocol signs has them.
+
+- \`intent.action\` and \`intent.target\` are text, or a list of texts, and never empty. A \`delegatee\`, when there is one, is a DID.
+- Only a grant may leave the target out, and only where it is checked as a grant.
+- Every link in a chain holds \`parentProofValue\`, \`validFrom\`, \`validUntil\`, an \`intent\` with its \`resource\`, and the whole signed grant. Anything less is \`malformed_delegation\`.
+- Nobody may be in a chain twice. That is refused as \`delegation_cycle\`.
+
+If something that used to work is refused after an upgrade, sign it again with a current version.
+
+## What a grant cannot name
+
+\`vouch delegate\` refuses \`*\` as an action or a resource, because a grant names what it covers. It refuses \`reports/**\` too, and prints what to type instead. \`--resource reports\` covers everything under \`reports\`.
+
 ## Try it yourself {#try-delegation}
 
 The [delegation chain demo](/demos/delegation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then run these commands in a terminal. It's [examples/demos/delegation.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/delegation.sh), which runs on every change to the repo.
@@ -2124,6 +2181,14 @@ A service also reads these environment variables:
 - Media server: \`VOUCH_MEDIA_HOST\`, \`VOUCH_MEDIA_PORT\`, \`VOUCH_MEDIA_TOKEN\`
 
 The one setting that names a signing key is \`VOUCH_KEY\` (see Managing DIDs and Keys).
+
+## A "*" rule, your own grant, and vouch verify {#signer-rules}
+
+- A rule for \`"*"\` is for the callers you trust. The sidecar and the MCP signer sign by it only when \`trust\` accepts their own DID, or under a grant that starts at a root in \`trust.roots\`. To write a rule for your own signer, run \`vouch policy init --signer --action ACTION\`.
+- When you set \`VOUCH_GRANT\`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave \`parent\` or \`parentCredential\` out.
+- \`vouch verify --policy vouch-policy.json\` gives the same answer a server with that policy gives. A rule that needs a live session or a fresh sealed intent is checked only by a guard.
+- \`network.fetchHosts\` lists the only hosts the Python and TypeScript guards fetch DID documents, logs and status lists from. They match the list exactly, so list each host and port. The Go guard asks your fetch function only for addresses on those hosts too.
+- \`intentSealMaxAge\` on a freshness tier asks for a recent receipt of the call's sealed intent from your escrow. No tier asks for it unless you set it.
 
 ## Try it yourself {#try-validity}
 
@@ -3132,6 +3197,22 @@ Three standalone services work from any language, with no framework and no SDK:
 - **\`vouch-mcp-signer\`** (\`pip install vouch-mcp-signer\`, or \`pip install "vouch-protocol[mcp-signer]"\`): an MCP server that any MCP client (Claude Desktop, Cursor, any agent) can call. It signs and checks credentials, scans for leaked keys, decodes DIDs, hands out permission, gates actions, checks trust, discloses AI origin and scores reputation. \`vouch mcp-signer\` starts the same server.
 - **\`vouch media serve\`**: an HTTP server for media provenance (where a picture or sound came from). It does C2PA image signing, QR badge overlays and audio watermarking. It listens on \`127.0.0.1:21001\` and signs with the key \`VOUCH_KEY\` names. Any other address needs a token (\`VOUCH_MEDIA_TOKEN\`).
 - **\`vouch-sidecar\`**: the Go signing program that makes credentials over localhost for any language, and keeps the key out of the model's process. The same sidecar serves the browser extension.
+
+## Tool-call governor {#tool-governor}
+
+A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and each tool checks every call against them. It is in the Python SDK:
+
+\`\`\`bash
+pip install "vouch-protocol[governor]"
+\`\`\`
+
+Say the owner asks to email one report to Ana. The agent gets a grant to call \`send_email\` once, to that address. A second email, or another address, is refused. The governor can also end a task early by raising the agent's authority number (see [grant epochs](#grant-epochs)).
+
+The full guide is [Tool-call governors with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/tool-governor.md).
+
+## Where @signed goes {#where-signed-goes}
+
+Put \`@signed\` directly on the function, under your other decorators, so it signs the arguments the function really gets. Signing a signed function again changes only the settings you give. A grant, a signer or a spending cap stays.
 
 ## Try it yourself {#try-transparency}
 
@@ -6510,7 +6591,7 @@ Saved state of the wrong shape, or totals that do not add up, are refused with a
 
 ## Where to read more
 
-See [the Pacing Profile design document](https://github.com/vouch-protocol/vouch/blob/main/docs/pacing-profile.md) and PAD-125 to PAD-135 in \`docs/disclosures/\`.
+See [the Pacing Profile design document](https://github.com/vouch-protocol/vouch/blob/main/docs/pacing-profile.md) and PAD-125 to PAD-135 in \`docs/disclosures/\`. For laws and audits, see the [compliance page](/compliance/). For vehicles, see the [autonomous vehicles guides](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).
 `,
       },
     ],
@@ -6886,7 +6967,7 @@ Exit code 125 means the policy was refused, or the fence can't be enforced on th
 - \`vouch attribute hook\` read a Claude Code PostToolUse event from stdin and record the edit
 - \`vouch attribute finalize\` sign the manifest for the session
 - \`vouch attribute blame <path>\` show per-line authorship (AI / human / prior)
-- \`vouch attribute verify\` verify a manifest's signatures and region completeness. \`--ai-key did:key:...\` pins the AI session key you expect
+- \`vouch attribute verify\` verify a manifest's signatures and region completeness. \`--ai-key did:key:...\` pins the AI session key you expect, and \`--check-files\` checks the files on disk too
 
 ## Helper binaries
 
@@ -7729,6 +7810,10 @@ w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3,
 ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512")
 narrowed = attenuate_for_wear(scope, latest["wearLevel"])   # caps scaled to 0.7
 \`\`\`
+
+## Tied to a place, tied to a time
+
+\`build_geoscoped_grant\` gives a robot authority inside a region. It always needs \`valid_seconds\`, so every grant tied to a place also ends in time.
 
 ## The kill switch
 

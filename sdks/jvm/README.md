@@ -60,6 +60,10 @@ val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
 
+## Text rules
+
+A call that sends text holding a zero character, or half of a character pair, stops with a clear error. Text goes to the core as UTF-8 on every computer. A credential or answer is read as JSON only: a key named twice in one object is refused.
+
 ## Help for errors
 
 A `Vouch.VouchException` has a `help()` method that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.helpFor(reason, detail)` looks up the help for a reason you already have.

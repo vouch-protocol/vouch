@@ -746,6 +746,8 @@ The refusal names the credential: `credential {i}: delegation_parent_mismatch` o
 
 **Replica grant.** Each running copy of an agent can act under a DID of its own, so that two copies never share one heartbeat session (Section 11.10). The parent agent signs a grant whose intent names the replica as `delegatee` and carries `replicaOf`, the parent's DID. A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on. A parent that wants to be able to withdraw a replica gives the grant a `credentialStatus` entry (Section 11.2). An equivocation proof against the parent or the replica refuses the replica's calls.
 
+A grant names what it covers. The reference command line refuses to make a grant whose action or resource is `*`.
+
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
@@ -889,6 +891,10 @@ The reference implementation, the Python module `vouch.servers.mcp_signer` (pack
 **DID resolution.** The reference server registers no MCP resources. A verifier resolves the issuer DID through the resolution path of Section 8.3, and a `did:key` issuer needs no lookup at all.
 
 **Why this is informative.** The MCP specification was in active revision at the time of this report. Pinning a normative binding now risks a versioning mismatch. The shape above is the reference server's and is stable enough to copy.
+
+#### 10.4.2 Signed Agent Cards (Informative)
+
+An agent card (as used by agent-to-agent protocols) MAY carry a Vouch Credential over its content. The reference checker reads the card's `url` and the `url` of every interface it lists. Each MUST be a plain `https` address, except on the local computer. Addresses in members the card format does not define are checked too. A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address. A `did:web` with a path speaks only for addresses under that path.
 
 ### 10.5 Algorithm Migration
 
@@ -1083,6 +1089,8 @@ A reference implementation of both the issuer and verifier sides of BitstringSta
 Complementary to credential-level status, the Python SDK additionally ships an informative DID-level revocation registry (`vouch.status.registry`) with pluggable Memory, Redis, and HTTP-remote backends. This is useful for operators that need to revoke all credentials issued under a compromised agent identity in a single operation, distinct from credential-by-credential status updates. Implementers MAY use the BitstringStatusList path, the DID-level registry, both in combination, or substitute their own.
 
 An issuer MAY advertise its status list in its DID Document with a `service` entry of type `BitstringStatusList` whose `serviceEndpoint` is the https URL of a `BitstringStatusListCredential`. That credential MUST be issued by the DID that lists the service, and its Data Integrity proof MUST verify against a verification method in that DID Document's `assertionMethod`. A verifier or grader that reports an issuer as revocation-capable SHOULD fetch the endpoint and check the issuer, the validity period, the `encodedList`, and the proof, rather than treating the presence of a service entry as evidence.
+
+A revocation that an issuer has published is final. The reference command line never takes a bit back from a list it published: to let the holder act again, the issuer makes a new grant.
 
 ### 11.3 Heartbeat Request
 
@@ -1282,6 +1290,8 @@ justification and escrow primitives (Section 11.5 and the Reasoned Action Proofs
 and adds no new cryptography. It is the adversarial mirror of authority-freshness,
 which addresses the same interval gap from the principal's side. The reference
 values above are deployment-tunable; a deployment substitutes its own tier policy.
+
+A justification is for one action. The intent it carries MUST equal the intent the credential signs (the same action, target, resource and other members). A signer MUST NOT sign a credential whose justification names another intent, and a verifier that checks the justification refuses it with `justification_intent_mismatch`.
 
 ---
 

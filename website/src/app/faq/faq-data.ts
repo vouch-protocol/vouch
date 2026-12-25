@@ -629,6 +629,64 @@ The validator checks the state under an authority it trusts, and only then recor
 So neither the agent nor anyone on the path can invent a newer or older epoch.`,
         helpLinks: [{ label: 'Authority freshness', href: '/help/#authority-freshness' }],
       },
+      {
+        q: 'Can I end all of one agent\'s grants at once?',
+        a: `Yes. Give each grant the agent's current number, \`intent.delegateeEpoch\`. When you want the grants gone, raise the number and publish it to your guards. Every grant with the old number stops working.
+
+Say a worker agent holds three grants with the number 0. Its authority publishes the number 1. A guard that has heard of it refuses all three.
+
+Publish the new number to every guard first, and only then give new grants with it. A guard that has not heard it yet still accepts the old grants until they end. Once a guard checks numbers, it also refuses a grant with no number, so put a number in every grant before you turn this on. Python, TypeScript and Go check this.`,
+        helpLinks: [{ label: 'Grant epochs', href: '/help/#grant-epochs' }],
+      },
+      {
+        q: 'Can I give a grant that covers everything?',
+        a: `No. \`vouch delegate\` refuses \`*\` as an action or a resource, because a grant names what it covers. It prints what to type instead. To cover a folder, name the folder, such as \`--resource reports\`. That covers everything under it.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'Does a "*" rule let my own signer sign?',
+        a: `Only when your policy trusts it. A \`*\` rule is for the callers you trust. The sidecar and the MCP signer sign by it when \`trust\` accepts their own DID, or under a grant that starts at one of your roots. Otherwise, run \`vouch policy init --signer --action ACTION\` to write a rule for your signer.`,
+        helpLinks: [{ label: 'Rules for your own signer', href: '/help/#signer-rules' }],
+      },
+      {
+        q: 'Can a request swap in a different grant from the one I set?',
+        a: `No. When you set \`VOUCH_GRANT\` for the MCP signer or the sidecar, a request that brings its own grant is refused.`,
+        helpLinks: [{ label: 'Rules for your own signer', href: '/help/#signer-rules' }],
+      },
+      {
+        q: 'What if the shared stop list goes missing?',
+        a: `Every call is refused until you put it back. That way a stopped agent never gets back in by accident. You make a shared list once, with \`vouch revoke --list PATH --new-list\`, and the other servers use it without \`--new-list\`.
+
+You can also stop a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'Does vouch verify agree with my server?',
+        a: `Yes, when you give it the same policy: \`vouch verify --policy vouch-policy.json credential.json\`. It uses the policy's keys, proofs, limits and rules, and it looks things up only where the policy lets it. A rule that needs a live session or a fresh sealed intent is checked only by a guard, so \`vouch verify\` says no there.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Which web addresses will a server look things up on?',
+        a: `Set \`network.fetchHosts\` in the policy and the Python and TypeScript guards fetch DID documents, logs and status lists only from the hosts you list, matched exactly. A status list address must be \`https\`, with no user name or password in it. The Go guard asks your fetch function only for addresses on those hosts too.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Can I ask for a fresh sealed intent on the riskiest calls?',
+        a: `Yes. Set \`intentSealMaxAge\` on a tier in the policy. The guard then needs a receipt for the call's sealed intent from your escrow, no older than you allow. No tier asks for it unless you set it.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Does a risky action need a witness before its wait counts?',
+        a: `In Python, yes, by default. A witness says when the wait began. Pass the time you first saw the announcement: \`check_execution(execution, intent, key, seen_at=first_seen)\`. An escrow receipt or a transparency log receipt works too.
+
+So if an agent announces a one-day wait and you saw it an hour ago, the action is refused until the day is over. A veto also counts from anybody whose key you pass in. If you want your own rule for how risky an action is, pass it as \`min_class\`.`,
+        helpLinks: [{ label: 'Proof of Deliberation', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
+        q: 'Can one reason be reused for another action?',
+        a: `No. A justification is for one action only. The intent inside it must be the intent you sign, or signing stops.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
+      },
     ],
   },
 
@@ -849,6 +907,31 @@ For example: did anyone go over a compute limit? Were safety thresholds fixed be
 Every record is an ordinary signed credential, so it checks like any other.`,
         helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
       },
+      {
+        q: 'Does a signed tool keep its grant if I sign it again?',
+        a: `Yes. Signing a signed function again changes only the settings you give. A grant, a signer or a spending cap stays.`,
+        helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
+      },
+      {
+        q: 'Where do I put @signed?',
+        a: `Directly on the function, under your other decorators. Then it signs the arguments your function really gets.`,
+        helpLinks: [{ label: 'Where @signed goes', href: '/help/#where-signed-goes' }],
+      },
+      {
+        q: 'Can each task get only the tools it needs?',
+        a: `Yes, with the tool governor profile in Python (\`vouch-protocol[governor]\`). It turns the owner's request into short grants for that one task, and each tool checks every call against them. For example, a grant to send one email to one person cannot be used for a second email or another address.`,
+        helpLinks: [{ label: 'Tool-call governor', href: '/help/#tool-governor' }],
+      },
+      {
+        q: 'What does a signed agent card have to get right?',
+        a: `Its addresses must be the signer's own, written as plain \`https\`. A card signed by \`did:web:agents.acme.com\` can list \`https://agents.acme.com/a2a\`, and an address on another host is refused unless your policy lists the signer, or a grant from one of your trusted roots names that address. This check is in the Python SDK.`,
+        helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
+      },
+      {
+        q: 'Can I check who wrote which lines of code?',
+        a: `\`vouch attribute verify\` checks the signatures and that every region is accounted for. Add \`--check-files\` to check the files on disk too.`,
+        helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
     ],
   },
 
@@ -1010,6 +1093,16 @@ On a board, a few things return an error: anything that needs a random source, t
 
 A robot credential signed in one language checks in every other. Status lists, which say whether a credential was revoked, are read by the same core.`,
         helpLinks: [{ label: 'Getting started with robots', href: '/help/#robotics-getting-started' }],
+      },
+      {
+        q: 'Can I prove a robot\'s custody and wear history?',
+        a: `Yes. The robot signs a custody head that names the last handoff and the new owner, so \`verify_custody_chain\` names a current owner only when the chain ends there. A wear history is accepted only when it is whole at both ends and its newest reading is fresh, one day old at most by default.`,
+        helpLinks: [{ label: 'Identity, bodies and ownership', href: '/help/#robotics-identity-and-bodies' }, { label: 'Narrower limits as parts wear', href: '/help/#robotics-wear' }],
+      },
+      {
+        q: 'What must a robot permission name?',
+        a: `One robot, by its DID. A permission that names no single robot is refused by the MCP signer's robot check. A permission tied to a place also needs a length of time (\`valid_seconds\`).`,
+        helpLinks: [{ label: 'Limits, stops and live trust', href: '/help/#robotics-safe-actions' }],
       },
     ],
   },
@@ -1303,6 +1396,21 @@ The [threat model](https://github.com/vouch-protocol/vouch/blob/main/docs/THREAT
 
 A Vouch Protocol credential is a standard Verifiable Credential with one addition: an \`intent\` object that names the action, target and resource.`,
       },
+      {
+        q: 'How do I sign under a grant through the sidecar, or ask a person first?',
+        a: `Send the grant as \`parentCredential\`, or start the sidecar with \`VOUCH_GRANT\`. It checks every request against the grant. With \`signing.consent\` set to \`always\`, it asks the person at the machine each time. With \`first-use\`, it asks once for each caller, until the sidecar stops. A browser page can call it only when its origin is in \`network.allowedOrigins\` and it sends the sidecar's token.`,
+        helpLinks: [{ label: 'Deploying the sidecar', href: '/help/#sidecar-deployment' }],
+      },
+      {
+        q: 'Can several validators have to agree before a session is renewed?',
+        a: `Yes. That is a quorum, such as two of three. Each validator that agrees signs the voucher with its own key, and the verifier counts only the ones whose own proof checks out.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'Does my verifier insist on a post-quantum proof when I give it the key?',
+        a: `Yes. When you pin a post-quantum key in the policy, or your own key lookup returns one, that signer's post-quantum proof is required.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
     ],
   },
 
@@ -1489,6 +1597,11 @@ Run it with \`--verbose\` to see the startup details.`,
         a: `- [GitHub issues](https://github.com/vouch-protocol/vouch/issues) for questions about the specification or the code
 - [Discord](https://discord.gg/mMqx5cG9Y) for quick questions and community chat`,
       },
+      {
+        q: 'A credential that used to work is refused now. What must it hold?',
+        a: `It needs the Vouch Protocol context, a DID in \`credentialSubject.id\`, \`intent.action\`, \`intent.target\` and \`proof.created\`. In a chain of grants, every link must be complete, and nobody may appear twice (\`delegation_cycle\`). Every call Vouch Protocol signs today already has all of this, so signing again usually fixes it.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
     ],
   },
 
@@ -1610,6 +1723,11 @@ The badge is a real signed credential, so anyone can check it. New to the projec
 - On a long page, an arrow button at the bottom-left takes you back to the top.
 
 If the assistant gets something wrong, please [open an issue](https://github.com/vouch-protocol/vouch/issues) with the question and the answer. The code on GitHub is always the final word.`,
+      },
+      {
+        q: 'Does Vouch Protocol work with the Antigravity CLI?',
+        a: `Yes. Install the \`gemini-extension\` folder as a plugin: \`agy plugin install <path to gemini-extension>\`, then \`agy plugin enable vouch\`.`,
+        helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
       },
     ],
   },
