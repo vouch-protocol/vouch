@@ -388,24 +388,28 @@ class GuardTest {
     }
 
     @Test
-    void aFetchThatThrowsIsNeverAYes() {
+    void aFetchThatThrowsIsANullAnswer() {
+        // As in the core, Rust, Swift and .NET: the core decides on a null answer.
         String fetch = "{\"next\":\"fetch\",\"fetch\":{\"statusLists\":[\"https://a.example/1\"]}}";
         for (Throwable e : THROWN) {
-            AtomicInteger marked = new AtomicInteger();
-            for (String then : Arrays.asList(FakeCore.mark("k", LATER), FakeCore.done(FakeCore.YES))) {
-                Guard gate = guard(FakeCore.with(fetch, then), quiet().fetchStatusList(url -> {
-                    GuardTest.<RuntimeException>raise(e);
-                    return "{}";
-                }).replayStore((key, until, now) -> marked.incrementAndGet() > 0));
-                refused(gate.check("{}", READ), GuardReason.DID_NOT_VERIFY, FAILED);
-                assertEquals(0, marked.get());
+            FakeCore core = FakeCore.with(fetch, FakeCore.done(FakeCore.YES));
+            Guard gate = guard(core, quiet().fetchStatusList(url -> {
+                GuardTest.<RuntimeException>raise(e);
+                return "{}";
+            }));
+            Decision d = gate.check("{}", READ);
+            if (e instanceof Exception) {
+                assertTrue(d.allowed(), e.toString());
+                assertNull(GuardNative.object(core.asked("step").get(1).get("answers")).get("https://a.example/1"));
+            } else {
+                // An Error, such as running out of memory, is never a yes.
+                refused(d, GuardReason.DID_NOT_VERIFY, FAILED);
             }
         }
-        // The core's own reason stays, and the note says what went wrong here.
+        // The core's own reason stays.
         FakeCore core = FakeCore.with(fetch, FakeCore.done(FakeCore.no("revocation status unavailable", null)));
         Decision d = guard(core, quiet().fetchStatusList(url -> { throw new IOException("secret"); })).check("{}", READ);
         refused(d, GuardReason.STATUS_UNAVAILABLE, null);
-        assertEquals("a fetch failed: IOException", d.note());
         assertNull(GuardNative.object(core.asked("step").get(1).get("answers")).get("https://a.example/1"));
     }
 

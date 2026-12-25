@@ -277,7 +277,7 @@ public final class Guard {
             Map<String, Object> answer = GuardNative.ask(core::guardRules, request);
             String next = JsonReader.string(answer, "next");
             if ("fetch".equals(next)) {
-                fetch(GuardNative.object(answer.get("fetch")), answers, trouble, voucher, started);
+                fetch(GuardNative.object(answer.get("fetch")), answers, voucher, started);
                 continue;
             }
             if (!keepVersions(GuardNative.object(answer.get("seen")))) {
@@ -357,7 +357,7 @@ public final class Guard {
     }
 
     /** Brings what the core asked for. A null says that it could not be had. */
-    private void fetch(Map<String, Object> wanted, Map<String, Map<String, Object>> answers, String[] trouble,
+    private void fetch(Map<String, Object> wanted, Map<String, Map<String, Object>> answers,
             String voucher, long started) {
         if (wanted.isEmpty()) {
             throw new BadAnswer("the core asked for nothing");
@@ -377,8 +377,7 @@ public final class Guard {
                 try {
                     got.put(what, from.get(what, voucher));
                 } catch (Exception e) {
-                    // The core gives the reason. No yes can follow.
-                    trouble[0] = "a fetch failed: " + nameOf(e);
+                    // No answer: it stays null, and the core decides, as in Rust, Swift and .NET.
                 }
             }
         }
