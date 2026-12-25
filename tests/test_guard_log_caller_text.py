@@ -125,6 +125,7 @@ def test_a_guarded_mcp_server_logs_a_digest_of_an_unknown_tool_name(caplog):
 
 
 def test_a_tool_that_is_not_protected_is_logged_by_digest(caplog):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.guard.mcp import _not_protected
 
     name = STRANGER + "\nALLOW  forged"
