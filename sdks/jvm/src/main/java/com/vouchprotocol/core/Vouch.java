@@ -1,7 +1,6 @@
 package com.vouchprotocol.core;
 
 import com.sun.jna.Library;
-import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.PointerByReference;
 
@@ -81,7 +80,7 @@ public final class Vouch {
         void vouch_string_free(Pointer s);
     }
 
-    private static final Lib LIB = Native.load("vouch_core_uniffi", Lib.class);
+    private static final Lib LIB = NativeText.load(Lib.class);
 
     /** Thrown when the core reports an error. */
     public static final class VouchException extends RuntimeException {
@@ -93,11 +92,11 @@ public final class Vouch {
     private static String take(Pointer result, PointerByReference err) {
         if (result == null) {
             Pointer e = err.getValue();
-            String msg = (e == null) ? "unknown error" : e.getString(0);
+            String msg = (e == null) ? "unknown error" : NativeText.read(e);
             if (e != null) LIB.vouch_string_free(e);
             throw new VouchException(msg);
         }
-        String s = result.getString(0);
+        String s = NativeText.read(result);
         LIB.vouch_string_free(result);
         return s;
     }
@@ -107,7 +106,7 @@ public final class Vouch {
     /** Version of the underlying core. */
     public static String version() {
         Pointer p = LIB.vouch_version();
-        String s = p.getString(0);
+        String s = NativeText.read(p);
         LIB.vouch_string_free(p);
         return s;
     }
