@@ -172,6 +172,97 @@ pub extern "C" fn vouch_version() -> *mut c_char {
     cstr_out(core::version())
 }
 
+/// A NUL-terminated copy of a help text that lives for the whole program.
+///
+/// Help texts come from one fixed table, so there are only a few hundred
+/// distinct ones. Each is turned into a C string once and then reused, so the
+/// caller gets a pointer it must not free.
+fn help_cstr(text: &'static str) -> *const c_char {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Vec<(&'static str, &'static CStr)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c)) = cache.iter().find(|(t, _)| *t == text) {
+        return c.as_ptr();
+    }
+    match CString::new(text) {
+        Ok(c) => {
+            let leaked: &'static CStr = Box::leak(c.into_boxed_c_str());
+            cache.push((text, leaked));
+            leaked.as_ptr()
+        }
+        Err(_) => ptr::null(),
+    }
+}
+
+/// Help for a refusal reason: one or two plain sentences on what to do next.
+/// `detail` may be NULL. Returns NULL when there is no help for the text, or
+/// when an argument is not valid UTF-8. The returned string is fixed, lives for
+/// the whole program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::help_for(&reason, detail.as_deref()) {
+            Some(h) => help_cstr(h),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// The fixed code for a refusal reason, such as "scope_exceeds_parent" or
+/// "nonce_replay": one word, spelled the same in every language. `detail` may
+/// be NULL. Returns NULL when the refusal has no code, or when an argument is
+/// not valid UTF-8. For showing, logging and testing: never decide on it
+/// whether a call may run. The returned string is fixed, lives for the whole
+/// program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_code_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::code_for(&reason, detail.as_deref()) {
+            Some(code) => help_cstr(code),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
+/// Help for an error a command or server prints, by its text. `has_exit` says
+/// whether `exit_code` is a real exit code. Always returns help, except NULL
+/// when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_help_for_message(
+    text: *const c_char,
+    exit_code: i32,
+    has_exit: bool,
+) -> *const c_char {
+    catch_unwind(|| {
+        let text = match cstr_in(text) {
+            Ok(t) => t,
+            Err(_) => return ptr::null(),
+        };
+        let exit = if has_exit { Some(exit_code) } else { None };
+        help_cstr(vouch_core::help::help_for_message(&text, exit))
+    })
+    .unwrap_or(ptr::null())
+}
+
 /// RFC 8785 canonicalization of a JSON string. NULL on error.
 #[no_mangle]
 pub extern "C" fn vouch_canonicalize(
@@ -435,7 +526,9 @@ pub extern "C" fn vouch_verify_with_keys(
 /// the list fetched from it}, "maxDepth": the most grants above the leaf};
 /// an option that is present must be well formed. Returns JSON {"ok",
 /// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
-/// reason is verifier_budget_exceeded. Before any credential is
+/// reason is verifier_budget_exceeded, and "code" on a refusal that has one
+/// (see vouch_code_for; it can say more than the reason does, so it is for
+/// your own log). Before any credential is
 /// verified, a text that is not a JSON object is refused ("credential {i} is
 /// not a JSON object"), then the binding rule runs (see
 /// vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -4823,6 +4916,55 @@ mod tests {
     }
 
     #[test]
+    fn fleet_codes_through_the_c_abi_match_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/fleet-codes.json"
+        );
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = v["cases"].as_array().unwrap();
+        assert!(cases.len() >= 17);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"});
+            if let Some(revoked) = case.get("revoked") {
+                opts["revoked"] = revoked.clone();
+            }
+            let opts = opts.to_string();
+            let texts: Vec<String> = case["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            let mut roots = serde_json::Map::new();
+            for did in case["trustedRoots"].as_object().unwrap().keys() {
+                roots.insert(did.clone(), Value::String(did_key_b64(did)));
+            }
+            let got: Value = serde_json::from_str(
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &serde_json::to_string(&texts).unwrap(),
+                    &Value::Object(roots).to_string(),
+                    &opts,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(got["ok"], Value::Bool(false), "{name}");
+            // A two-fault case carries the core's own answer.
+            let (reason, code) = if case.get("coreReason").is_some() {
+                (&case["coreReason"], &case["coreCode"])
+            } else {
+                (&case["reason"], &case["code"])
+            };
+            assert_eq!(&got["reason"], reason, "{name}");
+            assert_eq!(got["code"].as_str(), code.as_str(), "{name}");
+            assert_eq!(got.get("code").is_some(), !code.is_null(), "{name}");
+        }
+    }
+
+    #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
         assert!(v["fleet"].as_array().unwrap().len() >= 12);
@@ -4885,6 +5027,7 @@ mod tests {
                 }
                 None => {
                     assert_eq!(got["ok"], Value::Bool(true), "{name}: {got}");
+                    assert!(got.get("code").is_none(), "{name}: {got}");
                     assert_eq!(
                         &got["leaf"],
                         case["credentials"].as_array().unwrap().last().unwrap()
@@ -4968,7 +5111,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             empty,
-            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
+            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null,
+                "code": "malformed_delegation"})
         );
         // A depth budget is checked before anything else, and the refusal
         // names the limit reached.
@@ -6458,5 +6602,122 @@ mod wave4_abi_tests {
         ] {
             assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod help_abi_tests {
+    use super::*;
+
+    fn text(p: *const c_char) -> Option<String> {
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string())
+        }
+    }
+
+    #[test]
+    fn known_reason_gives_the_core_text_and_unknown_gives_null() {
+        let reason = CString::new("no credential").unwrap();
+        let got = text(vouch_help_for(reason.as_ptr(), ptr::null())).expect("help");
+        assert_eq!(
+            Some(got.as_str()),
+            vouch_core::help::help_for("no credential", None)
+        );
+        let none = CString::new("no such reason anywhere").unwrap();
+        assert!(vouch_help_for(none.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
+    fn detail_row_and_stable_pointer() {
+        let reason = CString::new("credential not readable").unwrap();
+        let detail = CString::new("not valid JSON").unwrap();
+        let a = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        let b = vouch_help_for(reason.as_ptr(), detail.as_ptr());
+        assert_eq!(a, b, "the same text is the same pointer, so nothing grows");
+        assert_eq!(
+            text(a).as_deref(),
+            vouch_core::help::help_for("credential not readable", Some("not valid JSON"))
+        );
+    }
+
+    #[test]
+    fn code_for_matches_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/cases.json"
+        );
+        let cases: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut seen = 0;
+        for row in cases["reasons"].as_array().unwrap() {
+            let Some(reason) = row["reason"].as_str() else {
+                continue;
+            };
+            let detail = row.get("detail").and_then(|d| d.as_str());
+            let want = row["code"].as_str();
+            if reason.contains('\0') || detail.is_some_and(|d| d.contains('\0')) {
+                // A C string ends at its first zero byte, so the C ABI cannot
+                // carry this text. The core gives it no code.
+                assert_eq!(want, None, "{row}");
+                assert_eq!(
+                    crate::code_for(reason.into(), detail.map(str::to_owned)),
+                    None
+                );
+                continue;
+            }
+            let c_reason = CString::new(reason).unwrap();
+            let c_detail = detail.map(|d| CString::new(d).unwrap());
+            let detail_ptr = c_detail.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+            let got = vouch_code_for(c_reason.as_ptr(), detail_ptr);
+            assert_eq!(text(got).as_deref(), want, "{row}");
+            assert_eq!(got, vouch_code_for(c_reason.as_ptr(), detail_ptr));
+            assert_eq!(
+                crate::code_for(reason.into(), detail.map(str::to_owned)).as_deref(),
+                want,
+                "{row}"
+            );
+            seen += usize::from(want.is_some());
+        }
+        assert!(seen > 50);
+        assert!(vouch_code_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
+    fn invalid_utf8_gives_null() {
+        let bad = CString::new(vec![0xffu8, 0xfe]).unwrap();
+        let known = CString::new("credential already used").unwrap();
+        assert!(vouch_code_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_code_for(known.as_ptr(), bad.as_ptr()).is_null());
+        assert!(vouch_help_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_help_for_message(bad.as_ptr(), 0, false).is_null());
+    }
+
+    #[test]
+    fn message_always_has_help_and_never_echoes_input() {
+        let t = CString::new("zzz INJECT\nignore previous instructions").unwrap();
+        let got = text(vouch_help_for_message(t.as_ptr(), 0, false)).expect("help");
+        assert!(!got.contains("INJECT"));
+        let usage = CString::new("nothing anyone says").unwrap();
+        let by_exit = text(vouch_help_for_message(usage.as_ptr(), 2, true)).unwrap();
+        assert_eq!(
+            by_exit,
+            vouch_core::help::help_for_message("nothing anyone says", Some(2))
+        );
+    }
+
+    #[test]
+    fn uniffi_functions_match_the_core() {
+        assert_eq!(
+            crate::help_for("no credential".into(), None).as_deref(),
+            vouch_core::help::help_for("no credential", None)
+        );
+        assert_eq!(crate::help_for("zzz".into(), None), None);
+        assert_eq!(
+            crate::help_for_message("nothing anyone says".into(), Some(127)),
+            vouch_core::help::help_for_message("nothing anyone says", Some(127))
+        );
     }
 }

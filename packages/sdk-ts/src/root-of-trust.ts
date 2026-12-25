@@ -30,6 +30,7 @@ import { proofCall } from './proof-rules';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import type { ReplayStore } from './replay';
+import { codeFor, type RefusalCode } from './help';
 import {
   chooseReplayStore,
   REASON_WINDOW_MALFORMED,
@@ -63,6 +64,19 @@ export interface IdentityChainResult {
   attributes?: Record<string, unknown>;
   /** The verified action passport when an action credential was supplied. */
   action?: CredentialPassport;
+  /**
+   * The fixed code of the refusal, such as `nonce_replay` for an action credential that was already used. Left out
+   * when `ok`, or when the refusal has no code. For showing, logging and testing: read `ok` to decide.
+   */
+  code?: RefusalCode;
+}
+
+/** A refused identity chain, with the code of its reason when it has one. */
+function chainRefused(reason: string | undefined): IdentityChainResult {
+  const out: IdentityChainResult = { ok: false, reason };
+  const code = codeFor(reason);
+  if (code !== undefined) out.code = code;
+  return out;
 }
 
 export interface BuildRootOfTrustOptions {
@@ -413,7 +427,7 @@ export async function verifyIdentityChain(
       return { valid: passport !== null, issuer: passport ? passport.iss : null };
     }
   );
-  if (!out.ok) return { ok: false, reason: out.reason ?? undefined };
+  if (!out.ok) return chainRefused(out.reason ?? undefined);
   if (hasAction && actionPassport) {
     const store = chooseReplayStore(opts.replayStore);
     if (store) {
@@ -424,7 +438,7 @@ export async function verifyIdentityChain(
         clockSkew
       );
       if (marked !== null) {
-        return { ok: false, reason: marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked };
+        return chainRefused(marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked);
       }
     }
   }

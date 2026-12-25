@@ -86,6 +86,28 @@ public class VouchDecisionTests
     }
 
     [Fact]
+    public void ARealCoreRefusalHasItsCode()
+    {
+        var (bossSeed, _, boss) = Key();
+        var (agentSeed, _, agent) = Key();
+        var (_, _, other) = Key();
+        var grant = Vouch.IssueCredential(JsonSerializer.Serialize(new
+        {
+            issuer = boss,
+            intent = new { action = "read", target = "t", resource = "files", delegatee = other },
+            now = Now(),
+            validSeconds = 300,
+            ed25519Seed = bossSeed,
+        }));
+        var request = "{\"issuer\":\"" + agent + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"files\"},"
+            + "\"now\":\"" + Now() + "\",\"validSeconds\":60,\"ed25519Seed\":\"" + agentSeed + "\",\"parentCredential\":" + grant + "}";
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        var refused = Assert.Throws<VouchException>(() => Vouch.IssueCredential(request));
+        Assert.StartsWith("json error: Delegation refused:", refused.Message);
+        Assert.Equal("subject_issuer_mismatch", refused.Code);
+    }
+
+    [Fact]
     public void MalformedRequestsThrow()
     {
         Assert.Throws<VouchException>(() => Vouch.VerifyDecision("{\"now\": 1}"));

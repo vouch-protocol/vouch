@@ -22,6 +22,7 @@ from vouch.cli import (
     _vouch_program,
 )
 from vouch.exceptions import PolicyError
+from vouch.cli import _help_line
 from vouch.servers import _connection as saved
 from vouch.servers._connection import ConnectError
 
@@ -43,6 +44,9 @@ def cmd_connect(args: argparse.Namespace) -> int:
         print(f"Error: {e}{where}", file=sys.stderr)
     except (ConnectError, PolicyError, KeySourceError) as e:
         print(f"Error: {e}", file=sys.stderr)
+        # These know their help by their kind (a connection, a policy); for any
+        # other, the command line finds it from the error line.
+        _help_line.say(getattr(e, "help", None))
     except KeyboardInterrupt:
         return 130
     return 1

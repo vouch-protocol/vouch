@@ -57,6 +57,12 @@ int main(void) {
 }
 ```
 
+## Help for errors
+
+A `vouch::VouchError` has a `help()` text that says what to do next, in one or two plain sentences. `has_help()` tells you if there is one. The error message is the same as before. `vouch::help_for(reason)` looks up the help for a reason you already have.
+
+When a chain of grants is refused, or a credential was already used, there is also a code: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it in `code()` on `vouch::VouchError`, with `has_code()` to tell you if there is one, and `vouch::code_for(reason)` looks it up. In C it is `vouch_code_for`, and the JSON answer of `vouch_verify_delegated_chain` has a `code` key.
+
 ## Build the example
 
 With the Makefile (gcc or clang):

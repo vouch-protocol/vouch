@@ -32,6 +32,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
@@ -66,6 +67,9 @@ const (
 // Attributes are the identity attributes bound to the agent.
 // Action is the verified action passport when an action credential was
 // supplied and bound to the agent, else nil.
+// Code is the fixed code of the refusal, such as "nonce_replay" for an action
+// credential that was already used; "" when Ok, or when the refusal has no
+// code. It is for showing, logging and testing: read Ok to decide.
 type IdentityChainResult struct {
 	Ok         bool
 	Reason     string
@@ -74,6 +78,7 @@ type IdentityChainResult struct {
 	RootDID    string
 	Attributes map[string]any
 	Action     *CredentialPassport
+	Code       string
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +300,14 @@ type VerifyIdentityChainOptions struct {
 //
 // With did:key identities this runs fully offline.
 func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
+	out := verifyIdentityChain(opts)
+	if !out.Ok {
+		out.Code, _ = help.CodeFor(out.Reason, "")
+	}
+	return out
+}
+
+func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	if opts.TrustedRoot == "" {
 		return IdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}

@@ -32,7 +32,10 @@ when the caller is not established (no credential, one that cannot be read,
 untrusted issuer, did not verify, already used, revoked or suspended), 403 when it is established but
 not allowed (wrong call, the rules, freshness), 503 when the guard could not
 answer (busy, status or replay store unavailable), and 413 for a header or
-bound body over ``credential.maxBytes``.
+bound body over ``credential.maxBytes``. The refusal JSON ends with ``help``:
+what the caller can do next, in one or two plain sentences (left out for a
+reason the help table does not know). A refused chain of grants, or a credential
+used again, has ``code`` right before it: one fixed word.
 """
 
 from __future__ import annotations

@@ -285,7 +285,10 @@ it from the query, write `amount: 'query:total'`. Call `checkRequest` before
 anything else reads the body, such as a validator.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
-`httpResource`, `Refused`, and the types `Policy` and `Decision`.
+`httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused
+result has a `code` when a chain of grants is the problem or the credential was
+already used. `REFUSAL_CODES` lists the codes, and `codeFor(reason, detail)`
+gives the code of a reason you already have.
 
 Every guard:
 

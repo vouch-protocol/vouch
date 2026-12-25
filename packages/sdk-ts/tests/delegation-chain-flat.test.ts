@@ -19,6 +19,7 @@ import {
   Verifier,
   buildVouchCredential,
   canonicalizeToString,
+  codeFor,
   encodeEd25519Public,
   grantDigest,
   presentedChainProblem,
@@ -284,6 +285,8 @@ describe('flat delegation-chain vectors', () => {
         const instance = await new Verifier().checkVouchCredential(cred, { ...opts, allowDidResolution: false });
         for (const r of [explicit, resolved, instance]) {
           expect(r.isValid, r.error).toBe(c.expected === null);
+          // The fixed code is the one of the shared answer, whatever words the verifier uses.
+          expect(r.code, r.error).toBe(codeFor(c.expected));
           if (c.expected === 'delegation_parent_mismatch' || c.expected === 'malformed_delegation') {
             expect(r.error).toBe(c.expected);
           }
@@ -342,6 +345,7 @@ describe('flat delegation-chain vectors', () => {
         });
         expect(result.ok, result.reason).toBe(expected === null);
         if (expected !== null) expect(result.reason).toBe(`credential ${c.index}: ${c.expected}`);
+        expect(result.code).toBe(codeFor(c.expected));
       });
     }
   });

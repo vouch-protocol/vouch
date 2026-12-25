@@ -15,8 +15,9 @@ Collects every fixed reason string a credential check can give:
   and request reasons (``integrations/ros2/vouch_ros2``).
 
 Each reason needs a plain-English meaning and fix in ``refusals.json`` next to
-this script. The generator stops when a reason has none, or when that file
-explains a reason the code no longer gives. Writes
+this script. The help a reader sees comes from ``help.json`` (see gen_help.py). The generator stops when a reason has none, or when that file
+explains a reason the code no longer gives. The fixed codes and what each
+means come from ``refusalCodes`` in ``help.json``. Writes
 ``website/src/app/reference/_data/refusals.json``.
 
     python3 scripts/reference/gen_refusals.py [--check]
@@ -268,6 +269,37 @@ def collect() -> Dict[str, Dict[str, Any]]:
     return found
 
 
+def help_text(reason: str) -> Any:
+    """The help a reader sees for this reason (from scripts/reference/help.json),
+    or None when it has none, as for robotics reasons for now."""
+    from vouch._help import help_for
+
+    found = help_for(reason)
+    if found is not None:
+        return found
+    table = json.loads((REPO / "scripts" / "reference" / "help.json").read_text())
+    for entry in table["reasons"].values():
+        if reason in entry.get("details", {}):
+            return entry["details"][reason]
+    return None
+
+
+def code_text(reason: str) -> Any:
+    """The fixed code a reader sees for this reason (from
+    scripts/reference/help.json), or None when it has none. A guard detail
+    uses the code of its own detail row."""
+    from vouch._help import code_for
+
+    found = code_for(reason)
+    if found is not None:
+        return found
+    table = json.loads((REPO / "scripts" / "reference" / "help.json").read_text())
+    for entry in table["reasons"].values():
+        if reason in entry.get("details", {}):
+            return entry.get("detailCodes", {}).get(reason, entry.get("code"))
+    return None
+
+
 def build() -> Dict[str, Any]:
     found = collect()
     catalog = json.loads(CATALOG.read_text())
@@ -295,6 +327,8 @@ def build() -> Dict[str, Any]:
                 "reason": reason,
                 "meaning": catalog[reason]["meaning"],
                 "fix": catalog[reason]["fix"],
+                "help": help_text(reason),
+                "code": code_text(reason),
                 "sources": entry["sources"],
             }
             for reason, entry in found.items()
@@ -304,7 +338,9 @@ def build() -> Dict[str, Any]:
             groups.append(
                 {"id": key, "title": title, "description": description, "reasons": reasons}
             )
-    return {"groups": groups}
+    table = json.loads((REPO / "scripts" / "reference" / "help.json").read_text())
+    codes = [{"code": code, "meaning": meaning} for code, meaning in table["refusalCodes"].items()]
+    return {"groups": groups, "codes": codes}
 
 
 if __name__ == "__main__":

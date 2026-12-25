@@ -17,6 +17,14 @@
             {
               "signature": "public VouchException(string message) : base(message)",
               "summary": ""
+            },
+            {
+              "signature": "public string? Help",
+              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent."
+            },
+            {
+              "signature": "public string? Code",
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as scope_exceeds_parent, or null when there is none. It is spelled the same in every language."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Vouch.cs"
@@ -26,6 +34,14 @@
           "kind": "class",
           "summary": ".NET SDK for the Vouch Protocol core (#34). Calls the canonical Rust core (vouch-core) through its cbindgen C ABI via P/Invoke, so .NET apps verify credentials with the exact same bytes as every other Vouch Protocol SDK. Binary values are base64 strings; credentials and proofs are JSON strings.",
           "members": [
+            {
+              "signature": "public static string? HelpFor(string reason, string? detail = null)",
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none."
+            },
+            {
+              "signature": "public static string? CodeFor(string reason, string? detail = null)",
+              "summary": "The fixed code for a refusal reason (and its detail), such as scope_exceeds_parent or nonce_replay: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+            },
             {
               "signature": "public static string Version()",
               "summary": "Version of the underlying core."
@@ -1186,7 +1202,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 282,
+      "memberCount": 286,
       "undocumented": 15
     },
     {
@@ -1206,6 +1222,14 @@
             {
               "signature": "public static final class VouchException extends RuntimeException",
               "summary": "Thrown when the core reports an error."
+            },
+            {
+              "signature": "public static String helpFor(String reason, String detail)",
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none. Fixed text; it never repeats what the caller sent."
+            },
+            {
+              "signature": "public static String codeFor(String reason, String detail)",
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
             },
             {
               "signature": "public static String version()",
@@ -2423,7 +2447,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 296,
+      "memberCount": 298,
       "undocumented": 16
     },
     {
@@ -2443,6 +2467,14 @@
             {
               "signature": "public static func version() -> String",
               "summary": "Library version of the underlying core."
+            },
+            {
+              "signature": "public static func help(forReason reason: String, detail: String? = nil) -> String?",
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or nil when the core has none. Fixed text from the core's table. It never repeats what the caller sent."
+            },
+            {
+              "signature": "public static func code(forReason reason: String, detail: String? = nil) -> String?",
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or nil when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
             },
             {
               "signature": "public static func canonicalize(_ json: String) throws -> String",
@@ -2635,6 +2667,14 @@
             {
               "signature": "public static func reasoningRules(_ requestJson: String) throws -> String",
               "summary": "Reasoned actions and the event-triggered intent recheck: {\"fn\": \"checkReasonedAction\" | \"recheckIntentFreshness\" | ..., ...}."
+            },
+            {
+              "signature": "public var help: String?",
+              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged."
+            },
+            {
+              "signature": "public var code: String?",
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as `scope_exceeds_parent`, or nil when there is none. It is spelled the same in every language."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Vouch.swift"
@@ -3559,7 +3599,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 269,
+      "memberCount": 273,
       "undocumented": 20
     }
   ]

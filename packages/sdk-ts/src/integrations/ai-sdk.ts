@@ -21,6 +21,7 @@
  * SDK stays an optional peer dependency.
  */
 
+import { REFUSAL_CODES, codeFor, helpFor, isTableText, type RefusalCode } from '../help';
 import { callResource } from '../guard/engine';
 import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../operator-grant';
 import { fillTemplate } from '../template';
@@ -77,16 +78,34 @@ export interface AiSdkSignOptions {
 /** A call that could not be signed, and so did not run. */
 export class AiSdkSigningRefused extends Error {
   readonly toolName: string;
-  constructor(toolName: string, message: string) {
+  /** What to do next, in one or two plain sentences, when the table has help for the refusal. The message is unchanged. */
+  declare readonly help?: string;
+  /** One fixed word for the refusal, when the grant does not allow the call (see `REFUSAL_CODES`). */
+  declare readonly code?: RefusalCode;
+  /**
+   * `code` is the code of the reason inside the message, and `null` means the refusal has no code. Left out, or not a
+   * word from `REFUSAL_CODES`: the code the message itself has in the table.
+   */
+  constructor(toolName: string, message: string, code?: RefusalCode | null) {
     super(message);
     this.name = 'AiSdkSigningRefused';
     this.toolName = toolName;
+    const help = helpFor(message);
+    if (help !== undefined) this.help = help;
+    const listed = typeof code === 'string' && (REFUSAL_CODES as readonly string[]).includes(code);
+    const found = code === null ? undefined : listed ? code : codeFor(message);
+    if (found !== undefined) this.code = found;
   }
 }
 
 /** The text a refused call answers the model with. */
 export function aiSdkRefusalText(error: Error): string {
-  return `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  const said = `Refused by Vouch Protocol, so the tool did not run: ${error.message}`;
+  // An error's own help is repeated only when it is the table's fixed text.
+  const known = (error as { help?: unknown }).help;
+  const help = isTableText(known) ? (known as string) : helpFor(error.message);
+  // The help sentence goes last, so the model reads what to do next.
+  return help === undefined ? said : `${said} ${help}`;
 }
 
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');
@@ -268,20 +287,31 @@ export function signToolRecord<T extends Record<string, unknown>>(
       let credential: VouchCredential;
       let under: Under | undefined;
       let input: unknown;
+      // Only the grant check's and the signer's own words give a code. Words
+      // from the caller's own target, resource or amount functions never do.
+      let fromCheck = false;
       try {
         // One frozen copy of the input, read once: the call is signed from
         // it and the tool gets it, so nothing that changes the input later
         // (a getter, or code that runs while the signer works) reaches one
         // and not the other.
         input = inputCopy(given);
+        fromCheck = true;
         under = await grantFor(options.signer, options.parent);
-        credential = await signCall(name, input, options, under.parent, defaultTarget);
+        fromCheck = false;
+        const request = callRequest(name, input, options, under.parent, defaultTarget);
+        fromCheck = true;
+        // Only a credential for this very call lets the tool run: never
+        // nothing, nor one the signer made for another call or gave before.
+        // The tool and onSigned get the one frozen copy the check read.
+        credential = deepFreeze(await signChecked(options.signer, request, under.parent));
       } catch (error) {
         const why = (error as Error).message;
         const hint = under?.parent && options.resource === undefined ? resourceHint(under.parent, input) : '';
         const refused = new AiSdkSigningRefused(
           name,
           `${name} was not run: ${under ? `it cannot be signed${under.words} (${why})${hint}` : why}`,
+          fromCheck ? codeFor(why) : null,
         );
         if (options.onRefused === 'throw') throw refused;
         return aiSdkRefusalText(refused);
@@ -315,13 +345,14 @@ function resourceHint(parent: unknown, rawInput: unknown): string {
   return `. Pass resource (for example ${example}) to say which resource this call acts on`;
 }
 
-async function signCall(
+/** What a call is signed for: built from its input and the caller's own target, resource and amount functions. */
+function callRequest(
   name: string,
   rawInput: unknown,
   options: AiSdkSignOptions,
   parent: unknown,
   defaultTarget: string,
-): Promise<VouchCredential> {
+): SignOptions {
   const input = plainInput(rawInput);
   const action = typeof options.action === 'function' ? options.action(name) : options.action ?? name;
   const granted = grantedIntent(parent);
@@ -334,8 +365,5 @@ async function signCall(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
-  // Only a credential for this very call lets the tool run: never nothing,
-  // nor one the signer made for another call or gave before. The tool and
-  // onSigned get the one frozen copy the check read.
-  return deepFreeze(await signChecked(options.signer, request, parent));
+  return request;
 }

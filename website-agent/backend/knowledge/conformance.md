@@ -32,7 +32,8 @@ and at all lower levels passes.
   signs the same bytes)
 - `eddsa-jcs-2022` sign and verify
 - the validity window: an expired or not-yet-valid credential is rejected
-- replay resistance: one credential shown twice to a verifier is accepted once
+- replay resistance: one credential shown twice to a verifier is accepted once,
+  and the second answer has the code `nonce_replay`
 
 **L2 Structural-Security.** Everything in L1, plus:
 

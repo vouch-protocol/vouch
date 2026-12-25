@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from vouch._help import _KeepsCode, code_for, grant_code_for
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
 from vouch.delegation.grants import presented_chain_problem
 from vouch.signer import Signer
@@ -97,14 +98,47 @@ def enroll_device(
 KEY_FROM_DID = object()
 
 
-@dataclass
-class FleetResult:
-    """Outcome of verifying a delegated device chain."""
+@dataclass(init=False)
+class FleetResult(_KeepsCode):
+    """Outcome of verifying a delegated device chain.
+
+    ``code`` is one fixed word for the refusal, such as
+    ``scope_exceeds_parent``, spelled the same in every language. It is set
+    where the chain is refused, so a long value inside the reason never hides
+    it. None when the chain was accepted, or when the refusal has no code. It
+    can say more than ``reason`` does, so it is for your own code and your
+    log. Read ``ok`` to decide.
+
+    The fields can still be changed. A code given here stays with the reason
+    it was given for: after ``reason`` or ``ok`` changes, ``code`` is the code
+    of the new reason. ``copy`` and ``pickle`` keep a given code. Any copy made
+    with ``dataclasses.replace`` or ``FleetResult(**vars(result))``, changed or
+    not, reads its code again from its own reason.
+    """
 
     ok: bool
     leaf: Optional[CredentialPassport] = None
     root_did: Optional[str] = None
     reason: Optional[str] = None
+
+    def __init__(
+        self,
+        ok: bool,
+        leaf: Optional[CredentialPassport] = None,
+        root_did: Optional[str] = None,
+        reason: Optional[str] = None,
+        code: Optional[str] = None,
+    ) -> None:
+        self.ok = ok
+        self.leaf = leaf
+        self.root_did = root_did
+        self.reason = reason
+        self._keep_code(code, reason, None)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed word for this refusal, or None."""
+        return None if self.ok else self._code_of(self.reason, None)
 
 
 def verify_delegated_chain(
@@ -218,18 +252,18 @@ def _verify_delegated_chain(
         credentials = [] if credentials is None else list(credentials)
     except TypeError:
         # Not iterable at all (a number, say): refused, never raised.
-        return FleetResult(ok=False, reason="the chain is not a list of credentials")
+        return _refused("the chain is not a list of credentials", _MALFORMED)
     if not credentials:
-        return FleetResult(ok=False, reason="empty chain")
+        return _refused("empty chain", _MALFORMED)
     for index, cred in enumerate(credentials):
         if not isinstance(cred, dict):
-            return FleetResult(ok=False, reason=f"credential {index} is not a JSON object")
+            return _refused(f"credential {index} is not a JSON object", _MALFORMED)
     # Every credential is bound to the one above it: checked from the
     # credentials alone, before any key is looked up.
     unbound = presented_chain_problem(credentials)
     if unbound is not None:
         index, code = unbound
-        return FleetResult(ok=False, reason=f"credential {index}: {code}")
+        return _refused(f"credential {index}: {code}", code)
     trusted_roots = trusted_roots or {}
     is_revoked = _revocation_oracle(revoked)
     also = options.get("key_resolver")
@@ -245,13 +279,15 @@ def _verify_delegated_chain(
     for index, cred in enumerate(credentials):
         issuer = _issuer_of(cred)
         if not issuer:
-            return FleetResult(ok=False, reason=f"credential {index} has no issuer")
+            return _refused(f"credential {index} has no issuer", _MALFORMED)
 
         # The root anchor must be explicitly trusted. Later links resolve their
         # key from trusted_roots if present, otherwise by DID.
         key = trusted_roots.get(issuer)
         if index == 0 and key is None:
-            return FleetResult(ok=False, reason=f"root issuer {issuer!r} is not in trusted_roots")
+            return _refused(
+                f"root issuer {issuer!r} is not in trusted_roots", "untrusted_principal"
+            )
         if key is KEY_FROM_DID:
             key = None
         if index > 0:
@@ -259,14 +295,19 @@ def _verify_delegated_chain(
             # delegatee before anything is resolved or fetched for it.
             problem = _link_problem(index - 1, passports[-1], issuer, is_revoked)
             if problem is not None:
-                return FleetResult(ok=False, reason=problem)
+                return problem
+
+        # Every credential above the leaf is a grant: checked in the grant role,
+        # where intent.target may be left out, and refused with a grant's code.
+        is_grant = grants_only or index + 1 < len(credentials)
+        code_of = grant_code_for if is_grant else code_for
 
         # The embedded delegation chain starts at the fleet's root, so the
         # fleet's trusted roots are the chain's trusted starting points. The
         # grants are standing authority, checked again on every call; only the
         # leaf action is a presentation, remembered so it is used once.
         try:
-            ok, passport = verify(
+            outcome = verify(
                 cred,
                 public_key=key,
                 **{**options, "key_resolver": resolve_key},
@@ -277,25 +318,28 @@ def _verify_delegated_chain(
                 replay_store=False,
                 # The fleet walk below decides which issuers it trusts.
                 require_pinned_did_key=False,
-                # Every credential above the leaf is a grant: checked in the
-                # grant role, where intent.target may be left out.
-                as_grant=grants_only or index + 1 < len(credentials),
+                as_grant=is_grant,
             )
         except MissingMLDSA44KeyError:
-            return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")
+            return FleetResult(
+                ok=False,
+                reason=f"credential {index} needs an ML-DSA-44 key",
+                code=code_of("missing_mldsa44_key"),
+            )
+        ok, passport = outcome
         if not ok or passport is None:
-            return FleetResult(ok=False, reason=f"credential {index} failed verification")
+            return FleetResult(
+                ok=False,
+                reason=f"credential {index} failed verification",
+                code=code_of(outcome.reason),
+            )
 
         # Revocation: a revoked issuer (device or root) or a revoked specific
         # credential breaks the chain.
         if is_revoked(passport.issuer):
-            return FleetResult(
-                ok=False, reason=f"credential {index} issuer {passport.issuer!r} is revoked"
-            )
+            return _refused(f"credential {index} issuer {passport.issuer!r} is revoked", _REVOKED)
         if passport.credential_id and is_revoked(passport.credential_id):
-            return FleetResult(
-                ok=False, reason=f"credential {index} ({passport.credential_id}) is revoked"
-            )
+            return _refused(f"credential {index} ({passport.credential_id}) is revoked", _REVOKED)
         passports.append(passport)
 
     # Walk parent -> child links, comparing each child against its parent's
@@ -307,7 +351,7 @@ def _verify_delegated_chain(
 
         problem = _link_problem(i, parent, child.issuer, is_revoked)
         if problem is not None:
-            return FleetResult(ok=False, reason=problem)
+            return problem
 
         child_view = capability_view(child.raw_credential, include_time=False)
         dimension = non_expansion(effective, child_view)
@@ -315,45 +359,56 @@ def _verify_delegated_chain(
         if dimension is not None:
             granted = (parent.intent or {}).get(dimension)
             asked = (child.intent or {}).get(dimension)
-            return FleetResult(
-                ok=False,
-                reason=(f"link {i}: {dimension} {asked!r} is not within the granted {granted!r}"),
+            return _refused(
+                f"link {i}: {dimension} {asked!r} is not within the granted {granted!r}",
+                _WIDER,
             )
 
         if not _window_within(child, parent):
-            return FleetResult(
-                ok=False, reason=f"link {i}: child validity is outside the grant window"
-            )
+            return _refused(f"link {i}: child validity is outside the grant window", _WIDER)
 
     leaf = passports[-1]
     intent = leaf.intent or {}
-    for field, expected in required:
-        if expected is not None and intent.get(field) != expected:
-            return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{field} != {expected!r}")
+    for name, expected in required:
+        if expected is not None and intent.get(name) != expected:
+            return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{name} != {expected!r}")
 
     if grants_only:
         return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
     # Every check passed: remember the leaf action, so it is used once.
     replay_reason = _mark_leaf(leaf.raw_credential, replay_store)
     if replay_reason is not None:
-        return FleetResult(ok=False, reason=replay_reason)
+        return _refused(replay_reason, code_for(replay_reason))
     return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
+
+
+_MALFORMED = "malformed_delegation"
+_REVOKED = "delegation_revoked"
+_WIDER = "scope_exceeds_parent"
+
+
+def _refused(reason: str, code: Optional[str]) -> FleetResult:
+    """A refusal with the code of the check that made it. The code is given
+    here, never read back from the reason, so a long value in the reason
+    cannot hide it."""
+    return FleetResult(ok=False, reason=reason, code=code)
 
 
 def _link_problem(
     i: int, parent: CredentialPassport, child_issuer: str, is_revoked: Callable[[str], bool]
-) -> Optional[str]:
-    """Why the verified grant ``parent`` (link ``i``) does not hand authority
-    to ``child_issuer``, or None when it does."""
+) -> Optional[FleetResult]:
+    """The refusal when the verified grant ``parent`` (link ``i``) does not
+    hand authority to ``child_issuer``, or None when it does."""
     delegatee = (parent.intent or {}).get("delegatee")
     if not delegatee:
-        return f"link {i} (grant by {parent.issuer!r}) names no delegatee"
+        return _refused(f"link {i} (grant by {parent.issuer!r}) names no delegatee", _MALFORMED)
     if is_revoked(delegatee):
-        return f"link {i}: delegatee {delegatee!r} is revoked"
+        return _refused(f"link {i}: delegatee {delegatee!r} is revoked", _REVOKED)
     if child_issuer != delegatee:
-        return (
+        return _refused(
             f"link {i}: child issuer {child_issuer!r} is not the delegatee "
-            f"{delegatee!r} the parent authorized"
+            f"{delegatee!r} the parent authorized",
+            "subject_issuer_mismatch",
         )
     return None
 

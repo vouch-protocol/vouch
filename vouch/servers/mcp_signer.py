@@ -79,6 +79,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import inspect
 import json
 import logging
 import math
@@ -114,6 +115,8 @@ except ImportError:
         ) from exc
 
 from pydantic import BeforeValidator
+
+from vouch._help import code_for, help_for
 
 from vouch._operator_grant import (
     GRANT_ENV,
@@ -626,6 +629,107 @@ else:
     mcp = _ServerClass("vouch", host=_HOST, port=_PORT)
 
 
+#: The start of the last line of a refusal in plain words: what to do next.
+HELP_PREFIX = "What to do: "
+
+#: How a note under a verdict starts. A verdict followed by other lines (a
+#: hint that already says what to do) gets no second help.
+_NOTE_LINE = "  note: "
+
+#: How a refusal in plain words starts. Only such an answer gets a
+#: "What to do" line; every other answer is a result and stays as it was.
+_REFUSAL_STARTS = (
+    "REJECTED",
+    "INVALID",
+    "DENY",
+    "UNAVAILABLE",
+    "STALE",
+    "REVOKED",
+    "SUSPENDED",
+    "UNTRUSTED",
+    "NOT REVOCABLE",
+    "Error",
+    "the policy (",
+)
+
+
+class _Decided(str):
+    """An answer whose help, if any, its tool already chose from the fixed
+    reason, before any text from the caller was put around it."""
+
+
+def _answer(text: str, reason: Optional[str] = None) -> str:
+    """``text`` with the help for ``reason`` as its last line, when the table
+    has help for it. :func:`with_help` then leaves it alone, so text the
+    caller sent (a tier name, a tool name) never picks the help."""
+    found = help_for(reason) if reason else None
+    return _Decided(text if found is None else f"{text}\n{HELP_PREFIX}{found}")
+
+
+def with_help(answer: Any) -> Any:
+    """A tool's answer, with what to do next added when it is a refusal.
+
+    A JSON refusal (``{"error": ...}``) gets ``"help"`` as its last key, and
+    ``"code"`` right before it when a grant is the reason; the keys before
+    them, ``fix`` among them, stay exactly as they were. A refusal
+    in plain words (``REJECTED: ...``, ``DENY ...``) gets one more line,
+    ``What to do: <help>``. Both are fixed text from the help table, found
+    from the reason, so they never repeat what the caller sent. An answer the
+    table has no help for, one that already ends with what to do, or one that
+    is no refusal, is given back as it was.
+    """
+    if isinstance(answer, _Decided):
+        return str(answer)
+    if not isinstance(answer, str) or not answer:
+        return answer
+    if answer.startswith("{"):
+        try:
+            value = json.loads(answer)
+        except ValueError:
+            return answer
+        if not isinstance(value, dict) or "error" not in value or "help" in value:
+            return answer
+        said = value.get("reason"), value.get("detail")
+        added = {"code": code_for(*said), "help": help_for(*said)}
+        extra = "".join(
+            f",{json.dumps(key)}:{json.dumps(text)}"
+            for key, text in added.items()
+            if text is not None and key not in value
+        )
+        if not extra or not answer.endswith("}"):
+            return answer
+        return f"{answer[:-1]}{extra}}}"
+    if not answer.startswith(_REFUSAL_STARTS):
+        # A success answer, or a JSON list such as a grant chain, carries the
+        # caller's own fields; it is given back exactly as it was.
+        return answer
+    found = help_for(answer)
+    first, *rest = answer.split("\n")
+    if found is None and rest and all(line.startswith(_NOTE_LINE) for line in rest):
+        # Notes on lines of their own say where a key came from, not what to do.
+        found = help_for(first)
+    return answer if found is None else f"{answer}\n{HELP_PREFIX}{found}"
+
+
+def _helped(tool: Any) -> Any:
+    """Add what to do next to each refusal ``tool`` answers (see
+    :func:`with_help`). What the tool takes, and how the SDK sees it, stay
+    the same."""
+    if inspect.iscoroutinefunction(tool):
+
+        @functools.wraps(tool)
+        async def helped_async(*args: Any, **kwargs: Any) -> Any:
+            return with_help(await tool(*args, **kwargs))
+
+        return helped_async
+
+    @functools.wraps(tool)
+    def helped(*args: Any, **kwargs: Any) -> Any:
+        return with_help(tool(*args, **kwargs))
+
+    return helped
+
+
 #: Why a request's own ``parent`` is refused while the operator has set one:
 #: the caller must not be able to swap the grant for a wider one.
 PARENT_NOT_TAKEN = (
@@ -712,6 +816,7 @@ def _parent_argument(parent: Any) -> "tuple[Any, Optional[str]]":
 
 
 @mcp.tool()
+@_helped
 def sign(
     action: str,
     target: str,
@@ -818,6 +923,7 @@ def sign(
 
 
 @mcp.tool()
+@_helped
 def verify(
     credential_json: JsonText,
     public_key: OptionalJsonText = None,
@@ -1366,6 +1472,7 @@ def _session_values_problem(decay_lambda: object, initial_trust: object) -> Opti
 
 
 @mcp.tool()
+@_helped
 def check_revocation(credential_json: JsonText) -> str:
     """Check whether a credential, a grant or a grant chain was taken back.
 
@@ -1588,6 +1695,7 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
 
 
 @mcp.tool()
+@_helped
 def get_identity() -> str:
     """Return this agent's DID (Decentralized Identifier)."""
     signer = resolve_signer()
@@ -1625,6 +1733,7 @@ _DISCONNECTED_EDGE_TYPES = {
 
 
 @mcp.tool()
+@_helped
 def evaluate_freshness(
     tier: str = "critical",
     snapshot_json: OptionalJsonText = None,
@@ -1693,6 +1802,7 @@ def evaluate_freshness(
 
 
 @mcp.tool()
+@_helped
 def check_intent_freshness(
     credential_json: JsonText,
     last_pulse: str,
@@ -1797,10 +1907,10 @@ def check_intent_freshness(
 
     pq_refusal = _post_quantum_refusal(credential, _policy().trust.keys.get(issuer))
     if pq_refusal is not None:
-        return f"REJECTED (tier={tier}): {pq_refusal}{note}"
+        return _answer(f"REJECTED (tier={tier}): {pq_refusal}{note}", pq_refusal)
     escrow_refusal = _escrow_refusal(escrow_public_key, issuer, credential)
     if escrow_refusal is not None:
-        return f"REJECTED (tier={tier}): {escrow_refusal}{note}"
+        return _answer(f"REJECTED (tier={tier}): {escrow_refusal}{note}", escrow_refusal)
     # The reasoned-action checks read the Ed25519 proof; a proof set's
     # post-quantum members were checked above.
     credential = dict(credential, proof=ed_member)
@@ -1814,7 +1924,7 @@ def check_intent_freshness(
             now=now,
         )
         if reason is not None:
-            return f"REJECTED (tier={tier}): {reason}{note}"
+            return _answer(f"REJECTED (tier={tier}): {reason}{note}", reason)
         reason = verify_intent_freshness(
             credential, tier_value, last_pulse, escrow_public_key=escrow_public_key, now=now
         )
@@ -1822,7 +1932,7 @@ def check_intent_freshness(
         return "Error: last_pulse must be a time like 'YYYY-MM-DDTHH:MM:SSZ'"
     if reason is None:
         return f"FRESH (tier={tier}): intent seal is current for this action{note}"
-    return f"STALE (tier={tier}): {reason}{note}"
+    return _answer(f"STALE (tier={tier}): {reason}{note}", reason)
 
 
 def _post_quantum_refusal(credential: dict, pinned: Any) -> Optional[str]:
@@ -2072,6 +2182,7 @@ GRANTS_NOT_ALLOWED = (
 
 
 @mcp.tool()
+@_helped
 def delegate(
     action: str,
     target: str,
@@ -2197,6 +2308,7 @@ def delegate(
 
 
 @mcp.tool()
+@_helped
 def check_action(
     action: str,
     target: str,
@@ -2308,6 +2420,7 @@ def _load_aat_gate():
 
 
 @mcp.tool()
+@_helped
 def check_action_aat(tool: str, args_json: JsonText = "{}") -> str:
     """Decide whether an AAT delegation chain permits a tool call (the AAT rules).
 
@@ -2353,13 +2466,16 @@ def check_action_aat(tool: str, args_json: JsonText = "{}") -> str:
             f"ALLOW: '{tool}' is permitted by AAT leaf {decision.leaf_jti} "
             f"(chain root {decision.root_jti})."
         )
-    return f"DENY: {decision.reason}"
+    # The reason names the tool the caller asked for, and the table has no
+    # help for these denials, so the answer is never searched for help.
+    return _answer(f"DENY: {decision.reason}")
 
 
 # Trust-over-time and transparency tools.
 
 
 @mcp.tool()
+@_helped
 def check_trust(
     voucher_json: JsonText,
     threshold: float = 0.5,
@@ -3499,6 +3615,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         if "--traceback" in args:
             raise
         print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
+        if exc.help and sys.stderr is not None:
+            print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
         raise SystemExit(2) from None
 
 

@@ -168,7 +168,14 @@ def launcher_help(environ: Optional[Mapping[str, str]] = None) -> str:
 
 
 class BinaryNotFound(RuntimeError):
-    """No Go sidecar binary was found."""
+    """No Go sidecar binary was found. ``help`` says what to do next."""
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next: get the binary, or name one already there."""
+        from vouch._help import help_for_group
+
+        return help_for_group("sidecar-binary")
 
 
 class DownloadRefused(BinaryNotFound):
@@ -793,6 +800,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             binary = find_binary(download=True)
         except BinaryNotFound as e:
             print(f"vouch sidecar: {e}", file=sys.stderr)
+            if e.help and sys.stderr is not None:
+                print(f"What to do: {e.help}", file=sys.stderr)
             return NOT_FOUND_STATUS
     if os.name == "posix":
         # Become the sidecar, so signals and the exit status are its own.

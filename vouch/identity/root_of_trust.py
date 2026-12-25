@@ -99,6 +99,9 @@ class IdentityChainResult:
       attributes: The identity attributes bound to the agent.
       action: The verified action passport when an action credential was
         supplied and bound to the agent, else None.
+      code: The fixed code of the refusal, read-only, such as
+        ``nonce_replay`` for an action credential that was already used.
+        None when ``ok``, or when the refusal has no code.
     """
 
     ok: bool
@@ -108,6 +111,15 @@ class IdentityChainResult:
     root_did: Optional[str] = None
     attributes: Optional[Dict[str, Any]] = None
     action: Optional[CredentialPassport] = None
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code of a refusal, one of a short list spelled the same
+        in every language. It is for showing, logging and testing: read
+        ``ok`` to decide."""
+        from vouch._help import code_for
+
+        return None if self.ok else code_for(self.reason)
 
 
 # ---------------------------------------------------------------------------

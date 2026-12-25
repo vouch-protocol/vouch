@@ -26,6 +26,13 @@ Each call is checked before anything of the server's own runs: before the SDK
 reads its arguments (and so before a validator of the tool's), before an
 extension that wraps tool calls, and on mcp 2.x before any middleware.
 
+A refused call is answered with an error result holding the refusal as JSON:
+``{"error": "refused", "reason": ..., "tool": ..., "detail": ..., "code": ...,
+"help": ...}``. ``code`` is one fixed word for a refused chain of grants or a
+credential used again, and is left out for any other refusal. ``help`` comes
+last and says what the caller can do next, in one or two plain sentences; it is
+left out for a reason the help table does not know.
+
 A call binds to the tool name and, by default, the JCS of every argument the
 client sent (as sent, or with the defaults the tool lists filled in). A value
 the SDK makes for a call by itself, such as a Pydantic ``default_factory``, is

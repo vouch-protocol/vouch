@@ -71,6 +71,10 @@ chain (the older nested form) ends that chain with the credential before it. A m
 or both together is refused as `credential {i}: malformed_delegation`. A credential with neither is read
 as before.
 
+When a chain is refused, `result.reason` says why, and `result.code` has one fixed word for it, such as
+`delegation_parent_mismatch`. The code is spelled the same in every language, so your program can match
+on it.
+
 ## 4. Revoke a lost device
 
 Track devices with a `DeviceRegistry` and revoke one when it is lost. Its actions
@@ -89,6 +93,8 @@ result = verify_delegated_chain(
 )
 assert not result.ok
 ```
+
+Here `result.code` is `delegation_revoked`.
 
 The `revoked` argument also accepts a plain set of DIDs or credential ids, or any
 `is_revoked(id) -> bool` callable, so you can back it with your own store.
