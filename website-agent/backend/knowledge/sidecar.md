@@ -269,10 +269,13 @@ How both clients call the sidecar:
   own settings apply.
 - The timeout counts for the whole call, from looking up the sidecar's name
   to the end of the answer. For no time limit, pass `timeout=None` in Python
-  or `timeout: Infinity` in TypeScript.
-- An answer that stops before its end is not used.
+  or `timeout: Infinity` in TypeScript. A timeout below 0, or one that is
+  not a number, is refused when you make the client.
+- An answer that stops before its end, or that is not JSON, is not used. You
+  get a `SidecarError` for it.
 - Over plain http they send the token only to this machine (`127.0.0.1`, `::1` or
-  `localhost`). To send a token to a sidecar on another machine, give that
+  `localhost`). They reach `localhost` at `127.0.0.1` or `::1` without asking
+  a name server. To send a token to a sidecar on another machine, give that
   sidecar an https address.
 - The saved token file is for the sidecar on this machine, so it goes to this
   machine only. Calls to another machine go out without it.

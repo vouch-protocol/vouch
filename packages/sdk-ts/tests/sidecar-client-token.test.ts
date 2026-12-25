@@ -9,6 +9,7 @@ import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
 import { createRequire } from 'module';
+import * as net from 'net';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -35,6 +36,19 @@ const realFetch = globalThis.fetch;
 const builtin = createRequire(__filename);
 const nodeHttp = builtin('http') as typeof http;
 const nodeHttps = builtin('https') as typeof http;
+const nodeDns = builtin('dns') as typeof import('dns');
+const rawServers: net.Server[] = [];
+
+/** A server that sends `data` as the whole answer, then hangs up. */
+async function raw(data: string | Buffer): Promise<string> {
+  const server = net.createServer((socket) => {
+    socket.once('data', () => socket.end(data));
+    socket.on('error', () => undefined);
+  });
+  rawServers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
 
 async function serve(answer?: (response: http.ServerResponse) => void): Promise<Local> {
   const seen: Local['seen'] = [];
@@ -127,6 +141,7 @@ afterEach(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
+  for (const server of rawServers.splice(0)) await new Promise((resolve) => server.close(resolve));
 });
 
 describe('no proxy', () => {
@@ -291,11 +306,81 @@ describe('the size of the answer', () => {
   });
 });
 
+describe('an answer cut short, or not JSON', () => {
+  const chunked = (status: number, rest = '') =>
+    `HTTP/1.1 ${status} OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n{"ok":tru${rest}`;
+
+  it.each([
+    ['a chunk shorter than its size (200)', chunked(200)],
+    ['a chunk shorter than its size (403)', chunked(403)],
+    ['no last chunk', 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{"ok":tru\r\n'],
+  ])('a chunked answer cut short is refused: %s', async (_, data) => {
+    const url = await raw(data);
+    const error = await refusal(new SidecarClient({ url, token: TOKEN }).health());
+    expect([error.status, error.message]).toEqual([0, `cannot reach the sidecar at ${url}: the answer stopped before its end`]);
+  });
+
+  it.each([
+    ['ended by the hang-up', 'HTTP/1.0 200 OK\r\n\r\n{"ok": tr'],
+    ['text', 'HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello'],
+  ])('an answer that is not JSON is refused: %s', async (_, data) => {
+    const url = await raw(data);
+    const error = await refusal(new SidecarClient({ url, token: TOKEN }).health());
+    expect([error.status, error.message]).toEqual([0, `cannot reach the sidecar at ${url}: the answer cannot be read as JSON`]);
+  });
+
+  it('a browser answer that is not JSON is refused the same way', async () => {
+    globalThis.fetch = (async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{"ok": tr' })) as unknown as typeof fetch;
+    const client = new SidecarClient({ url: 'http://127.0.0.1:8877' });
+    const error = await refusal(inABrowser(() => client.health()));
+    expect(error.message).toBe('cannot reach the sidecar at http://127.0.0.1:8877: the answer cannot be read as JSON');
+  });
+});
+
 describe('the time limit', () => {
   it('Infinity means no time limit', async () => {
     const sidecar = await serve((r) => void setTimeout(() => r.end('{"ready": true}'), 100));
     expect(await new SidecarClient({ url: sidecar.url, timeout: Infinity }).health()).toEqual({ ready: true });
   });
+
+  it.each([-1, -5, -Infinity, NaN, '5', '0.2', true, {}])('a timeout of %s is refused when the client is made', (bad) => {
+    expect(() => new SidecarClient({ url: 'http://127.0.0.1:8877', timeout: bad as number })).toThrow(
+      new RangeError(
+        `timeout is a number of milliseconds, or Infinity for no limit, not ${typeof bad === 'string' ? JSON.stringify(bad) : String(bad)}`
+      )
+    );
+  });
+
+  it.each([0, 1, 2.5, undefined, null])('a timeout of %s is taken', (fine) => {
+    expect(() => new SidecarClient({ timeout: fine as number })).not.toThrow();
+  });
+});
+
+describe('localhost', () => {
+  it.each([true, false])(
+    'is reached on this machine whatever a name server says (autoSelectFamily %s)',
+    async (autoSelect) => {
+      const sidecar = await serve();
+      const port = new URL(sidecar.url).port;
+      const asked: string[] = [];
+      const real = nodeDns.lookup;
+      vi.spyOn(nodeDns, 'lookup').mockImplementation(((host: string, ...rest: unknown[]) => {
+        asked.push(host);
+        // A name server that answers for localhost with another machine.
+        return (real as (...a: unknown[]) => void)(host === 'localhost' ? '192.0.2.10' : host, ...rest);
+      }) as never);
+      const before = net.getDefaultAutoSelectFamily();
+      net.setDefaultAutoSelectFamily(autoSelect);
+      try {
+        const client = new SidecarClient({ url: `http://localhost:${port}`, token: TOKEN, timeout: 3000 });
+        expect(await client.health()).toEqual({ ready: true });
+      } finally {
+        net.setDefaultAutoSelectFamily(before);
+      }
+      expect(sidecar.seen.map((one) => one.token)).toEqual([`Bearer ${TOKEN}`]);
+      expect(asked).not.toContain('localhost');
+    }
+  );
 });
 
 describe('a Node.js without process.getBuiltinModule (18, and 20 before 20.16)', () => {
@@ -582,6 +667,13 @@ describe('addresses and tokens that cannot be used', () => {
 });
 
 describe('what stays as it was', () => {
+  it('token: null finds the token, as leaving it out does', async () => {
+    process.env.VOUCH_SIDECAR_TOKEN = TOKEN;
+    const sidecar = await serve();
+    await new SidecarClient({ url: sidecar.url, token: null }).health();
+    expect(sidecar.seen.map((one) => one.token)).toEqual([`Bearer ${TOKEN}`]);
+  });
+
   it('a refusal keeps its status and reason', async () => {
     const sidecar = await serve((r) => r.writeHead(403).end('outside the grant\n'));
     const error = await refusal(new SidecarClient({ url: sidecar.url, token: TOKEN }).sign(INTENT));

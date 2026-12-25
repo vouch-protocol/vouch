@@ -27,10 +27,9 @@
  * for the sidecar on this machine, so it is sent to this machine only.
  */
 
-import { createRequire } from 'node:module';
-
 import { helpFor } from './help';
 import { throughForeignLink } from './link-owner';
+import { nodeBuiltin } from './node-builtin';
 
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
@@ -45,7 +44,7 @@ export interface SidecarClientConfig {
   /** The sidecar's address (default: VOUCH_SIDECAR_URL, else http://127.0.0.1:8877). */
   url?: string;
   /**
-   * The bearer token ('' for none). Defaults to VOUCH_SIDECAR_TOKEN, then (in
+   * The bearer token ('' for none; undefined or null to find it). Defaults to VOUCH_SIDECAR_TOKEN, then (in
    * Node.js) the file ~/.vouch/sidecar-token the sidecar saves when it lets the
    * browser extension in. In a browser you pass it in. It is sent over https,
    * or over plain http to this machine (127.0.0.1, ::1 or localhost). A call
@@ -53,11 +52,12 @@ export interface SidecarClientConfig {
    * file is for the sidecar on this machine: it is sent to this machine only,
    * and calls to another host are made without it.
    */
-  token?: string;
+  token?: string | null;
   /**
    * Milliseconds the whole call may take, the answer included (default
    * 10000). A sidecar started with --consent waits for a person, so give it
-   * longer. Infinity means no time limit.
+   * longer. Infinity means no time limit. A value that is not a number of 0
+   * or more is refused when the client is made.
    */
   timeout?: number;
 }
@@ -103,24 +103,10 @@ function isNode(): boolean {
   return typeof globalThis.process !== 'undefined' && globalThis.process.versions?.node !== undefined;
 }
 
-/**
- * A module built into Node.js, or undefined when it cannot be loaded. Newer
- * Node has process.getBuiltinModule. Older Node loads it with a require made
- * from this file's own address (ES module builds) or with `require`
- * (CommonJS builds), on every Node version the package supports.
- */
+/** A module built into Node.js, or undefined outside Node.js or when it cannot be loaded. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nodeModule(name: string): any {
-  if (!isNode()) return undefined;
-  try {
-    const proc = globalThis.process as unknown as { getBuiltinModule?: (m: string) => unknown };
-    if (typeof proc.getBuiltinModule === 'function') return proc.getBuiltinModule(name);
-    const url = (import.meta as { url?: string }).url;
-    const load: NodeRequire = typeof url === 'string' && url ? createRequire(url) : require;
-    return load(name);
-  } catch {
-    return undefined; // the caller says what it cannot do without it
-  }
+  return isNode() ? nodeBuiltin(name) : undefined;
 }
 
 /**
@@ -335,10 +321,16 @@ export class SidecarClient {
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
     // A token given here, also '', is the one used.
     const found =
-      config.token !== undefined ? { token: config.token.trim() || undefined, fromFile: false } : findSidecarToken();
+      config.token != null ? { token: config.token.trim() || undefined, fromFile: false } : findSidecarToken();
     this.token = found.token;
     this.tokenIsSaved = found.fromFile;
-    this.timeout = config.timeout ?? 10000;
+    const timeout: unknown = config.timeout ?? 10000;
+    if (typeof timeout !== 'number' || Number.isNaN(timeout) || timeout < 0) {
+      throw new RangeError(
+        `timeout is a number of milliseconds, or Infinity for no limit, not ${typeof timeout === 'string' ? JSON.stringify(timeout) : String(timeout)}`
+      );
+    }
+    this.timeout = timeout;
   }
 
   /**
@@ -475,7 +467,11 @@ export class SidecarClient {
       }
       throw new SidecarError(answer.status, reason);
     }
-    return JSON.parse(text) as Record<string, unknown>;
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new SidecarError(0, `cannot reach the sidecar at ${this.url}: the answer cannot be read as JSON`);
+    }
   }
 }
 
@@ -522,6 +518,26 @@ function exchange(
   return nodeExchange(transport, at, method, headers, body, timeout);
 }
 
+type LookupDone = (error: Error | null, address: string | { address: string; family: number }[], family?: number) => void;
+
+/**
+ * A name lookup for "localhost" that gives only 127.0.0.1, then ::1, as the
+ * core does: a token sent to localhost stays on this machine, whatever a name
+ * server says. It takes both forms Node.js asks in (one address, or all).
+ */
+function localhostOnly(_host: string, options: unknown, done?: LookupDone): void {
+  const callback = (typeof options === 'function' ? options : done) as LookupDone;
+  const asked = typeof options === 'object' && options !== null ? (options as { family?: unknown; all?: unknown }) : {};
+  const family = typeof options === 'number' ? options : asked.family;
+  const wanted = family === 4 || family === 'IPv4' ? 4 : family === 6 || family === 'IPv6' ? 6 : 0;
+  const found = [
+    { address: '127.0.0.1', family: 4 },
+    { address: '::1', family: 6 },
+  ].filter((one) => !wanted || one.family === wanted);
+  if (asked.all) callback(null, found);
+  else callback(null, found[0].address, found[0].family);
+}
+
 /**
  * Run `onTimeout` after `timeout` milliseconds. Infinity, or a wait longer
  * than a timer can hold (about 24.8 days), sets no timer: no time limit.
@@ -543,7 +559,8 @@ function nodeExchange(
     const agent = new transport.Agent({ keepAlive: false });
     const sent = { ...headers };
     if (body !== undefined) sent['Content-Length'] = String(Buffer.byteLength(body));
-    const request = transport.request(at, { method, headers: sent, agent });
+    const lookup = at.hostname === 'localhost' ? { lookup: localhostOnly } : {};
+    const request = transport.request(at, { method, headers: sent, agent, ...lookup });
     let done = false;
     const finish = (error: Error | undefined, answer?: Answer): void => {
       if (done) return;

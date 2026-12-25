@@ -264,6 +264,31 @@ def test_the_token_goes_to_this_machine_over_plain_http(serve, host):
     assert sidecar.tokens() == [f"Bearer {TOKEN}"]
 
 
+def test_localhost_is_reached_on_this_machine_whatever_a_name_server_says(serve, monkeypatch):
+    sidecar = serve()
+    looked_up = []
+    real = socket.getaddrinfo
+
+    def elsewhere(host, *args, **kwargs):  # a name server that answers for localhost
+        looked_up.append(host)
+        return real("192.0.2.10" if host == "localhost" else host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", elsewhere)
+    client = SidecarClient(f"http://localhost:{sidecar.port}", TOKEN, timeout=2)
+    assert client.health() == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"]
+    assert "localhost" not in looked_up
+
+
+def test_localhost_reaches_a_sidecar_on_ipv6_only(serve):
+    try:
+        sidecar = serve(host="::1")
+    except OSError:
+        pytest.skip("no IPv6 on this machine")
+    assert SidecarClient(f"http://localhost:{sidecar.port}", TOKEN).health() == {"ready": True}
+    assert sidecar.tokens() == [f"Bearer {TOKEN}"]
+
+
 def test_the_token_goes_to_this_machine_over_ipv6(serve):
     try:
         sidecar = serve(host="::1")
@@ -575,14 +600,57 @@ def _cut_short(status):
     return answer
 
 
-@pytest.mark.parametrize("status", [200, 403])
-def test_an_answer_cut_before_its_stated_length_is_refused(serve, status):
-    sidecar = serve(_cut_short(status))
+def _raw(data):
+    """Send ``data`` as the whole answer, then hang up."""
+
+    def answer(request):
+        request.wfile.write(data)
+        request.wfile.flush()
+        request.connection.shutdown(socket.SHUT_RDWR)
+
+    return answer
+
+
+def _chunked(status, end=b""):
+    head = f"HTTP/1.1 {status} OK\r\nTransfer-Encoding: chunked\r\n\r\n".encode()
+    return _raw(head + b'10\r\n{"ok":tru' + end)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _cut_short(200),
+        _cut_short(403),
+        _chunked(200),  # a chunk holds fewer bytes than its size says
+        _chunked(403),
+        _raw(b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n{"ok":tru\r\n'),
+    ],
+)
+def test_an_answer_cut_before_its_stated_length_is_refused(serve, answer):
+    sidecar = serve(answer)
     with pytest.raises(SidecarError) as refused:
         SidecarClient(sidecar.url, TOKEN).health()
     assert refused.value.status == 0
     assert refused.value.reason == (
         f"cannot reach the sidecar at {sidecar.url}: the answer stopped before its end"
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _raw(b'HTTP/1.0 200 OK\r\n\r\n{"ok": tr'),  # its end is the hang-up
+        _raw(b"HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nhello"),
+        _raw(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\n\xff\xfe"),
+    ],
+)
+def test_an_answer_that_is_not_json_is_refused(serve, answer):
+    sidecar = serve(answer)
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).health()
+    assert refused.value.status == 0
+    assert refused.value.reason == (
+        f"cannot reach the sidecar at {sidecar.url}: the answer cannot be read as JSON"
     )
 
 
@@ -595,10 +663,20 @@ def test_no_time_limit_waits_for_the_answer(serve, no_limit):
     assert SidecarClient(serve(slow).url, TOKEN, timeout=no_limit).health() == {"ready": True}
 
 
-@pytest.mark.parametrize("bad", [-1, float("nan"), float("-inf")])
+@pytest.mark.parametrize("bad", [-1, float("nan"), float("-inf"), "0.2", "5", True, False, [1]])
 def test_a_timeout_that_is_no_number_of_seconds_is_refused(bad):
     with pytest.raises(ValueError, match="timeout is a number of seconds"):
         SidecarClient("http://127.0.0.1:8877", TOKEN, timeout=bad)
+
+
+def test_a_whole_number_timeout_is_said_as_it_was_given(serve):
+    done = threading.Event()
+    try:
+        client = SidecarClient(serve(lambda r: done.wait(20)).url, TOKEN, timeout=1)
+        with pytest.raises(SidecarError, match="did not answer within 1 seconds"):
+            client.health()
+    finally:
+        done.set()
 
 
 @pytest.fixture
@@ -650,3 +728,56 @@ def test_a_slow_name_lookup_is_held_to_the_timeout(monkeypatch):
     with pytest.raises(SidecarError, match="did not answer within 0.4 seconds"):
         SidecarClient("http://sidecar.test:8877", "", timeout=0.4).health()
     assert time.monotonic() - started < 1.5
+
+
+def _wait_for_lookups_to_end():
+    stop = time.monotonic() + 10
+    while client_module._lookups and time.monotonic() < stop:
+        time.sleep(0.05)
+    assert not client_module._lookups
+
+
+def test_lookups_that_run_out_of_time_do_not_pile_up(monkeypatch):
+    def hung(host, *args, **kwargs):  # a name server that answers late
+        time.sleep(1)
+        raise socket.gaierror("no answer")
+
+    _wait_for_lookups_to_end()  # from tests before this one
+    monkeypatch.setattr(socket, "getaddrinfo", hung)
+    before = threading.active_count()
+    try:
+        for _ in range(20):
+            with pytest.raises(SidecarError, match="did not answer within 0.02 seconds"):
+                SidecarClient("http://slow.example:1", "", timeout=0.02).health()
+        assert threading.active_count() <= before + 1  # the one lookup is shared
+    finally:
+        _wait_for_lookups_to_end()
+
+
+def test_too_many_waiting_lookups_are_refused_at_once(monkeypatch):
+    _wait_for_lookups_to_end()  # from tests before this one
+    monkeypatch.setattr(client_module, "MAX_WAITING_LOOKUPS", 3)
+
+    def hung(host, *args, **kwargs):
+        time.sleep(1)
+        raise socket.gaierror("no answer")
+
+    monkeypatch.setattr(socket, "getaddrinfo", hung)
+    try:
+        for n in range(3):
+            with pytest.raises(SidecarError, match="within 0.02 seconds"):
+                SidecarClient(f"http://slow{n}.example:1", "", timeout=0.02).health()
+        started = time.monotonic()
+        with pytest.raises(SidecarError, match="3 earlier name lookups have not ended yet"):
+            SidecarClient("http://slow9.example:1", "", timeout=5).health()
+        assert time.monotonic() - started < 0.5
+    finally:
+        _wait_for_lookups_to_end()
+    # Once they end, lookups start again.
+    monkeypatch.setattr(socket, "getaddrinfo", _no_such_name)
+    with pytest.raises(SidecarError, match="no such name"):
+        SidecarClient("http://slow9.example:1", "", timeout=5).health()
+
+
+def _no_such_name(*args, **kwargs):
+    raise socket.gaierror("no such name")

@@ -16,18 +16,15 @@
 
 import * as wasm from '@vouch-protocol-official/core-wasm';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+
+import { packageRequire } from './node-builtin';
 
 export type CoreModule = typeof wasm;
 
 let loaded = false;
 
 function wasmPath(): string {
-  // ES module builds make a require from their own URL; CommonJS builds
-  // (where import.meta is empty) have `require`.
-  const url = (import.meta as { url?: string }).url;
-  const req: NodeRequire = typeof url === 'string' && url ? createRequire(url) : require;
-  return req.resolve('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm');
+  return packageRequire().resolve('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm');
 }
 
 /**
