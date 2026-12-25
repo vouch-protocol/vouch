@@ -2050,7 +2050,7 @@ def _verify(credential: Any, **options: Any) -> VerifyOutcome:
         op.decision(outcome.valid, outcome.reason)
         passport = outcome.passport
         if outcome.valid and passport is not None:
-            op.set(telemetry.ATTR_DID, passport.iss)
+            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
             op.set(telemetry.ATTR_ACTION, telemetry.showable_action(passport.action))
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,

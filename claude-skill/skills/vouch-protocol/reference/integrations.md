@@ -719,7 +719,7 @@ Sign a new credential for every call, because each one works once.
 
 A refused call returns `{"error": "refused", "reason": ...}`, with one of a fixed set of reasons: `no credential`, `credential not readable`, `resource outside scope`, `credential does not match request`, and so on. The body never ran.
 
-The server logs one line per decision, with a digest of the arguments. For a tool with a `resource=` the line also shows what the call acts on, such as `reports/q3.txt`.
+The server logs one line per decision, with a digest of the arguments. For a tool with a `resource=` the line also shows what the call acts on, such as `reports/q3.txt`. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written.
 
 ### Settings
 

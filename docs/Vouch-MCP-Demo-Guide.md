@@ -88,7 +88,7 @@ and gets a credential back. Then it calls `files.read_file` with that credential
 attached. The server log shows:
 
 ```text
-ALLOW  did:key:z6Mk...  read_file  reports/q3.txt
+ALLOW  did:key:z6Mk...  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
 ```
 
 and the contents come back: `Q3 revenue: up and to the right.`
@@ -192,8 +192,13 @@ REFUSED: "error":"refused","reason":"credential does not match request",...
 Server log:
 
 ```text
-DENY   did:key:z6Mk...  read_file  reports/q4.txt  credential does not match request
+DENY   did:key:z6Mk...  sha256:c9f8123bd2726fc2  sha256:261960d654272769 args=sha256:2ef12a882df5a3fc  credential does not match request (intent.resource does not match these arguments)
 ```
+
+The tool name and the path are the caller's own words, so a refused line shows
+a short digest of each. `sha256:c9f8123bd2726fc2` is `read_file`,
+`sha256:261960d654272769` is `reports/q4.txt`, and the same text always gives
+the same digest. The digest of the arguments comes after the path's.
 
 ### (ii) A credential for a path outside the rules
 
@@ -237,7 +242,7 @@ REFUSED: "error":"refused","reason":"resource outside scope",...
 Server log:
 
 ```text
-DENY   did:key:z6Mk...  read_file  secrets/keys.txt  resource outside scope
+DENY   did:key:z6Mk...  sha256:c9f8123bd2726fc2  sha256:01bfcb1bdc4d00ce args=sha256:4517fe3264c7cc74  resource outside scope
 ```
 
 That credential is **cryptographically perfect**. It verifies. It is from a

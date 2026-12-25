@@ -22,6 +22,8 @@ import type { AuthoritySource } from './engine';
 export const GRANT_EPOCH_KEY = 'delegateeEpoch';
 /** The largest epoch, held exactly by every JSON reader and binding. */
 export const MAX_GRANT_EPOCH = Number.MAX_SAFE_INTEGER;
+/** The note for a grant ahead of the epoch the guard knows. */
+export const NOTE_AHEAD = 'grant_epoch_ahead';
 
 type LeftOut = (did: string) => boolean;
 
@@ -122,7 +124,7 @@ export async function grantEpochRefusal(
     const current = epochValue(known);
     if (current === undefined) return note('authority_epoch_unknown', ...where);
     if (recorded < current) return note('grant_epoch_stale', ...where, `grant=${recorded}`, `current=${current}`);
-    if (recorded > current) return note('grant_epoch_ahead', ...where, `grant=${recorded}`, `current=${current}`);
+    if (recorded > current) return note(NOTE_AHEAD, ...where, `grant=${recorded}`, `current=${current}`);
   }
   return undefined;
 }

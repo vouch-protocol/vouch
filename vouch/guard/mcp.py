@@ -88,6 +88,7 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
+    short_resource,
 )
 from vouch.guard._peer import check_peer_reader
 from vouch.guard.function import ALREADY_GUARDED
@@ -412,8 +413,12 @@ def _round_note(decision: Decision, context: Any) -> Decision:
 
 
 def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
+    from vouch.telemetry import log_digest
+
     shown = f"{REASON_NOT_PROTECTED} ({detail})" if detail else REASON_NOT_PROTECTED
-    logger.warning("DENY   -  %s  -  %s", name, shown)
+    # The caller chose the name, so the log shows its digest (as the guard's
+    # own line does for every refused call).
+    logger.warning("DENY   -  %s  -  %s", log_digest(name), shown)
     return Decision(False, REASON_NOT_PROTECTED, detail)
 
 
@@ -1074,13 +1079,14 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if tool is None:
             credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
             payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+            digest = args_digest(payload)
             call = Call(
                 name,
                 call_resource(payload),
                 target=self._vouch_target,
                 transport="mcp",
                 session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
-                log_resource=_log_resource(None, payload),
+                log_args=digest,
                 peer_spiffe_id=_peer_of(self._vouch_peer, context),
             )
             decision = await self._vouch_guard.acheck(credential, call)
@@ -1380,11 +1386,10 @@ def _refuse_renamed(fn: Any, tool_name: str) -> None:
         )
 
 
-def _log_resource(value: Optional[str], payload: Dict[str, Any]) -> str:
-    """What the log shows a call for: what it acts on, when the tool says, and
-    a digest of its arguments."""
-    digest = args_digest(payload)
-    return f"{value} {digest}" if value and len(value) <= 128 and value.isprintable() else digest
+def _log_resource(value: Optional[str]) -> Optional[str]:
+    """What the log shows a call acts on, when the tool says and it is short
+    plain text. The digest of its arguments follows it on the line."""
+    return short_resource(value) if value else None
 
 
 def _wrap(
@@ -1429,7 +1434,8 @@ def _wrap(
             error = None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, sent, error = "", None, resource_problem(exc)
-        shown = _log_resource(value if resource_fn is not None and not error else None, payload)
+        digest = args_digest(payload)
+        shown = _log_resource(value if resource_fn is not None and not error else None)
         return Call(
             tool_name,
             value,
@@ -1437,6 +1443,7 @@ def _wrap(
             transport="mcp",
             session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
             log_resource=shown,
+            log_args=digest,
             resource_error=error,
             resource_as_sent=sent,
             amount=call_spend(counted, amount),
@@ -2350,13 +2357,15 @@ def guard_server(
             value, error = call_resource(payload if given is None else counted, given), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
+        digest = args_digest(payload)
         return credential, Call(
             name,
             value,
             target=target,
             transport="mcp",
             session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),
-            log_resource=_log_resource(value if given and not error else None, payload),
+            log_resource=_log_resource(value if given and not error else None),
+            log_args=digest,
             resource_error=error,
             amount=call_spend(counted, amounts.get(name)),
             peer_spiffe_id=_peer_of(peer_certificate, context),

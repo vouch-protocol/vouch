@@ -29,7 +29,7 @@ from vouch import _wrapped
 from vouch._template import Resource, check_resource
 from vouch.exceptions import Refused
 
-from vouch.guard._engine import Call, Guard
+from vouch.guard._engine import Call, Guard, short_resource
 from vouch.guard._resource import (
     CREDENTIAL_ARG,
     Amount,
@@ -175,11 +175,13 @@ def require(
                         raise ArgumentGivenTwice(func)
                     credential = by_position
                 value = call_resource(bound, resource)
+                digest = args_digest(bound)
                 call = Call(
                     name,
                     value,
                     transport="function",
-                    log_resource=_log(bound, resource, value),
+                    log_resource=_log(resource, value),
+                    log_args=digest,
                     resource_as_sent=call_resource(passed) if resource is None else None,
                     amount=call_spend(bound, amount),
                 )
@@ -188,7 +190,7 @@ def require(
                     name,
                     "",
                     transport="function",
-                    log_resource="args=-",
+                    log_args="args=-",
                     resource_error=resource_problem(exc),
                 )
             if _absent(credential):
@@ -245,11 +247,11 @@ def require_all(guard: Guard, functions: Sequence[Callable[..., Any]]) -> List[C
     return [decorator(fn) for fn in functions]
 
 
-def _log(bound: Dict[str, Any], resource_fn: Any, value: str) -> str:
-    digest = args_digest(bound)
-    if resource_fn is not None and len(value) <= 128 and value.isprintable():
-        return f"{value} {digest}"
-    return digest
+def _log(resource_fn: Any, value: str) -> Optional[str]:
+    """What the log shows the call acts on: the resource, when a resource
+    function chose it and it is short plain text. The arguments' digest
+    follows it on the line."""
+    return short_resource(value) if resource_fn is not None else None
 
 
 def _is_async(func: Any) -> bool:

@@ -3120,13 +3120,15 @@ A client that can't set \`_meta\` can pass the credential as the optional \`cred
 
 ## What you see per call
 
-The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. Each line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on:
+The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. An allowed line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written:
 
 \`\`\`
-ALLOW  did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  reports/q3.txt  args=sha256:8eaed9be67cd4415
-DENY   did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  secrets/keys.txt  args=sha256:4517fe3264c7cc74  resource outside scope
-DENY   -  read_file  reports/q3.txt  args=sha256:8eaed9be67cd4415  no credential
+ALLOW  did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
+DENY   did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  sha256:c9f8123bd2726fc2  sha256:01bfcb1bdc4d00ce args=sha256:4517fe3264c7cc74  resource outside scope
+DENY   -  sha256:c9f8123bd2726fc2  sha256:5f896c8de32d4a15 args=sha256:8eaed9be67cd4415  no credential
 \`\`\`
+
+Here \`sha256:c9f8123bd2726fc2\` is \`read_file\` and \`sha256:01bfcb1bdc4d00ce\` is \`secrets/keys.txt\`. The arguments' digest follows, as on an allowed line. To check a guess, run \`printf '%s' 'read_file' | sha256sum | cut -c1-16\`.
 
 The client sees the refusal as the tool's error text, with the same reason inside it:
 
@@ -4147,7 +4149,7 @@ The Go sidecar sends one span per signing request when you set \`--otel-endpoint
 | \`vouch.sign\` | a credential is issued |
 | \`vouch.delegate\` | a grant is issued |
 | \`vouch.verify\` | a credential is verified |
-| \`vouch.guard\` | a guard decides a call (the verify span sits inside it) |
+| \`vouch.guard\` | a guard decides a call (it checks the credential in this one span) |
 | \`vouch.heartbeat\` | a validator checks one heartbeat (Python) |
 | \`vouch.voucher.verify\` | a session voucher is checked |
 
@@ -4173,9 +4175,15 @@ A refusal reason is cut down to its fixed words:
 - Anything in brackets, or after a reason code's colon, is dropped. So \`voucher_unverified:no validator key supplied\` becomes \`voucher_unverified\`.
 - An action name that isn't plain printable text of 160 characters or fewer becomes \`<action>\`.
 
-For a refused call, the issuer is left off. Before checking, it's only a claim, and anyone can claim anything.
+Traces never show text a caller chose on a refused call. The caller picks the tool name and may write anything there, a DID included. So on a refused call:
 
-A refusal doesn't mark the span as an error. Refusing is the protocol doing its job. Only an operation that failed with an exception gets error status.
+- The action is always \`<action>\`.
+- The issuer is left off. Before checking, it's only a claim, and anyone can claim anything.
+- The credential id and the session id are left off.
+
+The guard's log line keeps to the same rule. A refused line shows a short digest of the issuer, the tool name and the resource, such as \`sha256:c9f8123bd2726fc2\` for \`read_file\`, and its detail in fixed words. An issuer your policy names is shown as written. So to find refusals for one tool, search for its digest: \`printf '%s' 'read_file' | sha256sum | cut -c1-16\`.
+
+A refusal doesn't mark the span as an error. Refusing is the protocol doing its job. Only an operation that failed gets error status: one that raised in Python or TypeScript, or a Go sidecar signing that failed with status 500 or above. The Go sidecar's span also carries the refusal reason in fixed words.
 
 ### Seeing refusals from partners you know {#opentelemetry-refused-issuers}
 

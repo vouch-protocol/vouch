@@ -61,6 +61,7 @@ import {
   observe,
   proofSuite,
   showableAction,
+  showableText,
   telemetryEnabled,
 } from './telemetry';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
@@ -979,32 +980,7 @@ export class Verifier {
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
   ): Promise<CredentialVerificationResult> {
-    const nowNs = resolveNowNs(options.now);
-    const skew = checkClockSkew(clockSkewSeconds);
-    const webvh: WebvhSettings = {
-      record: webvhRecord(options.didWebvhRecord),
-      fetchLog: logFetcher(options.fetchDidLog),
-    };
-    const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
-    return verifyCredential(credential, {
-      explicitKey: publicKey,
-      options,
-      source: new KeySource(
-        null,
-        options.keyResolver,
-        options.mldsa44KeyResolver,
-        options.allowDidResolution ?? true,
-        options.fetchDidDocument,
-        budget,
-        webvh,
-        options.slhdsa128KeyResolver
-      ),
-      budget,
-      replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
-      trustedRoots: options.trustedRoots,
-      nowNs,
-      skew,
-    });
+    return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options));
   }
 
   /**
@@ -1050,6 +1026,55 @@ export class Verifier {
       skew: this.clockSkew,
     });
   }
+}
+
+/** The context {@link Verifier.verify} checks a credential in. */
+function staticContext(
+  publicKey: PublicKeyInput | undefined,
+  clockSkewSeconds: number,
+  options: VerifyOptions
+): VerifyContext {
+  const nowNs = resolveNowNs(options.now);
+  const skew = checkClockSkew(clockSkewSeconds);
+  const webvh: WebvhSettings = {
+    record: webvhRecord(options.didWebvhRecord),
+    fetchLog: logFetcher(options.fetchDidLog),
+  };
+  const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
+  return {
+    explicitKey: publicKey,
+    options,
+    source: new KeySource(
+      null,
+      options.keyResolver,
+      options.mldsa44KeyResolver,
+      options.allowDidResolution ?? true,
+      options.fetchDidDocument,
+      budget,
+      webvh,
+      options.slhdsa128KeyResolver
+    ),
+    budget,
+    replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
+    trustedRoots: options.trustedRoots,
+    nowNs,
+    skew,
+  };
+}
+
+/**
+ * {@link Verifier.verify} with no `vouch.verify` span, for the guard. The
+ * guard's own span reports the outcome, and a call it refuses must not leave
+ * a child span that shows the action, credential id or issuer as written.
+ * Internal: not exported from the package.
+ */
+export async function verifyWithoutSpan(
+  credential: VouchCredential | Record<string, unknown> | string,
+  publicKey: PublicKeyInput | undefined,
+  clockSkewSeconds: number,
+  options: VerifyOptions
+): Promise<CredentialVerificationResult> {
+  return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options));
 }
 
 interface VerifyContext {
@@ -1178,9 +1203,9 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
     op.decision(result.isValid, result.error);
     const passport = result.isValid ? result.passport : null;
     if (passport) {
-      op.set(ATTR_DID, passport.iss);
+      op.set(ATTR_DID, showableText(passport.iss || undefined, '<did>'));
       op.set(ATTR_ACTION, showableAction(passport.action));
-      op.set(ATTR_CREDENTIAL_ID, passport.credentialId);
+      op.set(ATTR_CREDENTIAL_ID, showableText(passport.credentialId, '<credential>'));
       op.set(ATTR_PROOF, proofSuite(passport.rawCredential));
     }
     return result;

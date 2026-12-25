@@ -4565,7 +4565,7 @@ Sign a new credential for every call, because each one works once.
 
 A refused call returns `{"error": "refused", "reason": ...}`, with one of a fixed set of reasons: `no credential`, `credential not readable`, `resource outside scope`, `credential does not match request`, and so on. The body never ran.
 
-The server logs one line per decision, with a digest of the arguments. For a tool with a `resource=` the line also shows what the call acts on, such as `reports/q3.txt`.
+The server logs one line per decision, with a digest of the arguments. For a tool with a `resource=` the line also shows what the call acts on, such as `reports/q3.txt`. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written.
 
 #### Settings
 
@@ -12025,6 +12025,8 @@ The shared vectors are `test-vectors/spiffe/binding.json` and `test-vectors/spif
 
 With `--otel-endpoint`, the sidecar's span for each signing request carries `vouch.operation` (`sign`) and `vouch.decision` (`allow` or `refuse`). These are the same attribute names as the Python and TypeScript SDKs.
 
+A refused request's span shows the action as `<action>` and `vouch.refusal.reason` in fixed words. A signing that failed in the sidecar (status 500 or above) also carries `error.type`, the status code. The `refused` log line shows the action as a short digest. The Go guard's log line for a refused call shows a digest of the issuer, the action and the resource, as Python and TypeScript do. An issuer your policy names is shown as written.
+
 ### Modules quick-map
 
 | Package | Purpose |
@@ -12442,6 +12444,9 @@ What a span leaves out:
 - It never carries the call's arguments, the intent's resource, keys or proof values.
 - A refusal reason is cut to its fixed words (DIDs become `<did>`, details after a colon are dropped).
 - For a refused call, the claimed issuer is left off, because before verification it's only a claim.
+- On a refused call, the trace shows no text the caller chose: the action is `<action>`, and the credential and session ids stay off.
+
+The guard's log line keeps to the same rule. A refused line shows a short digest (`sha256:` and 16 hex digits) of the issuer, the tool name and the resource, and its detail in fixed words. An issuer your policy names is shown as written. To find refusals for one tool, search for its digest: `printf '%s' 'read_file' | sha256sum | cut -c1-16`.
 
 To see refusals from partners you know, name them: `enable(record_refused_issuers=["did:web:partner.example.com"])`. A refused credential whose claimed issuer is exactly one of those DIDs then carries `vouch.refusal.issuer`. Any other issuer is still left off.
 
@@ -13076,6 +13081,13 @@ enableTelemetry(trace.getTracer('my-service'), {
 A span never carries call arguments, the resource, keys or proof values. A refused
 call's issuer is left off, unless it's exactly one of the `recordRefusedIssuers`
 DIDs. `disableTelemetry()` turns it off and forgets the list.
+
+On a refused call, the trace shows no text the caller chose: the action is
+`<action>`, and the credential and session ids stay off. A credential id or
+session id goes on a span only as plain printable text of up to 160
+characters. The guard's log line for a refused call shows a short digest of
+the issuer, the tool name and the resource, as in Python, and mcp-guard does
+the same. An issuer your policy names is shown as written.
 
 ### Keys, replicas and the intent recheck
 

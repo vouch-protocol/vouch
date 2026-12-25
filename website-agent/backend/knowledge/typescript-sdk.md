@@ -476,6 +476,13 @@ A span never carries call arguments, the resource, keys or proof values. A refus
 call's issuer is left off, unless it's exactly one of the `recordRefusedIssuers`
 DIDs. `disableTelemetry()` turns it off and forgets the list.
 
+On a refused call, the trace shows no text the caller chose: the action is
+`<action>`, and the credential and session ids stay off. A credential id or
+session id goes on a span only as plain printable text of up to 160
+characters. The guard's log line for a refused call shows a short digest of
+the issuer, the tool name and the resource, as in Python, and mcp-guard does
+the same. An issuer your policy names is shown as written.
+
 ## Keys, replicas and the intent recheck
 
 - `parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText`

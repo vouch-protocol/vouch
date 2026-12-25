@@ -12,7 +12,7 @@
 import { PolicyError } from '../policy';
 import { checkResource, resourceProblem, type Resource } from '../template';
 import { callSpend, checkAmount, type Amount } from './amount';
-import { callResource, type Decision, type Guard } from './engine';
+import { argsDigest, callResource, shortResource, type Decision, type Guard } from './engine';
 
 /** A guarded call was refused. `decision` says why, in the fixed vocabulary. */
 export class Refused extends Error {
@@ -98,7 +98,11 @@ export function guardHandler<A extends Args, R>(
       transport: 'function',
       resourceError,
       amount: callSpend(rest, options.amount),
-      logResource: resourceError ? 'args=-' : undefined,
+      // The log shows what the call acts on when a resource function chose it
+      // and it is short plain text, then the digest of the arguments, as the
+      // Python guard does. Never the arguments themselves.
+      logResource: options.resource !== undefined && !resourceError ? shortResource(resource) : undefined,
+      logArgs: resourceError ? 'args=-' : argsDigest(rest),
     });
     if (!decision.allowed) throw new Refused(decision, action);
     return handler(rest as A);

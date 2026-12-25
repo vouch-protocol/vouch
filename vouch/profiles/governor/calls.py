@@ -60,7 +60,7 @@ from vouch.guard._engine import (
     REASON_DID_NOT_VERIFY,
     REASON_MISMATCH,
 )
-from vouch.guard._engine import DETAIL_GRANT_EPOCH, that_counts
+from vouch.guard._engine import DETAIL_GRANT_EPOCH, add_fixed_words, that_counts
 from vouch.guard._epochs import grant_epoch_refusal
 from vouch.guard._resource import args_digest
 from vouch.verifier import replay_identity
@@ -87,6 +87,10 @@ DETAIL_RESERVED = f"the argument name {RESERVED_ARGUMENT!r} is reserved"
 #: The core guard's grant-epoch detail (``vouch.guard``): the same refusal
 #: whether the tool's guard or this check finds it.
 DETAIL_EPOCH = DETAIL_GRANT_EPOCH
+# Fixed words, so a refused log line shows them as written.
+add_fixed_words(
+    DETAIL_NOT_TASK_GRANT, DETAIL_ARGUMENTS, DETAIL_AMOUNT, DETAIL_CALLS, DETAIL_RESERVED
+)
 
 _COUNTED = "tool-governor:counted:"
 _USES = "tool-governor:uses:"
@@ -358,7 +362,7 @@ class TaskGrantGuard:
             tool,
             resource,
             session_voucher=session_voucher,
-            log_resource=args_digest(payload) if error is None else "-",
+            log_args=args_digest(payload) if error is None else "args=-",
             resource_error=error,
         )
         return self._guard._checked(

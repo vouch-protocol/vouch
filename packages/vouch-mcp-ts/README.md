@@ -244,9 +244,15 @@ Reasons are stable strings you can alert on: `no credential`,
 One structured line goes to stderr per decision:
 
 ```
-ALLOW  did:key:z6Mk...  read_file  reports/q3.txt
-DENY   did:key:z6Mk...  read_file  secrets/keys.txt  resource outside scope
+ALLOW  did:key:z6Mk...  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
+DENY   did:key:z6Mk...  sha256:c9f8123bd2726fc2  sha256:01bfcb1bdc4d00ce args=sha256:4517fe3264c7cc74  resource outside scope
 ```
+
+On a refused call, the tool name and the resource are the caller's own words,
+so the line shows a short digest of each (`sha256:c9f8123bd2726fc2` is
+`read_file`, `sha256:01bfcb1bdc4d00ce` is `secrets/keys.txt`). The digest of
+the arguments comes after the path's. An issuer your policy names is shown as
+written.
 
 ## A note on typing
 

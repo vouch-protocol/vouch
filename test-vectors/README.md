@@ -22,6 +22,8 @@ There are two families of vectors in this directory:
   `resource-template/` (what a template such as `reports/{path}` gives for the
   arguments of a tool call), `revoked-list/` (which credentials a server's own
   list of revoked agents and grants refuses, and which lists cannot be used),
+  `guard-span/` (what a guard's trace span shows for one decision),
+  `guard-log/` (what a guard's refused log line shows for a note and a detail),
   `justification/` (a justification is accepted only for the action it names,
   when signing and when verifying), `deliberation/` (what the check of an
   announced action must answer: the wait, the witness, vetoes and the caller's

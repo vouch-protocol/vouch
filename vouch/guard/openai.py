@@ -72,11 +72,12 @@ def check_tool_call(
         value, error = call_resource(arguments, resource), None
     except Exception as exc:  # noqa: BLE001 - refused as not canonical
         value, error = "", resource_problem(exc)
+    digest = args_digest(arguments)
     call = Call(
         name,
         value,
         transport="openai",
-        log_resource=args_digest(arguments),
+        log_args=digest,
         resource_error=error,
         amount=call_spend(arguments, amount),
     )

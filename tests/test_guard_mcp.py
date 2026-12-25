@@ -529,7 +529,12 @@ def test_the_log_line_carries_a_digest_never_argument_values(caplog):
 
     with caplog.at_level(logging.INFO, logger="vouch.guard"):
         direct(server, "pay", account="99-1234-SECRET")
-    assert "99-1234-SECRET" not in caplog.text and "args=sha256:" in caplog.text
+        credential = signed_args(signer, "pay", {"account": "99-1234-SECRET"})
+        assert direct(server, "pay", account="99-1234-SECRET", credential=credential)[0] == "ok"
+    refused, allowed = [r.getMessage() for r in caplog.records if r.name == "vouch.guard"]
+    assert "99-1234-SECRET" not in caplog.text
+    # A refused call shows only digests; an allowed one shows the arguments' digest.
+    assert refused.startswith("DENY   -  sha256:") and "args=sha256:" in allowed
 
 
 # ---------------------------------------------------------------------------

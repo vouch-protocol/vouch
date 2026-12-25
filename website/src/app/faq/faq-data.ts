@@ -1148,9 +1148,11 @@ OpenTelemetry tracing is optional. The sidecar sends traces to the collector you
 - In Python, install the \`tracing\` extra and call \`vouch.telemetry.enable()\`.
 - In TypeScript, call \`enableTelemetry(tracer)\` with your own tracer.
 
-Then a refused call shows up in the same trace as the request, with the sign, verify and guard steps and a fixed reason for the refusal.
+Then a refused call shows up in the same trace as the request, as one guard step with a fixed reason for the refusal (and the sign step, when the caller traces too).
 
 Traces often go to shared systems that keep them for a long time. So a span leaves out the call's arguments, keys and proof values. It also leaves out who a refused credential claimed to be, because before verification that's only a claim.
+
+On a refused call, the trace shows no text the caller chose: the action is \`<action>\`, and the credential and session ids stay off. The guard's log line shows a short digest of the tool name and the resource, such as \`sha256:c9f8123bd2726fc2\` for \`read_file\`, so you can still match tries and search for one tool.
 
 Want to see refusals from partners you know? Name their DIDs with \`record_refused_issuers\` (\`recordRefusedIssuers\` in TypeScript). Only those exact DIDs are recorded.`,
         helpLinks: [{ label: 'OpenTelemetry traces', href: '/help/#opentelemetry' }],

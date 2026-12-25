@@ -20,6 +20,7 @@ import (
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -601,7 +602,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		detail := shown
 		if shown != "" && len(g.policy.Roots) > 0 {
 			// What is missing is a grant, not a line in this server's policy.
-			detail += ", with no grant from a trusted root"
+			detail += guardNoGrant
 		}
 		d := guardDeny(GuardReasonUntrustedIssuer, detail)
 		d.Issuer = shown
@@ -647,7 +648,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
 		}
 		failed.Issuer = shown
-		failed.Note = "rules before verification: " + reason
+		failed.Note = guardRulesFirst + reason
 		return *failed
 	}
 
@@ -1405,27 +1406,36 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 	if g.logSet && g.logf == nil {
 		return
 	}
-	verdict := "ALLOW"
-	detail := ""
-	if !decision.Allowed {
-		verdict = "DENY "
-		detail = decision.Reason
-		if decision.Detail != "" {
-			detail += " (" + loggable(decision.Detail) + ")"
+	var line string
+	if decision.Allowed {
+		// What the credential was verified for.
+		issuer := decision.Issuer
+		if issuer == "" {
+			issuer = "-"
+		}
+		resource := call.Resource
+		if len(resource) > 128 || !printableASCII(resource) {
+			resource = "-"
+		}
+		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
+	} else {
+		// A refused call's claimed issuer, action and resource are the
+		// caller's own words, so each is a short digest. An issuer this policy
+		// names is the owner's own text.
+		issuer := shown.Digest(decision.Issuer)
+		if decision.Issuer != "" && g.names(decision.Issuer) {
+			issuer = loggable(decision.Issuer)
+		}
+		// The detail and the note are shown only in fixed words.
+		detail := loggable(decision.Reason)
+		if fixed := refusedDetail(decision.Reason, decision.Detail); fixed != "" {
+			detail += " (" + fixed + ")"
 		}
 		if decision.Note != "" {
-			detail += " [" + loggable(decision.Note) + "]"
+			detail += " [" + loggable(refusedNote(decision.Note)) + "]"
 		}
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), shown.Digest(call.Resource), detail), " ")
 	}
-	issuer := decision.Issuer
-	if issuer == "" {
-		issuer = "-"
-	}
-	shown := call.Resource
-	if len(shown) > 128 || !printableASCII(shown) {
-		shown = "-"
-	}
-	line := strings.TrimRight(fmt.Sprintf("%s  %s  %s  %s  %s", verdict, loggable(issuer), loggable(call.Action), shown, detail), " ")
 	if g.logf != nil {
 		func() {
 			defer func() { _ = recover() }()
@@ -1434,6 +1444,15 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		return
 	}
 	log.Print(line)
+}
+
+// names reports whether this guard's policy names did: in trust.issuers,
+// trust.keys or trust.roots.
+func (g *Guard) names(did string) bool {
+	if _, pinned := g.policy.Keys[did]; pinned {
+		return true
+	}
+	return containsDID(g.policy.Issuers, did) || containsDID(g.policy.Roots, did)
 }
 
 // loggable is a caller's text for a log line, cut when it is long. Text with a

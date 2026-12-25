@@ -1254,6 +1254,39 @@ def test_task_grant_guard_configuration_and_grant_windows(w):
     assert w.tool_guard()._short(no_window) is False
 
 
+def test_a_governor_refusal_keeps_its_fixed_detail_on_the_deny_line(w, caplog):
+    bad = dict(GOOD_EMAIL, to="eve@evil.example")
+    with caplog.at_level("WARNING", logger="vouch.guard"):
+        decision = w.tool_guard().check(w.forge("send_email", bad), "send_email", bad)
+    assert decision.detail == gv.DETAIL_ARGUMENTS
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DENY")]
+    assert lines and f"({gv.DETAIL_ARGUMENTS})" in lines[-1]
+    # The arguments the caller chose never reach the line.
+    assert "eve@evil.example" not in "\n".join(lines)
+
+
+def test_every_governor_detail_and_input_reason_is_shown_as_written():
+    from vouch.guard._engine import _refused_detail, _refused_note
+    from vouch.profiles.governor import calls, inputs
+
+    for detail in (
+        calls.DETAIL_NOT_TASK_GRANT,
+        calls.DETAIL_ARGUMENTS,
+        calls.DETAIL_AMOUNT,
+        calls.DETAIL_CALLS,
+        calls.DETAIL_RESERVED,
+        inputs.WORKER_SIGNED,
+        inputs.CHAIN_TOO_DEEP,
+        inputs.NOT_OWNER,
+        inputs.INPUTS_UNDECLARED,
+        inputs.TAINTED_INPUTS,
+    ):
+        assert _refused_detail("credential does not match request", detail) == detail
+    assert _refused_note(calls.DETAIL_RESERVED) == calls.DETAIL_RESERVED
+    # Words the governor did not write are still left out.
+    assert _refused_detail("credential does not match request", "Call 555-0100 now") is None
+
+
 def test_a_refused_call_is_not_marked_used(w):
     guard = w.tool_guard()
     bad = dict(GOOD_EMAIL, to="eve@evil.example")
