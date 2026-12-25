@@ -5927,7 +5927,9 @@ pub extern "C" fn vouch_voucher_authority_problem(
 ///   subject};
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential;
+///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   "intent" must be this intent, else an error whose message names
+///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
 ///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
 ///   verifies; with "now" the seal times are also checked against it);
@@ -6546,6 +6548,37 @@ mod wave4_abi_tests {
             json(&digest)["digest"],
             vector["expected_justification_digest"]
         );
+    }
+
+    #[test]
+    fn signing_a_reasoned_action_matches_the_shared_justification_vector() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/justification/vector.json"
+        );
+        let vector = json(&std::fs::read_to_string(path).unwrap());
+        for case in vector["sign"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let signed = one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "signReasonedAction", "seed": vector["seed_b64"],
+                    "issuerDid": vector["did"], "verificationMethod": vector["verification_method"],
+                    "intent": case["intent"], "justification": case["justification"],
+                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1"})
+                .to_string(),
+            );
+            match case["expected_reason"].as_str() {
+                None => {
+                    let signed = json(&signed.unwrap());
+                    let block = &signed["credentialSubject"]["justification"];
+                    assert_eq!(
+                        block["commitment"]["digest"], case["expected_digest"],
+                        "{name}"
+                    );
+                }
+                Some(reason) => assert!(signed.unwrap_err().contains(reason), "{name}"),
+            }
+        }
     }
 
     #[test]

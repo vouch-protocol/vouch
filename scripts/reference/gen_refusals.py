@@ -10,6 +10,8 @@ Collects every fixed reason string a credential check can give:
   return (``core/vouch-core/src``);
 - every reason the shared test vectors expect (``test-vectors/``), so a reason
   that only a vector shows is never missed;
+- the reasons an announced action is refused
+  (``vouch/profiles/reasoning/deliberation.py``);
 - the SPIFFE bridge's reasons and the guard details it adds
   (``vouch/identity/spiffe.py``), and the ROS 2 action gate's grant reasons
   and request reasons (``integrations/ros2/vouch_ros2``).
@@ -85,6 +87,11 @@ GROUPS = [
     ("status", "Revocation status", "What a status list says about a credential."),
     ("reasoning", "Reasoned actions", "The reason a reasoned-action credential is refused."),
     (
+        "deliberation",
+        "Announced actions",
+        "The reason an announced action is refused (check_execution in vouch.profiles.reasoning.deliberation). When a witness does not hold up, check_execution can also give the escrow reasons listed under Reasoned actions, or invalid_signed_tree_head or inclusion_failed for a log receipt.",
+    ),
+    (
         "spiffe",
         "SPIFFE bridge",
         "The reason an SVID or a SPIFFE binding is refused (vouch.identity.spiffe and the Go spiffe package).",
@@ -96,6 +103,7 @@ GROUPS = [
     ),
 ]
 
+DELIBERATION = REPO / "vouch" / "profiles" / "reasoning" / "deliberation.py"
 SPIFFE = REPO / "vouch" / "identity" / "spiffe.py"
 ROS2 = REPO / "integrations" / "ros2" / "vouch_ros2"
 
@@ -194,8 +202,11 @@ def _constants(path, pattern: str) -> List[str]:
 
 
 def bridge_reasons() -> List[Tuple[str, str, str]]:
-    """The SPIFFE bridge's reasons and guard details, and the ROS 2 gate's."""
+    """The reasons only one language gives: an announced action's, the SPIFFE
+    bridge's (and its guard details), and the ROS 2 gate's."""
     out: List[Tuple[str, str, str]] = []
+    for reason in _constants(DELIBERATION, r"REASON_\w+"):
+        out.append((reason, "deliberation", "vouch/profiles/reasoning/deliberation.py"))
     for reason in _constants(SPIFFE, r"REASON_\w+"):
         out.append((reason, "spiffe", "vouch/identity/spiffe.py"))
     for detail in _constants(SPIFFE, r"DETAIL_\w+"):

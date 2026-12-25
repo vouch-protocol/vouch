@@ -29,6 +29,7 @@ import {
   SpiffeBindings,
   SpiffeError,
   checkRequest,
+  decodeMultikey,
   issueBinding,
   parseSpiffeId,
   peerSpiffeIdFromCertificate,
@@ -152,6 +153,37 @@ describe('the binding', () => {
     const early = new Date(NOW.getTime() - 3600 * 1000);
     expect(verifyBinding(good, { now: early }).reason).toBe('binding_not_yet_valid');
     expect(verifyBinding(good, { now: NOW, trustDomains: ['other.org'] }).reason).toBe('trust_domain_not_accepted');
+  });
+
+  test('the method it names is one of its agent\'s', () => {
+    // test-vectors/spiffe/binding-methods.json, which every SDK reads.
+    const file = path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'binding-methods.json');
+    const methods = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const publicKey = decodeMultikey(methods.publicKey).rawKey;
+    const key = crypto.createPublicKey({
+      key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(publicKey).toString('base64url') },
+      format: 'jwk',
+    });
+    expect(methods.cases.length).toBeGreaterThanOrEqual(12);
+    for (const c of methods.cases) {
+      const check = verifyBinding(c.binding, { publicKey: key, now: new Date(methods.now) });
+      expect([check.valid, check.reason ?? null], c.name).toEqual([c.valid, c.reason]);
+    }
+  });
+
+  test('a binding whose proof or issuer holds text that is not valid Unicode is malformed', async () => {
+    const one = await agent();
+    const good = issueBinding(one.signer, PEER, { now: NOW }) as Record<string, any>;
+    for (const field of ['verificationMethod', 'proofPurpose', 'cryptosuite']) {
+      const bad = JSON.parse(JSON.stringify(good));
+      bad.proof[field] = `${bad.proof[field]}\ud800`;
+      expect(verifyBinding(bad, { now: NOW }), field).toMatchObject({ valid: false, reason: 'binding_malformed' });
+    }
+    const bad = JSON.parse(JSON.stringify(good));
+    bad.issuer = `${one.did}\ud800`;
+    bad.credentialSubject.id = bad.issuer;
+    bad.proof.verificationMethod = `${bad.issuer}#key-1`;
+    expect(verifyBinding(bad, { now: NOW })).toMatchObject({ valid: false, reason: 'binding_malformed' });
   });
 
   test('it speaks for its own agent only, and is shaped as a binding', async () => {
@@ -577,6 +609,37 @@ describe('files in place of values', () => {
       expect(held.refusal(one.did, PEER)).toBe(DETAIL_NO_BINDING);
       held.add(made[1]);
       expect(held.refusal(two.did, OTHER)).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('a binding with text that is not valid Unicode stops only itself', async () => {
+    const [one, two] = [await agent(), await agent()];
+    const good = issueBinding(one.signer, PEER);
+    const fine = issueBinding(two.signer, OTHER);
+    const bad = JSON.parse(JSON.stringify(fine));
+    bad.proof.verificationMethod = `${bad.proof.verificationMethod}\ud800`;
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bindings-'));
+    const file = path.join(home, 'bindings.json');
+    const said: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => void said.push(line));
+    try {
+      fs.writeFileSync(file, JSON.stringify([good]));
+      const held = new SpiffeBindings(file);
+      expect(held.refusal(one.did, PEER)).toBeUndefined();
+      // The file is read again with the bad one in it: the good one goes on counting.
+      fs.writeFileSync(file, JSON.stringify([bad, good]));
+      said.length = 0;
+      expect(held.refusal(one.did, PEER)).toBeUndefined();
+      expect(held.refusal(two.did, OTHER)).toBe(DETAIL_NO_BINDING);
+      expect(said.join()).toContain(`binding_malformed (number 1 in ${file}`);
+      expect(() => new SpiffeBindings([bad])).toThrow('binding_malformed');
+      // Sent with the call.
+      const open = new SpiffeBindings([], { acceptPresented: true });
+      expect(open.refusal(two.did, OTHER, { presented: bad })).toBe(DETAIL_BINDING_INVALID);
+      expect(open.refusal(two.did, OTHER, { presented: fine })).toBeUndefined();
     } finally {
       spy.mockRestore();
       fs.rmSync(home, { recursive: true, force: true });

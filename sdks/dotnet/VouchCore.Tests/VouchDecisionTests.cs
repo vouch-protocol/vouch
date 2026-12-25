@@ -162,6 +162,37 @@ public class VouchDecisionTests
         }
     }
 
+    // A justification is signed only for the action it names.
+    [Fact]
+    public void SigningMatchesTheSharedJustificationVector()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "justification-vector.json");
+        using var vector = JsonDocument.Parse(File.ReadAllText(path));
+        var v = vector.RootElement;
+        foreach (var c in v.GetProperty("sign").EnumerateArray())
+        {
+            var request = "{\"fn\":\"signReasonedAction\",\"seed\":" + v.GetProperty("seed_b64").GetRawText() +
+                ",\"issuerDid\":" + v.GetProperty("did").GetRawText() +
+                ",\"verificationMethod\":" + v.GetProperty("verification_method").GetRawText() +
+                ",\"validFrom\":" + v.GetProperty("signed_at").GetRawText() + ",\"credentialId\":\"urn:uuid:1\"" +
+                ",\"intent\":" + c.GetProperty("intent").GetRawText() +
+                ",\"justification\":" + c.GetProperty("justification").GetRawText() + "}";
+            var reason = c.GetProperty("expected_reason").GetString();
+            if (reason is null)
+            {
+                using var signed = JsonDocument.Parse(Vouch.ReasoningRules(request));
+                var digest = signed.RootElement.GetProperty("credentialSubject").GetProperty("justification")
+                    .GetProperty("commitment").GetProperty("digest").GetString();
+                Assert.Equal(c.GetProperty("expected_digest").GetString(), digest);
+            }
+            else
+            {
+                var refused = Assert.Throws<VouchException>(() => Vouch.ReasoningRules(request));
+                Assert.Contains(reason, refused.Message);
+            }
+        }
+    }
+
     [Fact]
     public void Mldsa44AndTheProofSet()
     {

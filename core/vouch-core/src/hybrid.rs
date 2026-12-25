@@ -499,10 +499,11 @@ fn verify_members(
     if set_members(proofs).is_none() {
         return Ok(None);
     }
-    let base = strip_proof(credential)?;
-    let Some(issuer) = crate::credentials::issuer_did(credential) else {
+    // Every proof is for "assertionMethod" and names a key of the issuer.
+    if !crate::credentials::proofs_bound_to_issuer(credential, proofs) {
         return Ok(None);
-    };
+    }
+    let base = strip_proof(credential)?;
 
     // Every proof present in the set must verify. A proof that fails fails the
     // whole set immediately, so a later proof of the same cryptosuite can never
@@ -513,9 +514,6 @@ fn verify_members(
         slhdsa128: false,
     };
     for p in proofs {
-        if !crate::credentials::proof_bound_to_issuer(p, issuer) {
-            return Ok(None);
-        }
         match Suite::of_proof(p) {
             Some(Suite::Eddsa) => {
                 let mut c = base.clone();

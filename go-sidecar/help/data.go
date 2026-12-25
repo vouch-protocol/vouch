@@ -39,6 +39,20 @@ type group struct {
 type detailCode struct{ reason, detail, code string }
 
 var reasonRows = []pair{
+	{"justification_intent_mismatch", "The justification is for another action. Build it with the same intent you sign, then sign again."},
+	{"not_execute_credential", "This is not an execution credential. Send the credential that `execute()` returns."},
+	{"intent_mismatch", "The execution does not match this announcement or the action it announced. Pass the announcement it was made from, and execute exactly the announced action."},
+	{"unauthorized_executor", "Another agent signed the execution than the one that announced the action. Let the agent that announced it execute it."},
+	{"challenge_window_not_elapsed", "The announced wait is not over yet. Wait for the rest of the window, then execute."},
+	{"vetoed", "A person who may object said no. Do not run the action, and talk to that person first."},
+	{"intent_not_checked", "The key you gave did not sign the announcement, so nobody checked it. Pass the key that signed it as `intent_public_key`, with the announcement exactly as signed."},
+	{"window_missing", "This risky action was announced with no wait that can be read. Announce it again with `min_seconds` above zero."},
+	{"closed_in_future", "The closing time of the execution is later than your clock. Wait until the window is over and call `execute()`, and check the agent's clock if it runs ahead."},
+	{"window_not_witnessed", "Nobody other than the agent says when the wait began. Pass `seen_at`, or a receipt from an escrow or log run by somebody other than the agent."},
+	{"veto_not_checked", "A veto for this action does not verify with the key you gave for its sender. Get that person's current key from a source you trust and pass it in `veto_public_keys`; if it still fails, leave the veto out."},
+	{"class_below_minimum", "The announcement gives the action a safer class than your own rule. Do not run it, and ask the agent to announce it again with your class and wait out that wait."},
+	{"intent_weakened", "The same agent also announced this action with more care. Use the announcement that takes more care."},
+	{"other_intent_not_checked", "Another announcement of this action takes more care, and the agent's key you gave does not verify it. Check it with the key that signed it; if it holds, do not run the action."},
 	{"no credential", "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."},
 	{"credential not readable", "The credential sent with this call cannot be read. Send it exactly as the signer gave it, as one JSON object."},
 	{"request body too large", "The request body is larger than this server accepts, so it was not read. Send a smaller request, or split the work into smaller calls."},

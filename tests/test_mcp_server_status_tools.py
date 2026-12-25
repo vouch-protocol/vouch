@@ -1112,6 +1112,56 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         assert first_words(answers(thief, True, second)) == no
 
 
+def test_every_proof_of_a_set_names_the_issuer_for_the_tools(own):
+    """Each proof of a set is the issuer's by name as well as by key. Every
+    signature here is a real one, by the keys the policy pins."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+    from vouch.profiles.robotics.capability import build_physical_scope_credential
+    from vouch.status.authority import sign_authority_state
+
+    keys, robot = generate_identity("boss.example", post_quantum=True), _did_key_identity()[1]
+    boss = Signer.from_keypair(keys)
+    key, second = boss.get_public_key_multikey(), boss.public_key_mldsa44_multikey()
+    notary._amend_policy(trust={"keys": {boss.did: {"ed25519": key, "mldsa44": second}}})
+    boss._ensure_mldsa44_keypair()
+
+    def answers(second_method):
+        def signed(document):
+            return hybrid.sign_dual(
+                document,
+                ed25519_private_key=boss._raw_priv,
+                mldsa44_secret_key=boss._mldsa44_secret,
+                ed25519_verification_method=boss.verification_method_id(),
+                mldsa44_verification_method=second_method,
+            )
+
+        scope = signed(
+            build_physical_scope_credential(
+                boss, subject_did=robot, max_force_n=50, max_speed_mps=1
+            )
+        )
+        state = signed(sign_authority_state(boss, 7, subject_did=robot))
+        assert hybrid.proof_suites(scope) == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
+        text = json.dumps(scope)
+        said = [
+            notary.robot_verify_credential(text, key, issuer_did=boss.did),
+            notary.robot_verify_credential(text, key, second, issuer_did=boss.did),
+            notary.robot_check_action(text, '{"forceN": 20}', key, issuer_did=boss.did),
+            notary.verify_authority_state(json.dumps(state), key, issuer_did=boss.did),
+        ]
+        return [one.split()[0].strip(":") for one in said]
+
+    assert answers(boss.mldsa44_verification_method_id()) == ["VALID", "VALID", "ALLOW", "VERIFIED"]
+    for method in (
+        "did:web:someone-else.example#key-2",
+        boss.did + ".test#key-2",
+        boss.did.replace("boss", "Boss") + "#key-2",
+        "#key-2",
+        "",
+    ):
+        assert answers(method) == ["INVALID", "INVALID", "REJECTED", "REJECTED"], method
+
+
 def test_a_scope_names_one_robot_by_its_did(own):
     """An id written oddly would not be looked for on the list of the stopped."""
     from vouch.crypto import data_integrity

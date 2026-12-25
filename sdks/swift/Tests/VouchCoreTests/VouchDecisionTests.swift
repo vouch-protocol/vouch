@@ -104,6 +104,32 @@ final class VouchDecisionTests: XCTestCase {
         XCTAssertNil(try Vouch.voucherAuthorityProblem("{\"id\":\"did:key:x\"}"))
     }
 
+    /// A justification is signed only for the action it names.
+    func testAJustificationIsSignedOnlyForItsAction() throws {
+        let kp = try Vouch.generateEd25519()
+        func sign(_ named: String) throws -> String {
+            try Vouch.reasoningRules("""
+                {"fn":"signReasonedAction","seed":"\(kp.seed.base64EncodedString())",\
+                "issuerDid":"\(kp.didKey)","verificationMethod":"\(kp.didKey)#key-1",\
+                "validFrom":"2026-12-24T10:00:00Z","credentialId":"urn:uuid:1",\
+                "intent":{"action":"pay","target":"acme","resource":"invoice/7"},\
+                "justification":{"intent":\(named),"evidenceAnchors":[{"claim":"it is due"}]}}
+                """)
+        }
+        XCTAssertNoThrow(try sign("{\"resource\":\"invoice/7\",\"target\":\"acme\",\"action\":\"pay\"}"))
+        for named in [
+            "{\"action\":\"read\",\"target\":\"acme\",\"resource\":\"invoice/7\"}",
+            "{\"action\":\"pay\",\"target\":\"other\",\"resource\":\"invoice/7\"}",
+            "{\"action\":\"pay\",\"target\":\"acme\",\"resource\":\"invoice/8\"}",
+            "{\"action\":\"pay\",\"target\":\"acme\"}",
+            "null",
+        ] {
+            XCTAssertThrowsError(try sign(named), named) { error in
+                XCTAssertTrue("\(error)".contains("justification_intent_mismatch"), "\(error)")
+            }
+        }
+    }
+
     func testReasoningRulesPulseWindowAndRequirement() throws {
         let window = try object(try Vouch.reasoningRules(
             "{\"fn\":\"pulseWindow\",\"lastPulse\":\"2026-12-04T00:00:00Z\",\"intervalSeconds\":60,\"execTime\":\"2026-12-04T00:00:30Z\"}"))

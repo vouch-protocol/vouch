@@ -48,13 +48,9 @@ def test_verify_dual_agrees_on_sets(case):
         got = H.verify_dual(case["credential"], ed25519_public_key=ed, mldsa44_public_key=ml)
     except ValueError:
         got = False
-    # The proof set rules beyond the two signatures (purpose, the issuer's
-    # verificationMethod) belong to the verifier, so only valid cases must
-    # agree in both directions.
-    if case["valid"]:
-        assert got is True
-    elif case["name"] not in ("members_signed_for_authentication", "mldsa_member_other_did"):
-        assert got is False
+    # The set's own rules hold here too: every proof is for assertionMethod and
+    # names a key of the issuer.
+    assert got is case["valid"]
 
 
 def test_a_classical_verifier_still_checks_the_eddsa_member():
