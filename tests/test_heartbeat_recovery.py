@@ -238,29 +238,43 @@ def test_a_lapse_the_validator_cannot_check_is_followed():
 
 def http_refusals(validator: HeartbeatValidator, key: Signer, **app_options: Any):
     """A submit callback that posts to the real service and raises the HTTP
-    client's own error for a refusal."""
+    client's own error for a refusal. Each error it raises is kept in
+    ``submit.raised``: the test client picks the HTTP client (httpx, or
+    httpx2 where it is installed, as it is next to mcp 2.x), so the error's
+    class is the test client's choice."""
     from starlette.testclient import TestClient
 
     from vouch.servers.validator.server import create_validator_app
 
     client = TestClient(create_validator_app(validator, key, **app_options))
+    raised: List[Exception] = []
 
     async def submit(request: HeartbeatRequest) -> Any:
         answer = client.post("/heartbeat", json=request.to_dict())
-        answer.raise_for_status()
+        try:
+            answer.raise_for_status()
+        except Exception as e:  # noqa: BLE001 - kept, then raised as it is
+            raised.append(e)
+            raise
         return answer.json()
 
+    submit.raised = raised  # type: ignore[attr-defined]
     return submit
+
+
+def is_the_callbacks_error(answer: Any, submit: Any) -> bool:
+    """Whether a beat ended with the HTTP error the callback raised."""
+    return bool(submit.raised) and answer is submit.raised[-1]
 
 
 def test_a_lapse_is_read_from_an_http_error(tmp_path, caplog):
     s = Setup(tmp_path)
-    s.scheduler.submit_callback = http_refusals(s.validator, s.key)
+    s.scheduler.submit_callback = submit = http_refusals(s.validator, s.key)
     assert is_voucher(s.beat())
     s.advance(4 * MINUTE)
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
         late = s.beat()
-    assert isinstance(late, httpx.HTTPStatusError)  # the callback's own error
+    assert is_the_callbacks_error(late, submit)
     assert "a new session starts at the next heartbeat" in caplog.text
     assert is_voucher(s.beat())
 
@@ -273,11 +287,11 @@ def test_a_lapse_in_a_quorum_run_in_one_process_is_followed(tmp_path):
         + [QuorumValidator(HeartbeatValidator(validator_did=o.did, clock=s.clock)) for o in others],
         threshold=2,
     )
-    s.scheduler.submit_callback = http_refusals(quorum, s.key)
+    s.scheduler.submit_callback = submit = http_refusals(quorum, s.key)
     assert is_voucher(s.beat())
     s.advance(4 * MINUTE)
     late = s.beat()
-    assert isinstance(late, httpx.HTTPStatusError)
+    assert is_the_callbacks_error(late, submit)
     assert is_voucher(s.beat())
 
 
@@ -858,9 +872,9 @@ def test_a_missing_audience_says_what_to_do():
 
 def test_a_missing_audience_in_an_http_error_is_explained_in_the_log(caplog):
     s = Setup(require_audience=True)
-    s.scheduler.submit_callback = http_refusals(s.validator, s.key)
+    s.scheduler.submit_callback = submit = http_refusals(s.validator, s.key)
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
-        assert isinstance(s.beat(), httpx.HTTPStatusError)  # the callback's own error
+        assert is_the_callbacks_error(s.beat(), submit)
     assert "audience_missing" in caplog.text
     assert "Set audience on the HeartbeatSession" in caplog.text
 
@@ -903,9 +917,9 @@ def test_a_quorum_run_in_one_process_says_which_names_to_use(caplog):
     assert s.key.did in said and second.did in said
     assert client.get("/healthz").json()["quorum"] == [s.key.did, second.did]
     # The scheduler reads each member's reasons, and says what to do.
-    s.scheduler.submit_callback = http_refusals(quorum, s.key)
+    s.scheduler.submit_callback = submit = http_refusals(quorum, s.key)
     with caplog.at_level(logging.WARNING, logger="vouch.heartbeat"):
-        assert isinstance(s.beat(), httpx.HTTPStatusError)
+        assert is_the_callbacks_error(s.beat(), submit)
     assert "audience_missing" in caplog.text and "Set audience" in caplog.text
     assert s.session.audience is None
 
