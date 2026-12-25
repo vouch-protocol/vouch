@@ -117,6 +117,14 @@ fn every_case_gets_its_answer() {
         if want["allow"] != json!(got.allow) || want["reason"] != json!(got.reason) || !same_id {
             wrong.push(format!("{}: want {want}, got {got:?}", case["name"]));
         }
+        if let Some(why) = want.get("plain_problem") {
+            if *why != json!(got.plain_problem) {
+                wrong.push(format!(
+                    "{}: want plain_problem {why}, got {:?}",
+                    case["name"], got.plain_problem
+                ));
+            }
+        }
         if let Some(under) = want.get("under_fence") {
             let rules = own.as_ref().unwrap_or(&default).as_ref();
             let hit = rules.and_then(|rules| under_fence(rules, did, case));

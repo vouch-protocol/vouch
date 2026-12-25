@@ -1009,9 +1009,11 @@ impl Decision {
         if let Some(reason) = self.reason {
             line.push_str(&format!("  {reason}"));
         }
-        for (open, text, close) in [(" (", &self.detail, ")"), (" [", &self.note, "]")] {
+        // A note may say why a resource is not plain, so it may be longer.
+        let parts = [(" (", &self.detail, ")", 160), (" [", &self.note, "]", 400)];
+        for (open, text, close, limit) in parts {
             if let Some(text) = text {
-                let text = loggable(&shortened(text, 160), 160);
+                let text = loggable(&shortened(text, limit), limit);
                 line.push_str(&format!("{open}{text}{close}"));
             }
         }
@@ -1812,9 +1814,15 @@ fn seconds(n: u64) -> i128 {
 }
 
 fn rules_refusal(rule: &RuleDecision) -> Refusal {
-    // The caller is not told which entry left the resource out.
-    let fence = rule.fence.as_ref();
-    Refusal::new(rule.reason).note(fence.map(|id| format!("an except in rule {id}")))
+    // The caller is not told which entry left the resource out, nor why.
+    let note = rule.fence.as_ref().map(|id| match &rule.plain_problem {
+        Some(why) => format!(
+            "the resource is not written plain, which the except in rule {id} needs: {}",
+            shortened(why, 200)
+        ),
+        None => format!("an except in rule {id}"),
+    });
+    Refusal::new(rule.reason).note(note)
 }
 
 /// The fixed words for a failed verification. Nothing fetched is repeated.

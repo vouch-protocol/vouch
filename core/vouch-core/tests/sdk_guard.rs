@@ -238,6 +238,34 @@ fn except_holds_for_everyone() {
 }
 
 #[test]
+fn a_resource_not_written_plain_says_why_in_the_note_only() {
+    let boss = agent();
+    let options = RuleOptions {
+        except: &["customers/7"],
+        ..Default::default()
+    };
+    let rules = Rules::new("crm").trusted_root(boss.did());
+    let gate = gate(
+        rules
+            .allow_with("read_customer", "customers/**", options)
+            .unwrap(),
+    );
+    let resource = "customers/local:7";
+    let credential = boss.sign("read_customer", "crm", resource).unwrap();
+    let decision = gate.check(&credential, &Call::new("read_customer", resource));
+    let note = decision.note.clone().unwrap_or_default();
+    assert!(note.contains("not written plain"), "{note}");
+    assert!(note.contains("\"local:\""), "{note}");
+    assert!(decision
+        .detail
+        .is_none_or(|detail| !detail.contains("local")));
+    assert_refused(
+        gate.check(&sign(&boss, 7), &read(7)),
+        "resource outside scope",
+    );
+}
+
+#[test]
 fn what_a_call_spends_is_what_was_signed() {
     let boss = agent();
     let rules = Rules::new("bank").trusted_root(boss.did());

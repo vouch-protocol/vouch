@@ -61,6 +61,10 @@ pub struct RuleDecision {
     /// The id of the entry whose `except` refused the call. For the server's
     /// own log only, never for the caller.
     pub fence: Option<String>,
+    /// With `fence`, when the resource is refused because it is not written
+    /// plain: why, in a few words that start with "it" or "its" (see
+    /// [`plain_call_problem`]). For the server's own log and the owner only.
+    pub plain_problem: Option<String>,
 }
 
 impl RuleDecision {
@@ -72,6 +76,7 @@ impl RuleDecision {
             rule_id: None,
             tier: None,
             fence: None,
+            plain_problem: None,
         }
     }
 }
@@ -521,6 +526,17 @@ fn name_plain_problem(text: &str) -> Option<String> {
                 .into(),
         );
     }
+    let local = (0..raw.len()).any(|at| {
+        let free = at == 0 || !(raw[at - 1].is_ascii_alphanumeric() || raw[at - 1] == b'_');
+        free && raw[at..]
+            .get(..6)
+            .is_some_and(|word| word.eq_ignore_ascii_case(b"local:"))
+    });
+    if local {
+        return Some(
+            "it holds \"local:\", which a file tool reads as a file on this computer".into(),
+        );
+    }
     let first = text.split('/').next().unwrap_or_default();
     if first.matches(':').count() > 1 {
         return Some(TWO_COLONS.into());
@@ -533,15 +549,16 @@ fn name_plain_problem(text: &str) -> Option<String> {
 }
 
 /// Schemes that read a file on this computer whatever host they name, as PHP
-/// reads `phar://x/y` and `zip://x#y`.
-const FILE_SCHEMES: [&str; 8] = [
-    "expect", "glob", "netdoc", "ogg", "phar", "php", "rar", "zip",
+/// reads `phar://x/y` and `zip://x#y`, and fsspec reads `local://x/y` as the
+/// file `x/y`.
+const FILE_SCHEMES: [&str; 9] = [
+    "expect", "glob", "local", "netdoc", "ogg", "phar", "php", "rar", "zip",
 ];
 
 /// Whether a name holds an option word and a `:`, as in `/out:x` or
 /// `-Path:x`, which a tool reads as the name after the `:`: at its start or
 /// after a space, `=` or `@`, one or more `-` or `/`, a letter or digit, then
-/// letters, digits and `-`, and a `:`.
+/// letters, digits, `_`, `.` and `-`, and a `:`, as in `-out_file:x`.
 fn option_colon(text: &str) -> bool {
     let raw = text.as_bytes();
     (0..raw.len()).any(|at| {
@@ -556,16 +573,11 @@ fn option_colon(text: &str) -> bool {
             return false;
         }
         end += 1;
-        while end < raw.len() && (raw[end].is_ascii_alphanumeric() || raw[end] == b'-') {
+        while end < raw.len() && (raw[end].is_ascii_alphanumeric() || b"_.-".contains(&raw[end])) {
             end += 1;
         }
         raw.get(end) == Some(&b':')
     })
-}
-
-/// Whether a resource is written plain (see [`plain_problem`]).
-fn is_plain(resource: &str, pattern: bool) -> bool {
-    plain_problem(resource, pattern).is_none()
 }
 
 /// A host without the user name before it.
@@ -641,38 +653,125 @@ fn last_word_host(first: &str) -> &str {
     without_user(first.rsplit(' ').next().unwrap_or(first))
 }
 
-/// The first part of a name (or an `except`) read as an address with no
-/// scheme, as curl reads `api.example:8443/x` and git reads
-/// `git@h.example:org/x`: its host, an IPv4 address in its one form, with its
-/// port as a URL reader takes it (`08443` is 8443), or else what follows the
-/// `:`. `None` when its port is not one from 1 to 65535, or is written with a
-/// sign or a `_`, as in `+8080` or `80_80`, which some readers take as 8080.
-fn no_scheme(first: &str) -> Option<Vec<String>> {
+/// Why a name is not plain when its port is written with a sign or a `_`.
+const SIGNED_PORT: &str =
+    "it has a port written with a sign or a \"_\", which some tools read as a number";
+
+/// Why a name is not plain when its port is out of range.
+const PORT_RANGE: &str = "its port is not a number from 1 to 65535";
+
+/// Why a name is not plain when its host is a number that tools read two ways.
+const ZERO_IN_FRONT: &str = "its host is an IP address with a 0 in front of a number, which \
+                             some tools read as octal and others as decimal; write it as four \
+                             numbers from 0 to 255 with no 0 in front";
+
+/// Whether a text is one or more ASCII digits.
+fn all_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The IPv4 address a reader that takes every number as decimal, with any
+/// zeros in front, takes a host's labels for, or `None`. Older readers do
+/// this, so `0127.0.0.1` is `127.0.0.1` to them and `87.0.0.1` to a URL
+/// reader (see [`ipv4`]).
+fn decimal_ipv4(labels: &[&str]) -> Option<String> {
+    let labels = match labels {
+        [rest @ .., last] if !rest.is_empty() && last.is_empty() => rest,
+        _ => labels,
+    };
+    if labels.is_empty() || !labels.iter().all(|label| all_digits(label)) {
+        return None;
+    }
+    let decimal: Vec<&str> = labels
+        .iter()
+        .map(|label| match label.trim_start_matches('0') {
+            "" => "0",
+            digits => digits,
+        })
+        .collect();
+    ipv4(&decimal)
+}
+
+/// Why the first part of a name (or an `except`) cannot be read as an address
+/// with no scheme (see [`no_scheme`]), or `None`: its port is written with a
+/// sign or a `_`, as in `+8080` or `80_80`, which some readers take as 8080,
+/// or is not one from 1 to 65535, or its host is a number that a URL reader
+/// and a decimal reader take for two addresses (see [`decimal_ipv4`]).
+fn no_scheme_problem(first: &str) -> Option<&'static str> {
     let (host, after) = partition_at(last_word_host(first), ':');
-    let labels: Vec<&str> = host.split('.').collect();
-    let host = ipv4(&labels).unwrap_or_else(|| host.into());
-    let digits = !after.is_empty() && after.bytes().all(|b| b.is_ascii_digit());
     let number_like = {
         let unsigned = after.strip_prefix(['+', '-']).unwrap_or(after);
         unsigned.starts_with(|c: char| c.is_ascii_digit())
             && unsigned.bytes().all(|b| b.is_ascii_digit() || b == b'_')
     };
-    if number_like && !digits {
+    if number_like && !all_digits(after) {
+        return Some(SIGNED_PORT);
+    }
+    if all_digits(after) {
+        let digits = after.trim_start_matches('0');
+        let fits = !digits.is_empty()
+            && digits.len() <= 5
+            && digits.parse::<u32>().is_ok_and(|port| port <= 65535);
+        if !fits {
+            return Some(PORT_RANGE);
+        }
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    match decimal_ipv4(&labels) {
+        Some(decimal) if Some(&decimal) != ipv4(&labels).as_ref() => Some(ZERO_IN_FRONT),
+        _ => None,
+    }
+}
+
+/// The first part of a name (or an `except`) read as an address with no
+/// scheme, as curl reads `api.example:8443/x` and git reads
+/// `git@h.example:org/x`: its host, an IPv4 address in its one form, with its
+/// port as a URL reader takes it (`08443` is 8443), or else what follows the
+/// `:`. `None` when [`no_scheme_problem`] names a problem.
+fn no_scheme(first: &str) -> Option<Vec<String>> {
+    if no_scheme_problem(first).is_some() {
         return None;
     }
-    if !digits {
+    let (host, after) = partition_at(last_word_host(first), ':');
+    let labels: Vec<&str> = host.split('.').collect();
+    let host = ipv4(&labels).unwrap_or_else(|| host.into());
+    if !all_digits(after) {
         return Some(if after.is_empty() {
             vec![host]
         } else {
             vec![host, after.into()]
         });
     }
-    let digits = after.trim_start_matches('0');
-    let port = (!digits.is_empty() && digits.len() <= 5)
-        .then(|| digits.parse::<u32>().ok())
-        .flatten()
-        .filter(|&port| port <= 65535)?;
-    Some(vec![format!("{host}:{port}")])
+    Some(vec![format!("{host}:{}", after.trim_start_matches('0'))])
+}
+
+/// Whether a host name (with no port, in lower case) is this computer: empty,
+/// `localhost`, `localhost.localdomain`, a name that ends in `.localhost`, or
+/// a number a URL reader takes for `0.0.0.0` or an address from `127.0.0.0`
+/// to `127.255.255.255`.
+fn is_local(name: &str) -> bool {
+    if matches!(name, "" | "localhost" | "localhost.localdomain") || name.ends_with(".localhost") {
+        return true;
+    }
+    let labels: Vec<&str> = name.split('.').collect();
+    ipv4(&labels).is_some_and(|address| address == "0.0.0.0" || address.starts_with("127."))
+}
+
+/// An address on this computer (see [`is_local`]) read as the name of its path
+/// and as a `file:` address, with and without a first part that starts with
+/// `~`, as ssh reads `localhost/~/x` as `x` in the home folder.
+fn local_paths(path: &[String]) -> Vec<Vec<String>> {
+    let mut paths = vec![path.to_vec()];
+    if path.first().is_some_and(|first| first.starts_with('~')) {
+        paths.push(path[1..].to_vec());
+    }
+    let mut out = with_drives(paths.clone());
+    for one in paths {
+        let mut file = vec![" file://".to_string(), String::new()];
+        file.extend(one);
+        out.push(file);
+    }
+    out
 }
 
 /// The text before the first `mark` and after it, or all of it and nothing.
@@ -720,15 +819,23 @@ fn with_drives(names: Vec<Vec<String>>) -> Vec<Vec<String>> {
 /// The most forms a word may give (see [`named_by`]).
 const MAX_FORMS: usize = 64;
 
+/// Why a name is not plain when a word in it gives too many names.
+const TOO_MANY_OPTIONS: &str = "it has a group of more than 64 short options";
+const TOO_MANY_FORMS: &str = "it can be read as more than 64 names";
+
+/// Why a name is not plain when it names a Windows web folder.
+const A_WEB_FOLDER: &str = "it names a Windows web folder, as in host@SSL or host@8080, which \
+                            Windows reaches over the web";
+
 /// A word without what some tools read before the name it gives: an option up
 /// to its last `=`, as in `--file=x` or `if=x`, and a leading `@` or `-`, as
 /// in `@x`. A group of short options is also read from each place inside it,
 /// without any `@` there, as `-T/etc/x` names `/etc/x`, `-xf/etc/x` names
 /// `/etc/x` and `-d@x` names `x`. Each form is read the same way again, as in
-/// `x=-x169.254.169.254`. Each one differs from the word. `None` when a group
-/// of short options is longer than 64 signs or there are more than 64 forms,
-/// as no call written plain has that many.
-fn named_by(word: &str) -> Option<Vec<String>> {
+/// `x=-x169.254.169.254`. Each one differs from the word. `Err` says why the
+/// word is not plain: a group of short options is longer than 64 signs or
+/// there are more than 64 forms, as no call written plain has that many.
+fn named_by(word: &str) -> core::result::Result<Vec<String>, &'static str> {
     let mut out: Vec<String> = Vec::new();
     let mut todo = vec![word.to_string()];
     while let Some(next) = todo.pop() {
@@ -740,21 +847,21 @@ fn named_by(word: &str) -> Option<Vec<String>> {
         if raw.first() == Some(&b'-') && raw.get(1).is_some_and(short) {
             let end = 1 + raw[1..].iter().take_while(|b| short(b)).count();
             if end > MAX_FORMS {
-                return None;
+                return Err(TOO_MANY_OPTIONS);
             }
             forms.extend((2..=end).map(|at| options[at..].trim_start_matches('@').to_string()));
         }
         for form in forms {
             if form != word && !out.contains(&form) {
                 if out.len() == MAX_FORMS {
-                    return None;
+                    return Err(TOO_MANY_FORMS);
                 }
                 out.push(form.clone());
                 todo.push(form);
             }
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// The part of a network path that is a web folder's root, as in
@@ -788,17 +895,23 @@ fn web_folder(first: &str) -> bool {
     })
 }
 
-/// A call (from [`fence_parts`]), and what else a tool may read it as, or
-/// `None` when a tool may read it as an address on a port no rule can name.
+/// A call (from [`fence_parts`]), and what else a tool may read it as, or why
+/// it is not plain, as a tool may read it as an address no rule can name.
 /// A name may be a path on this computer, as `/etc/x` is `file:///etc/x`, a
 /// name after a method word, an option sign or a drive (see [`named_by`] and
 /// [`with_drives`]), or an address without its scheme (see [`no_scheme`]). A
 /// `file:` address may be the name of its path, with or without its host and
 /// its drive, and one with a host other than `localhost` is also an address
 /// with no scheme, as Windows reads `file://host/share/x` as a network path. A
-/// web address whose path starts with a `~` part is also read without it. An
+/// web address on another scheme, and an address with no scheme, whose host
+/// is this computer (see [`is_local`]) is also the name of its path (see
+/// [`local_paths`]), as scp reads `u@localhost:/etc/x` as `/etc/x`. A web
+/// address whose path starts with a `~` part is also read without it. An
 /// empty reading is the root, which everything is under.
-fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
+fn readings(
+    call: Vec<String>,
+    file_host: &str,
+) -> core::result::Result<Vec<Vec<String>>, &'static str> {
     if is_start(&call[0]) {
         let mut out = vec![call.clone()];
         if call.get(2).is_some_and(|part| part.starts_with('~')) {
@@ -808,13 +921,10 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
         }
         let path = call[2..].to_vec();
         if !call[0].ends_with(" file://") {
-            if matches!(host_and_port(&call[1]).0, "" | "localhost") {
-                out.extend(with_drives(vec![path.clone()]));
-                let mut file = vec![" file://".to_string(), String::new()];
-                file.extend(path);
-                out.push(file);
+            if is_local(host_and_port(&call[1]).0) {
+                out.extend(local_paths(&path));
             }
-            return Some(out);
+            return Ok(out);
         }
         let mut names = vec![path.clone()];
         if !file_host.is_empty() {
@@ -830,7 +940,7 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
             address.extend(path);
             out.extend(without_web_root(address));
         }
-        return Some(out);
+        return Ok(out);
     }
     let mut names = vec![call.clone()];
     let word = call[0].rsplit(' ').next().unwrap_or_default().to_string();
@@ -864,23 +974,56 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
     let mut addresses = Vec::new();
     for (start, sure) in &starts {
         let first = start[0].rsplit(' ').next().unwrap_or_default();
-        let address = no_scheme(first)?;
-        if web_folder(first) {
-            return None;
+        if let Some(problem) = no_scheme_problem(first) {
+            return Err(problem);
         }
+        if web_folder(first) {
+            return Err(A_WEB_FOLDER);
+        }
+        let address = no_scheme(first).unwrap_or_default();
+        let local = address
+            .first()
+            .is_some_and(|host| is_local(host_and_port(host).0));
+        let mut path = address.get(1..).unwrap_or_default().to_vec();
+        path.extend_from_slice(&start[1..]);
         let user = first.rfind('@').is_some_and(|at| at > 0);
         let mark = if *sure || user { AN_ADDRESS } else { NO_SCHEME };
         let mut reading = vec![mark.to_string()];
         reading.extend(address);
         reading.extend_from_slice(&start[1..]);
         addresses.extend(without_web_root(reading));
+        if local {
+            addresses.extend(local_paths(&path));
+        }
     }
     let mut out = with_drives(names);
     let mut file = vec![" file://".to_string(), String::new()];
     file.extend(call);
     out.push(file);
     out.extend(addresses);
-    Some(out)
+    Ok(out)
+}
+
+/// A call's resource as [`readings`] reads it, from the resource as sent: its
+/// readings, or why it is not plain.
+fn call_readings(resource: &str) -> core::result::Result<Vec<Vec<String>>, String> {
+    let Some(normalised) = normalize_resource(resource) else {
+        return Err("it is not a resource the rules can read".into());
+    };
+    if let Some(problem) =
+        plain_problem(resource, false).or_else(|| plain_problem(&normalised, false))
+    {
+        return Err(problem);
+    }
+    readings(fence_parts(&normalised, false), &file_host(&normalised)).map_err(Into::into)
+}
+
+/// Why a call's resource is not written plain, as an `except` needs it to be,
+/// in a few words that start with "it" or "its", or `None` when it is plain.
+/// These are the words for the server's log and for the owner. A caller is
+/// told only `resource outside scope`.
+pub fn plain_call_problem(resource: &str) -> Option<String> {
+    call_readings(resource).err()
 }
 
 /// Whether a fence's scheme (`scheme://`) fits a call's: every scheme fits
@@ -1053,7 +1196,7 @@ fn covers_entry(pattern: &str, resource: &str) -> bool {
 /// What is wrong with the first part of an `except` that is a name, in the
 /// words of [`plain_problem`], or `None`: a drive with a name right after it,
 /// as in `c:secret`, which Windows reads in the drive's current folder, and a
-/// host with a port that is not one from 1 to 65535.
+/// host that [`no_scheme_problem`] finds a problem with.
 fn first_part_problem(first: &str) -> Option<String> {
     let folded = first.to_ascii_lowercase();
     if starts_with_drive(&folded) && first.chars().count() > 2 {
@@ -1062,8 +1205,10 @@ fn first_part_problem(first: &str) -> Option<String> {
             "it names a drive with no / after it; write {drive}/{rest}"
         ));
     }
-    (host_like(&folded) && no_scheme(&folded).is_none())
-        .then(|| "its port is not a number from 1 to 65535".into())
+    if host_like(&folded) {
+        return no_scheme_problem(&folded).map(Into::into);
+    }
+    None
 }
 
 /// One `except` pattern, normalised, or what is wrong with it. It covers every
@@ -1342,6 +1487,21 @@ impl RuleSet {
         chain: Option<&[String]>,
         under: bool,
     ) -> Option<(String, bool)> {
+        self.fence_hit_why(did, action, target, resource, chain, under)
+            .map(|(id, why)| (id, why.is_some()))
+    }
+
+    /// [`RuleSet::fence_hit`] as `(entry id, why not plain)`, the second
+    /// `None` when the `except` covers the call.
+    fn fence_hit_why(
+        &self,
+        did: &str,
+        action: &str,
+        target: &str,
+        resource: &str,
+        chain: Option<&[String]>,
+        under: bool,
+    ) -> Option<(String, Option<String>)> {
         let mut names: Vec<&str> = vec![did, ANY];
         match chain {
             Some(chain) => names.extend(chain.iter().map(String::as_str)),
@@ -1359,16 +1519,9 @@ impl RuleSet {
             .filter(|rule| !rule.excepts.is_empty() && rule.matches_act(action, target))
             .collect();
         let first = entries.first()?;
-        let not_plain = Some((first.id.clone(), true));
-        let Some(normalised) = normalize_resource(resource) else {
-            return not_plain;
-        };
-        if !is_plain(resource, false) || !is_plain(&normalised, false) {
-            return not_plain;
-        }
-        let Some(readings) = readings(fence_parts(&normalised, false), &file_host(&normalised))
-        else {
-            return not_plain;
+        let readings = match call_readings(resource) {
+            Ok(readings) => readings,
+            Err(problem) => return Some((first.id.clone(), Some(problem))),
         };
         let (call, others) = readings.split_first()?;
         for rule in entries {
@@ -1389,7 +1542,7 @@ impl RuleSet {
                     read.extend(others.iter().filter(|r| r.is_empty()).filter(kind));
                     let covered = |reading: &&Vec<String>| fence_covers(&fence, reading, under);
                     if [call].iter().chain(read.iter()).any(covered) {
-                        return Some((rule.id.clone(), false));
+                        return Some((rule.id.clone(), None));
                     }
                 }
             }
@@ -1477,9 +1630,11 @@ impl RuleSet {
         let Some(rule) = acts.find(|rule| resource_matches(&rule.resource, &normalised)) else {
             return RuleDecision::refused(REASON_RESOURCE_OUTSIDE_SCOPE);
         };
-        if let Some((fence, _)) = self.fence_hit(did, action, target, resource, chain, false) {
+        if let Some((fence, why)) = self.fence_hit_why(did, action, target, resource, chain, false)
+        {
             return RuleDecision {
                 fence: Some(fence),
+                plain_problem: why,
                 ..RuleDecision::refused(REASON_RESOURCE_OUTSIDE_SCOPE)
             };
         }
@@ -1489,6 +1644,7 @@ impl RuleSet {
             rule_id: Some(rule.id.clone()),
             tier: rule.tier.clone(),
             fence: None,
+            plain_problem: None,
         }
     }
 }
