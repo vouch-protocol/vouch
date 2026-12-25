@@ -97,6 +97,12 @@ var guardRevokedDetails = map[string]string{
 // (policy.RuleSet.Check). tier is the rule's freshness tier, or "".
 type RuleCheck func(did, action, target, resource string) (allow bool, reason, ruleID, tier string)
 
+// ChainRuleCheck is RuleCheck that also takes the DIDs of the caller's
+// delegation chain, whose blocks' except lists hold for the call too
+// (policy.RuleSet.CheckChain). note says which except refused the call and
+// why (policy.Decision.FenceNote), or "", for the server's own log only.
+type ChainRuleCheck func(did string, chain []string, action, target, resource string) (allow bool, reason, ruleID, tier, note string)
+
 // GuardKey is a pinned key: Multikey text. A pinned post-quantum key makes
 // that suite's proof required of the issuer.
 type GuardKey struct {
@@ -240,7 +246,13 @@ type GuardPolicy struct {
 	TrustedValidators []string
 	Quorum            int64
 	Rules             RuleCheck
-	Source            string
+	// ChainRules, when set, is asked in place of Rules, with the DIDs of the
+	// caller's delegation chain (policy.Policy.GuardPolicy sets both). It is
+	// asked first with none, before the chain is verified. A Rules on its own
+	// is never told the chain: policy.RuleSet.Check then holds the excepts of
+	// every block.
+	ChainRules ChainRuleCheck
+	Source     string
 	// Revoked is the server's own list of revoked agents and grants, or nil
 	// for none. It is asked for every call.
 	Revoked GuardRevokedList
@@ -461,7 +473,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			"vouch trust yourcompany.com (or set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer "+
 			"for an open endpoint)", ErrGuardPolicy)
 	}
-	if p.Rules == nil {
+	if p.Rules == nil && p.ChainRules == nil {
 		return nil, fmt.Errorf("%w: the guard has no rules, so it would refuse every call", ErrGuardPolicy)
 	}
 	if p.ChainRequired && len(p.Roots) == 0 {
@@ -642,8 +654,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
-	// verification failure, never the rules' reason.
-	allow, reason, ruleID, tier := p.Rules(claimed, call.Action, target, call.Resource)
+	// verification failure, never the rules' reason. The excepts of the DIDs
+	// in its chain wait for step 7, once the chain is verified.
+	allow, reason, ruleID, tier, note := p.rules(claimed, nil, call.Action, target, call.Resource)
 	// The tier whose statusMaxAge applies to the status lists fetched while
 	// verifying, as step 8 will pick it.
 	statusTier := tier
@@ -656,7 +669,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if !allow {
 		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed)
 		if failed == nil {
-			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
+			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
 		failed.Issuer = shown
 		failed.Note = "rules before verification: " + reason
@@ -675,9 +688,13 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		d.Issuer, d.Passport = shown, passport
 		return d
 	}
-	allow, reason, ruleID, tier = p.Rules(passport.Issuer, call.Action, target, call.Resource)
+	var chain []string
+	for _, link := range passport.DelegationChain {
+		chain = append(chain, link.Issuer, link.Subject)
+	}
+	allow, reason, ruleID, tier, note = p.rules(passport.Issuer, chain, call.Action, target, call.Resource)
 	if !allow {
-		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
+		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 	}
 	if call.Tier != "" {
 		tier = call.Tier
@@ -1199,6 +1216,15 @@ func didWebHost(did string) (string, bool) {
 		return "", false
 	}
 	return strings.ToLower(decoded), true
+}
+
+// rules asks ChainRules when it is set, else Rules, which takes no chain.
+func (p GuardPolicy) rules(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {
+	if p.ChainRules != nil {
+		return p.ChainRules(did, chain, action, target, resource)
+	}
+	allow, reason, ruleID, tier := p.Rules(did, action, target, resource)
+	return allow, reason, ruleID, tier, ""
 }
 
 // guardWebHosts is every did:web or did:webvh host a check of credential

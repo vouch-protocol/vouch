@@ -9,7 +9,7 @@ import json
 import os
 import re
 import shlex
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
 from vouch.policy._revoked import RevokedList, refused_by, words
 
@@ -21,11 +21,14 @@ class Refused(NamedTuple):
       reason: the rules' own words.
       resource: the resource they were asked about.
       grant: what was wrong with the grant, when a ``"*"`` rule needed one.
+      fence: when an ``except`` holds for the call, ``(entry id, not
+        plain)`` (see RuleSet.fence_hit). No rule added can then allow it.
     """
 
     reason: str
     resource: str
     grant: Optional[str]
+    fence: Optional[Tuple[str, bool]] = None
 
 
 def rules_example(did: str, action: str, target: str, resource: str) -> str:
@@ -52,6 +55,8 @@ def allow_it(
     resource: str,
     *,
     restart: bool = True,
+    subtree: bool = False,
+    fence: Optional[Tuple[str, bool]] = None,
 ) -> str:
     """What the owner does to allow this: a command to run when the words can
     stand in one, else the rule to add.
@@ -61,7 +66,27 @@ def allow_it(
     more than was asked for. Only a call's arguments, as JSON, are left out: a
     rule for them would allow that one call again. A rule reads ``*`` as "any",
     so a request that holds one gets no command. ``restart``: the policy is read
-    once, at the start."""
+    once, at the start. ``subtree``: the request is for a grant, which covers
+    everything under the resource too. ``fence``: the except that refused it,
+    as ``(entry id, not plain)`` (see RuleSet.fence_hit). No rule added opens
+    what an except leaves out, so the words then name the entry and give no
+    command. They are for the owner: a model is told no more than it is for
+    any resource outside what is allowed."""
+    from vouch.policy.rules import _looks_like_url, _url_start, _url_tail, normalize_resource
+
+    if fence is not None:
+        rule, not_plain = fence
+        if not_plain:
+            return (
+                f"The except in rule {rule} needs a resource written plain: one path or web "
+                "address that every tool reads the same way. This one is not, so this tool "
+                "needs a resource of its own"
+            )
+        return (
+            f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "
+            "that except"
+        )
+
     arguments = _is_object(resource)
     words = (did, action, target) if arguments else (did, action, target, resource)
     if any("*" in word for word in words):
@@ -71,20 +96,49 @@ def allow_it(
         )
     if not action or not target:
         return "Say what the request is for: its action and its target"
-    if not arguments and not _fits_a_rule(resource):
-        return "No rule can name that resource, so ask for it by its plain path"
     if not arguments and re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*:/*", resource):
         return (
             "Every such address is under that resource. The owner decides what to allow and "
             "writes that rule"
         )
+    if not arguments and not _fits_a_rule(resource):
+        if _looks_like_url(resource):
+            return URL_FORM
+        return "No rule can name that resource, so ask for it by its plain path"
+    if not arguments and _url_start(resource):
+        # Shown in its one form, the form a rule reads it in.
+        resource = normalize_resource(resource) or resource
+        words = (did, action, target, resource)
     plain = all(  # no &, which ends a command in the Windows prompt, quoted or not
         len(w) <= 200 and re.fullmatch(r"[\w.:/@%+=,~#?][\w.:/@%+=,~#?-]*", w, re.ASCII)
         for w in words
     )
+    # A web address's query or fragment (from a ? or #) is matched apart from
+    # its path, with nothing under it. What a grant covers under it, only a
+    # rule for the address without its query and everything under it can, so
+    # the advice first asks for the address without its query. Otherwise it
+    # also says how to allow any query.
+    tail = "" if arguments else _url_tail(resource)
+    query = bool(tail)
+    folder = _url_folder(resource) if query and subtree else None
+    any_tail = ""
+    if query and not folder:
+        word = "query" if tail[0] == "?" else "fragment"
+        any_tail = f". To allow any {word} there, write {resource[: -len(tail)]}{tail[0]}** instead"
+    lead = "To allow it"
+    if folder:
+        lead = (
+            f"Ask for the grant on {resource[: -len(tail)]}, without its query: a rule for that "
+            "address and everything under it can allow that. Or, to allow this one"
+        )
+    named = folder or resource
     covers = (
         "for any arguments or resource"
         if arguments
+        else "for the address without its query and everything under it"
+        if folder
+        else "for that resource"
+        if query
         else "for that resource and everything under it"
     )
     if source and source[:1] != "<" and plain and "," not in action:
@@ -97,14 +151,34 @@ def allow_it(
         if arguments:
             return f"To allow {action} on {target} {covers}, {runs}: {command}"
         return (
-            f"To allow it, {covers}, {runs} (leave out --resource to allow every resource): "
-            f"{command} --resource {shlex.quote(resource)}"
+            f"{lead}, {covers}, {runs} (leave out --resource to allow every resource): "
+            f"{command} --resource {shlex.quote(named)}{any_tail}"
         )
-    under = "**" if arguments else resource.rstrip("/") + "/**"
+    under = "**" if arguments else named if query else resource.rstrip("/") + "/**"
     return (
-        f"To allow it, {covers}, the owner adds an entry to the policy; minimal JSON example: "
+        f"{lead}, {covers}, the owner adds an entry to the policy; minimal JSON example: "
         + rules_example(did, action, target, under)
+        + any_tail
     )
+
+
+#: Why a web address that a rule cannot name is refused.
+URL_FORM = (
+    "A URL is read only as scheme://host/path?query, so ask for it that way: a host name or "
+    "[IPv6] address with an optional :port, a path with no //, no . or .. part, no backslash "
+    "and no encoded /, \\, ? or #, and no space at its end. Only schemes other than http, "
+    "https, ws, wss, ftp and file may have a user name before the host or an empty host"
+)
+
+
+def _url_folder(resource: str) -> str:
+    """The rule for a web address with a query, without its query, and
+    everything under it, such as ``GET https://api.example/items/**`` for
+    ``GET https://api.example/items?page=2``."""
+    from vouch.policy.rules import _url_parts
+
+    start, host, _path, parts, _tail = _url_parts(resource)
+    return start + host + "".join("/" + part for part in parts if part) + "/**"
 
 
 def _is_object(text: str) -> bool:
@@ -119,14 +193,14 @@ def _is_object(text: str) -> bool:
 
 def _fits_a_rule(resource: str) -> bool:
     """Whether a rule can be written for ``resource``: not for one with a ``.``
-    or ``..`` part."""
-    from vouch.policy.rules import RuleError, normalize_pattern
+    or ``..`` part, nor for one the rules refuse to read."""
+    from vouch.policy.rules import RuleError, normalize_pattern, normalize_resource
 
     try:
         normalize_pattern(resource)
     except RuleError:
         return False
-    return True
+    return normalize_resource(resource) is not None
 
 
 def _subtree_of(resource: str) -> str:
@@ -140,43 +214,89 @@ def _rules_cover_subtree(rules: Any, did: str, action: str, target: str, resourc
 
     A grant for ``r`` covers ``r/a``, ``r/a/b`` and so on, so the rules must
     hold a pattern that ends in ``**`` after a part that matches ``r`` or a
-    parent of it. A one-level pattern such as ``r/*`` is not enough, even
-    though it matches the text ``r/**`` as a single segment.
+    parent of it, and the same rule must match ``r/**`` too. A one-level
+    pattern such as ``r/*`` is not enough, even though it matches the text
+    ``r/**`` as a single segment, and a ``*`` at the end of a web address rule
+    covers any query.
     """
-    from vouch.policy.rules import ANY, normalize_resource, resource_matches
+    from vouch.policy.rules import ANY, _url_start, _view, normalize_resource, resource_matches
 
     if not rules.ok:
         return False
     normalised = normalize_resource(resource)
-    if normalised is None:
+    under = normalize_resource(_subtree_of(resource))
+    if normalised is None or under is None:
         return False
+    url = bool(_url_start(normalised))
+
+    def ends_in_any(pattern: str) -> bool:
+        segments, tail = _view(pattern, url)
+        return not tail and segments[-1:] == ["**"]
+
+    # The same rule must match both: a "**" that can take every part below.
     return any(
         rule.matches_act(action, target)
-        and rule.resource.split("/")[-1] == "**"
+        and ends_in_any(rule.resource)
         and resource_matches(rule.resource, normalised)
+        and resource_matches(rule.resource, under)
         for rule in [*rules.by_did.get(did, ()), *rules.by_did.get(ANY, ())]
     )
 
 
 def rules_problem(
-    rules: Any, did: str, action: str, target: str, resource: str, *, subtree: bool = False
+    rules: Any,
+    did: str,
+    action: str,
+    target: str,
+    resource: str,
+    *,
+    subtree: bool = False,
+    chain: Optional[Sequence[str]] = None,
 ) -> Optional[Tuple[str, str]]:
     """``(reason, checked resource)`` when the rules do not allow ``did`` the
     action, else None.
 
     With ``subtree`` the rules must also allow everything under the resource
-    (see :func:`_rules_cover_subtree`).
+    (see :func:`_rules_cover_subtree`), and no ``except`` may reach into it.
+    ``chain``: the DIDs of the grant ``did`` signs under, whose blocks'
+    ``except`` lists hold too (see RuleSet.check): ``()`` for no grant, and
+    every block's hold when it is left out.
+
+    Raises:
+      TypeError: ``chain`` is one string, not a list of DIDs.
     """
     from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
 
-    checked_resources = (resource, _subtree_of(resource)) if subtree else (resource,)
-    for checked in checked_resources:
-        decision = rules.check(did, action, target, checked)
-        if not decision.allow:
-            return decision.reason, checked
-    if subtree and not _rules_cover_subtree(rules, did, action, target, resource):
+    decision = rules.check(did, action, target, resource, chain)
+    if not decision.allow:
+        return decision.reason, resource
+    if subtree and (
+        not _rules_cover_subtree(rules, did, action, target, resource)
+        or rules.fence_hit(did, action, target, resource, chain, under=True) is not None
+    ):
+        # A grant for the resource covers everything under it.
         return REASON_RESOURCE_OUTSIDE_SCOPE, _subtree_of(resource)
     return None
+
+
+def grant_chain_dids(parent: Any) -> Tuple[str, ...]:
+    """The DIDs a grant or grant chain names: each grant's issuer and the
+    delegatee it names, root first.
+
+    Raises:
+      TypeError, ValueError: ``parent`` is not a grant or grant chain.
+    """
+    from vouch.delegation.grants import parent_grants
+
+    dids = []
+    for grant in parent_grants(parent):
+        issuer = grant.get("issuer")
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        subject = grant.get("credentialSubject")
+        intent = subject.get("intent") if isinstance(subject, dict) else None
+        delegatee = intent.get("delegatee") if isinstance(intent, dict) else None
+        dids += [d for d in (issuer, delegatee) if isinstance(d, str) and d]
+    return tuple(dids)
 
 
 def _grant_start(policy: Any, parent: Any) -> Tuple[Optional[str], Optional[str]]:
@@ -239,13 +359,31 @@ def signing_refusal(
     With ``subtree`` the rules must also allow everything under the resource
     (a delegation grant for ``r`` also covers everything under ``r/``).
     ``parent`` is the grant it signs under, if any: a ``"*"`` rule counts for
-    one that starts at a root (see Policy.signer_rules).
+    one that starts at a root (see Policy.signer_rules). With
+    ``signing.allowAnyAction`` only the ``except`` lists are asked.
     """
-    if policy.signing.allow_any_action:
+    from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE
+
+    any_action = policy.signing.allow_any_action
+    if any_action and not policy.rules.has_excepts:
         return None
+    chain: Tuple[str, ...] = ()
+    if parent is not None and policy.rules.has_excepts:
+        # The except lists of every DID in the grant hold for what is signed
+        # under it, as they do at the guard that checks it.
+        try:
+            chain = grant_chain_dids(parent)
+        except (TypeError, ValueError) as exc:
+            return Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, str(exc))
+    hit = None
+    if policy.rules.has_excepts:
+        hit = policy.rules.fence_hit(did, action, target, resource, chain, under=subtree)
+    if any_action:
+        # Any action, and still nothing an except leaves out.
+        return None if hit is None else Refused(REASON_RESOURCE_OUTSIDE_SCOPE, resource, None, hit)
 
     def problem_with(rules: Any) -> Optional[Tuple[str, str]]:
-        return rules_problem(rules, did, action, target, resource, subtree=subtree)
+        return rules_problem(rules, did, action, target, resource, subtree=subtree, chain=chain)
 
     problem = problem_with(policy.signer_rules(did))
     why = None
@@ -255,7 +393,7 @@ def signing_refusal(
             why = "the grant does not start at one of the policy's trust.roots"
         if why is None:
             problem = problem_with(policy.signer_rules(did, root=start))
-    return None if problem is None else Refused(*problem, why)
+    return None if problem is None else Refused(*problem, why, hit)
 
 
 def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) -> Optional[str]:
@@ -274,14 +412,14 @@ def signing_problem(policy: Any, did: str, intent: Dict[str, Any], parent: Any) 
         return None
     if refused.grant is not None:
         return f"the policy ({policy.source}) needs a grant for this: {refused.grant}"
-    return f"the policy ({policy.source}) does not allow it: {refused.reason}. " + allow_it(
-        policy.source, did, *asked, restart=False
-    )
+    said = f"the policy ({policy.source}) does not allow it: {refused.reason}. "
+    return said + allow_it(policy.source, did, *asked, restart=False, fence=refused.fence)
 
 
 __all__ = [
     "Refused",
     "allow_it",
+    "grant_chain_dids",
     "revoked_words",
     "rules_example",
     "rules_problem",

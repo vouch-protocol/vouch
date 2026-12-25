@@ -46,6 +46,8 @@ import {
   type Policy,
 } from '../policy';
 import { RevokedList, listNames } from '../policy/revoked';
+import { urlText } from '../policy/rules';
+import type { RuleDecision } from '../policy/rules';
 import { type ReplayStore } from '../replay';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
@@ -409,13 +411,24 @@ export const BODY_BOUND_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const BODY_BOUND_WHEN_PRESENT = ['DELETE'];
 
+export { urlText };
+
+/** The start of a web address and its path, query and fragment. */
+const URL_PIECES = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)(?:\?([^#]*))?/;
+
 /**
  * The default resource of an HTTP request: the upper-case method, a space and
  * the URL (`METHOD <url>`), and for POST, PUT and PATCH, and DELETE with a
- * body, `METHOD <url>#sha256:<hex of the body>`. Same as Python's
- * `vouch.guard.http_resource`.
+ * body, `METHOD <url>#sha256:<hex of the body>`. The path and query are
+ * written in the one form the guards sign (see urlText), an empty path is
+ * `/`, and a fragment, which a client never sends, is left out. Same as
+ * Python's `vouch.guard.http_resource`.
  */
 export function httpResource(method: string, url: string, body?: Uint8Array): string {
+  const pieces = URL_PIECES.exec(url);
+  if (pieces !== null) {
+    url = pieces[1] + (urlText(pieces[2]) || '/') + (pieces[3] === undefined ? '' : `?${urlText(pieces[3], true)}`);
+  }
   const verb = method.toUpperCase();
   if (BODY_BOUND_METHODS.includes(verb) && (!BODY_BOUND_WHEN_PRESENT.includes(verb) || (body !== undefined && body.length > 0))) {
     return `${verb} ${url}#sha256:${createHash('sha256').update(body ?? new Uint8Array()).digest('hex')}`;
@@ -432,6 +445,17 @@ export function argsDigest(args: Record<string, unknown>): string {
   } catch {
     return 'args=-';
   }
+}
+
+/**
+ * For the server's log: the entry whose `except` refused the call, and whether
+ * it covers the call or the resource is not written plain, which that `except`
+ * needs. The caller's refusal never names it.
+ */
+function fenceNote(rules: RuleDecision): Partial<Decision> {
+  if (!rules.fence) return {};
+  if (rules.notPlain) return { note: `the resource is not written plain, which the except in rule ${rules.fence} needs` };
+  return { note: `an except in rule ${rules.fence}` };
 }
 
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
@@ -672,12 +696,16 @@ export class Guard {
     // on one reading of it.
     const listed = this.revoked?.text();
 
-    // 5. The rules on the claimed values (D4).
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
+    // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
+    // chain wait for step 7, once the chain is verified.
+    // A web guard reads the host from the Host header, which the caller picks,
+    // so an except holds on every host there.
+    const anyHost = call.transport === 'http';
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
-      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
+      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
@@ -692,8 +720,11 @@ export class Guard {
       this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
       this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
-    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource);
-    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown });
+    const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
+      .flatMap((link) => [link?.issuer, link?.subject])
+      .filter((did): did is string => typeof did === 'string');
+    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain, { anyHost });
+    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.

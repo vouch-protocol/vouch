@@ -302,14 +302,30 @@
                   "examples": [
                     "sensitive"
                   ]
+                },
+                "except": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain: printable ASCII with no escape, quote, bracket or shell sign such as $name, & or ~, and no wildcard but *. A call this entry's action and target cover must then be written plain too, with no * outside the query of a web address, no web address inside a name, as in --url=https://host, and no IPv6 address. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one other than its scheme's own. One written as a name that starts with a host, such as 169.254.169.254, also covers that host on every scheme.",
+                  "examples": [
+                    [
+                      "invoices/archive/**"
+                    ]
+                  ]
                 }
               }
             },
-            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier."
+            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list."
           }
         }
       },
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     "freshness": {
       "type": "object",
@@ -681,7 +697,7 @@
         },
         "allowAnyAction": {
           "type": "boolean",
-          "description": "Sign any intent without asking the rules. For local development only.",
+          "description": "Sign any intent without asking the rules, but for what an except leaves out. For local development only.",
           "examples": [
             true
           ]

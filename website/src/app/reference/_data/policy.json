@@ -17,7 +17,7 @@
     },
     {
       "name": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does."
     },
     {
       "name": "freshness",
@@ -616,7 +616,7 @@
       "key": "rules",
       "pointer": "/rules",
       "section": "rules",
-      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does.",
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call, unless an except covers it; nothing else does.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -658,6 +658,94 @@
         {
           "value": null,
           "message": "must be a DID or \"*\""
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:corp.example%3A8443:a"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"?\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "ends in \":\", so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "has a dot at the end of its domain, so no caller's DID matches it; write did:web:corp.example"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain has an empty part, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its port is not a number from 1 to 65535 with no 0 in front, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds an escape such as %2E, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its path holds \"%\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as it needs both a 46-character SCID and a domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "ends in \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds \"_\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its domain starts or ends with \"-\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as it has an empty part between two \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain is an IP address or ends in a number, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain ends in localhost, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain has one part only, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:me.example"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:me.example"
         }
       ]
     },
@@ -665,7 +753,7 @@
       "key": "rules.[].allow",
       "pointer": "/rules/[]/allow",
       "section": "rules",
-      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier.",
+      "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id, a tier and an except list.",
       "type": "list of objects",
       "allowed": "at most 10,000 items",
       "refusals": [
@@ -817,7 +905,147 @@
         },
         {
           "value": null,
-          "message": "pattern is not a valid resource pattern"
+          "message": "pattern is not a valid resource pattern, because it has a \".\" or \"..\" part; write the path it leads to instead"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" takes no user name before the host; write https://host/path"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not a number; write it as digits, as in :8443"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has a drive where the host goes; write three slashes before the drive, as in file:///C:/data"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it names more than one host; a rule names one host, so write one rule for each"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name or password holds \"%\"; leave the password out of the rule, and write the user name as plain text"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because \"**\" already covers any query and fragment, so drop \"?*\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its host or user name reads as \".\" or \"..\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"%2f\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"https://\" holds \"＠\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a part that reads as \".\" or \"..\", such as \"..;\", \".. \" or \"..%20\"; no request with such a part is allowed, so leave it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"Ä\"; write the host in lower case"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds the upper-case letter \"ǅ\"; write the host in lower case"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its port is not between 1 and 65535; write a port in that range, as in :8443"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its escapes spell a control character, such as %0A or %00; take it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds %252e, %252f or %255c, which a server that decodes twice reads as \".\", \"/\" or \"\\\"; no rule can allow that"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 127.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host 0x7f.0.0.1 is read as the IP address 127.0.0.1; write 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host ends in a number, so it is read as an IP address, but it is not four numbers from 0 to 255; write the address that way, as in 127.0.0.1"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because its percent escapes do not spell UTF-8 text, so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a backslash; write \"/\" instead"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it ends with a space; take it out"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"%\"; write the host as plain text, with no zone id, or name a local socket with a plain name rule, such as unix/var/run/docker.sock"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it holds a second \"@\" before its path, so no rule can allow it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its user name before the host holds \"*\"; write it exactly, with letters, digits, \".\", \"-\", \"_\", \"~\" and at most one \":\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but \"https:\" needs a host; write https://host/path"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its IPv6 address needs its closing \"]\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its host holds \"ᲊ\"; write a host of letters and marks from Unicode 15.0, digits, \".\", \"-\", \"_\" and \"~\", or its xn-- form"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds an encoded \"/\", \"\\\", \"?\" or \"#\"; no rule can allow that, so ask for the address with its path decoded"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has more than one space, or another kind of space, after the method word; write one plain space"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but it has one \"/\" after \"https:\"; write two"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" inside its query or fragment; \"**\" may only end it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" right before its query or fragment; write \"*\" there, or end the rule with \"**\", which covers any query"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because the host after \"postgresql://\" holds \"?\" before the next \"/\", so no call can match it"
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because it has a \"**\" inside a part; write \"*\" there, or \"**\" alone between \"/\""
+        },
+        {
+          "value": null,
+          "message": "pattern is not a valid resource pattern, because a web address is written scheme://host/path or METHOD scheme://host/path, but its path holds \"//\"; write one \"/\", as no rule can allow a path with \"//\""
         },
         {
           "value": null,
@@ -858,6 +1086,52 @@
         {
           "value": "urgent",
           "message": "must be one of routine, sensitive, critical"
+        }
+      ]
+    },
+    {
+      "key": "rules.[].allow.[].except",
+      "pointer": "/rules/[]/allow/[]/except",
+      "section": "rules",
+      "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain: printable ASCII with no escape, quote, bracket or shell sign such as $name, & or ~, and no wildcard but *. A call this entry's action and target cover must then be written plain too, with no * outside the query of a web address, no web address inside a name, as in --url=https://host, and no IPv6 address. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one other than its scheme's own. One written as a name that starts with a host, such as 169.254.169.254, also covers that host on every scheme.",
+      "type": "list of strings",
+      "allowed": "1 to 64 items",
+      "example": [
+        "invoices/archive/**"
+      ],
+      "snippet": {
+        "version": 1,
+        "target": "billing-api",
+        "trust": {
+          "issuers": [
+            "did:web:agents.acme.com:nightly"
+          ]
+        },
+        "rules": [
+          {
+            "did": "did:web:agents.acme.com:nightly",
+            "allow": [
+              {
+                "action": "charge",
+                "resource": "invoices/**",
+                "except": [
+                  "invoices/archive/**"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refusals": [
+        {
+          "value": "one",
+          "message": "must be a list of 1 to 64 resource patterns"
+        },
+        {
+          "value": [
+            7
+          ],
+          "message": "must be a non-empty string"
         }
       ]
     },
@@ -2055,7 +2329,7 @@
       "key": "signing.allowAnyAction",
       "pointer": "/signing/allowAnyAction",
       "section": "signing",
-      "description": "Sign any intent without asking the rules. For local development only.",
+      "description": "Sign any intent without asking the rules, but for what an except leaves out. For local development only.",
       "type": "boolean",
       "allowed": "true or false",
       "default": false,

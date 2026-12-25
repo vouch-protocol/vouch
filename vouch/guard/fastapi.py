@@ -24,8 +24,44 @@ acts on instead: text such as ``"reports"``, a template filled from the route's
 path parameters (``"reports/{name}"`` on ``/reports/{name}``), or a function of
 the request.
 
-Scheme and host come from the ASGI scope, so put the app behind a proxy that
-sets them (as Starlette's ``ProxyHeadersMiddleware`` does).
+The path and query are the ones the client sent (the ASGI scope's
+``raw_path`` and ``query_string``), in one form that the TypeScript guard
+signs too, and the path must decode to the one the router reads, so a
+credential covers the route that runs. The path is the whole path the client
+asked for, also under a mounted app or behind uvicorn's ``--root-path``
+(uvicorn 0.26 or newer). In that form each escape is in upper case, an
+escaped letter, digit, ``-``, ``.``, ``_`` or ``~`` is written plain, and a
+space, a quote or a letter outside ASCII is escaped: a client that sends
+``/files/my%20report``, ``/files/my%20%72eport`` or ``/files/my report``
+signs ``GET https://api.example/files/my%20report``.
+:func:`vouch.guard.http_resource` writes a URL that way.
+The host is the ``Host`` header, which must be a plain host and an optional
+port, such as ``api.example.com``, ``127.0.0.1:8080`` or ``[::1]:8080``. It
+must be in the one form a URL parser writes: lower case, an IPv6 address in
+its short form, an IPv4 address as four decimal numbers (``127.0.0.1``, not
+``127.1``), and a port without leading zeros that leaves out the scheme's
+default port (``api.example.com``, not ``api.example.com:443`` on https).
+The guard signs the host as it was sent. The scheme comes from the ASGI
+scope. Behind a proxy, have the proxy pass the client's Host
+header through (in nginx, ``proxy_set_header Host $host;``), and run uvicorn
+with ``--proxy-headers`` so that the scheme is the client's.
+
+A request is refused as ``invalid resource`` before the route runs, whatever
+the route's ``resource=``, when its Host header holds anything more than a
+host and a port (or it has two), when its path holds an empty piece, or
+when its path or query holds a piece that reads as ``.`` or ``..`` (also
+escaped, with a space or control character around it, or cut at a ``;``).
+On a route that signs the body for POST, PUT, PATCH and DELETE (the
+default), a request with another method, such as GET, HEAD or OPTIONS, is
+refused when it carries a body: its headers say so (a ``Content-Length``
+other than 0, or a ``Transfer-Encoding``), or a byte of it arrives, as an
+HTTP/2 server may send one with neither header. Its credential covers no
+body; an empty one stays readable by the route.
+
+The guard needs FastAPI 0.115.3 or newer (Starlette 0.40 or newer), where
+the ASGI ``path`` is the whole path under a mount too, and a mount hands
+its sub-app the rest of the path it matched. Building a :class:`RouteGuard`
+on an older Starlette stops with the command to upgrade.
 
 A refusal is an ``HTTPException`` with the refusal JSON as ``detail``: 401
 when the caller is not established (no credential, one that cannot be read,
@@ -42,6 +78,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional, Set, Tuple, Union
@@ -70,7 +107,15 @@ from vouch.guard._engine import (
 )
 from vouch.guard._headers import joined_value
 from vouch.guard._peer import check_peer_reader
-from vouch.guard._resource import BODY_BOUND_METHODS, http_resource, resource_problem
+from vouch.guard._resource import (
+    BODY_BOUND_METHODS,
+    DETAIL_TARGET,
+    DETAIL_UNSIGNED_BODY,
+    http_resource,
+    request_url,
+    resource_problem,
+)
+from vouch.policy.rules import REASON_INVALID_RESOURCE
 
 try:
     from fastapi import HTTPException
@@ -109,6 +154,31 @@ _UNAVAILABLE = frozenset(
 
 ResourceSpec = Union[None, str, Callable[[Request], str]]
 
+#: The oldest Starlette whose ASGI ``path`` is the whole path the client
+#: asked for, under a mount too, and whose mounts hand a sub-app the rest of
+#: the path they matched. Before 0.35 a mount moved its prefix out of the
+#: path, and before 0.39.1 a sub-app cut the prefix off by a pattern made
+#: from it. FastAPI 0.115.3 is the first that asks for Starlette 0.40.
+_OLDEST_STARLETTE = (0, 40)
+_TOO_OLD = (
+    "This version of Vouch Protocol needs FastAPI 0.115.3 or newer. "
+    'Run: pip install -U "fastapi>=0.115.3"'
+)
+
+
+def _check_starlette() -> None:
+    """Stop when the installed Starlette is older than 0.40, or its version
+    cannot be read.
+
+    Raises:
+      RuntimeError: with the command that upgrades it.
+    """
+    import starlette
+
+    found = re.match(r"(\d+)\.(\d+)", str(getattr(starlette, "__version__", "")))
+    if found is None or (int(found.group(1)), int(found.group(2))) < _OLDEST_STARLETTE:
+        raise RuntimeError(_TOO_OLD)
+
 
 def status_for(decision: Decision) -> int:
     """The HTTP status a refusal maps to."""
@@ -137,6 +207,10 @@ class RouteGuard:
         a header). The certificate must chain to the bundle of the trust domain
         its own SPIFFE ID names. The ID is then passed to the guard, which
         checks it when built with ``spiffe=``. Off unless given.
+
+    Raises:
+      RuntimeError: the installed Starlette is older than 0.40 (FastAPI
+        older than 0.115.3). The message gives the command that upgrades it.
     """
 
     def __init__(
@@ -147,6 +221,7 @@ class RouteGuard:
         voucher_header: str = "Vouch-Session-Voucher",
         peer_certificate: Optional[Any] = None,
     ) -> None:
+        _check_starlette()
         if guard is None:
             guard = Guard()
         if not isinstance(guard, Guard):
@@ -170,7 +245,12 @@ class RouteGuard:
 
         ``resource`` says what a request acts on, as a template filled from the
         route's path parameters or a function of the request. Leave it out and
-        a credential is for the whole request: method, URL and body.
+        a credential is for the whole request: method, URL and body. A
+        function should read ``request.path_params`` or
+        ``request.scope["path"]``. A request whose ``request.url`` reads
+        another path or query than the router's (Starlette builds it from the
+        decoded path, so an escaped ``?`` or ``#`` in the path moves what
+        follows) is refused on such a route.
         ``amount`` names the path parameter, the query parameter or the member
         of the JSON body that holds what a request spends, so that a spending
         cap (``maxSpend``) in the caller's grant holds for it. The guard reads
@@ -240,16 +320,27 @@ class RouteGuard:
         """The decision on one request, and how its amount was read."""
         name = action or _endpoint_name(request)
         check_resource(resource, request.path_params, name)
+        url, unreadable = request_url(request.scope)
+        if url is None:
+            return Decision(False, REASON_INVALID_RESOURCE, unreadable), None
+        if callable(resource) and not _url_reads_as_routed(request):
+            # The function may read request.url, which Starlette builds from
+            # the decoded path and reads again.
+            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_TARGET), None
+        in_body = request.method.upper() in BODY_BOUND_METHODS
+        if resource is None and bind_body and not in_body and await _has_body(request):
+            # The credential for this method covers no body, while the route
+            # may still read the one that came.
+            return Decision(False, REASON_INVALID_RESOURCE, DETAIL_UNSIGNED_BODY), None
         limit = self.guard.policy.credential.max_bytes
         credential = joined_value(request.headers.getlist(self.header))
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
             return Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE), None
         voucher = _voucher(joined_value(request.headers.getlist(self.voucher_header)), limit)
-        in_body = request.method.upper() in BODY_BOUND_METHODS
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
-            value, error = await self._resource(request, resource, bind_body, limit), None
+            value, error = await self._resource(request, url, resource, bind_body, limit), None
         except _TooLarge:
             return Decision(False, REASON_BODY_TOO_LARGE), None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
@@ -270,7 +361,7 @@ class RouteGuard:
             value,
             transport="http",
             session_voucher=voucher,
-            log_resource=f"{request.method} {request.url.path}",
+            log_resource=f"{request.method} {request.scope['path']}",
             resource_error=error,
             amount=None if spends is None else _in_this_loop(spends),
             peer_spiffe_id=(
@@ -343,8 +434,11 @@ class RouteGuard:
         logger.warning("Vouch Protocol: %s", said)
 
     async def _resource(
-        self, request: Request, resource: ResourceSpec, bind_body: bool, limit: int
+        self, request: Request, url: str, resource: ResourceSpec, bind_body: bool, limit: int
     ) -> str:
+        """What the credential must name. By default the method and ``url``,
+        the request's address as :func:`request_url` reads it, and the body
+        for the methods that bind one."""
         if isinstance(resource, str):
             if not field_names(resource):
                 return resource
@@ -354,15 +448,42 @@ class RouteGuard:
             if not isinstance(value, str) or not value:
                 raise ValueError("resource= must give a non-empty string")
             return value
-        url = request.url
-        base = f"{url.scheme}://{url.netloc}{url.path}" + (f"?{url.query}" if url.query else "")
         if not bind_body or request.method.upper() not in BODY_BOUND_METHODS:
-            return f"{request.method.upper()} {base}"
-        return http_resource(request.method, base, await _body(request, limit))
+            return f"{request.method.upper()} {url}"
+        return http_resource(request.method, url, await _body(request, limit))
 
 
 class _TooLarge(Exception):
     pass
+
+
+def _carries_body(request: Request) -> bool:
+    """Whether the request's headers say it has a body: a ``Content-Length``
+    other than 0, or any ``Transfer-Encoding``."""
+    if "transfer-encoding" in request.headers:
+        return True
+    lengths = request.headers.getlist("content-length")
+    return any(re.fullmatch(r"[ \t]*0+[ \t]*", value) is None for value in lengths)
+
+
+async def _has_body(request: Request) -> bool:
+    """Whether a body came with the request: its headers say so, or a byte of
+    it arrives. An HTTP/2 or HTTP/3 server may hand over a body with neither
+    ``Content-Length`` nor ``Transfer-Encoding``, so it is read until its end
+    or its first byte. An empty one stays readable by the route."""
+    if _carries_body(request):
+        return True
+    body = getattr(request, "_body", None)
+    if body is not None:
+        return bool(body)
+    if getattr(request, "_stream_consumed", False):
+        # Read before the guard, as FastAPI reads a form: what the route sees.
+        return bool(getattr(request, "_form", None))
+    async for chunk in request.stream():
+        if chunk:
+            return True
+    request._body = b""  # the endpoint reads the same, empty body
+    return False
 
 
 def _body_is_gone(request: Request) -> bool:
@@ -417,9 +538,25 @@ async def _body(request: Request, limit: int) -> bytes:
     return body
 
 
+def _url_reads_as_routed(request: Request) -> bool:
+    """Whether ``request.url`` reads the same path and query as the router.
+
+    Starlette builds ``request.url`` by writing the decoded path and the
+    query into one text and reading it again, so a ``?`` or ``#`` that the
+    client sent escaped in the path, or a ``#`` in the query, moves what
+    follows it.
+    """
+    try:
+        url = request.url
+        query = bytes(request.scope.get("query_string") or b"").decode("utf-8")
+        return url.path == request.scope["path"] and url.query == query
+    except (KeyError, ValueError):
+        return False
+
+
 def _endpoint_name(request: Request) -> str:
     endpoint = request.scope.get("endpoint")
-    return getattr(endpoint, "__name__", None) or request.url.path
+    return getattr(endpoint, "__name__", None) or str(request.scope.get("path", ""))
 
 
 def _voucher(text: Optional[str], limit: int) -> Any:
