@@ -21,6 +21,10 @@ strict Ed25519 rules refuse, or a key that is not Ed25519, does not verify).
 Throws on malformed proof structure, with the reference's text. A signature
 over the pre-alignment signing input is also accepted, so credentials
 issued before the Data Integrity alignment keep verifying.</p>
+<p>The answer is about the signature and the key you pass. Someone other than
+the issuer may sign a document (an endorsement, a co-signature), so this
+call does not compare the names: use <a href="proofNamesIssuer.html" class="tsd-kind-function">proofNamesIssuer</a> for that, or
+<a href="../classes/Verifier.html#verify" class="tsd-kind-method">Verifier.verify</a>, which checks everything.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

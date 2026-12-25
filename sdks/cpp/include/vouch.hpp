@@ -32,6 +32,20 @@
 
 namespace vouch {
 
+namespace detail {
+
+// Every text goes to the core through here. The core reads text up to its
+// first zero character, so for text that holds one this gives nullptr, and
+// the core never reads only part of a text. It never throws, so VouchError
+// can use it too; everywhere else, cstr below turns nullptr into a VouchError.
+// Never pass what it gives to the core: there nullptr means "not given".
+// test_agent.cpp allows it inside cstr only.
+inline const char* text_or_null(const std::string& text) noexcept {
+  return text.find('\0') == std::string::npos ? text.c_str() : nullptr;
+}
+
+}  // namespace detail
+
 class VouchError : public std::runtime_error {
  public:
   explicit VouchError(const std::string& msg) : std::runtime_error(msg) {}
@@ -65,6 +79,14 @@ inline std::string take(char* result, char*& err) {
   std::string out(result);
   vouch_string_free(result);
   return out;
+}
+
+// A text for the core, or a VouchError when it holds a zero character, so the
+// core always reads the whole text it is given.
+inline const char* cstr(const std::string& text) {
+  const char* whole = text_or_null(text);
+  if (whole == nullptr) throw VouchError("text holds a zero character, so it is refused");
+  return whole;
 }
 
 // Read a JSON string field by simple scan (controlled inputs from the core).
@@ -418,8 +440,8 @@ class Agent {
     std::string vm = detail::signer_method(did_);
     char* err = nullptr;
     return detail::take(
-        vouch_sign(unsigned_cred.c_str(), seed_b64_.c_str(), vm.c_str(),
-                              valid_from.c_str(), &err),
+        vouch_sign(detail::cstr(unsigned_cred), detail::cstr(seed_b64_), detail::cstr(vm),
+                              detail::cstr(valid_from), &err),
         err);
   }
 
@@ -458,7 +480,7 @@ class Agent {
     char* err = nullptr;
     std::string decision;
     try {
-      decision = detail::take(vouch_verify_decision(request.c_str(), &err), err);
+      decision = detail::take(vouch_verify_decision(detail::cstr(request), &err), err);
     } catch (const VouchError&) {
       return false;
     }
@@ -479,8 +501,8 @@ class Agent {
   static bool verify_with(const std::string& credential_json, const std::string& public_b64) {
     char* err = nullptr;
     std::string result = detail::take(
-        vouch_verify(credential_json.c_str(), public_b64.c_str(),
-                                detail::iso_now().c_str(), 30, &err),
+        vouch_verify(detail::cstr(credential_json), detail::cstr(public_b64),
+                                detail::cstr(detail::iso_now()), 30, &err),
         err);
     return detail::json_member(result, "valid") == "true";
   }
@@ -517,7 +539,7 @@ class Agent {
 // compare as exact strings. Throws VouchError for anything but a JSON object.
 inline std::string grant_digest(const std::string& grant_json) {
   char* err = nullptr;
-  return detail::take(vouch_grant_digest(grant_json.c_str(), &err), err);
+  return detail::take(vouch_grant_digest(detail::cstr(grant_json), &err), err);
 }
 
 // SLH-DSA-SHA2-128s (FIPS 205), the signature of the slhdsa128-jcs-2024
@@ -534,7 +556,7 @@ inline std::string slhdsa128_generate() {
 // secret key that does not hold its own public key throws VouchError.
 inline std::string slhdsa128_public_key(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_slhdsa128_public_key(request_json.c_str(), &err), err);
+  return detail::take(vouch_slhdsa128_public_key(detail::cstr(request_json), &err), err);
 }
 
 // {"secretKey" (base64, 64 bytes), "message" (base64)} to {"signature"}
@@ -542,7 +564,7 @@ inline std::string slhdsa128_public_key(const std::string& request_json) {
 // differ.
 inline std::string slhdsa128_sign(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_slhdsa128_sign(request_json.c_str(), &err), err);
+  return detail::take(vouch_slhdsa128_sign(detail::cstr(request_json), &err), err);
 }
 
 // {"publicKey" (base64, 32 bytes) or "publicKeyMultibase", "message",
@@ -550,7 +572,7 @@ inline std::string slhdsa128_sign(const std::string& request_json) {
 // length is not valid.
 inline std::string slhdsa128_verify(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_slhdsa128_verify(request_json.c_str(), &err), err);
+  return detail::take(vouch_slhdsa128_verify(detail::cstr(request_json), &err), err);
 }
 
 // Verify a proof set with the issuer's keys (base64): the Ed25519 proof and
@@ -562,9 +584,9 @@ inline std::string verify_proof_set(const std::string& credential_json,
                                     const std::string& mldsa44_public_b64 = "",
                                     const std::string& slhdsa128_public_b64 = "") {
   char* err = nullptr;
-  return detail::take(vouch_verify_proof_set(credential_json.c_str(), ed25519_public_b64.c_str(),
-                                             mldsa44_public_b64.empty() ? nullptr : mldsa44_public_b64.c_str(),
-                                             slhdsa128_public_b64.empty() ? nullptr : slhdsa128_public_b64.c_str(),
+  return detail::take(vouch_verify_proof_set(detail::cstr(credential_json), detail::cstr(ed25519_public_b64),
+                                             mldsa44_public_b64.empty() ? nullptr : detail::cstr(mldsa44_public_b64),
+                                             slhdsa128_public_b64.empty() ? nullptr : detail::cstr(slhdsa128_public_b64),
                                              &err),
                       err);
 }
@@ -575,7 +597,7 @@ inline std::string verify_proof_set(const std::string& credential_json,
 // anything but a JSON object, or text that names a key twice.
 inline std::string authority_state_digest(const std::string& credential_json) {
   char* err = nullptr;
-  return detail::take(vouch_authority_state_digest(credential_json.c_str(), &err), err);
+  return detail::take(vouch_authority_state_digest(detail::cstr(credential_json), &err), err);
 }
 
 // Verify an AuthorityState under its own issuer's key. request_json is
@@ -585,14 +607,14 @@ inline std::string verify_authority_state_bound(const std::string& credential_js
                                                 const std::string& request_json) {
   char* err = nullptr;
   return detail::take(
-      vouch_verify_authority_state_bound(credential_json.c_str(), request_json.c_str(), &err), err);
+      vouch_verify_authority_state_bound(detail::cstr(credential_json), detail::cstr(request_json), &err), err);
 }
 
 // A SessionVoucher's authority fields: JSON {authority, problem}. A lone
 // authorityEpoch counts as no authority.
 inline std::string voucher_authority(const std::string& voucher_json) {
   char* err = nullptr;
-  return detail::take(vouch_voucher_authority(voucher_json.c_str(), &err), err);
+  return detail::take(vouch_voucher_authority(detail::cstr(voucher_json), &err), err);
 }
 
 // Check the AuthorityState attached to a call (empty state_json for none)
@@ -603,8 +625,8 @@ inline std::string check_attached_authority_state(const std::string& state_json,
                                                   const std::string& request_json) {
   char* err = nullptr;
   return detail::take(
-      vouch_check_attached_authority_state(state_json.empty() ? nullptr : state_json.c_str(),
-                                           request_json.c_str(), &err),
+      vouch_check_attached_authority_state(state_json.empty() ? nullptr : detail::cstr(state_json),
+                                           detail::cstr(request_json), &err),
       err);
 }
 
@@ -614,7 +636,7 @@ inline std::string verify_equivocation_proof(const std::string& proof_json,
                                              const std::string& public_key) {
   char* err = nullptr;
   return detail::take(
-      vouch_verify_equivocation_proof(proof_json.c_str(), public_key.c_str(), &err), err);
+      vouch_verify_equivocation_proof(detail::cstr(proof_json), detail::cstr(public_key), &err), err);
 }
 
 // did:webvh (DIF did:webvh v1.0), offline: the core never fetches. Returns
@@ -622,7 +644,7 @@ inline std::string verify_equivocation_proof(const std::string& proof_json,
 // the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID.
 inline std::string parse_did_webvh(const std::string& did) {
   char* err = nullptr;
-  return detail::take(vouch_parse_did_webvh(did.c_str(), &err), err);
+  return detail::take(vouch_parse_did_webvh(detail::cstr(did), &err), err);
 }
 
 // Verify a did:webvh log the caller fetched and resolve one version of it.
@@ -633,7 +655,7 @@ inline std::string parse_did_webvh(const std::string& did) {
 // the log is refused. Throws VouchError on a malformed request.
 inline std::string verify_did_webvh_log(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_did_webvh_log(request_json.c_str(), &err), err);
+  return detail::take(vouch_verify_did_webvh_log(detail::cstr(request_json), &err), err);
 }
 
 // The same request built from its parts: the log as text and the time.
@@ -655,7 +677,7 @@ inline std::string verify_did_webvh_log(const std::string& did, const std::strin
 // "issuerLogError", "grantVersionIds", "grantLogErrors"}.
 inline std::string verify_with_did_webvh_log(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_with_did_webvh_log(request_json.c_str(), &err), err);
+  return detail::take(vouch_verify_with_did_webvh_log(detail::cstr(request_json), &err), err);
 }
 
 // Verify a credential with the issuer's keys you hold, as one JSON request
@@ -671,7 +693,7 @@ inline std::string verify_with_did_webvh_log(const std::string& request_json) {
 // request.
 inline std::string verify_credential_request(const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_credential_request(request_json.c_str(), &err), err);
+  return detail::take(vouch_verify_credential_request(detail::cstr(request_json), &err), err);
 }
 
 // The binding rule for credentials presented one by one, root first (a fleet
@@ -691,7 +713,7 @@ inline std::string presented_chain_problem(const std::vector<std::string>& crede
   }
   array.push_back(']');
   char* err = nullptr;
-  return detail::take(vouch_presented_chain_problem(array.c_str(), &err), err);
+  return detail::take(vouch_presented_chain_problem(detail::cstr(array), &err), err);
 }
 
 // -- The verifier's decision and the reference issuer, JSON in and out --------
@@ -701,7 +723,7 @@ inline std::string presented_chain_problem(const std::vector<std::string>& crede
 namespace detail {
 inline std::string json_call(char* (*fn)(const char*, char**), const std::string& request_json) {
   char* err = nullptr;
-  return take(fn(request_json.c_str(), &err), err);
+  return take(fn(detail::cstr(request_json), &err), err);
 }
 }  // namespace detail
 
@@ -847,15 +869,15 @@ inline void check_json_no_duplicates(const std::string& text) {
 inline std::string build_proof(const std::string& credential_json, const std::string& seed_b64,
                                const std::string& verification_method, const std::string& created) {
   char* err = nullptr;
-  return detail::take(vouch_build_proof(credential_json.c_str(), seed_b64.c_str(),
-                                        verification_method.c_str(), created.c_str(), &err),
+  return detail::take(vouch_build_proof(detail::cstr(credential_json), detail::cstr(seed_b64),
+                                        detail::cstr(verification_method), detail::cstr(created), &err),
                       err);
 }
 
 // Check a credential's eddsa-jcs-2022 proof under one key (base64).
 inline bool verify_proof(const std::string& credential_json, const std::string& public_b64) {
   char* err = nullptr;
-  return detail::take(vouch_verify_proof(credential_json.c_str(), public_b64.c_str(), &err), err) ==
+  return detail::take(vouch_verify_proof(detail::cstr(credential_json), detail::cstr(public_b64), &err), err) ==
          "true";
 }
 
@@ -863,8 +885,8 @@ inline bool verify_proof(const std::string& credential_json, const std::string& 
 inline bool verify_dual(const std::string& credential_json, const std::string& ed25519_public_b64,
                         const std::string& mldsa_public_b64) {
   char* err = nullptr;
-  return detail::take(vouch_verify_dual(credential_json.c_str(), ed25519_public_b64.c_str(),
-                                        mldsa_public_b64.c_str(), &err),
+  return detail::take(vouch_verify_dual(detail::cstr(credential_json), detail::cstr(ed25519_public_b64),
+                                        detail::cstr(mldsa_public_b64), &err),
                       err) == "true";
 }
 
@@ -874,8 +896,8 @@ inline std::string verify_with_roots(const std::string& credential_json, const s
                                      const std::string& now_iso, int64_t clock_skew_seconds,
                                      const std::string& trusted_roots_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_with_roots(credential_json.c_str(), public_b64.c_str(), now_iso.c_str(),
-                                              clock_skew_seconds, trusted_roots_json.c_str(), &err),
+  return detail::take(vouch_verify_with_roots(detail::cstr(credential_json), detail::cstr(public_b64), detail::cstr(now_iso),
+                                              clock_skew_seconds, detail::cstr(trusted_roots_json), &err),
                       err);
 }
 
@@ -884,8 +906,8 @@ inline std::string verify_with_root_keys(const std::string& credential_json, con
                                          const std::string& now_iso, int64_t clock_skew_seconds,
                                          const std::string& root_keys_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_with_root_keys(credential_json.c_str(), public_b64.c_str(), now_iso.c_str(),
-                                                  clock_skew_seconds, root_keys_json.c_str(), &err),
+  return detail::take(vouch_verify_with_root_keys(detail::cstr(credential_json), detail::cstr(public_b64), detail::cstr(now_iso),
+                                                  clock_skew_seconds, detail::cstr(root_keys_json), &err),
                       err);
 }
 
@@ -898,10 +920,10 @@ inline std::string verify_with_keys(const std::string& credential_json, const st
                                     bool require_post_quantum, const std::string& slhdsa128_public_b64 = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_verify_with_keys(credential_json.c_str(), ed25519_public_b64.c_str(),
-                             mldsa44_public_b64.empty() ? nullptr : mldsa44_public_b64.c_str(),
-                             slhdsa128_public_b64.empty() ? nullptr : slhdsa128_public_b64.c_str(), now_iso.c_str(),
-                             clock_skew_seconds, trusted_roots_json.c_str(), require_post_quantum ? 1 : 0, &err),
+      vouch_verify_with_keys(detail::cstr(credential_json), detail::cstr(ed25519_public_b64),
+                             mldsa44_public_b64.empty() ? nullptr : detail::cstr(mldsa44_public_b64),
+                             slhdsa128_public_b64.empty() ? nullptr : detail::cstr(slhdsa128_public_b64), detail::cstr(now_iso),
+                             clock_skew_seconds, detail::cstr(trusted_roots_json), require_post_quantum ? 1 : 0, &err),
       err);
 }
 
@@ -914,10 +936,10 @@ inline std::string check_credential_status(const std::string& credential_json,
                                            const std::string& now_iso, int64_t clock_skew_seconds) {
   char* err = nullptr;
   return detail::take(
-      vouch_check_credential_status(credential_json.c_str(), status_lists_json.c_str(),
-                                    issuer_public_b64.empty() ? nullptr : issuer_public_b64.c_str(),
-                                    issuer_mldsa44_public_b64.empty() ? nullptr : issuer_mldsa44_public_b64.c_str(),
-                                    now_iso.c_str(), clock_skew_seconds, &err),
+      vouch_check_credential_status(detail::cstr(credential_json), detail::cstr(status_lists_json),
+                                    issuer_public_b64.empty() ? nullptr : detail::cstr(issuer_public_b64),
+                                    issuer_mldsa44_public_b64.empty() ? nullptr : detail::cstr(issuer_mldsa44_public_b64),
+                                    detail::cstr(now_iso), clock_skew_seconds, &err),
       err);
 }
 
@@ -925,15 +947,15 @@ inline std::string check_credential_status(const std::string& credential_json,
 inline bool verify_status(const std::string& credential_status_json,
                           const std::string& status_list_credential_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_status(credential_status_json.c_str(),
-                                          status_list_credential_json.c_str(), &err),
+  return detail::take(vouch_verify_status(detail::cstr(credential_status_json),
+                                          detail::cstr(status_list_credential_json), &err),
                       err) == "true";
 }
 
 // The replay key of a credential (lowercase hex).
 inline std::string replay_key(const std::string& issuer, const std::string& proof_value) {
   char* err = nullptr;
-  return detail::take(vouch_replay_key(issuer.c_str(), proof_value.c_str(), &err), err);
+  return detail::take(vouch_replay_key(detail::cstr(issuer), detail::cstr(proof_value), &err), err);
 }
 
 // One delegation link. Empty optional values mean none.
@@ -942,8 +964,8 @@ inline std::string build_delegation_link(const std::string& issuer, const std::s
                                          const std::string& valid_until,
                                          const std::string& parent_proof_value) {
   char* err = nullptr;
-  auto opt = [](const std::string& v) { return v.empty() ? nullptr : v.c_str(); };
-  return detail::take(vouch_build_delegation_link(issuer.c_str(), subject.c_str(), intent_json.c_str(),
+  auto opt = [](const std::string& v) { return v.empty() ? nullptr : detail::cstr(v); };
+  return detail::take(vouch_build_delegation_link(detail::cstr(issuer), detail::cstr(subject), detail::cstr(intent_json),
                                                   opt(valid_from), opt(valid_until), opt(parent_proof_value),
                                                   &err),
                       err);
@@ -953,7 +975,7 @@ inline std::string build_delegation_link(const std::string& issuer, const std::s
 inline bool verify_chain_time_bound(const std::string& chain_json, const std::string& now_iso,
                                     int64_t clock_skew_seconds) {
   char* err = nullptr;
-  return detail::take(vouch_verify_chain_time_bound(chain_json.c_str(), now_iso.c_str(), clock_skew_seconds,
+  return detail::take(vouch_verify_chain_time_bound(detail::cstr(chain_json), detail::cstr(now_iso), clock_skew_seconds,
                                                     &err),
                       err) == "true";
 }
@@ -965,8 +987,8 @@ inline std::string verify_delegated_chain(const std::string& credentials_json,
                                           const std::string& trusted_roots_json,
                                           const std::string& options_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_delegated_chain(credentials_json.c_str(), trusted_roots_json.c_str(),
-                                                   options_json.c_str(), &err),
+  return detail::take(vouch_verify_delegated_chain(detail::cstr(credentials_json), detail::cstr(trusted_roots_json),
+                                                   detail::cstr(options_json), &err),
                       err);
 }
 
@@ -989,16 +1011,16 @@ inline std::string threshold_commit(const std::string& key_share_json) {
 inline std::string threshold_sign_share(const std::string& message_b64, const std::string& key_share_json,
                                         const std::string& nonces_b64, const std::string& commitments_json) {
   char* err = nullptr;
-  return detail::take(vouch_threshold_sign_share(message_b64.c_str(), key_share_json.c_str(), nonces_b64.c_str(),
-                                                 commitments_json.c_str(), &err),
+  return detail::take(vouch_threshold_sign_share(detail::cstr(message_b64), detail::cstr(key_share_json), detail::cstr(nonces_b64),
+                                                 detail::cstr(commitments_json), &err),
                       err);
 }
 
 inline std::string threshold_aggregate(const std::string& message_b64, const std::string& commitments_json,
                                        const std::string& shares_json, const std::string& group_public_key_json) {
   char* err = nullptr;
-  return detail::take(vouch_threshold_aggregate(message_b64.c_str(), commitments_json.c_str(), shares_json.c_str(),
-                                                group_public_key_json.c_str(), &err),
+  return detail::take(vouch_threshold_aggregate(detail::cstr(message_b64), detail::cstr(commitments_json), detail::cstr(shares_json),
+                                                detail::cstr(group_public_key_json), &err),
                       err);
 }
 
@@ -1015,7 +1037,7 @@ inline void check_split(int threshold, int shares) {
 inline std::string recovery_split_secret(const std::string& secret_b64, int threshold, int shares) {
   detail::check_split(threshold, shares);
   char* err = nullptr;
-  return detail::take(vouch_recovery_split_secret(secret_b64.c_str(), static_cast<uint16_t>(threshold),
+  return detail::take(vouch_recovery_split_secret(detail::cstr(secret_b64), static_cast<uint16_t>(threshold),
                                                   static_cast<uint16_t>(shares), &err),
                       err);
 }
@@ -1027,7 +1049,7 @@ inline std::string recovery_combine_shares(const std::string& shares_json) {
 inline std::string recovery_split_identity(const std::string& seed_b64, int threshold, int shares) {
   detail::check_split(threshold, shares);
   char* err = nullptr;
-  return detail::take(vouch_recovery_split_identity(seed_b64.c_str(), static_cast<uint16_t>(threshold),
+  return detail::take(vouch_recovery_split_identity(detail::cstr(seed_b64), static_cast<uint16_t>(threshold),
                                                     static_cast<uint16_t>(shares), &err),
                       err);
 }
@@ -1035,7 +1057,7 @@ inline std::string recovery_split_identity(const std::string& seed_b64, int thre
 inline std::string recovery_split_identity_keys(const std::string& identity_json, int threshold, int shares) {
   detail::check_split(threshold, shares);
   char* err = nullptr;
-  return detail::take(vouch_recovery_split_identity_keys(identity_json.c_str(), static_cast<uint16_t>(threshold),
+  return detail::take(vouch_recovery_split_identity_keys(detail::cstr(identity_json), static_cast<uint16_t>(threshold),
                                                          static_cast<uint16_t>(shares), &err),
                       err);
 }
@@ -1044,7 +1066,7 @@ inline std::string recovery_split_identity_keys(const std::string& identity_json
 // the DID the shares carry.
 inline std::string recovery_recover_identity(const std::string& shares_json, const std::string& did) {
   char* err = nullptr;
-  return detail::take(vouch_recovery_recover_identity(shares_json.c_str(), did.c_str(), &err), err);
+  return detail::take(vouch_recovery_recover_identity(detail::cstr(shares_json), detail::cstr(did), &err), err);
 }
 
 // -- Post-quantum keys and the proof set -------------------------------------
@@ -1060,15 +1082,15 @@ inline std::string mldsa44_sign(const std::string& secret_b64, const std::string
                                 const std::string& message_b64) {
   char* err = nullptr;
   return detail::take(
-      vouch_mldsa44_sign(secret_b64.c_str(), public_b64.c_str(), message_b64.c_str(), &err), err);
+      vouch_mldsa44_sign(detail::cstr(secret_b64), detail::cstr(public_b64), detail::cstr(message_b64), &err), err);
 }
 
 // Verify an ML-DSA-44 signature (all base64).
 inline bool mldsa44_verify(const std::string& public_b64, const std::string& message_b64,
                            const std::string& signature_b64) {
   char* err = nullptr;
-  return detail::take(vouch_mldsa44_verify(public_b64.c_str(), message_b64.c_str(),
-                                           signature_b64.c_str(), &err),
+  return detail::take(vouch_mldsa44_verify(detail::cstr(public_b64), detail::cstr(message_b64),
+                                           detail::cstr(signature_b64), &err),
                       err) == "true";
 }
 
@@ -1080,9 +1102,9 @@ inline std::string sign_dual(const std::string& credential_json, const std::stri
                              const std::string& created) {
   char* err = nullptr;
   return detail::take(
-      vouch_sign_dual(credential_json.c_str(), ed25519_seed_b64.c_str(), mldsa_secret_b64.c_str(),
-                      mldsa_public_b64.c_str(), ed25519_vm.c_str(), mldsa_vm.c_str(),
-                      created.c_str(), &err),
+      vouch_sign_dual(detail::cstr(credential_json), detail::cstr(ed25519_seed_b64), detail::cstr(mldsa_secret_b64),
+                      detail::cstr(mldsa_public_b64), detail::cstr(ed25519_vm), detail::cstr(mldsa_vm),
+                      detail::cstr(created), &err),
       err);
 }
 
@@ -1098,11 +1120,11 @@ inline std::string mint_identity(const std::string& robot_seed_b64,
                                  const std::string& params_json) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_mint_identity(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+      vouch_robotics_mint_identity(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // An optional C string: empty means "not given" (NULL).
-inline const char* opt_cstr(const std::string& s) { return s.empty() ? nullptr : s.c_str(); }
+inline const char* opt_cstr(const std::string& s) { return s.empty() ? nullptr : detail::cstr(s); }
 
 // Verify a RobotIdentityCredential at the host clock. The public key is
 // trusted for `issuer_did` (leave empty only for a did:key robot). Returns the
@@ -1111,7 +1133,7 @@ inline std::string verify_identity(const std::string& credential_json,
                                    const std::string& public_b64,
                                    const std::string& issuer_did = "") {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_identity(credential_json.c_str(), public_b64.c_str(),
+  return detail::take(vouch_robotics_verify_identity(detail::cstr(credential_json), detail::cstr(public_b64),
                                                      opt_cstr(issuer_did), &err),
                       err);
 }
@@ -1122,7 +1144,7 @@ inline std::string build_scope(const std::string& signer_seed_b64,
                                const std::string& params_json) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_build_scope(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+      vouch_robotics_build_scope(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Check a physical action against a SIGNED physical capability scope
@@ -1135,8 +1157,8 @@ inline std::string check_action(const std::string& scope_credential_json,
                                 const std::string& robot_did = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_check_action(scope_credential_json.c_str(), action_json.c_str(),
-                                  public_b64.c_str(), opt_cstr(issuer_did),
+      vouch_robotics_check_action(detail::cstr(scope_credential_json), detail::cstr(action_json),
+                                  detail::cstr(public_b64), opt_cstr(issuer_did),
                                   opt_cstr(robot_did), &err),
       err);
 }
@@ -1147,8 +1169,8 @@ inline std::string verify_passport(const std::string& uri, const std::string& pu
                                    const std::string& now_iso,
                                    const std::string& issuer_did = "") {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_passport(uri.c_str(), public_b64.c_str(),
-                                                     now_iso.c_str(), opt_cstr(issuer_did),
+  return detail::take(vouch_robotics_verify_passport(detail::cstr(uri), detail::cstr(public_b64),
+                                                     detail::cstr(now_iso), opt_cstr(issuer_did),
                                                      &err),
                       err);
 }
@@ -1160,7 +1182,7 @@ inline std::string check_conformance(const std::string& credentials_json,
                                      const std::string& profile_id) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_check_conformance(credentials_json.c_str(), profile_id.c_str(), &err),
+      vouch_robotics_check_conformance(detail::cstr(credentials_json), detail::cstr(profile_id), &err),
       err);
 }
 
@@ -1170,8 +1192,8 @@ inline std::string build_conformance_attestation(const std::string& signer_seed_
                                                  const std::string& params_json) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_build_conformance_attestation(signer_seed_b64.c_str(),
-                                                   params_json.c_str(), &err),
+      vouch_robotics_build_conformance_attestation(detail::cstr(signer_seed_b64),
+                                                   detail::cstr(params_json), &err),
       err);
 }
 
@@ -1182,7 +1204,7 @@ inline std::string verify_conformance_attestation(const std::string& credential_
                                                   const std::string& issuer_did = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_conformance_attestation(credential_json.c_str(), public_b64.c_str(),
+      vouch_robotics_verify_conformance_attestation(detail::cstr(credential_json), detail::cstr(public_b64),
                                                     opt_cstr(issuer_did), &err),
       err);
 }
@@ -1196,9 +1218,9 @@ inline std::string sign_pq(const std::string& credential_json,
                            const std::string& created_iso) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_sign_pq(credential_json.c_str(), ed25519_seed_b64.c_str(),
-                             mldsa_secret_b64.c_str(), mldsa_public_b64.c_str(),
-                             created_iso.c_str(), &err),
+      vouch_robotics_sign_pq(detail::cstr(credential_json), detail::cstr(ed25519_seed_b64),
+                             detail::cstr(mldsa_secret_b64), detail::cstr(mldsa_public_b64),
+                             detail::cstr(created_iso), &err),
       err);
 }
 
@@ -1211,8 +1233,8 @@ inline bool verify_robot_credential(const std::string& credential_json,
                                     const std::string& now_iso = "") {
   char* err = nullptr;
   std::string result = detail::take(
-      vouch_robotics_verify_robot_credential(credential_json.c_str(),
-                                             ed25519_public_b64.c_str(),
+      vouch_robotics_verify_robot_credential(detail::cstr(credential_json),
+                                             detail::cstr(ed25519_public_b64),
                                              opt_cstr(mldsa44_public_b64),
                                              opt_cstr(issuer_did),
                                              opt_cstr(now_iso), &err),
@@ -1228,8 +1250,8 @@ inline std::string authorize_access(const std::string& params_json,
                                     const std::string& robot_public_b64) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_authorize_access(params_json.c_str(), operator_public_b64.c_str(),
-                                      robot_public_b64.c_str(), &err),
+      vouch_robotics_authorize_access(detail::cstr(params_json), detail::cstr(operator_public_b64),
+                                      detail::cstr(robot_public_b64), &err),
       err);
 }
 
@@ -1242,7 +1264,7 @@ inline std::string verify_fused_attestation(const std::string& credential_json,
                                             const std::string& issuer_did = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_fused_attestation(credential_json.c_str(), public_b64.c_str(),
+      vouch_robotics_verify_fused_attestation(detail::cstr(credential_json), detail::cstr(public_b64),
                                               opt_cstr(fused_output_mb),
                                               opt_cstr(issuer_did), &err),
       err);
@@ -1255,7 +1277,7 @@ inline std::string verify_wear_attestation(const std::string& credential_json,
                                            const std::string& issuer_did = "") {
   char* err = nullptr;
   return detail::take(vouch_robotics_verify_wear_attestation(
-                          credential_json.c_str(), public_b64.c_str(), opt_cstr(issuer_did), &err),
+                          detail::cstr(credential_json), detail::cstr(public_b64), opt_cstr(issuer_did), &err),
                       err);
 }
 
@@ -1263,7 +1285,7 @@ inline std::string verify_wear_attestation(const std::string& credential_json,
 // carries {scope, wearLevel}. Returns the narrowed scope JSON.
 inline std::string attenuate_for_wear(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_attenuate_for_wear(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_attenuate_for_wear(detail::cstr(params_json), &err), err);
 }
 
 // Verify bystander-consent evidence. params_json carries {evidence, captureMb?,
@@ -1273,7 +1295,7 @@ inline std::string verify_consent_evidence(const std::string& params_json,
                                            const std::string& robot_public_b64) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_consent_evidence(params_json.c_str(), robot_public_b64.c_str(), &err),
+      vouch_robotics_verify_consent_evidence(detail::cstr(params_json), detail::cstr(robot_public_b64), &err),
       err);
 }
 
@@ -1283,7 +1305,7 @@ inline std::string verify_continuity_chain(const std::string& params_json,
                                            const std::string& agent_public_b64) {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_continuity_chain(params_json.c_str(), agent_public_b64.c_str(), &err),
+      vouch_robotics_verify_continuity_chain(detail::cstr(params_json), detail::cstr(agent_public_b64), &err),
       err);
 }
 
@@ -1291,7 +1313,7 @@ inline std::string verify_continuity_chain(const std::string& params_json,
 // actor keys, and options. Returns the result JSON.
 inline std::string verify_handoff_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_handoff_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_handoff_chain(detail::cstr(params_json), &err), err);
 }
 
 
@@ -1300,7 +1322,7 @@ inline std::string verify_handoff_chain(const std::string& params_json) {
 // Sign a black-box head. params: {robotDid, logHead, entryCount, validFrom, validUntil?}. Returns the signed credential JSON.
 inline std::string build_blackbox_head(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_blackbox_head(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_blackbox_head(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a black-box log against the robot's signed head. params: {head, entries, genesisPrevHash?}. Pass the robot public key (base64), its DID (empty only for a did:key robot), and the moment to check at (now_iso, RFC 3339 UTC; empty for the host clock). Returns {ok, reason}.
@@ -1308,7 +1330,7 @@ inline std::string verify_blackbox_head(const std::string& params_json, const st
                          const std::string& issuer_did = "", const std::string& now_iso = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_blackbox_head(params_json.c_str(), public_b64.c_str(), opt_cstr(issuer_did),
+      vouch_robotics_verify_blackbox_head(detail::cstr(params_json), detail::cstr(public_b64), opt_cstr(issuer_did),
                                           opt_cstr(now_iso), &err), err);
 }
 
@@ -1317,230 +1339,230 @@ inline std::string verify_perception_segment(const std::string& params_json, con
                          const std::string& issuer_did = "", const std::string& now_iso = "") {
   char* err = nullptr;
   return detail::take(
-      vouch_robotics_verify_perception_segment(params_json.c_str(), public_b64.c_str(), opt_cstr(issuer_did),
+      vouch_robotics_verify_perception_segment(detail::cstr(params_json), detail::cstr(public_b64), opt_cstr(issuer_did),
                                                opt_cstr(now_iso), &err), err);
 }
 
 // Sign a custody release. params: {releaserDid, taskId, toActor, releasedAt}.
 inline std::string build_release(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_release(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_release(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a lease chain root to leaf. params: {leases, publicKeys, expectedRobot, rootIssuers, now?}. Returns {ok, leaf}.
 inline std::string verify_lease_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_lease_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_lease_chain(detail::cstr(params_json), &err), err);
 }
 
 // Sign an OperatingDomainCredential. params: {operatorDid, robotDid, domain, validFrom, validUntil?}.
 inline std::string build_odd_credential(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_odd_credential(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_odd_credential(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify an OperatingDomainCredential. params: {credential, publicKeys, robotDid?, trustedOperators?, now?}. Returns {ok, domain}.
 inline std::string verify_odd_credential(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_odd_credential(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_odd_credential(detail::cstr(params_json), &err), err);
 }
 
 // Check observed operating parameters against a domain. params: {domain, observed}. Returns {ok, reasons}.
 inline std::string check_in_domain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_in_domain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_in_domain(detail::cstr(params_json), &err), err);
 }
 
 // Sign an ODDConformanceAttestation. params: {robotDid, domain, observed, intervalIndex, validFrom, validUntil?}.
 inline std::string build_odd_conformance(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_odd_conformance(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_odd_conformance(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify an ODDConformanceAttestation against the certified domain. params: {credential, publicKeys, domain, now?}. Returns {ok, subject}.
 inline std::string verify_odd_conformance(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_odd_conformance(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_odd_conformance(detail::cstr(params_json), &err), err);
 }
 
 // Sign a HumanHandoverCredential. params: {robotDid, recipient, objectId, forceN, speedMps, scope?, validFrom, validUntil?}.
 inline std::string build_human_handover(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_human_handover(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_human_handover(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a HumanHandoverCredential. params: {credential, publicKeys, scope?, now?}. Returns {ok, subject}.
 inline std::string verify_human_handover(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_human_handover(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_human_handover(detail::cstr(params_json), &err), err);
 }
 
 // Sign a HandoverAcknowledgement. params: {recipientDid, handover, validFrom}.
 inline std::string build_handover_ack(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_handover_ack(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_handover_ack(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a HandoverAcknowledgement. params: {credential, publicKeys, handover, now?}. Returns {ok, subject}.
 inline std::string verify_handover_ack(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_handover_ack(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_handover_ack(detail::cstr(params_json), &err), err);
 }
 
 // Sign a PAD-120 valid-set root. params: {authorityDid, validIds, epoch, created}.
 inline std::string build_validity_root(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_validity_root(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_validity_root(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Build a validity witness. params: {validIds, credentialId}.
 inline std::string build_validity_witness(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_validity_witness(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_validity_witness(detail::cstr(params_json), &err), err);
 }
 
 // Verify a validity witness. params: {witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?}. Returns {ok, epoch}.
 inline std::string verify_validity_witness(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_validity_witness(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_validity_witness(detail::cstr(params_json), &err), err);
 }
 
 // The verified bounded-staleness gate. params: {tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?}. Returns the verdict.
 inline std::string evaluate_snapshot_freshness(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_evaluate_snapshot_freshness(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_evaluate_snapshot_freshness(detail::cstr(params_json), &err), err);
 }
 
 // Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error.
 inline std::string check_credential_status_signed(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_credential_status_signed(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_credential_status_signed(detail::cstr(params_json), &err), err);
 }
 
 // Verify a passport and return its summary with the verified issuer. params: {passport (object or URI), publicKeys, trustedIssuers?, now?}. Returns {ok, summary}.
 inline std::string verify_passport_summary(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_passport_summary(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_passport_summary(detail::cstr(params_json), &err), err);
 }
 
 // Sign a SwarmMembershipCredential. params: {coordinatorDid, swarmId, robotDid, role?, validFrom, validUntil?}.
 inline std::string build_swarm_membership(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_swarm_membership(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_swarm_membership(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a SwarmMembershipCredential. params: {credential, publicKeys, swarmId?, coordinatorDid?, now?}. Returns {ok, subject}.
 inline std::string verify_swarm_membership(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_swarm_membership(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_swarm_membership(detail::cstr(params_json), &err), err);
 }
 
 // Sign a CollectiveActionAttestation. params: {coordinatorDid, swarmId, action, participants, validFrom, validUntil?}.
 inline std::string build_collective_action(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_collective_action(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_collective_action(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a CollectiveActionAttestation. params: {credential, publicKeys, memberships?, now?}. Returns {ok, unverified}.
 inline std::string verify_collective_action(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_collective_action(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_collective_action(detail::cstr(params_json), &err), err);
 }
 
 // Sign a ControlHandoffCredential. params: {robotDid, fromController, toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId}.
 inline std::string build_control_handoff(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_control_handoff(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_control_handoff(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Verify a ControlHandoffCredential. params: {credential, publicKeys, robotDid?, now?}. Returns {ok, subject}.
 inline std::string verify_control_handoff(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_control_handoff(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_control_handoff(detail::cstr(params_json), &err), err);
 }
 
 // Verify a control handoff chain. params: {handoffs, publicKeys, robotDid, originController?, now?}. Returns {ok, currentController}.
 inline std::string verify_control_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_control_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_control_chain(detail::cstr(params_json), &err), err);
 }
 
 // The controller in charge at a time. params: {handoffs, at}. Returns {controller}.
 inline std::string controller_at(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_controller_at(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_controller_at(detail::cstr(params_json), &err), err);
 }
 
 // Check the control timeline is continuous. params: {handoffs}. Returns {ok, gaps, overlaps}.
 inline std::string check_control_continuity(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_control_continuity(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_control_continuity(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_safety_evidence` over the C ABI.
 inline std::string build_safety_evidence(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_safety_evidence(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_safety_evidence(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_safety_evidence` over the C ABI. Empty issuer_did means absent.
 inline std::string verify_safety_evidence(const std::string& credential_json, const std::string& robot_public_b64, const std::string& entries_json, const std::string& issuer_did) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_safety_evidence(credential_json.c_str(), robot_public_b64.c_str(), entries_json.c_str(), opt_cstr(issuer_did), &err), err);
+  return detail::take(vouch_robotics_verify_safety_evidence(detail::cstr(credential_json), detail::cstr(robot_public_b64), detail::cstr(entries_json), opt_cstr(issuer_did), &err), err);
 }
 
 // Core `robotics_config_hash` over the C ABI.
 inline std::string config_hash(const std::string& config_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_config_hash(config_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_config_hash(detail::cstr(config_json), &err), err);
 }
 
 // Core `robotics_build_provenance` over the C ABI.
 inline std::string build_provenance(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_provenance(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_provenance(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_provenance` over the C ABI. Empty config_json, issuer_did, now_iso means absent.
 inline std::string verify_provenance(const std::string& attestation_json, const std::string& public_key_b64, const std::string& config_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_provenance(attestation_json.c_str(), public_key_b64.c_str(), opt_cstr(config_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_provenance(detail::cstr(attestation_json), detail::cstr(public_key_b64), opt_cstr(config_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_attenuates` over the C ABI.
 inline std::string attenuates(const std::string& parent_json, const std::string& child_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_attenuates(parent_json.c_str(), child_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_attenuates(detail::cstr(parent_json), detail::cstr(child_json), &err), err);
 }
 
 // Core `robotics_build_hello` over the C ABI.
 inline std::string build_hello(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_hello(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_hello(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_accept` over the C ABI.
 inline std::string build_accept(const std::string& signer_seed_b64, const std::string& hello_json, const std::string& hello_public_key_b64, const std::string& policy_json, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_accept(signer_seed_b64.c_str(), hello_json.c_str(), hello_public_key_b64.c_str(), policy_json.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_accept(detail::cstr(signer_seed_b64), detail::cstr(hello_json), detail::cstr(hello_public_key_b64), detail::cstr(policy_json), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_accept` over the C ABI. Empty expected_nonce, policy_json, responder_did, now_iso means absent.
 inline std::string verify_accept(const std::string& accept_json, const std::string& accept_public_key_b64, const std::string& hello_json, const std::string& expected_nonce, const std::string& policy_json, const std::string& responder_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_accept(accept_json.c_str(), accept_public_key_b64.c_str(), hello_json.c_str(), opt_cstr(expected_nonce), opt_cstr(policy_json), opt_cstr(responder_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_accept(detail::cstr(accept_json), detail::cstr(accept_public_key_b64), detail::cstr(hello_json), opt_cstr(expected_nonce), opt_cstr(policy_json), opt_cstr(responder_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_build_confirm` over the C ABI.
 inline std::string build_confirm(const std::string& signer_seed_b64, const std::string& from_did, const std::string& session_json, const std::string& created) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_confirm(signer_seed_b64.c_str(), from_did.c_str(), session_json.c_str(), created.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_confirm(detail::cstr(signer_seed_b64), detail::cstr(from_did), detail::cstr(session_json), detail::cstr(created), &err), err);
 }
 
 // Core `robotics_verify_confirm` over the C ABI. Empty initiator_did, now_iso means absent.
 inline std::string verify_confirm(const std::string& confirm_json, const std::string& confirm_public_key_b64, const std::string& accept_json, const std::string& initiator_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_confirm(confirm_json.c_str(), confirm_public_key_b64.c_str(), accept_json.c_str(), opt_cstr(initiator_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_confirm(detail::cstr(confirm_json), detail::cstr(confirm_public_key_b64), detail::cstr(accept_json), opt_cstr(initiator_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_genesis_prev_hash` over the C ABI.
@@ -1552,283 +1574,283 @@ inline std::string genesis_prev_hash() {
 // Core `robotics_blackbox_append` over the C ABI.
 inline std::string blackbox_append(const std::string& key_b64, uint64_t seq, const std::string& event, const std::string& payload_json, const std::string& timestamp, const std::string& prev_hash) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_blackbox_append(key_b64.c_str(), seq, event.c_str(), payload_json.c_str(), timestamp.c_str(), prev_hash.c_str(), &err), err);
+  return detail::take(vouch_robotics_blackbox_append(detail::cstr(key_b64), seq, detail::cstr(event), detail::cstr(payload_json), detail::cstr(timestamp), detail::cstr(prev_hash), &err), err);
 }
 
 // Core `robotics_blackbox_open` over the C ABI.
 inline std::string blackbox_open(const std::string& entry_json, const std::string& key_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_blackbox_open(entry_json.c_str(), key_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_blackbox_open(detail::cstr(entry_json), detail::cstr(key_b64), &err), err);
 }
 
 // Core `robotics_verify_chain` over the C ABI. Empty genesis_prev_hash means absent.
 inline std::string verify_chain(const std::string& entries_json, const std::string& genesis_prev_hash) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_chain(entries_json.c_str(), opt_cstr(genesis_prev_hash), &err), err);
+  return detail::take(vouch_robotics_verify_chain(detail::cstr(entries_json), opt_cstr(genesis_prev_hash), &err), err);
 }
 
 // Core `robotics_build_killswitch` over the C ABI.
 inline std::string build_killswitch(const std::string& authority_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_killswitch(authority_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_killswitch(detail::cstr(authority_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_killswitch` over the C ABI. Empty trusted_authorities_json, issuer_did, now_iso means absent.
 inline std::string verify_killswitch(const std::string& credential_json, const std::string& public_key_b64, const std::string& trusted_authorities_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_killswitch(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(trusted_authorities_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_killswitch(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(trusted_authorities_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_build_passport` over the C ABI.
 inline std::string build_passport(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_passport(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_passport(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_encode_passport` over the C ABI.
 inline std::string encode_passport(const std::string& passport_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_encode_passport(passport_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_encode_passport(detail::cstr(passport_json), &err), err);
 }
 
 // Core `robotics_decode_passport` over the C ABI.
 inline std::string decode_passport(const std::string& uri) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_decode_passport(uri.c_str(), &err), err);
+  return detail::take(vouch_robotics_decode_passport(detail::cstr(uri), &err), err);
 }
 
 // Core `robotics_verify_passport_uri` over the C ABI. Empty issuer_did means absent.
 inline std::string verify_passport_uri(const std::string& uri, const std::string& public_key_b64, const std::string& now_iso, const std::string& issuer_did) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_passport_uri(uri.c_str(), public_key_b64.c_str(), now_iso.c_str(), opt_cstr(issuer_did), &err), err);
+  return detail::take(vouch_robotics_verify_passport_uri(detail::cstr(uri), detail::cstr(public_key_b64), detail::cstr(now_iso), opt_cstr(issuer_did), &err), err);
 }
 
 // Core `robotics_motion_digest` over the C ABI.
 inline std::string motion_digest(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_motion_digest(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_motion_digest(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_validate_motion_digest` over the C ABI.
 inline std::string validate_motion_digest(const std::string& digest_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_validate_motion_digest(digest_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_validate_motion_digest(detail::cstr(digest_json), &err), err);
 }
 
 // Core `robotics_build_heartbeat` over the C ABI.
 inline std::string build_heartbeat(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_heartbeat(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_heartbeat(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_heartbeat` over the C ABI. Empty issuer_did, now_iso means absent.
 inline std::string verify_heartbeat(const std::string& credential_json, const std::string& robot_public_key_b64, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_heartbeat(credential_json.c_str(), robot_public_key_b64.c_str(), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_heartbeat(detail::cstr(credential_json), detail::cstr(robot_public_key_b64), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_is_live` over the C ABI.
 inline std::string is_live(const std::string& credential_json, const std::string& now_iso, int64_t interval_seconds, bool has_interval_seconds, int64_t grace_intervals) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_is_live(credential_json.c_str(), now_iso.c_str(), interval_seconds, has_interval_seconds, grace_intervals, &err), err);
+  return detail::take(vouch_robotics_is_live(detail::cstr(credential_json), detail::cstr(now_iso), interval_seconds, has_interval_seconds, grace_intervals, &err), err);
 }
 
 // Core `robotics_build_status_entry` over the C ABI. Empty entry_id means absent.
 inline std::string build_status_entry(const std::string& status_list_credential, int64_t status_list_index, const std::string& status_purpose, const std::string& entry_id) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_status_entry(status_list_credential.c_str(), status_list_index, status_purpose.c_str(), opt_cstr(entry_id), &err), err);
+  return detail::take(vouch_robotics_build_status_entry(detail::cstr(status_list_credential), status_list_index, detail::cstr(status_purpose), opt_cstr(entry_id), &err), err);
 }
 
 // Core `robotics_attach_status` over the C ABI.
 inline std::string attach_status(const std::string& credential_json, const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_attach_status(credential_json.c_str(), signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_attach_status(detail::cstr(credential_json), detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_check_status` over the C ABI.
 inline std::string check_status(const std::string& credential_json, const std::string& status_list_credential_json, const std::string& status_purpose) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_status(credential_json.c_str(), status_list_credential_json.c_str(), status_purpose.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_status(detail::cstr(credential_json), detail::cstr(status_list_credential_json), detail::cstr(status_purpose), &err), err);
 }
 
 // Core `robotics_safety_append` over the C ABI.
 inline std::string safety_append(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_safety_append(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_safety_append(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_safety_log` over the C ABI. Empty genesis_prev_hash means absent.
 inline std::string verify_safety_log(const std::string& entries_json, const std::string& genesis_prev_hash) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_safety_log(entries_json.c_str(), opt_cstr(genesis_prev_hash), &err), err);
+  return detail::take(vouch_robotics_verify_safety_log(detail::cstr(entries_json), opt_cstr(genesis_prev_hash), &err), err);
 }
 
 // Core `robotics_summarize_safety` over the C ABI. Empty head means absent.
 inline std::string summarize_safety(const std::string& entries_json, const std::string& head) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_summarize_safety(entries_json.c_str(), opt_cstr(head), &err), err);
+  return detail::take(vouch_robotics_summarize_safety(detail::cstr(entries_json), opt_cstr(head), &err), err);
 }
 
 // Core `robotics_build_safety_record` over the C ABI.
 inline std::string build_safety_record(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_safety_record(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_safety_record(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_safety_record` over the C ABI. Empty entries_json, issuer_did, now_iso means absent.
 inline std::string verify_safety_record(const std::string& credential_json, const std::string& public_key_b64, const std::string& entries_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_safety_record(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(entries_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_safety_record(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(entries_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_hash_frame` over the C ABI.
 inline std::string hash_frame(const std::string& frame_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_hash_frame(frame_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_hash_frame(detail::cstr(frame_b64), &err), err);
 }
 
 // Core `robotics_perception_record` over the C ABI.
 inline std::string perception_record(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_perception_record(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_perception_record(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_perception_log` over the C ABI. Empty genesis_prev_hash means absent.
 inline std::string verify_perception_log(const std::string& entries_json, const std::string& genesis_prev_hash) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_perception_log(entries_json.c_str(), opt_cstr(genesis_prev_hash), &err), err);
+  return detail::take(vouch_robotics_verify_perception_log(detail::cstr(entries_json), opt_cstr(genesis_prev_hash), &err), err);
 }
 
 // Core `robotics_build_perception` over the C ABI.
 inline std::string build_perception(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_perception(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_perception(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_perception` over the C ABI. Empty frame_mb, issuer_did, now_iso means absent.
 inline std::string verify_perception(const std::string& credential_json, const std::string& public_key_b64, const std::string& frame_mb, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_perception(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(frame_mb), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_perception(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(frame_mb), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_build_lease` over the C ABI.
 inline std::string build_lease(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_lease(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_lease(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_lease` over the C ABI. Empty now_iso, parent_scope_json, issuer_did means absent.
 inline std::string verify_lease(const std::string& credential_json, const std::string& public_key_b64, const std::string& now_iso, const std::string& parent_scope_json, const std::string& issuer_did, const std::string& expected_robot) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_lease(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(now_iso), opt_cstr(parent_scope_json), opt_cstr(issuer_did), expected_robot.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_lease(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(now_iso), opt_cstr(parent_scope_json), opt_cstr(issuer_did), detail::cstr(expected_robot), &err), err);
 }
 
 // Core `robotics_lease_permits` over the C ABI.
 inline std::string lease_permits(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_lease_permits(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_lease_permits(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_action_approval` over the C ABI.
 inline std::string build_action_approval(const std::string& approver_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_action_approval(approver_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_action_approval(detail::cstr(approver_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_action_authorization` over the C ABI.
 inline std::string verify_action_authorization(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_action_authorization(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_action_authorization(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_ownership_transfer` over the C ABI.
 inline std::string build_ownership_transfer(const std::string& current_owner_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_ownership_transfer(current_owner_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_ownership_transfer(detail::cstr(current_owner_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_ownership_transfer` over the C ABI. Empty issuer_did, robot_did, now_iso means absent.
 inline std::string verify_ownership_transfer(const std::string& credential_json, const std::string& public_key_b64, const std::string& issuer_did, const std::string& robot_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_ownership_transfer(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(issuer_did), opt_cstr(robot_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_ownership_transfer(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(issuer_did), opt_cstr(robot_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_verify_custody_chain` over the C ABI.
 inline std::string verify_custody_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_custody_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_custody_chain(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_key_rotation` over the C ABI.
 inline std::string build_key_rotation(const std::string& old_key_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_key_rotation(old_key_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_key_rotation(detail::cstr(old_key_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_key_rotation` over the C ABI. Empty robot_did, now_iso means absent.
 inline std::string verify_key_rotation(const std::string& credential_json, const std::string& old_public_key_b64, const std::string& robot_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_key_rotation(credential_json.c_str(), old_public_key_b64.c_str(), opt_cstr(robot_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_key_rotation(detail::cstr(credential_json), detail::cstr(old_public_key_b64), opt_cstr(robot_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_verify_key_history` over the C ABI.
 inline std::string verify_key_history(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_key_history(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_key_history(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_decommission` over the C ABI.
 inline std::string build_decommission(const std::string& signer_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_decommission(signer_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_decommission(detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_decommission` over the C ABI. Empty trusted_authorities_json, issuer_did, now_iso means absent.
 inline std::string verify_decommission(const std::string& credential_json, const std::string& public_key_b64, const std::string& trusted_authorities_json, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_decommission(credential_json.c_str(), public_key_b64.c_str(), opt_cstr(trusted_authorities_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_decommission(detail::cstr(credential_json), detail::cstr(public_key_b64), opt_cstr(trusted_authorities_json), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_report_digest` over the C ABI.
 inline std::string report_digest(const std::string& report_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_report_digest(report_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_report_digest(detail::cstr(report_json), &err), err);
 }
 
 // Core `robotics_is_pq` over the C ABI.
 inline std::string is_pq(const std::string& credential_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_is_pq(credential_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_is_pq(detail::cstr(credential_json), &err), err);
 }
 
 // Core `robotics_verify_pq` over the C ABI.
 inline std::string verify_pq(const std::string& credential_json, const std::string& ed25519_public_b64, const std::string& mldsa44_public_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_pq(credential_json.c_str(), ed25519_public_b64.c_str(), mldsa44_public_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_pq(detail::cstr(credential_json), detail::cstr(ed25519_public_b64), detail::cstr(mldsa44_public_b64), &err), err);
 }
 
 // Core `robotics_migrate_to_pq` over the C ABI.
 inline std::string migrate_to_pq(const std::string& credential_json, const std::string& ed25519_seed_b64, const std::string& mldsa_secret_b64, const std::string& mldsa_public_b64, const std::string& created) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_migrate_to_pq(credential_json.c_str(), ed25519_seed_b64.c_str(), mldsa_secret_b64.c_str(), mldsa_public_b64.c_str(), created.c_str(), &err), err);
+  return detail::take(vouch_robotics_migrate_to_pq(detail::cstr(credential_json), detail::cstr(ed25519_seed_b64), detail::cstr(mldsa_secret_b64), detail::cstr(mldsa_public_b64), detail::cstr(created), &err), err);
 }
 
 // Core `robotics_build_embodiment` over the C ABI.
 inline std::string build_embodiment(const std::string& agent_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_embodiment(agent_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_embodiment(detail::cstr(agent_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_embodiment` over the C ABI. Empty issuer_did, now_iso means absent.
 inline std::string verify_embodiment(const std::string& credential_json, const std::string& agent_public_key_b64, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_embodiment(credential_json.c_str(), agent_public_key_b64.c_str(), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_embodiment(detail::cstr(credential_json), detail::cstr(agent_public_key_b64), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_check_no_fork` over the C ABI.
 inline std::string check_no_fork(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_no_fork(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_no_fork(detail::cstr(params_json), &err), err);
 }
 
 // Any robotics facade by name (`vouch_robotics_call`), for example the segment
@@ -1836,7 +1858,7 @@ inline std::string check_no_fork(const std::string& params_json) {
 // and check_no_fork_segment. The request holds the facade's arguments in camelCase.
 inline std::string call(const std::string& name, const std::string& request_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_call(name.c_str(), request_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_call(detail::cstr(name), detail::cstr(request_json), &err), err);
 }
 
 // `call` with the host's limits for the log and history facades (0 keeps the
@@ -1844,590 +1866,590 @@ inline std::string call(const std::string& name, const std::string& request_json
 inline std::string call_limited(const std::string& name, const std::string& request_json,
                                 uint64_t max_input_bytes, uint64_t max_items) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_call_limited(name.c_str(), request_json.c_str(),
+  return detail::take(vouch_robotics_call_limited(detail::cstr(name), detail::cstr(request_json),
                                                   max_input_bytes, max_items, &err), err);
 }
 
 // Core `robotics_build_handoff` over the C ABI.
 inline std::string build_handoff(const std::string& receiver_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_handoff(receiver_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_handoff(detail::cstr(receiver_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_handoff` over the C ABI. Empty issuer_did, now_iso means absent.
 inline std::string verify_handoff(const std::string& credential_json, const std::string& receiver_public_key_b64, const std::string& issuer_did, const std::string& now_iso) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_handoff(credential_json.c_str(), receiver_public_key_b64.c_str(), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
+  return detail::take(vouch_robotics_verify_handoff(detail::cstr(credential_json), detail::cstr(receiver_public_key_b64), opt_cstr(issuer_did), opt_cstr(now_iso), &err), err);
 }
 
 // Core `robotics_holder_at` over the C ABI.
 inline std::string holder_at(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_holder_at(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_holder_at(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_locate_condition_change` over the C ABI.
 inline std::string locate_condition_change(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_locate_condition_change(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_locate_condition_change(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_access_grant` over the C ABI.
 inline std::string build_access_grant(const std::string& operator_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_access_grant(operator_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_access_grant(detail::cstr(operator_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_access_grant` over the C ABI.
 inline std::string verify_access_grant(const std::string& credential_json, const std::string& operator_public_key_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_access_grant(credential_json.c_str(), operator_public_key_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_access_grant(detail::cstr(credential_json), detail::cstr(operator_public_key_b64), &err), err);
 }
 
 // Core `robotics_build_access_request` over the C ABI.
 inline std::string build_access_request(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_access_request(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_access_request(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_attenuates_grant` over the C ABI.
 inline std::string attenuates_grant(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_attenuates_grant(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_attenuates_grant(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_fusion_inputs_digest` over the C ABI.
 inline std::string fusion_inputs_digest(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_fusion_inputs_digest(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_fusion_inputs_digest(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_hash_fused_output` over the C ABI.
 inline std::string hash_fused_output(const std::string& output_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_hash_fused_output(output_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_hash_fused_output(detail::cstr(output_b64), &err), err);
 }
 
 // Core `robotics_build_fused_attestation` over the C ABI.
 inline std::string build_fused_attestation(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_fused_attestation(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_fused_attestation(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_fusion_inputs` over the C ABI.
 inline std::string verify_fusion_inputs(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_fusion_inputs(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_fusion_inputs(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_wear_attestation` over the C ABI.
 inline std::string build_wear_attestation(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_wear_attestation(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_wear_attestation(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_wear_chain` over the C ABI.
 inline std::string verify_wear_chain(const std::string& params_json, const std::string& public_key_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_wear_chain(params_json.c_str(), public_key_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_wear_chain(detail::cstr(params_json), detail::cstr(public_key_b64), &err), err);
 }
 
 // Core `robotics_hash_capture` over the C ABI.
 inline std::string hash_capture(const std::string& capture_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_hash_capture(capture_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_hash_capture(detail::cstr(capture_b64), &err), err);
 }
 
 // Core `robotics_build_consent_token` over the C ABI.
 inline std::string build_consent_token(const std::string& bystander_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_consent_token(bystander_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_consent_token(detail::cstr(bystander_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_consent_token` over the C ABI.
 inline std::string verify_consent_token(const std::string& params_json, const std::string& bystander_public_key_b64) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_consent_token(params_json.c_str(), bystander_public_key_b64.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_consent_token(detail::cstr(params_json), detail::cstr(bystander_public_key_b64), &err), err);
 }
 
 // Core `robotics_build_consent_evidence` over the C ABI.
 inline std::string build_consent_evidence(const std::string& robot_seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_consent_evidence(robot_seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_consent_evidence(detail::cstr(robot_seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_passport_json` over the C ABI. Empty issuer_did means absent.
 inline std::string verify_passport_json(const std::string& passport_json, const std::string& public_key_b64, const std::string& now_iso, const std::string& issuer_did) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_passport_json(passport_json.c_str(), public_key_b64.c_str(), now_iso.c_str(), opt_cstr(issuer_did), &err), err);
+  return detail::take(vouch_robotics_verify_passport_json(detail::cstr(passport_json), detail::cstr(public_key_b64), detail::cstr(now_iso), opt_cstr(issuer_did), &err), err);
 }
 
 // Core `robotics_build_revocation_accumulator_root` over the C ABI.
 inline std::string build_revocation_accumulator_root(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_revocation_accumulator_root(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_revocation_accumulator_root(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_conditional_revocation` over the C ABI.
 inline std::string build_conditional_revocation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_conditional_revocation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_conditional_revocation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_revocation_renewal` over the C ABI.
 inline std::string build_revocation_renewal(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_revocation_renewal(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_revocation_renewal(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_bind_credential_to_bundle` over the C ABI.
 inline std::string bind_credential_to_bundle(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_bind_credential_to_bundle(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_bind_credential_to_bundle(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_custody_transfer` over the C ABI.
 inline std::string build_custody_transfer(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_custody_transfer(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_custody_transfer(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_time_quality_attestation` over the C ABI.
 inline std::string build_time_quality_attestation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_time_quality_attestation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_time_quality_attestation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_autonomy_schedule` over the C ABI.
 inline std::string build_autonomy_schedule(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_autonomy_schedule(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_autonomy_schedule(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_integrity_risk_attestation` over the C ABI.
 inline std::string build_integrity_risk_attestation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_integrity_risk_attestation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_integrity_risk_attestation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_freshness_token` over the C ABI.
 inline std::string build_freshness_token(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_freshness_token(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_freshness_token(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_geoscoped_grant` over the C ABI.
 inline std::string build_geoscoped_grant(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_geoscoped_grant(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_geoscoped_grant(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_range_observation` over the C ABI.
 inline std::string build_range_observation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_range_observation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_range_observation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_proof_of_location` over the C ABI.
 inline std::string build_proof_of_location(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_proof_of_location(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_proof_of_location(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_beam_presence` over the C ABI.
 inline std::string build_beam_presence(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_beam_presence(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_beam_presence(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_perception_claim` over the C ABI.
 inline std::string build_perception_claim(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_perception_claim(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_perception_claim(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_interaction_attestation` over the C ABI.
 inline std::string build_interaction_attestation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_interaction_attestation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_interaction_attestation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_presence_attestation` over the C ABI.
 inline std::string build_presence_attestation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_presence_attestation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_presence_attestation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_distress_attestation` over the C ABI.
 inline std::string build_distress_attestation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_distress_attestation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_distress_attestation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_trust_state_update` over the C ABI.
 inline std::string build_trust_state_update(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_trust_state_update(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_trust_state_update(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_key_continuity_predelegation` over the C ABI.
 inline std::string build_key_continuity_predelegation(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_key_continuity_predelegation(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_key_continuity_predelegation(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_continuity_approval` over the C ABI.
 inline std::string build_continuity_approval(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_continuity_approval(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_continuity_approval(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_robot_identity` over the C ABI.
 inline std::string build_robot_identity(const std::string& seed_b64, const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_robot_identity(seed_b64.c_str(), params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_robot_identity(detail::cstr(seed_b64), detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_sparse_merkle_root` over the C ABI.
 inline std::string sparse_merkle_root(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_sparse_merkle_root(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_sparse_merkle_root(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_build_non_revocation_proof` over the C ABI.
 inline std::string build_non_revocation_proof(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_build_non_revocation_proof(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_build_non_revocation_proof(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_non_revocation_proof` over the C ABI.
 inline std::string verify_non_revocation_proof(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_non_revocation_proof(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_non_revocation_proof(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_conditional_revocation` over the C ABI.
 inline std::string verify_conditional_revocation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_conditional_revocation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_conditional_revocation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_conditional_revocation_active` over the C ABI.
 inline std::string conditional_revocation_active(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_conditional_revocation_active(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_conditional_revocation_active(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_non_revocation` over the C ABI.
 inline std::string verify_non_revocation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_non_revocation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_non_revocation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_bundle_trust` over the C ABI.
 inline std::string verify_bundle_trust(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_bundle_trust(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_bundle_trust(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_custody_transfer` over the C ABI.
 inline std::string verify_custody_transfer(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_custody_transfer(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_custody_transfer(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_custody_chain_ok` over the C ABI.
 inline std::string custody_chain_ok(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_custody_chain_ok(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_custody_chain_ok(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_time_quality_attestation` over the C ABI.
 inline std::string verify_time_quality_attestation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_time_quality_attestation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_time_quality_attestation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_time_quality_permits` over the C ABI.
 inline std::string time_quality_permits(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_time_quality_permits(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_time_quality_permits(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_schedule_problem` over the C ABI.
 inline std::string schedule_problem(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_schedule_problem(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_schedule_problem(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_autonomy_schedule` over the C ABI.
 inline std::string verify_autonomy_schedule(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_autonomy_schedule(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_autonomy_schedule(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_select_envelope` over the C ABI.
 inline std::string select_envelope(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_select_envelope(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_select_envelope(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_autonomy_permits` over the C ABI.
 inline std::string autonomy_permits(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_autonomy_permits(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_autonomy_permits(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_integrity_attestation_hash` over the C ABI.
 inline std::string integrity_attestation_hash(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_integrity_attestation_hash(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_integrity_attestation_hash(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_integrity_risk_attestation` over the C ABI.
 inline std::string verify_integrity_risk_attestation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_integrity_risk_attestation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_integrity_risk_attestation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_integrity_chain` over the C ABI.
 inline std::string verify_integrity_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_integrity_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_integrity_chain(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_integrity_authority_level` over the C ABI.
 inline std::string integrity_authority_level(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_integrity_authority_level(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_integrity_authority_level(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_freshness_token` over the C ABI.
 inline std::string verify_freshness_token(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_freshness_token(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_freshness_token(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_epoch_gap_budget` over the C ABI.
 inline std::string epoch_gap_budget(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_epoch_gap_budget(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_epoch_gap_budget(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_epoch_acceptable` over the C ABI.
 inline std::string epoch_acceptable(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_epoch_acceptable(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_epoch_acceptable(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_nonce_acceptable` over the C ABI.
 inline std::string nonce_acceptable(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_nonce_acceptable(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_nonce_acceptable(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_decay_weight` over the C ABI.
 inline std::string decay_weight(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_decay_weight(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_decay_weight(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_decay_permits` over the C ABI.
 inline std::string decay_permits(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_decay_permits(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_decay_permits(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_region_contains` over the C ABI.
 inline std::string region_contains(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_region_contains(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_region_contains(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_region_attenuates` over the C ABI.
 inline std::string region_attenuates(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_region_attenuates(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_region_attenuates(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_geoscoped_grant` over the C ABI.
 inline std::string verify_geoscoped_grant(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_geoscoped_grant(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_geoscoped_grant(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_geoscope_permits` over the C ABI.
 inline std::string geoscope_permits(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_geoscope_permits(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_geoscope_permits(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_range_observation` over the C ABI.
 inline std::string verify_range_observation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_range_observation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_range_observation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_count_consistent` over the C ABI.
 inline std::string count_consistent(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_count_consistent(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_count_consistent(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_location_confirmed` over the C ABI.
 inline std::string location_confirmed(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_location_confirmed(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_location_confirmed(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_kinematically_reachable` over the C ABI.
 inline std::string kinematically_reachable(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_kinematically_reachable(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_kinematically_reachable(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_within_beam` over the C ABI.
 inline std::string within_beam(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_within_beam(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_within_beam(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_beam_presence` over the C ABI.
 inline std::string verify_beam_presence(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_beam_presence(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_beam_presence(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_propagate_two_body` over the C ABI.
 inline std::string propagate_two_body(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_propagate_two_body(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_propagate_two_body(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_reachable_two_body` over the C ABI.
 inline std::string reachable_two_body(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_reachable_two_body(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_reachable_two_body(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_perception_claim` over the C ABI.
 inline std::string verify_perception_claim(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_perception_claim(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_perception_claim(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_cross_check_perception` over the C ABI.
 inline std::string cross_check_perception(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_cross_check_perception(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_cross_check_perception(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_interaction_attestation` over the C ABI.
 inline std::string verify_interaction_attestation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_interaction_attestation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_interaction_attestation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_node_standing` over the C ABI.
 inline std::string node_standing(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_node_standing(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_node_standing(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_expected_range_m` over the C ABI.
 inline std::string expected_range_m(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_expected_range_m(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_expected_range_m(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_radial_velocity_mps` over the C ABI.
 inline std::string radial_velocity_mps(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_radial_velocity_mps(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_radial_velocity_mps(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_expected_doppler_hz` over the C ABI.
 inline std::string expected_doppler_hz(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_expected_doppler_hz(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_expected_doppler_hz(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_check_presence` over the C ABI.
 inline std::string check_presence(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_check_presence(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_check_presence(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_presence_attestation` over the C ABI.
 inline std::string verify_presence_attestation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_presence_attestation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_presence_attestation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_provenance_attestation_id` over the C ABI.
 inline std::string provenance_attestation_id(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_provenance_attestation_id(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_provenance_attestation_id(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_provenance_chain` over the C ABI.
 inline std::string verify_provenance_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_provenance_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_provenance_chain(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_distress_attestation` over the C ABI.
 inline std::string verify_distress_attestation(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_distress_attestation(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_distress_attestation(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_is_quarantined` over the C ABI.
 inline std::string is_quarantined(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_is_quarantined(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_is_quarantined(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_trust_state_update` over the C ABI.
 inline std::string verify_trust_state_update(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_trust_state_update(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_trust_state_update(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_accept_trust_state_update` over the C ABI.
 inline std::string accept_trust_state_update(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_accept_trust_state_update(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_accept_trust_state_update(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_key_continuity` over the C ABI.
 inline std::string verify_key_continuity(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_key_continuity(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_key_continuity(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_preserves_or_narrows` over the C ABI.
 inline std::string preserves_or_narrows(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_preserves_or_narrows(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_preserves_or_narrows(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_robot_identity_chain` over the C ABI.
 inline std::string verify_robot_identity_chain(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_robot_identity_chain(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_robot_identity_chain(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_verify_chain_against_head` over the C ABI.
 inline std::string verify_chain_against_head(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_verify_chain_against_head(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_verify_chain_against_head(detail::cstr(params_json), &err), err);
 }
 
 // Core `robotics_validate_safety_summary` over the C ABI.
 inline std::string validate_safety_summary(const std::string& params_json) {
   char* err = nullptr;
-  return detail::take(vouch_robotics_validate_safety_summary(params_json.c_str(), &err), err);
+  return detail::take(vouch_robotics_validate_safety_summary(detail::cstr(params_json), &err), err);
 }
 
 }  // namespace robotics

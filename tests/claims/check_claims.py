@@ -23,7 +23,10 @@ is one claim with all its cells. Fenced code is left out.
 Each test is named by its declaration: ``path.py::test_name`` or
 ``path.py::Class::test_name`` (the class it sits in), ``path.test.ts::title``
 (the title of an ``it(`` or ``test(``, comments left out),
-``path.rs::fn_name`` (a ``#[test]`` function) or ``go/dir::TestName``.
+``path.rs::fn_name`` (a ``#[test]`` function), ``go/dir::TestName``,
+``path.java::method`` (a JUnit ``@Test`` method), ``path.cs::Method`` (an
+xUnit ``[Fact]`` or ``[Theory]`` method) or ``path.cpp::title`` (the title of
+a ``check(`` in a C++ test program).
 
 tests/claims/claims.json lists each claim with the tests that check it. This
 script fails when a claim has no entry, when an entry names a claim that is
@@ -295,34 +298,72 @@ def _rust_test_exists(text: str, name: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-def _sdk_test_exists(path: str, text: str, name: str) -> bool:
-    """A test of one of the SDKs over the Rust core: a .NET ``[Fact]``, a
-    JUnit ``@Test`` method, a Swift ``func test...`` or a C++ ``check(...)``
-    whose last argument is the name."""
-    word = re.escape(name)
-    if path.endswith(".cs"):
-        pattern = (
-            r"\[(?:Fact|Theory|Test)\b[^\]]*\]\s*(?:\[[^\]]*\]\s*)*"
-            r"public\s+(?:async\s+)?(?:void|Task)\s+" + word + r"\s*\("
-        )
-    elif path.endswith(".java"):
-        pattern = r"@Test\b\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:public\s+)?void\s+" + word + r"\s*\("
-    elif path.endswith(".swift"):
-        if not name.startswith("test"):
-            return False
-        pattern = r"\bfunc\s+" + word + r"\s*\("
-    else:
-        literal = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
-        pattern = r"\bcheck\s*\([^;]*,\s*" + re.escape(literal) + r"\s*\)\s*;"
-    return re.search(pattern, text) is not None
+def _java_test_exists(text: str, name: str) -> bool:
+    """A JUnit ``@Test`` (or ``@ParameterizedTest``) method named ``name``;
+    other annotations and modifiers may sit between the two."""
+    code = _ts_without_comments(text)
+    pattern = (
+        r"@(?:Test|ParameterizedTest|RepeatedTest)\b(?:\([^)]*\))?\s*"
+        r"(?:@[\w.]+(?:\([^)]*\))?\s*)*"
+        r"(?:(?:public|protected|private|static|final|synchronized)\s+)*"
+        r"[\w<>\[\],.? ]+?\s+" + re.escape(name) + r"\s*\("
+    )
+    return re.search(pattern, code) is not None
+
+
+def _cs_test_exists(text: str, name: str) -> bool:
+    """An xUnit ``[Fact]`` or ``[Theory]`` (or NUnit ``[Test]``) method named
+    ``name``."""
+    code = _ts_without_comments(text)
+    pattern = (
+        r"\[(?:Fact|Theory|Test)\b[^\]]*\]\s*(?:\[[^\]]*\]\s*)*"
+        r"(?:(?:public|protected|private|internal|static|async)\s+)*"
+        r"[\w<>\[\],.? ]+?\s+" + re.escape(name) + r"\s*\("
+    )
+    return re.search(pattern, code) is not None
+
+
+_CPP_STRING = r'"(?:[^"\\\n]|\\.)*"'
+_CPP_LITERAL = re.compile(_CPP_STRING + r"|'(?:[^'\\\n]|\\.)*'")
+
+
+def _cpp_check_titles(text: str) -> List[str]:
+    """The titles of the ``check(condition, "title")`` calls of a C++ test
+    program: the string that ends each call (comments left out)."""
+    code = _ts_without_comments(text)
+    titles: List[str] = []
+    for m in re.finditer(r"\bcheck\s*\(", code):
+        i, depth = m.end(), 1
+        while i < len(code) and depth:
+            c = code[i]
+            if c in "'\"":
+                literal = _CPP_LITERAL.match(code, i)
+                i = literal.end() if literal else i + 1
+                continue
+            depth += {"(": 1, ")": -1}.get(c, 0)
+            i += 1
+        last = re.search("(" + _CPP_STRING + r")\s*\)$", code[m.end() : i])
+        if depth == 0 and last:
+            titles.append(_ts_string_value(last.group(1)))
+    return titles
+
+
+def _swift_test_exists(text: str, name: str) -> bool:
+    """An XCTest ``func test...`` method named ``name``."""
+    if not name.startswith("test"):
+        return False
+    return (
+        re.search(r"\bfunc\s+" + re.escape(name) + r"\s*\(", _ts_without_comments(text)) is not None
+    )
 
 
 def test_exists(ref: str, root: Path = ROOT) -> bool:
     """``path.py::name`` or ``path.py::Class::method``, ``go/dir::TestName``,
     ``path.test.ts::title`` (the title of an ``it(`` or ``test(``),
-    ``path.rs::fn_name`` (a ``#[test]`` function), ``path.cs::Method``,
-    ``path.java::method``, ``path.swift::testName`` or ``path.cpp::name`` (the
-    name a ``check(...)`` gives)."""
+    ``path.rs::fn_name`` (a ``#[test]`` function), ``path.java::method`` (a
+    JUnit ``@Test`` method), ``path.cs::Method`` (an xUnit ``[Fact]`` or
+    ``[Theory]`` method), ``path.swift::testName`` (an XCTest method) or
+    ``path.cpp::title`` (the title of a C++ ``check(``)."""
     if "::" not in ref:
         return False
     path, name = ref.split("::", 1)
@@ -335,9 +376,15 @@ def test_exists(ref: str, root: Path = ROOT) -> bool:
             return _py_test_exists(text, name)
         if path.endswith(".ts"):
             return name in _ts_test_titles(text)
-        if path.endswith(".rs"):
-            return _rust_test_exists(text, name)
-        return _sdk_test_exists(path, text, name)
+        if path.endswith(".java"):
+            return _java_test_exists(text, name)
+        if path.endswith(".cs"):
+            return _cs_test_exists(text, name)
+        if path.endswith(".cpp"):
+            return name in _cpp_check_titles(text)
+        if path.endswith(".swift"):
+            return _swift_test_exists(text, name)
+        return _rust_test_exists(text, name)
     if target.is_dir():
         for f in target.glob("*_test.go"):
             if re.search(rf"^func {re.escape(name)}\(", f.read_text(encoding="utf-8"), re.M):
