@@ -3821,7 +3821,7 @@ per-capability API and worked examples.
 `VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in
 C++) checks a credential. The decision is made on the Rust core.
 
-`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). C++ has `vouch::AgentIdentity`, the same type as `vouch::Agent`, and Swift has `VouchAgentIdentity`, the same type as `VouchAgent`.
+`VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). Every language has the name `AgentIdentity`: `vouch::AgentIdentity` in C++ (the same type as `vouch::Agent`), `sdk::AgentIdentity` in Rust, `signer.NewAgentIdentity` in Go, and `AgentIdentity` in .NET, Java and Swift. In .NET and Java it is a small class on top of `VouchAgent`, and in Swift another name for `VouchAgent`, so `VouchAgent` keeps working there.
 
 It accepts the agent's own credentials and those of issuers it trusts. You name
 those issuers with `Trust(did, publicKey)` (`trust` on the JVM,

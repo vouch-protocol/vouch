@@ -442,6 +442,7 @@
           "reason": "an address in the card is not a plain https address",
           "meaning": "An address in the agent card does not read one way. With `credential not readable` it is the card's `url`, the `url` of an interface or an interface's `tenant`, whoever signed the card. With `untrusted issuer` it is an address in a member of the card's own that is not https, from a signer your policy does not list. The guard's log names the member.",
           "fix": "Write each address as `https://`, a host, and maybe a port and a path, such as `https://agents.example.com/a2a`, and the tenant as one plain name. A card for your own computer can use `http://localhost` when the policy lists its signer.",
+          "help": null,
           "sources": [
             "vouch/guard/a2a.py"
           ]
@@ -450,6 +451,7 @@
           "reason": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
           "meaning": "The agent card is not the card its credential was signed for. Something in the card changed after it was signed, or the credential comes from another card.",
           "fix": "Sign the card again with `sign_agent_card` after every change, and send the card exactly as it was signed.",
+          "help": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
           "sources": [
             "vouch/guard/a2a.py"
           ]
@@ -458,6 +460,7 @@
           "reason": "an address in the card does not belong to the agent that signed it",
           "meaning": "The card is signed by a `did:web`, or under a grant, and one of its addresses is on another host, outside the path the `did:web` names, or outside the grant's `target`. The guard's log names the member.",
           "fix": "Ask the sender to take that address out, to sign with a DID you list, or to get a grant whose `target` lists every address in the card. If you trust the signer for all its addresses, list its DID in `trust.issuers` or `trust.keys`.",
+          "help": null,
           "sources": [
             "vouch/guard/a2a.py"
           ]
