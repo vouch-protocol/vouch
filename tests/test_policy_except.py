@@ -1146,7 +1146,9 @@ def test_the_mcp_signer_gives_no_command_for_any_refusal_outside_scope(monkeypat
     monkeypatch.setattr(mcp_signer, "_policy", lambda: policy)
     fenced_off = mcp_signer.check_action("read", TARGET, "reports/private/x", me_did)
     outside = mcp_signer.check_action("read", TARGET, "other/x", me_did)
-    assert fenced_off == outside == "DENY: resource outside scope"
+    assert fenced_off == outside
+    first, then = fenced_off.split("\n", 1)
+    assert first == "DENY: resource outside scope" and then.startswith("What to do: ")
     for resource in ("reports/private/x", "other/x"):
         refusal = json.loads(mcp_signer._signing_refusal(me_did, "read", TARGET, resource))
         assert "fix" not in refusal

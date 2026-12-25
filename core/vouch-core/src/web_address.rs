@@ -796,11 +796,17 @@ pub(crate) fn ipv4(labels: &[&str]) -> Option<String> {
             None if label.len() > 1 && label.starts_with('0') => (&label[1..], 8),
             None => (*label, 10),
         };
-        if digits.len() > 12 || !digits.chars().all(|c| c.is_digit(base)) {
+        if (digits.is_empty() && base != 16) || !digits.chars().all(|c| c.is_digit(base)) {
+            return None;
+        }
+        // A label may have any number of zeros in front, as 00000000000251
+        // is 169.
+        let digits = digits.trim_start_matches('0');
+        if digits.len() > 12 {
             return None;
         }
         numbers.push(match digits {
-            "" if base == 16 => 0,
+            "" => 0,
             _ => u64::from_str_radix(digits, base).ok()?,
         });
     }

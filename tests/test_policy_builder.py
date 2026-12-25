@@ -93,8 +93,9 @@ def test_rules_and_the_json_give_the_same_decision(case, document, did):
         return
     assert from_json.ok
     caller = case.get("did", did)
-    want = from_json.check(caller, case["action"], case["target"], case["resource"])
-    got = built.policy(env={}).rules.check(caller, case["action"], case["target"], case["resource"])
+    call = (caller, case["action"], case["target"], case["resource"], case.get("chain", []))
+    want = from_json.check(*call)
+    got = built.policy(env={}).rules.check(*call)
     assert (got.allow, got.reason, got.rule_id, got.tier) == (
         want.allow,
         want.reason,

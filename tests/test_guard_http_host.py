@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pytest
 from _guard_kit import identity, policy
 
+from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.guard._resource import plain_host, request_url
 from vouch.replay import MemoryNonceTracker
@@ -196,6 +197,7 @@ def test_a_host_header_with_a_path_and_a_question_mark_is_refused():
         "reason": INVALID,
         "tool": "call",
         "detail": NOT_PLAIN_HOST,
+        "help": help_for(INVALID),
     }
     assert ran == []
 
@@ -340,6 +342,7 @@ def test_a_host_header_that_is_not_a_plain_host_is_refused(host):
         "reason": INVALID,
         "tool": "call",
         "detail": NOT_PLAIN_HOST,
+        "help": help_for(INVALID),
     }
     assert ran == []
 

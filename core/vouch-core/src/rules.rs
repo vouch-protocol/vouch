@@ -441,6 +441,15 @@ pub fn plain_problem(resource: &str, pattern: bool) -> Option<String> {
     if (0..raw.len()).any(|at| matches!(raw[at], b'.' | b' ') && ends(at)) {
         return Some("it has a part that ends in a dot or a space".into());
     }
+    let head_raw = head.as_bytes();
+    let dollar = (0..head_raw.len())
+        .any(|at| head_raw[at] == b'$' && head_raw.get(at + 1).is_none_or(|&b| starts_a_part(b)));
+    if dollar {
+        return Some(
+            "it has a part that ends in \"$\", as in c$, which Windows reads as a whole drive"
+                .into(),
+        );
+    }
     if !url {
         return name_plain_problem(&text);
     }
@@ -454,6 +463,18 @@ pub fn plain_problem(resource: &str, pattern: bool) -> Option<String> {
             "its scheme holds a \"+\", as in git+https, which a tool reads as another scheme"
                 .into(),
         );
+    }
+    if scheme.contains('.') {
+        return Some(
+            "its scheme holds a \".\", as in compress.zlib, which a tool reads as a file on this \
+             computer"
+                .into(),
+        );
+    }
+    if FILE_SCHEMES.contains(&scheme.as_str()) {
+        return Some(format!(
+            "its scheme {scheme} reads a file on this computer, whatever host it names"
+        ));
     }
     let host = without_user(url.host);
     if host.matches(':').count() > 1 {
@@ -501,7 +522,45 @@ fn name_plain_problem(text: &str) -> Option<String> {
         );
     }
     let first = text.split('/').next().unwrap_or_default();
-    (first.matches(':').count() > 1).then(|| TWO_COLONS.into())
+    if first.matches(':').count() > 1 {
+        return Some(TWO_COLONS.into());
+    }
+    option_colon(text).then(|| {
+        "it starts with an option word and a \":\", as in /out:x or -Path:x, which a tool reads \
+         as the name after the \":\""
+            .into()
+    })
+}
+
+/// Schemes that read a file on this computer whatever host they name, as PHP
+/// reads `phar://x/y` and `zip://x#y`.
+const FILE_SCHEMES: [&str; 8] = [
+    "expect", "glob", "netdoc", "ogg", "phar", "php", "rar", "zip",
+];
+
+/// Whether a name holds an option word and a `:`, as in `/out:x` or
+/// `-Path:x`, which a tool reads as the name after the `:`: at its start or
+/// after a space, `=` or `@`, one or more `-` or `/`, a letter or digit, then
+/// letters, digits and `-`, and a `:`.
+fn option_colon(text: &str) -> bool {
+    let raw = text.as_bytes();
+    (0..raw.len()).any(|at| {
+        if !(at == 0 || matches!(raw[at - 1], b' ' | b'=' | b'@')) {
+            return false;
+        }
+        let mut end = at;
+        while end < raw.len() && matches!(raw[end], b'-' | b'/') {
+            end += 1;
+        }
+        if end == at || !raw.get(end).is_some_and(u8::is_ascii_alphanumeric) {
+            return false;
+        }
+        end += 1;
+        while end < raw.len() && (raw[end].is_ascii_alphanumeric() || raw[end] == b'-') {
+            end += 1;
+        }
+        raw.get(end) == Some(&b':')
+    })
 }
 
 /// Whether a resource is written plain (see [`plain_problem`]).
@@ -562,6 +621,10 @@ fn file_host(normalised: &str) -> String {
 
 /// The start of an address that names no scheme (see [`readings`]).
 const NO_SCHEME: &str = " ://";
+
+/// The same, for a reading that is surely an address, as it came after a `//`
+/// or a user name: a fence whose host is `*` covers any host there.
+const AN_ADDRESS: &str = " ?://";
 
 /// Whether a part is an address's start, `method scheme://`.
 fn is_start(part: &str) -> bool {
@@ -654,24 +717,75 @@ fn with_drives(names: Vec<Vec<String>>) -> Vec<Vec<String>> {
     out
 }
 
+/// The most forms a word may give (see [`named_by`]).
+const MAX_FORMS: usize = 64;
+
 /// A word without what some tools read before the name it gives: an option up
 /// to its last `=`, as in `--file=x` or `if=x`, and a leading `@` or `-`, as
-/// in `@x`. A short option with its value right after it is also read without
-/// its two signs and any `@` after them, as `-T/etc/x` names `/etc/x` and
-/// `-d@x` names `x`. Each one differs from the word.
-fn named_by(word: &str) -> Vec<String> {
-    let after_equals = word.rsplit('=').next().unwrap_or(word);
-    let mut out = vec![after_equals.trim_start_matches(['@', '-']).to_string()];
-    let short =
-        matches!(word.as_bytes(), [b'-', b, ..] if b.is_ascii_lowercase() || b.is_ascii_digit());
-    if short {
-        let value = word[2..].trim_start_matches('@').to_string();
-        if !out.contains(&value) {
-            out.push(value);
+/// in `@x`. A group of short options is also read from each place inside it,
+/// without any `@` there, as `-T/etc/x` names `/etc/x`, `-xf/etc/x` names
+/// `/etc/x` and `-d@x` names `x`. Each form is read the same way again, as in
+/// `x=-x169.254.169.254`. Each one differs from the word. `None` when a group
+/// of short options is longer than 64 signs or there are more than 64 forms,
+/// as no call written plain has that many.
+fn named_by(word: &str) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    let mut todo = vec![word.to_string()];
+    while let Some(next) = todo.pop() {
+        let value = next.rsplit('=').next().unwrap_or_default();
+        let mut forms = vec![value.trim_start_matches(['@', '-']).to_string()];
+        let options = value.trim_start_matches('@');
+        let raw = options.as_bytes();
+        let short = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        if raw.first() == Some(&b'-') && raw.get(1).is_some_and(short) {
+            let end = 1 + raw[1..].iter().take_while(|b| short(b)).count();
+            if end > MAX_FORMS {
+                return None;
+            }
+            forms.extend((2..=end).map(|at| options[at..].trim_start_matches('@').to_string()));
+        }
+        for form in forms {
+            if form != word && !out.contains(&form) {
+                if out.len() == MAX_FORMS {
+                    return None;
+                }
+                out.push(form.clone());
+                todo.push(form);
+            }
         }
     }
-    out.retain(|named| named != word);
-    out
+    Some(out)
+}
+
+/// The part of a network path that is a web folder's root, as in
+/// `//host/DavWWWRoot/x`, which is `x` on that host.
+const WEB_ROOT: &str = "davwwwroot";
+
+/// An address with no scheme, and the same without a first part that is a web
+/// folder's root, as Windows reads `//host/DavWWWRoot/x` as `x` on that host.
+fn without_web_root(reading: Vec<String>) -> Vec<Vec<String>> {
+    if reading.get(2).is_some_and(|part| part == WEB_ROOT) {
+        let mut without = reading[..2].to_vec();
+        without.extend_from_slice(&reading[3..]);
+        return vec![reading, without];
+    }
+    vec![reading]
+}
+
+/// Whether a host names a web folder as Windows does in a network path:
+/// `host@SSL`, `host@8080` or `host@SSL@8443`, which it reaches over HTTP or
+/// HTTPS. The text is in lower case.
+fn web_folder(first: &str) -> bool {
+    let raw = first.as_bytes();
+    (0..raw.len()).filter(|&at| raw[at] == b'@').any(|at| {
+        let rest = &raw[at + 1..];
+        let end = if rest.starts_with(b"ssl") {
+            3
+        } else {
+            rest.iter().take_while(|b| b.is_ascii_digit()).count()
+        };
+        end > 0 && rest.get(end).is_none_or(|&b| b == b'@' || b == b':')
+    })
 }
 
 /// A call (from [`fence_parts`]), and what else a tool may read it as, or
@@ -692,10 +806,16 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
             without.extend_from_slice(&call[3..]);
             out.push(without);
         }
+        let path = call[2..].to_vec();
         if !call[0].ends_with(" file://") {
+            if matches!(host_and_port(&call[1]).0, "" | "localhost") {
+                out.extend(with_drives(vec![path.clone()]));
+                let mut file = vec![" file://".to_string(), String::new()];
+                file.extend(path);
+                out.push(file);
+            }
             return Some(out);
         }
-        let path = call[2..].to_vec();
         let mut names = vec![path.clone()];
         if !file_host.is_empty() {
             let mut hosted = vec![file_host.to_string()];
@@ -706,9 +826,9 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
         if !matches!(file_host, "" | "localhost") {
             let labels: Vec<&str> = file_host.split('.').collect();
             let host = ipv4(&labels).unwrap_or_else(|| file_host.into());
-            let mut address = vec![NO_SCHEME.to_string(), host];
+            let mut address = vec![AN_ADDRESS.to_string(), host];
             address.extend(path);
-            out.push(address);
+            out.extend(without_web_root(address));
         }
         return Some(out);
     }
@@ -719,24 +839,41 @@ fn readings(call: Vec<String>, file_host: &str) -> Option<Vec<Vec<String>>> {
         name.extend_from_slice(&call[1..]);
         names.push(name);
     }
-    let mut starts = vec![call.clone()];
-    for named in named_by(&word) {
+    let forms = named_by(&word)?;
+    // What follows an option sign and an empty value, as in --url=//host/x,
+    // is surely an address.
+    let bare = word
+        .rsplit('=')
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches(['@', '-'])
+        .is_empty();
+    let mut starts = vec![(call.clone(), false)];
+    for named in forms {
+        let empty = named.is_empty();
         let mut name = Vec::new();
-        if !named.is_empty() {
+        if !empty {
             name.push(named);
         }
         name.extend_from_slice(&call[1..]);
         if !name.is_empty() {
-            starts.push(name.clone());
+            starts.push((name.clone(), bare && empty));
         }
         names.push(name);
     }
     let mut addresses = Vec::new();
-    for start in &starts {
-        let mut address = vec![NO_SCHEME.to_string()];
-        address.extend(no_scheme(&start[0])?);
-        address.extend_from_slice(&start[1..]);
-        addresses.push(address);
+    for (start, sure) in &starts {
+        let first = start[0].rsplit(' ').next().unwrap_or_default();
+        let address = no_scheme(first)?;
+        if web_folder(first) {
+            return None;
+        }
+        let user = first.rfind('@').is_some_and(|at| at > 0);
+        let mark = if *sure || user { AN_ADDRESS } else { NO_SCHEME };
+        let mut reading = vec![mark.to_string()];
+        reading.extend(address);
+        reading.extend_from_slice(&start[1..]);
+        addresses.extend(without_web_root(reading));
     }
     let mut out = with_drives(names);
     let mut file = vec![" file://".to_string(), String::new()];
@@ -773,8 +910,8 @@ fn fence_fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
     if url && place == 0 && is_start(pattern) {
         let (method, scheme) = method_and_scheme_of(pattern);
         let (theirs, their_scheme) = method_and_scheme_of(segment);
-        let same =
-            schemes_fit(scheme, their_scheme) || pattern == NO_SCHEME || segment == NO_SCHEME;
+        let unnamed = |start: &str| start == NO_SCHEME || start == AN_ADDRESS;
+        let same = schemes_fit(scheme, their_scheme) || unnamed(pattern) || unnamed(segment);
         let method_fits = matches!(method, "" | "*" | "**")
             || method == theirs
             || theirs.is_empty()
@@ -809,10 +946,10 @@ fn fence_fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
 /// A fence whose host is `*` alone covers one that has a port or looks like a
 /// host (see [`host_like`]), but a plain name such as `reports/admin` is no
 /// host.
-fn names_host(fence_host: &str, call_host: &str) -> bool {
+fn names_host(fence_host: &str, call_host: &str, sure: bool) -> bool {
     match host_and_port(fence_host).0 {
         "" => false,
-        "*" => host_and_port(call_host).1.is_some() || host_like(call_host),
+        "*" => sure || host_and_port(call_host).1.is_some() || host_like(call_host),
         _ => true,
     }
 }
@@ -826,7 +963,8 @@ fn fence_covers(fence: &[String], call: &[String], under: bool) -> bool {
         return under;
     }
     let url = is_start(&call[0]);
-    if call[0] == NO_SCHEME && !names_host(&fence[1], &call[1]) {
+    let unnamed = call[0] == NO_SCHEME || call[0] == AN_ADDRESS;
+    if unnamed && !names_host(&fence[1], &call[1], call[0] == AN_ADDRESS) {
         return false;
     }
     let fits =
@@ -1068,20 +1206,18 @@ fn with_hint(problem: &str, shown: &str) -> String {
 /// no dot at its end, and is in the form [`web_did_problem`] reads. The words
 /// name the DID to write instead only when that one loads.
 pub fn block_did_problem(did: &str) -> Option<String> {
-    let starts = did
-        .get(..4)
-        .is_some_and(|start| start.eq_ignore_ascii_case("did:"));
-    if !starts {
+    if did == ANY {
         return None;
     }
-    let (method, rest) = partition_at(&did[4..], ':');
     let in_method = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    let written = did.starts_with("did:")
-        && !method.is_empty()
-        && method.bytes().all(in_method)
-        && did[4..].contains(':')
-        && !rest.is_empty()
-        && rest.bytes().all(|b| (b'!'..=b'~').contains(&b));
+    let written = did.strip_prefix("did:").is_some_and(|body| {
+        let (method, rest) = partition_at(body, ':');
+        !method.is_empty()
+            && method.bytes().all(in_method)
+            && body.contains(':')
+            && !rest.is_empty()
+            && rest.bytes().all(|b| (b'!'..=b'~').contains(&b))
+    });
     if !written {
         return Some(
             "is not written as a DID: did:, a method in lower case, :, and then no space, so no \
@@ -1171,7 +1307,7 @@ fn without_end_dots(domain: &str) -> String {
     while port_at > 0 && raw[port_at - 1].is_ascii_digit() {
         port_at -= 1;
     }
-    let has_port = port_at >= 3 && domain[port_at - 3..port_at].eq_ignore_ascii_case("%3a");
+    let has_port = port_at >= 3 && raw[port_at - 3..port_at].eq_ignore_ascii_case(b"%3a");
     let (body, port) = if has_port {
         domain.split_at(port_at - 3)
     } else {
@@ -1476,7 +1612,8 @@ fn read_block(
     };
     problems.unknown_keys(block, pointer, &["did", "allow"]);
     let did = block.get("did").and_then(Value::as_str).unwrap_or_default();
-    if did != ANY && !is_did(did) {
+    let not_a_did = did != ANY && !is_did(did);
+    if not_a_did {
         problems.add(format!("{pointer}/did"), r#"must be a DID or "*""#);
     }
     let Some(allow) = block.get("allow").and_then(Value::as_array) else {
@@ -1488,7 +1625,11 @@ fn read_block(
             .as_object()
             .is_some_and(|entry| entry.contains_key("except"))
     });
-    if let Some(problem) = block.get("did").and_then(Value::as_str).filter(|_| fenced) {
+    if let Some(problem) = block
+        .get("did")
+        .and_then(Value::as_str)
+        .filter(|_| fenced && !not_a_did)
+    {
         if let Some(problem) = block_did_problem(problem) {
             problems.add(format!("{pointer}/did"), problem);
         }

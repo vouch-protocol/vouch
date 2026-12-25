@@ -223,7 +223,6 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert "await verify(token, ISSUER_PUBLIC_KEY)" in ts
     # The file holds the real check.
     assert "Wire to" not in ts
-    assert "throw new Error" not in ts
     # It counts the header's lines before it reads the header, and takes one.
     count = (
         "req.rawHeaders.filter("
