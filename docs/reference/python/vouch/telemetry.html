@@ -151,7 +151,9 @@ action name that is not plain printable text of at most 160 characters is
 replaced with <code>&lt;action&gt;</code>, so a caller cannot write lines or megabytes into
 the trace.</p>
 
-<p>A refused issuer's DID is never recorded, because a refused credential's
+<p>A refused call puts no text the caller chose on its span: its action is
+always <code>&lt;action&gt;</code>, and its session and credential ids are left off. A
+refused issuer's DID is never recorded, because a refused credential's
 issuer is only what the credential claims. An operator who wants to see
 refusals from known partners can name them: ``enable(...,
 record_refused_issuers=[...])`` records the claimed issuer as
