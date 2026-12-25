@@ -4,6 +4,7 @@
 //! are the cross-language contract: Python, TypeScript and Go read the same
 //! files. `VOUCH_RULES_REPO` names another folder that holds both, to check
 //! this build against the vectors of another branch.
+#![cfg(feature = "std")]
 
 use serde_json::{json, Value};
 use std::path::PathBuf;

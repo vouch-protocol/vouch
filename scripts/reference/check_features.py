@@ -286,7 +286,7 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
         if is_method and _only_its_type(name, "core/vouch-core/src", ".rs"):
             rust.append(f"{only}use vouch_core::{name.rpartition('::')[0]} as _;")
         elif is_method:
-            methods.append(f"{only}    let _ = vouch_core::{name};")
+            methods.append(f"{'    ' + only if only else ''}    let _ = vouch_core::{name};")
         else:
             rust.append(f"{only}use vouch_core::{name} as _;")
     rust += ["", "#[test]", "fn every_name_in_the_feature_list_exists() {", *methods, "}", ""]

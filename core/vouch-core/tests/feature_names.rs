@@ -45,13 +45,13 @@ use vouch_core::time::parse_protocol_time_ns as _;
 fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::revoked_list::RevokedList::refuses;
     let _ = vouch_core::rules::RuleSet::check;
-#[cfg(feature = "sdk")]
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
-#[cfg(feature = "sdk")]
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_tool_call;
-#[cfg(feature = "sdk")]
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Policy::load;
-#[cfg(feature = "sdk")]
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Rules::allow;
     let _ = vouch_core::slh::SlhDsa128KeyPair::sign;
 }

@@ -545,7 +545,7 @@ impl ValidatorPolicy {
 /// Seconds as a policy writes them: `"1h"`, `"90s"`.
 fn human(seconds: u64) -> String {
     for (unit, size) in [('d', DAY), ('h', 3600), ('m', 60)] {
-        if seconds >= size && seconds % size == 0 {
+        if seconds >= size && seconds.is_multiple_of(size) {
             return format!("{}{unit}", seconds / size);
         }
     }

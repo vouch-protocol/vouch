@@ -307,7 +307,6 @@ impl AgentIdentity {
     ///
     /// It fetches nothing. A credential that says where to look up whether it
     /// was cancelled is refused: a [`Guard`](super::Guard) can look.
-    #[must_use]
     pub fn verify(&self, credential: &str) -> VerifyOutcome {
         self.checked(credential, &SystemTime::now)
     }
