@@ -67,7 +67,8 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 			d := rules.Check(did, action, target, resource)
 			return d.Allow, d.Reason, d.RuleID, d.Tier
 		},
-		Source: p.Source,
+		Source:      p.Source,
+		ReplayStore: p.Network.ReplayStore,
 	}
 	if list := p.RevokedList(); list != nil {
 		list.sayMountedAlone()

@@ -13,7 +13,9 @@ The one call a verifier makes is :meth:`NonceTrackerInterface.check_and_mark`:
 it checks and records in one atomic step and answers True for a first use and
 False for a replay. Store failures raise :class:`NonceStoreError`; a verifier
 treats that as a refusal (fail closed). A full in-memory store first drops
-expired entries and then refuses new ones rather than forget live ones.
+expired entries and then refuses new ones rather than forget live ones. When
+the clock is set back to before the end of an entry it dropped, it cannot say
+what was used before, and raises that error until the clock is past that end.
 
 Two stores are provided: :class:`MemoryNonceTracker` (one process) and
 :class:`RedisNonceTracker` (shared by every verifier instance, using
@@ -42,9 +44,24 @@ logger = logging.getLogger(__name__)
 # language). Entries leave when their credential expires.
 DEFAULT_MAX_LIVE_ENTRIES = 1_000_000
 
+#: How long an in-memory store keeps an entry after its end (the same in every
+#: language). A check that began a moment ago, or a clock that is set back a
+#: little, still gets an answer.
+KEEP_ENDED_SECONDS = 120.0
+
 
 class NonceStoreError(Exception):
     """The replay store could not answer. Callers refuse the credential."""
+
+
+def check_clock(moment: float, dropped: float) -> None:
+    """Raise :class:`NonceStoreError` when ``moment`` is not past ``dropped``,
+    the latest end of an entry a store no longer holds. Such an entry may still
+    count at ``moment``, so the store cannot say whether it was used."""
+    if moment <= dropped:
+        raise NonceStoreError(
+            "the clock was set back, so the replay store cannot say what was used before"
+        )
 
 
 class NonceStoreFullError(NonceStoreError):
@@ -199,6 +216,10 @@ class MemoryNonceTracker(NonceTrackerInterface):
     expired ones, then refuses new ones (:class:`NonceStoreFullError`) instead
     of forgetting a live one, which would let that credential be replayed.
 
+    Set the clock back to before the end of an entry that was dropped, and the
+    store cannot say what was used before: it raises :class:`NonceStoreError`
+    until the clock is past that end.
+
     Example:
         >>> tracker = MemoryNonceTracker()
         >>> key = replay_key(issuer_did, proof["proofValue"])
@@ -222,18 +243,26 @@ class MemoryNonceTracker(NonceTrackerInterface):
         # (expires_at, key) in expiry order, so dropping expired entries costs
         # O(log n) each instead of a scan of the whole store.
         self._expiries: "list[tuple[float, str]]" = []
+        # The latest end of any entry that is no longer held.
+        self._dropped = -math.inf
         self._max_size = max_size
         self._cleanup_interval = cleanup_interval
         # A thread lock, not an asyncio one: nothing is awaited while it is
         # held, and it works from any thread and any event loop (an asyncio
         # lock made here fails outside a running loop on Python 3.9).
         self._lock = threading.Lock()
-        self._last_cleanup = time.time()
+        self._last_cleanup = self._clock()
         self._stats = {"tracked": 0, "replays_blocked": 0, "evicted": 0, "refused_full": 0}
         _forksafe.track(self)
 
     def _after_fork(self) -> None:
         self._lock = threading.Lock()
+
+    def _clock(self) -> float:
+        """The store's own clock. Entries are dropped by it, never by a later
+        moment a caller passes in, so a check at another time cannot drop what
+        the live clock still holds."""
+        return time.time()
 
     def check_and_mark_sync(
         self, key: str, expires_at: Union[int, float], now: Optional[float] = None
@@ -242,25 +271,21 @@ class MemoryNonceTracker(NonceTrackerInterface):
         stored = _store_key(key)
         until = _expiry(expires_at)
         with self._lock:
-            moment = time.time() if now is None else _expiry(now)
+            moment = self._clock() if now is None else _expiry(now)
             self._maybe_cleanup_now(moment)
             current = self._nonces.get(stored)
+            # Up to and including its keep-until time the credential is still
+            # accepted by the window check, so it is still a replay.
+            if current is not None and moment <= current:
+                self._stats["replays_blocked"] += 1
+                return False
+            check_clock(moment, self._dropped)
+            # An entry that has already ended is kept too, for the keep time,
+            # the same as in every language.
             if current is not None:
-                # Up to and including its keep-until time the credential is
-                # still accepted by the window check, so it is still a replay.
-                if moment <= current:
-                    self._stats["replays_blocked"] += 1
-                    return False
-                del self._nonces[stored]
-            if until < moment:
-                # Already past its window: the window check refuses it, so
-                # there is nothing to remember.
-                return True
-            if len(self._nonces) >= self._max_size:
-                self._cleanup_now(moment)
-                if len(self._nonces) >= self._max_size:
-                    self._stats["refused_full"] += 1
-                    raise NonceStoreFullError("replay store is full of live entries")
+                until = max(until, current)
+            else:
+                self._make_room(moment)
             self._nonces[stored] = until
             heapq.heappush(self._expiries, (until, stored))
             self._stats["tracked"] += 1
@@ -273,16 +298,19 @@ class MemoryNonceTracker(NonceTrackerInterface):
         return self.check_and_mark_sync(key, expires_at, now)
 
     async def is_used(self, jti: str) -> bool:
-        """Check if a nonce was already used (not atomic with mark_used)."""
+        """Check if a nonce was already used (not atomic with mark_used).
+
+        Raises:
+            NonceStoreError: the clock was set back, so the store cannot say.
+        """
         stored = _store_key(jti)
         with self._lock:
             self._maybe_cleanup_now()
-            expires_at = self._nonces.get(stored)
-            if expires_at is not None:
-                if time.time() <= expires_at:
-                    self._stats["replays_blocked"] += 1
-                    return True
-                del self._nonces[stored]
+            moment, expires_at = self._clock(), self._nonces.get(stored)
+            if expires_at is not None and moment <= expires_at:
+                self._stats["replays_blocked"] += 1
+                return True
+            check_clock(moment, self._dropped)
             return False
 
     async def mark_used(self, jti: str, expires_at: int) -> None:
@@ -294,27 +322,35 @@ class MemoryNonceTracker(NonceTrackerInterface):
         stored = _store_key(jti)
         until = _expiry(expires_at)
         with self._lock:
-            if stored not in self._nonces and len(self._nonces) >= self._max_size:
-                self._cleanup_now()
-                if len(self._nonces) >= self._max_size:
-                    self._stats["refused_full"] += 1
-                    raise NonceStoreFullError("replay store is full of live entries")
+            if stored not in self._nonces:
+                self._make_room(self._clock())
             self._nonces[stored] = until
             heapq.heappush(self._expiries, (until, stored))
             self._stats["tracked"] += 1
 
     async def cleanup_expired(self) -> int:
-        """Remove all expired nonces."""
+        """Remove the entries that ended more than the keep time ago."""
         with self._lock:
-            return self._cleanup_now()
+            return self._cleanup_now(self._clock() - KEEP_ENDED_SECONDS)
 
     async def _cleanup_internal(self) -> int:
         """Internal cleanup without lock."""
-        return self._cleanup_now()
+        return self._cleanup_now(self._clock() - KEEP_ENDED_SECONDS)
+
+    def _make_room(self, moment: float) -> None:
+        """In a full store, drop what ended a while ago, and only then what has
+        just ended. Raise when that leaves no room. The caller holds the lock."""
+        at = min(moment, self._clock())
+        for ended_by in (at - KEEP_ENDED_SECONDS, at):
+            if len(self._nonces) >= self._max_size:
+                self._cleanup_now(ended_by)
+        if len(self._nonces) >= self._max_size:
+            self._stats["refused_full"] += 1
+            raise NonceStoreFullError("replay store is full of live entries")
 
     def _cleanup_now(self, now: Optional[float] = None) -> int:
         """Remove expired nonces, soonest first. The caller holds the lock."""
-        moment = time.time() if now is None else now
+        moment = self._clock() if now is None else now
         removed = 0
         heap = self._expiries
         while heap and heap[0][0] < moment:
@@ -322,6 +358,7 @@ class MemoryNonceTracker(NonceTrackerInterface):
             # Skip a heap entry left behind when the key was re-recorded.
             if self._nonces.get(key) == until:
                 del self._nonces[key]
+                self._dropped = max(self._dropped, until)
                 removed += 1
         if len(heap) > 2 * len(self._nonces) + 1024:
             self._expiries = [(exp, key) for key, exp in self._nonces.items()]
@@ -336,12 +373,14 @@ class MemoryNonceTracker(NonceTrackerInterface):
     def _maybe_cleanup_now(self, moment: Optional[float] = None) -> None:
         """Run cleanup if the interval has passed. The caller holds the lock.
 
-        Expiry is judged at ``moment`` (the caller's clock when it gave one),
-        so an entry is never dropped while the caller still counts it live.
+        Expiry is judged at ``moment`` (the caller's clock when it gave one)
+        or at the store's own clock, whichever is earlier, so an entry is never
+        dropped while either still counts it live.
         """
-        now = time.time()
-        if now - self._last_cleanup >= self._cleanup_interval:
-            self._cleanup_now(moment)
+        now = self._clock()
+        if not 0 <= now - self._last_cleanup < self._cleanup_interval:
+            at = now if moment is None else min(moment, now)
+            self._cleanup_now(at - KEEP_ENDED_SECONDS)
             self._last_cleanup = now
 
     @property
@@ -364,6 +403,9 @@ class RedisNonceTracker(NonceTrackerInterface):
     only if it is absent, so two verifier instances can never both accept the
     same credential. Any Redis error raises :class:`NonceStoreError` (fail
     closed). Keys are ``key_prefix`` plus the SHA-256 of the replay key.
+
+    Keep the Redis server's clock and every verifier's clock within
+    ``grace_period`` seconds of each other (NTP).
 
     Works with an async client (``redis.asyncio.Redis``) or a sync one.
 

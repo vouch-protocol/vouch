@@ -45,6 +45,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { othersCanWrite } from '../file-mode';
+import { inFolder } from '../paths';
 import pinnedHashesFile from './sidecar-hashes.json';
 
 export const BINARY_ENV = 'VOUCH_SIDECAR_BIN';
@@ -208,7 +209,7 @@ export function assetName(tag: string): string {
 
 /** Where downloaded binaries are kept: ~/.vouch/bin. */
 export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(home(env), '.vouch', 'bin');
+  return inFolder(inFolder(home(env), '.vouch'), 'bin');
 }
 
 function sidecarVersion(env: NodeJS.ProcessEnv): string {
@@ -221,7 +222,7 @@ function sidecarVersion(env: NodeJS.ProcessEnv): string {
 }
 
 function cachedPath(env: NodeJS.ProcessEnv, v: string, osTag: string): string {
-  return path.join(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
+  return inFolder(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
 }
 
 /**
@@ -568,7 +569,7 @@ export async function downloadSidecarBinary(
   log(`vouch-sidecar-ts: downloading ${asset} (sidecar-v${v})`);
   const folder = prepareCache(env);
   const final = cachedPath(env, v, osTag);
-  const partial = path.join(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
+  const partial = inFolder(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
   const fd = fs.openSync(partial, 'wx', 0o600);
   let installed = false;
   try {
@@ -592,7 +593,7 @@ export async function downloadSidecarBinary(
     if (pinnedAssets === undefined) {
       // A version with no pin keeps the hash it was checked against, so the
       // cached binary is checked again before every run.
-      const recordPart = path.join(folder, `.digest.${randomBytes(8).toString('hex')}.part`);
+      const recordPart = inFolder(folder, `.digest.${randomBytes(8).toString('hex')}.part`);
       try {
         fs.writeFileSync(recordPart, `${expected}\n`, { mode: 0o600, flag: 'wx' });
         fs.renameSync(recordPart, final + DIGEST_SUFFIX);
@@ -696,7 +697,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   const osTag = osName(opts.platform);
   const exe = BINARY_NAME + exeSuffix(osTag);
   for (const folder of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
-    const candidate = path.join(folder, exe);
+    const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
   const cached = checkedCache(env, opts);
@@ -704,11 +705,11 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   const folders: string[] = [];
   if (env.GOBIN) folders.push(env.GOBIN);
   for (const gopath of (env.GOPATH ?? '').split(path.delimiter).filter(Boolean)) {
-    folders.push(path.join(gopath, 'bin'));
+    folders.push(inFolder(gopath, 'bin'));
   }
-  folders.push(path.join(home(env), 'go', 'bin'));
+  folders.push(inFolder(inFolder(home(env), 'go'), 'bin'));
   for (const folder of folders) {
-    const candidate = path.join(folder, exe);
+    const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
   throw new BinaryNotFoundError(INSTALL_HELP);

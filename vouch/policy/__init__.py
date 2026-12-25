@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_written
 from vouch.exceptions import PolicyError
 
 from vouch.policy._file import (
@@ -1458,7 +1459,7 @@ def load_policy(
         raise PolicyError(no_policy_message(cli=cli))
     document, problems = read_policy_document(file)
     policy = Policy.from_dict(document, source=file, env=source_env, _problems=problems)
-    return replace(policy, file=os.path.abspath(file))
+    return replace(policy, file=path_as_written(file))
 
 
 def resolve_policy(

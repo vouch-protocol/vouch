@@ -27,7 +27,7 @@ public sealed class VouchAgent
     // short-lived credentials it has accepted (replay key to keep-until).
     // Shared by everything that verifies through this agent.
     private readonly Dictionary<string, string> _trusted = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, double> _seen = new(StringComparer.Ordinal);
+    private readonly ReplayMemory _seen = new();
     private readonly object _lock = new();
 
     private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
@@ -130,15 +130,7 @@ public sealed class VouchAgent
                 return true;
             string key = replay.GetProperty("key").GetString() ?? "";
             double expires = replay.GetProperty("expiresAt").GetDouble();
-            double now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            lock (_lock)
-            {
-                foreach (string old in new List<string>(_seen.Keys))
-                    if (_seen[old] < now) _seen.Remove(old);
-                if (_seen.ContainsKey(key)) return false;
-                _seen[key] = expires;
-            }
-            return true;
+            return _seen.Remember(key, expires, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         }
     }
 
@@ -198,7 +190,7 @@ public sealed class VouchAgent
     }
 
     internal static string Iso(DateTimeOffset t)
-        => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string? IssuerOf(string credentialJson)
     {

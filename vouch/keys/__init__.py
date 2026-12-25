@@ -26,6 +26,8 @@ from jwcrypto import jwk
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
+from vouch._paths import path_as_found
+
 logger = logging.getLogger(__name__)
 
 # Constants
@@ -1597,7 +1599,7 @@ def new_keys(did: Optional[str] = None) -> KeyPair:
 def key_file_path(km: "KeyManager", did: str) -> str:
     """Where an identity's key file goes: ``keyfiles/`` beside the keystore
     folder, named like the identity's keystore entry."""
-    folder = os.path.join(os.path.dirname(os.path.abspath(km.key_dir)), "keyfiles")
+    folder = os.path.join(os.path.dirname(path_as_found(km.key_dir)), "keyfiles")
     return os.path.join(folder, os.path.basename(km._get_filename(did)))
 
 

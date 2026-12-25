@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf16"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -159,10 +159,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string) string {
 	if schemeAlone.MatchString(resource) {
 		return "Every such address is under that resource. The owner decides what to allow and writes that rule"
 	}
-	source := p.Source
-	if full, err := filepath.Abs(source); err == nil {
-		source = full
-	}
+	source := paths.AsFound(p.Source)
 	short, plain := true, !strings.Contains(action, ",")
 	for _, word := range words {
 		short = short && len(word) <= 200

@@ -30,6 +30,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -275,9 +276,7 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if full, err := filepath.Abs(file); err == nil {
-		p.file = full
-	}
+	p.file = paths.AsWritten(file)
 	return p, nil
 }
 
@@ -1298,24 +1297,22 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch.
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch. A
+// leading ~ is read by paths.ExpandHome, the way Python's os.path.expanduser
+// reads it.
 func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
 		dir = "~/.vouch"
 	}
-	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir, nil
-	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, dir[1:]), err
+	return paths.ExpandHome(dir)
 }
 
 // CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
 // reads it; it is here for tools that do.
 func CLIPolicyPath(getenv func(string) string) string {
 	dir, _ := VouchDir(getenv)
-	return filepath.Join(dir, "policy.json")
+	return paths.Join(dir, "policy.json")
 }
 
 // tierAuthorityDefaults is a tier's enforceEpoch and requireLiveCosign when

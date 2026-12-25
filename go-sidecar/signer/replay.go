@@ -129,6 +129,14 @@ func DefaultReplayStore() *MemoryReplayStore {
 // capacity of live entries: it refuses rather than forget a live one.
 var ErrReplayStoreFull = errors.New("vouch: replay store is full of live entries")
 
+// errClockSetBack: an entry the store dropped may still count at this moment.
+var errClockSetBack = errors.New("vouch: the clock was set back, so the replay store cannot say what was used before")
+
+// keepEnded is how long MemoryReplayStore keeps an entry after its end (the same
+// in every language). A check that began a moment ago, or a clock that is set
+// back a little, still gets an answer.
+const keepEnded = 2 * time.Minute
+
 // DefaultReplayCapacity is how many live entries the default in-memory store
 // holds, matching the Python reference.
 const DefaultReplayCapacity = 1_000_000
@@ -137,12 +145,18 @@ const DefaultReplayCapacity = 1_000_000
 // safe for concurrent use. When it reaches capacity it first drops expired
 // entries (in expiry order, so the purge stays cheap), then refuses new ones
 // rather than evicting live entries (evicting would let a credential replay).
+//
 // The verifier keeps each entry until its credential's validUntil plus 120
 // seconds, so size the capacity for the credentials used in that time.
+//
+// Set the clock back to before the end of an entry that was dropped, and the
+// store cannot say what was used before: it returns an error until the clock is
+// past that end.
 type MemoryReplayStore struct {
 	mu       sync.Mutex
 	entries  map[string]time.Time
 	byExpiry expiryHeap
+	dropped  time.Time // the latest end of any entry that is no longer held
 	capacity int
 	now      func() time.Time
 }
@@ -172,17 +186,30 @@ func (s *MemoryReplayStore) CheckAndMarkAt(key string, expiresAt, now time.Time)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if exp, seen := s.entries[key]; seen {
-		if !now.After(exp) {
-			return false, nil
-		}
-		delete(s.entries, key)
+	exp, seen := s.entries[key]
+	if seen && !now.After(exp) {
+		return false, nil
+	}
+	if !s.dropped.IsZero() && !now.After(s.dropped) {
+		return false, errClockSetBack
 	}
 	// Expired entries go first, earliest expiry first; each is popped once,
-	// so this costs O(log n) per entry overall.
-	s.purgeExpired(now)
+	// so this costs O(log n) per entry overall. They go by the store's own
+	// clock, never by a later moment a caller passes in, so a check at another
+	// time cannot drop what the live clock still holds.
+	at := now
+	if clock := s.now(); clock.Before(at) {
+		at = clock
+	}
+	s.purgeExpired(at.Add(-keepEnded))
+	if len(s.entries) >= s.capacity {
+		s.purgeExpired(at)
+	}
 	if len(s.entries) >= s.capacity {
 		return false, ErrReplayStoreFull
+	}
+	if seen && exp.After(expiresAt) {
+		expiresAt = exp
 	}
 	s.entries[key] = expiresAt
 	heap.Push(&s.byExpiry, expiryItem{key: key, expires: expiresAt})
@@ -200,6 +227,9 @@ func (s *MemoryReplayStore) purgeExpired(now time.Time) {
 		heap.Pop(&s.byExpiry)
 		if exp, ok := s.entries[top.key]; ok && exp.Equal(top.expires) {
 			delete(s.entries, top.key)
+			if exp.After(s.dropped) {
+				s.dropped = exp
+			}
 		}
 	}
 }

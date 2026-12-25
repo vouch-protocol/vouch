@@ -11,7 +11,8 @@ namespace VouchProtocol.Core.Tests;
 /// the post-quantum proof set, through the same JSON entry points as every other SDK.</summary>
 public class VouchDecisionTests
 {
-    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+    private static string Now()
+        => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     private static (string seed, string pub, string did) Key()
     {

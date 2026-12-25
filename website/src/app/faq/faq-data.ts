@@ -1303,6 +1303,25 @@ Does the same pod keep other key files on a disk of its own? Then add \`fsGroupC
 Windows is not affected.`,
       },
       {
+        q: 'Calls are refused with "the replay store could not answer" after the clock changed. Why?',
+        a: `A guard remembers each credential it accepted, so nobody can use one twice. It keeps each one for two more minutes after the credential ends, then lets it go.
+
+Say the server's clock jumped an hour ahead, and was then set back. The guard has let go of credentials that, by the clock it now reads, are still good. It can't tell whether one of them was used before. So it refuses calls, and says why.
+
+This stops on its own once the clock passes the end of every credential it let go. Setting a clock back by two minutes or less changes nothing, unless the store is full.
+
+To avoid it, keep the clock in step with NTP. With several servers, the Python guard can share a Redis store (\`"network": {"replayStore": "redis://..."}\`). It keeps each credential until a minute after it ends. Keep the clocks of the guards and of the Redis server within a minute of each other (NTP). In TypeScript and Go, pass a shared store in code.`,
+        helpLinks: [{ label: 'Each credential works once', href: '/help/#replay-memory' }],
+      },
+      {
+        q: 'Can VOUCH_DIR start with ~?',
+        a: `Yes. \`VOUCH_DIR=~/vouch\` is the folder \`vouch\` in your home folder, in Python, TypeScript and Go.
+
+\`VOUCH_DIR=~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as. So for another user it asks you to give the full path, such as \`VOUCH_DIR=/home/name/vouch\`.
+
+The same goes for \`VOUCH_KEY\`, \`VOUCH_GRANT\` and a file of SPIFFE bindings.`,
+      },
+      {
         q: 'My call is refused with "credential not readable". What is wrong?',
         a: `Your client did send a credential, and it was damaged on the way. The detail says how:
 

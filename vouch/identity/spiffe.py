@@ -55,6 +55,7 @@ from typing import (
 )
 
 from vouch import timefmt
+from vouch._paths import path_as_found, path_as_written
 from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
 
@@ -1401,7 +1402,7 @@ class SpiffeBindings:
         self._read: Tuple[Optional[bytes], _Kept] = (None, {})
         self._told: Optional[str] = None
         if isinstance(bindings, (str, os.PathLike)):
-            self._file = os.path.abspath(os.path.expanduser(bindings))
+            self._file = path_as_written(os.path.expanduser(bindings))
             text = _read_bindings(self._file)
             held, wrong = self._verified(_bindings_in(text), _asked_once(self._resolver))
             if wrong:
@@ -1469,7 +1470,8 @@ class SpiffeBindings:
 
                 issuer = binding.get("issuer") if isinstance(binding, dict) else None
                 by = f", by {issuer}" if showable_did(issuer) else ""
-                wrong.append(SpiffeError(exc.reason, f"number {number} in {self._file}{by}"))
+                where = path_as_found(self._file or "")
+                wrong.append(SpiffeError(exc.reason, f"number {number} in {where}{by}"))
         return kept, wrong
 
     def _in_the_file(self) -> _Kept:
@@ -1495,7 +1497,7 @@ class SpiffeBindings:
                 "Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it "
                 "counts: %s (%s)",
                 why,
-                self._file,
+                path_as_found(self._file),
             )
         return {}
 
