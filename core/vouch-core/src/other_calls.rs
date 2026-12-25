@@ -30,6 +30,7 @@ fn bad(text: impl Into<String>) -> CoreError {
 const NOT_AN_OBJECT: &str = "arguments are not an object";
 const NAMED_TWICE: &str = "an argument is named twice";
 const TWO_READINGS: &str = "arguments can be read in two ways";
+const NOT_JSON: &str = "arguments are not JSON";
 
 /// `{"fn": "openaiCall", "toolCall": {...} | text, "resource":
 /// "reports/{path}" | null, "amount": "cost" | null}` to `{"call",
@@ -45,8 +46,9 @@ const TWO_READINGS: &str = "arguments can be read in two ways";
 ///
 /// The model writes the arguments as text. JSON that holds a number that not
 /// every language reads the same way is refused. So is any text that names one
-/// thing twice in an object, also when it is no JSON as a whole. Other text that
-/// is no JSON stands for itself, as `{"_raw": text}`.
+/// thing twice in an object, also when it is no JSON as a whole, and any other
+/// text that is no JSON, as in Python. Blank text stands for itself, as
+/// `{"_raw": text}`.
 pub fn openai_call_json(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "toolCall", "resource", "amount"])?;
     let tool_call = match members.get("toolCall") {
@@ -100,6 +102,7 @@ fn read_arguments(written: &Value) -> core::result::Result<Map<String, Value>, &
             Ok(_) => Err(NOT_AN_OBJECT),
             Err(_) if names_a_thing_twice(text) => Err(NAMED_TWICE),
             Err(_) if some_reader_takes(text) => Err(TWO_READINGS),
+            Err(_) if !text.trim().is_empty() => Err(NOT_JSON),
             Err(_) => Ok(as_text(text)),
         },
         other => Ok(as_text(&py_repr(Some(other)))),

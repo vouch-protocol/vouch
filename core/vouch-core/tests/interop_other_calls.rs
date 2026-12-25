@@ -370,8 +370,13 @@ fn a_name_may_stand_again_in_another_object() {
         r#"{"a":-"#,
         r#""a": 1, "a": 2"#,
     ] {
+        // Not named twice: refused only as text that is no JSON, as in Python.
         let answer = openai(text, Value::Null);
-        assert_eq!(answer["arguments"], json!({ "_raw": text }), "{text}");
+        assert_eq!(answer["arguments"], Value::Null, "{text}");
+        assert_eq!(
+            answer["call"]["resourceError"], "arguments are not JSON",
+            "{text}"
+        );
     }
 }
 
@@ -385,15 +390,21 @@ fn text_that_is_no_json_has_no_argument_to_read() {
         "{\"amount\":5,}",
         "{\"a\":\"NaN\"",
     ] {
+        // Refused, as in Python: no function runs with text nobody can read.
         let whole = openai(text, Value::Null);
-        assert_eq!(whole["arguments"], json!({ "_raw": text }));
+        assert_eq!(whole["arguments"], Value::Null, "{text}");
         assert_eq!(
-            whole["call"]["resource"],
-            json!({ "_raw": text }).to_string()
+            whole["call"]["resourceError"], "arguments are not JSON",
+            "{text}"
         );
         assert!(!whole["call"]["amount"].is_number());
         let filled = openai(text, json!("pay/{amount}"));
         assert!(is_refused(&filled), "{filled}");
+    }
+    // Blank text stands for itself.
+    for text in ["", "  "] {
+        let whole = openai(text, Value::Null);
+        assert_eq!(whole["arguments"], json!({ "_raw": text }), "{text:?}");
     }
 }
 
@@ -593,13 +604,15 @@ fn an_unknown_signer_must_own_every_address_a_program_could_call() {
             "skills[0].endpoint",
         ),
     ] {
+        let https = value.to_string().contains("https://b.example/");
         let mut card = base.clone();
         card[name] = value;
-        assert_eq!(
-            problem(&card, SIGNER),
-            Some(CardProblem::Foreign(place.into())),
-            "{card}"
-        );
+        // An address that is not https shows nobody's ownership.
+        let want = match https {
+            true => CardProblem::Foreign(place.into()),
+            false => CardProblem::NotHttps(place.into()),
+        };
+        assert_eq!(problem(&card, SIGNER), Some(want), "{card}");
     }
 }
 

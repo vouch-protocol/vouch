@@ -52,6 +52,9 @@ pub enum CardProblem {
     /// The signer is fine for the card's own address, or acts under a grant
     /// from a trusted root. The address at this place is not the signer's.
     Foreign(String),
+    /// As `Foreign`, but the address is not a plain https address, so nothing
+    /// shows whose it is.
+    NotHttps(String),
     /// Nothing here says that the signer may speak for this card. With the
     /// place of the first address that is not the signer's, when there is one.
     UntrustedIssuer(Option<String>),
@@ -68,6 +71,9 @@ impl CardProblem {
             CardProblem::Address(at) => (REASON_NOT_READABLE, Some(DETAIL_CARD_ADDRESS), Some(at)),
             CardProblem::Foreign(at) => {
                 (REASON_UNTRUSTED_ISSUER, Some(DETAIL_CARD_FOREIGN), Some(at))
+            }
+            CardProblem::NotHttps(at) => {
+                (REASON_UNTRUSTED_ISSUER, Some(DETAIL_CARD_ADDRESS), Some(at))
             }
             CardProblem::UntrustedIssuer(at) => (REASON_UNTRUSTED_ISSUER, None, at.as_deref()),
         }
@@ -154,18 +160,30 @@ impl AgentCard {
         let counts =
             trust.delegates_accepted() && root.is_some_and(|did| listed(&trust.roots, did));
         let grants = if counts { chain } else { &[] };
+        // The first address that is not the signer's, as it is written.
+        let found = core::cell::RefCell::new(Value::Null);
         let is_foreign = |url: &Value, _| {
-            !url.as_str().is_some_and(|url| {
+            let foreign = !url.as_str().is_some_and(|url| {
                 let granted =
                     !grants.is_empty() && grants.iter().all(|g| covers(&g["intent"], url));
                 granted || owns(signer, url)
-            })
+            });
+            if foreign {
+                *found.borrow_mut() = url.clone();
+            }
+            foreign
         };
         match self.find(&is_foreign) {
             None if counts || self.url().is_some() => None,
             None => Some(CardProblem::UntrustedIssuer(None)),
             Some(place) if counts || self.url().is_some_and(|url| owns(signer, url)) => {
-                Some(CardProblem::Foreign(place))
+                // With no grant, an address that is not https shows nobody's
+                // ownership, so it is refused as not plain, as in Python.
+                let https = found.borrow().as_str().is_some_and(is_https_address);
+                match counts || https {
+                    true => Some(CardProblem::Foreign(place)),
+                    false => Some(CardProblem::NotHttps(place)),
+                }
             }
             Some(place) => Some(CardProblem::UntrustedIssuer(Some(place))),
         }
@@ -453,6 +471,15 @@ fn host_kind(host: &str) -> Option<bool> {
 }
 
 /// Whether every reader takes `url` for the same address.
+/// Whether an address is plain (see [`is_plain_address`]) and starts with
+/// `https://`: the only kind a did:web speaks for.
+fn is_https_address(url: &str) -> bool {
+    is_plain_address(url)
+        && url
+            .get(..8)
+            .is_some_and(|start| start.eq_ignore_ascii_case("https://"))
+}
+
 fn is_plain_address(url: &str) -> bool {
     Plain::read(url).is_some()
 }
