@@ -906,6 +906,122 @@ def test_a_file_someone_else_keeps_locked_is_an_error(tmp_path):
     assert store.swap("k", None, "a", None)
 
 
+@pytest.mark.parametrize("hold", ["BEGIN EXCLUSIVE", "BEGIN IMMEDIATE"])
+def test_a_lock_that_outlasts_the_wait_is_busy_and_writes_nothing(tmp_path, hold):
+    import sqlite3
+
+    store = FileLimitStore(tmp_path / "l.db", wait_seconds=0.3)
+    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None)
+    other.execute(hold)
+    try:
+        started = time.monotonic()
+        with pytest.raises(LimitStoreBusyError) as busy:
+            store.swap("k", None, "a", None)
+        assert time.monotonic() - started >= 0.3
+        assert busy.value.reason == "limit_store_busy"
+        assert str(tmp_path / "l.db") in str(busy.value)
+        if hold == "BEGIN EXCLUSIVE":
+            with pytest.raises(LimitStoreBusyError):
+                store.read("k")
+        else:  # a writer that has not started to write yet lets readers in
+            assert store.read("k") is None
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert store.read("k") is None
+    assert store.swap("k", None, "a", None) is True
+
+
+def test_a_reader_that_stays_past_the_wait_leaves_the_record_as_it_was(tmp_path):
+    # The write is ready, but a reader keeps the file. When the wait ends the
+    # write is dropped whole: the record is the old one, never half of it.
+    import sqlite3
+
+    store = FileLimitStore(tmp_path / "l.db", wait_seconds=0.3)
+    assert store.swap("k", None, "a", None) is True
+    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None)
+    other.execute("BEGIN")
+    assert other.execute("SELECT record FROM limits").fetchone() == ("a",)
+    try:
+        with pytest.raises(LimitStoreBusyError):
+            store.swap("k", "a", "b", None)
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    assert store.read("k") == "a"
+    assert store.swap("k", "a", "b", None) is True
+
+
+def test_a_write_waits_for_a_reader_that_leaves_in_time(tmp_path):
+    import sqlite3
+
+    store = FileLimitStore(tmp_path / "l.db", wait_seconds=30)
+    assert store.swap("k", None, "a", None) is True
+    other = sqlite3.connect(str(tmp_path / "l.db"), isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN")
+    other.execute("SELECT record FROM limits").fetchone()
+    leave = threading.Timer(0.3, lambda: other.execute("ROLLBACK"))
+    leave.start()
+    started = time.monotonic()
+    try:
+        assert store.swap("k", "a", "b", None) is True
+        assert time.monotonic() - started >= 0.25
+    finally:
+        leave.join()
+        other.close()
+    assert store.read("k") == "b"
+
+
+@pytest.mark.parametrize("wait", [-1, float("nan"), float("inf")])
+def test_a_wait_that_is_not_a_number_of_seconds_is_refused(tmp_path, wait):
+    with pytest.raises(ValueError, match="wait_seconds"):
+        FileLimitStore(tmp_path / "l.db", wait_seconds=wait)
+    assert not (tmp_path / "l.db").exists()
+
+
+def _waiting(store, threads, seconds=60):
+    """Wait until ``threads`` threads have come for their turn on the file."""
+    turns = limit_store._turns(store._identity)
+    until = time.monotonic() + seconds
+    while turns._next - turns._now < threads:
+        assert time.monotonic() < until, "the threads did not come in time"
+        time.sleep(0.01)
+
+
+def test_a_writer_that_waits_is_not_overtaken_by_ones_that_came_later(tmp_path):
+    # SQLite on its own checks less and less often while it waits, so a writer
+    # that came first kept losing to the ones after it and ran out of time.
+    import sqlite3
+
+    path = tmp_path / "l.db"
+    store = FileLimitStore(path, wait_seconds=120)
+    other = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    done = []
+
+    def write(name):
+        assert store.swap(name, None, "a", None) is True
+        done.append(name)
+
+    first = threading.Thread(target=write, args=("first",))
+    first.start()
+    _waiting(store, 1)
+    time.sleep(0.5)  # long enough for SQLite's own wait to slow down
+    later = [threading.Thread(target=write, args=(f"later-{n}",)) for n in range(6)]
+    for thread in later:
+        thread.start()
+    _waiting(store, 7)
+    other.execute("ROLLBACK")
+    other.close()
+    for thread in [first, *later]:
+        thread.join()
+    assert len(done) == 7
+    # The order the writes reached the file in.
+    with contextlib.closing(sqlite3.connect(str(path))) as db:
+        written = [key for (key,) in db.execute("SELECT key FROM limits ORDER BY rowid")]
+    assert written[0] == "first"
+
+
 # ---------------------------------------------------------------------------
 # Budgets on a store: restarts, processes and kills
 # ---------------------------------------------------------------------------

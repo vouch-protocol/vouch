@@ -49,7 +49,7 @@ import threading
 import time
 import weakref
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Iterator, Optional, Tuple, TypeVar
+from typing import Any, Callable, Dict, Iterator, Optional, Set, Tuple, TypeVar
 
 from vouch import _forksafe
 from vouch.crypto import jcs
@@ -80,7 +80,8 @@ class LimitStoreError(VouchError):
 
 
 class LimitStoreBusyError(LimitStoreError):
-    """Others kept changing the record, so this change was not written."""
+    """Others kept changing the record, or kept the file locked, so this
+    change was not written."""
 
     reason = "limit_store_busy"
 
@@ -395,6 +396,20 @@ def _permission_advice(path: str) -> str:
 _MAX_LINKS = 40
 
 
+def _first(done: Any) -> Tuple[int, Any]:
+    """How many rows a statement changed, and the first row it gave."""
+    return done.rowcount, done.fetchone()
+
+
+def _busy(error: Exception) -> bool:
+    """True when SQLite says another connection holds the file
+    (``SQLITE_BUSY``)."""
+    code = getattr(error, "sqlite_errorcode", None)  # Python 3.11 and later
+    if code is not None:
+        return code & 0xFF == 5
+    return str(error).startswith("database is locked")
+
+
 def _check_links(path: str) -> None:
     """Raise LimitStoreError unless every link on the way to ``path`` sits in
     a folder that passes :func:`_check_folder`, so nobody else can point it at
@@ -425,6 +440,62 @@ def _check_links(path: str) -> None:
             left = list(target.parts[1:]) + left
         else:
             left = list(target.parts) + left
+
+
+class _Turns:
+    """The threads of this process take turns on one limit file, in the
+    order they came. One that waits past its time gives up its place."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._next = 0  # the number the next thread to come gets
+        self._now = 0  # the number whose turn it is
+        self._left: Set[int] = set()  # numbers whose threads gave up
+
+    @contextlib.contextmanager
+    def turn(self, until: float, too_late: Callable[[], Exception]) -> Iterator[None]:
+        """Wait for this thread's turn until the time ``until`` (on
+        ``time.monotonic``), and raise ``too_late()`` when it does not come."""
+        with self._cond:
+            mine = self._next
+            self._next += 1
+        try:
+            with self._cond:
+                while self._now != mine:
+                    left = until - time.monotonic()
+                    if left <= 0:
+                        raise too_late()
+                    self._cond.wait(min(left, 60.0))
+            yield
+        finally:  # done, timed out or stopped: the next thread goes on
+            with self._cond:
+                if self._now == mine:
+                    self._pass_on()
+                elif self._now < mine:
+                    self._left.add(mine)
+
+    def _pass_on(self) -> None:
+        """Give the turn to the next thread still waiting. The caller holds
+        ``self._cond``."""
+        self._now += 1
+        while self._now in self._left:
+            self._left.discard(self._now)
+            self._now += 1
+        self._cond.notify_all()
+
+
+_turns_lock = threading.Lock()
+_all_turns: Dict[Tuple[int, int], _Turns] = {}
+
+
+def _turns(identity: Tuple[int, int]) -> _Turns:
+    """The turns of this process on the file ``identity`` (its device and
+    inode)."""
+    with _turns_lock:
+        found = _all_turns.get(identity)
+        if found is None:
+            found = _all_turns[identity] = _Turns()
+        return found
 
 
 class FileLimitStore(LimitStore):
@@ -464,14 +535,18 @@ class FileLimitStore(LimitStore):
 
     Args:
       path: the file. It is made, with its folder, when it is not there.
-      wait_seconds: how long to wait for another process to finish its write.
+      wait_seconds: how long to wait for another process to finish with the
+        file. A read or a write still waiting then raises
+        :class:`LimitStoreBusyError` (``limit_store_busy``) and changes
+        nothing.
       create: pass False once the file exists, so that a file that went away
         is an error and never a new start at zero.
 
     Raises:
       LimitStoreError: the file cannot be used, or this system is not POSIX.
         The message says why.
-      ValueError: ``create`` is not True or False.
+      ValueError: ``create`` is not True or False, or ``wait_seconds`` is
+        not a number of seconds, zero or more.
     """
 
     def __init__(self, path: Any, *, wait_seconds: float = 10.0, create: bool = True) -> None:
@@ -479,6 +554,8 @@ class FileLimitStore(LimitStore):
             raise ValueError("create must be True or False")
         self.path = os.path.abspath(os.fsdecode(path))
         self._wait = float(wait_seconds)
+        if not 0 <= self._wait < float("inf"):
+            raise ValueError("wait_seconds must be a number of seconds, zero or more")
         if not _posix():
             raise LimitStoreError(
                 f"cannot use the limit file {self.path}: on this system the store cannot "
@@ -538,15 +615,28 @@ class FileLimitStore(LimitStore):
                 )
             self._run(
                 "CREATE TABLE IF NOT EXISTS limits "
-                "(key TEXT PRIMARY KEY, record TEXT NOT NULL, keep_until REAL)"
+                "(key TEXT PRIMARY KEY, record TEXT NOT NULL, keep_until REAL)",
+                write=True,
             )
             logger.warning(
                 "started a new limit file at %s. Every limit in it starts at zero", self.path
             )
 
-    def _run(self, statement: str, values: Tuple[Any, ...] = ()) -> Tuple[int, Any]:
+    def _run(
+        self, statement: str, values: Tuple[Any, ...] = (), *, write: bool = False
+    ) -> Tuple[int, Any]:
         """Run one statement on a connection of its own. Returns how many rows
-        it changed and the first row it gave."""
+        it changed and the first row it gave.
+
+        A ``write`` is one transaction that takes the write lock first, and
+        is on the disk before this returns. While another connection holds
+        the file, this one waits its turn for up to ``wait_seconds``.
+
+        Raises:
+          LimitStoreBusyError: the file stayed locked for all of
+            ``wait_seconds``. Nothing was written.
+          LimitStoreError: the file did not answer.
+        """
         try:
             import sqlite3
         except ImportError:  # a Python built without it
@@ -555,17 +645,37 @@ class FileLimitStore(LimitStore):
             ) from None
         # "rw": a file that went away is an error, never an empty store.
         where = pathlib.Path(self._real).as_uri() + "?mode=rw"
-        self._still_the_same()
+        until = time.monotonic() + self._wait
+
         try:
-            with contextlib.closing(
-                sqlite3.connect(where, uri=True, timeout=self._wait, isolation_level=None)
-            ) as db:
-                # A write is on the disk before the statement returns.
-                db.execute("PRAGMA synchronous = EXTRA")
-                db.execute("PRAGMA fullfsync = ON")
-                done = db.execute(statement, values)
-                row = done.fetchone()
-                changed = done.rowcount
+            # Threads of this process use the file one at a time, in the
+            # order they came, so only one of them at a time waits for other
+            # processes.
+            with _turns(self._identity).turn(until, self._busy_error):
+                # Checked once this thread's turn has come, just before the
+                # file is opened.
+                self._still_the_same()
+                # timeout=0: SQLite does not wait on its own. Its wait checks
+                # less and less often, so a writer that has waited long loses
+                # each turn to the ones that came after it. This store waits
+                # instead, and checks just as often however long it waited.
+                with contextlib.closing(
+                    sqlite3.connect(where, uri=True, timeout=0, isolation_level=None)
+                ) as db:
+                    # A write is on the disk before the statement returns.
+                    self._when_free(
+                        until,
+                        lambda: (
+                            db.execute("PRAGMA synchronous = EXTRA"),
+                            db.execute("PRAGMA fullfsync = ON"),
+                        ),
+                    )
+                    if not write:
+                        changed, row = self._when_free(
+                            until, lambda: _first(db.execute(statement, values))
+                        )
+                    else:
+                        changed, row = self._write(db, until, statement, values)
         except (sqlite3.Error, sqlite3.Warning) as e:
             raise LimitStoreError(f"the limit file {self.path} did not answer: {e}") from e
         # A file or folder put in place of these and left there is caught
@@ -574,6 +684,64 @@ class FileLimitStore(LimitStore):
         # rename what is in it.
         self._still_the_same()
         return changed, row
+
+    def _write(self, db: Any, until: float, statement: str, values: Tuple[Any, ...]) -> Any:
+        """Run ``statement`` in a transaction of its own on ``db``, waiting
+        for the file until the time ``until``. Returns how many rows it
+        changed and the first row it gave."""
+        import sqlite3
+
+        while True:
+            # The write lock comes first, before anything is read.
+            self._when_free(until, lambda: db.execute("BEGIN IMMEDIATE"))
+            try:
+                answer = _first(db.execute(statement, values))
+            except sqlite3.OperationalError as e:
+                if db.in_transaction:  # SQLite may have rolled it back already
+                    db.execute("ROLLBACK")
+                if not _busy(e):
+                    raise
+                self._pause(until)
+                continue
+            # A reader still in the file keeps the write from the disk. The
+            # transaction stays open, so the same write is tried again until
+            # the reader goes. When the wait ends first, closing the
+            # connection drops the write whole.
+            self._when_free(until, lambda: db.execute("COMMIT"))
+            return answer
+
+    def _busy_error(self) -> LimitStoreBusyError:
+        return LimitStoreBusyError(
+            f"another connection kept the limit file {self.path} locked for "
+            f"{self._wait:g} seconds, so nothing was changed; try again"
+        )
+
+    def _when_free(self, until: float, attempt: Callable[[], _T]) -> _T:
+        """What ``attempt`` gives, tried again while another connection holds
+        the file, until the time ``until`` (on ``time.monotonic``).
+
+        Raises:
+          LimitStoreBusyError: the file was still held at ``until``.
+        """
+        import sqlite3
+
+        while True:
+            try:
+                return attempt()
+            except sqlite3.OperationalError as e:
+                if not _busy(e):
+                    raise
+            self._pause(until)
+
+    def _pause(self, until: float) -> None:
+        """Wait a few milliseconds before the next try, or raise
+        LimitStoreBusyError when the time ``until`` has come."""
+        left = until - time.monotonic()
+        if left <= 0:
+            raise self._busy_error()
+        # A millisecond or two, at random, so the processes that wait do not
+        # all try at the same moment.
+        time.sleep(min(left, random.uniform(0.0005, 0.002)))
 
     def _still_the_same(self) -> None:
         """Raise LimitStoreError unless the file and its folder are the ones
@@ -620,21 +788,26 @@ class FileLimitStore(LimitStore):
         return row[0]
 
     def swap(self, key: str, old: Optional[str], new: str, keep_until: Optional[float]) -> bool:
-        """Write ``new`` if the stored text is still ``old``. One statement, so
-        it is one step for every process that has the file open.
+        """Write ``new`` if the stored text is still ``old``. One statement in
+        one transaction, so it is one step for every process that has the
+        file open.
 
         Raises:
+          LimitStoreBusyError: another process kept the file locked for all
+            of ``wait_seconds``. Nothing was written.
           LimitStoreError: the file cannot be written.
         """
         if old is None:
             changed, _ = self._run(
                 "INSERT OR IGNORE INTO limits (key, record, keep_until) VALUES (?, ?, ?)",
                 (key, new, keep_until),
+                write=True,
             )
         else:
             changed, _ = self._run(
                 "UPDATE limits SET record = ?, keep_until = ? WHERE key = ? AND record = ?",
                 (new, keep_until, key, old),
+                write=True,
             )
         return changed == 1
 
@@ -681,8 +854,10 @@ _locks: "weakref.WeakValueDictionary[str, Any]" = weakref.WeakValueDictionary()
 
 @_forksafe.on_fork
 def _after_fork() -> None:
-    global _default_lock, _locks_lock, _locks, _making_file
+    global _default_lock, _locks_lock, _locks, _making_file, _turns_lock, _all_turns
     _default_lock = threading.Lock()
+    _turns_lock = threading.Lock()
+    _all_turns = {}
     _locks_lock = threading.Lock()
     _locks = weakref.WeakValueDictionary()
     _making_file = threading.Lock()
