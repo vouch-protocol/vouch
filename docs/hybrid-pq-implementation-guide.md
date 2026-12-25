@@ -359,6 +359,10 @@ The cross-implementation vectors:
 - [`test-vectors/proof-set/all-suites.json`](../test-vectors/proof-set/all-suites.json):
   a credential that carries all three proofs, and what a verifier answers
   when a key or a proof is missing.
+- [`test-vectors/proof-set/issuer.json`](../test-vectors/proof-set/issuer.json):
+  who a proof speaks for. The credential's issuer is a DID, and every proof
+  of a set is for `assertionMethod` and names a key of that issuer, in the
+  full check and in the proof-set checks of every SDK.
 - [`test-vectors/slhdsa128-jcs-2024/vector.json`](../test-vectors/slhdsa128-jcs-2024/vector.json):
   SLH-DSA keys, signatures (valid, tampered, wrong key, truncated), Multikeys
   and credentials, plus the W3C draft's own test vector.

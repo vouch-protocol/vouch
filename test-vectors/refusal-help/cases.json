@@ -3,6 +3,62 @@
   "maxLookupBytes": 8192,
   "reasons": [
     {
+      "reason": "justification_intent_mismatch",
+      "help": "The justification is for another action. Build it with the same intent you sign, then sign again."
+    },
+    {
+      "reason": "not_execute_credential",
+      "help": "This is not an execution credential. Send the credential that `execute()` returns."
+    },
+    {
+      "reason": "intent_mismatch",
+      "help": "The execution does not match this announcement or the action it announced. Pass the announcement it was made from, and execute exactly the announced action."
+    },
+    {
+      "reason": "unauthorized_executor",
+      "help": "Another agent signed the execution than the one that announced the action. Let the agent that announced it execute it."
+    },
+    {
+      "reason": "challenge_window_not_elapsed",
+      "help": "The announced wait is not over yet. Wait for the rest of the window, then execute."
+    },
+    {
+      "reason": "vetoed",
+      "help": "A person who may object said no. Do not run the action, and talk to that person first."
+    },
+    {
+      "reason": "intent_not_checked",
+      "help": "The key you gave did not sign the announcement, so nobody checked it. Pass the key that signed it as `intent_public_key`, with the announcement exactly as signed."
+    },
+    {
+      "reason": "window_missing",
+      "help": "This risky action was announced with no wait that can be read. Announce it again with `min_seconds` above zero."
+    },
+    {
+      "reason": "closed_in_future",
+      "help": "The closing time of the execution is later than your clock. Wait until the window is over and call `execute()`, and check the agent's clock if it runs ahead."
+    },
+    {
+      "reason": "window_not_witnessed",
+      "help": "Nobody other than the agent says when the wait began. Pass `seen_at`, or a receipt from an escrow or log run by somebody other than the agent."
+    },
+    {
+      "reason": "veto_not_checked",
+      "help": "A veto for this action does not verify with the key you gave for its sender. Get that person's current key from a source you trust and pass it in `veto_public_keys`; if it still fails, leave the veto out."
+    },
+    {
+      "reason": "class_below_minimum",
+      "help": "The announcement gives the action a safer class than your own rule. Do not run it, and ask the agent to announce it again with your class and wait out that wait."
+    },
+    {
+      "reason": "intent_weakened",
+      "help": "The same agent also announced this action with more care. Use the announcement that takes more care."
+    },
+    {
+      "reason": "other_intent_not_checked",
+      "help": "Another announcement of this action takes more care, and the agent's key you gave does not verify it. Check it with the key that signed it; if it holds, do not run the action."
+    },
+    {
       "reason": "no credential",
       "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."
     },

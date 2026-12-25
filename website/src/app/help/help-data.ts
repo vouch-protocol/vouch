@@ -2528,7 +2528,7 @@ Each one is an ordinary \`eddsa-jcs-2022\` Verifiable Credential, so it checks o
 2. It ties each reason to a real piece of evidence by that evidence's hash (a fingerprint of its exact content).
 3. It hands the reasons to an escrow, a trusted third party that stamps the time, before it acts.
 
-Later, an auditor can prove the reasons weren't made up (\`evidence_unresolved\`, \`evidence_hash_mismatch\`), weren't rewritten (\`justification_digest_mismatch\`), and were locked in before the action (\`escrow_after_execution\`).
+Later, an auditor can prove the reasons weren't made up (\`evidence_unresolved\`, \`evidence_hash_mismatch\`), weren't rewritten (\`justification_digest_mismatch\`), are for this very action (\`justification_intent_mismatch\`), and were locked in before the action (\`escrow_after_execution\`).
 
 \`\`\`python
 from vouch.profiles.reasoning import build_justification, evidence_anchor, sign_reasoned_action, verify_justification
@@ -2555,7 +2555,13 @@ The [reasoned action demo](/demos/reasoned-action/) shows this step by step in y
 2. The agent waits out the window.
 3. If nobody vetoes, a verifier accepts the credential that carries out the action.
 
-The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear its own veto (\`vetoed\`). Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
+The verifier checks the closing time on its own clock, and counts the wait from a witness it trusts. It refuses an action that comes too early (\`challenge_window_not_elapsed\`), one that says it closed at a time still to come (\`closed_in_future\`), and one that was vetoed (\`vetoed\`). If a veto names a person who may object and the key you passed for them does not verify it, the answer names the person (\`veto_not_checked:issuer=...\`). That includes a veto whose type or decision was changed after it was signed. Fetch their current key. If the veto still does not verify with it, it isn't theirs, so leave it out. A veto counts for the exact action it was signed for, every member the same. It still counts from anybody you passed a key for when the agent announces that exact action again without them.
+
+The class is the agent's word. Pass your own rule for that kind of action as \`min_class\`, and a safer-looking class is refused (\`class_below_minimum\`).
+
+Write down when you first saw each announcement, and pass that time as \`seen_at\`. The wait then counts from your own record. An escrow receipt or a transparency log receipt for the announcement works too, from an escrow or log that somebody other than the agent runs. An escrow receipt fixes only the time the announcement existed, so still send the announcement itself to the people who may object. A witness is needed by default: an action that is risky, or that sets a wait, and comes with none of these is refused (\`window_not_witnessed\`). The wait must then be over on your own clock, and the closing time the agent wrote must be a full wait after the witness too, so no clock skew shortens it. To count the wait from the opening time the agent wrote instead, pass \`require_witness=False\`.
+
+Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
 
 ### Try it yourself
 
