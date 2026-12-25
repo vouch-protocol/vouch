@@ -648,6 +648,7 @@ ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
 // and the requireSuites setting, against the vectors the core wrote.
 const slhVec = rd('../../test-vectors/slhdsa128-jcs-2024/vector.json');
 const allVec = rd('../../test-vectors/proof-set/all-suites.json');
+const issuerVec = rd('../../test-vectors/proof-set/issuer.json');
 const requireVec = rd('../../test-vectors/require-suites/vector.json');
 ok(`slhdsa128Verify matches ${slhVec.signatureCases.length} signature cases`, slhVec.signatureCases.every((c) =>
   JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: c.publicKey_b64, message: c.message_b64, signature: c.signature_b64 }))).valid === c.valid));
@@ -708,6 +709,24 @@ ok(`verifyDecision matches the post-quantum suite vectors on ${pqDecisionCount} 
     withKeys(undefined).proofValid === false && withKeys(null).proofValid === false);
   ok(`verifyProofSet set cases (${allVec.setCases.length})`, allVec.setCases.length >= 20 && setBad.length === 0);
   if (setBad.length) console.log('    ' + setBad.join('; '));
+  // Who a proof speaks for: every signature in the file is a real one, and a
+  // set verifies only when every proof in it names a key of the issuer. The
+  // one-proof check answers for the signature and the key it is given.
+  const issuerBad = [];
+  const issuerKeys = [keyOf(issuerVec.publicKey), keyOf(issuerVec.mldsa44PublicKey), keyOf(issuerVec.slhdsa128PublicKey)];
+  for (const c of issuerVec.cases) {
+    const text = JSON.stringify(c.credential);
+    const got = core.verifyProofSet(text, issuerKeys[0],
+      c.keys.includes('mldsa44-jcs-2024') ? issuerKeys[1] : undefined,
+      c.keys.includes('slhdsa128-jcs-2024') ? issuerKeys[2] : undefined);
+    if (got !== c.valid || core.verifyDual(text, issuerKeys[0], issuerKeys[1]) !== c.dual) issuerBad.push(c.name);
+  }
+  for (const c of issuerVec.singleCases) {
+    if (core.verifyProof(JSON.stringify(c.credential), issuerKeys[0]) !== c.valid) issuerBad.push(c.name);
+  }
+  ok(`a proof set speaks for the issuer it names (${issuerVec.cases.length + issuerVec.singleCases.length} cases)`,
+    issuerVec.cases.length >= 40 && issuerVec.singleCases.length >= 6 && issuerBad.length === 0);
+  if (issuerBad.length) console.log('    ' + issuerBad.join('; '));
 }
 
 // Fleet chains, trusted root keys and recovery: the exports the C ABI and

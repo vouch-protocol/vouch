@@ -339,6 +339,42 @@ public class VouchTests
         Assert.False(Vouch.Slhdsa128Verify(pub, message, freshSig));
     }
 
+    /// Who a proof speaks for (test-vectors/proof-set/issuer.json). Every
+    /// signature in the file is a real one. A proof set verifies only when
+    /// every proof in it names a key of the credential's issuer; the one-proof
+    /// check answers for the signature and the key it is given.
+    [Fact]
+    public void AProofSetSpeaksForTheIssuerItNames()
+    {
+        var slh = Parse(File.ReadAllText("slhdsa128-vector.json"));
+        var hybrid = Parse(File.ReadAllText("hybrid-vector.json"));
+        var vec = Parse(File.ReadAllText("proof-set-issuer.json"));
+        var ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
+        var ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
+
+        var cases = vec.GetProperty("cases").EnumerateArray().ToList();
+        Assert.True(cases.Count >= 40);
+        foreach (var c in cases)
+        {
+            var name = c.GetProperty("name").GetString()!;
+            var credential = c.GetProperty("credential").GetRawText();
+            var keys = c.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList();
+            var got = Vouch.VerifyProofSet(credential, ed,
+                keys.Contains("mldsa44-jcs-2024") ? ml : null,
+                keys.Contains("slhdsa128-jcs-2024") ? slhKey : null);
+            Assert.True(got == c.GetProperty("valid").GetBoolean(), name);
+            Assert.True(Vouch.VerifyDual(credential, ed, ml) == c.GetProperty("dual").GetBoolean(), name + " (dual)");
+        }
+        var single = vec.GetProperty("singleCases").EnumerateArray().ToList();
+        Assert.True(single.Count >= 6);
+        foreach (var c in single)
+        {
+            Assert.True(Vouch.VerifyProof(c.GetProperty("credential").GetRawText(), ed) == c.GetProperty("valid").GetBoolean(),
+                c.GetProperty("name").GetString());
+        }
+    }
+
     [Fact]
     public void ProofSetOfAllThreeSuites()
     {

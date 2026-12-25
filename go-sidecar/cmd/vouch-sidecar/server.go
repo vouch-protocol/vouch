@@ -812,10 +812,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	var cred map[string]any
 	var err error
 	if postQuantum {
-		info.proof = "eddsa-jcs-2022+mldsa44-jcs-2024"
 		cred, err = h.signer.SignHybrid(opts)
 	} else {
-		info.proof = "eddsa-jcs-2022"
 		cred, err = h.signer.Sign(opts)
 	}
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
@@ -844,6 +842,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	signed()
 	info.credentialID, _ = cred["id"].(string)
 	info.validUntil, _ = cred["validUntil"].(string)
+	// The proofs the credential carries, named as the SDKs name them.
+	info.proof = strings.Join(signer.ProofSuites(cred), "+")
 	h.lastSigned.Store(time.Now().UnixNano())
 	writeJSON(w, answer)
 }
