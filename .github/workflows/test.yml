@@ -84,10 +84,11 @@ jobs:
         path: built
         retention-days: 1
 
-  # The suite is split into three shards by the recorded run time of each test
-  # file (.github/scripts/shard.py). Every file runs in exactly one shard.
+  # One job per Python version. pytest-xdist spreads the tests over all the
+  # runner's cores, which takes fewer runners than splitting the files into
+  # several jobs.
   test:
-    name: test (${{ matrix.python-version }}, part ${{ matrix.shard }} of 3)
+    name: test (${{ matrix.python-version }})
     needs: build
     # Python 3.9 has no prebuilt release for the ubuntu-26.04 image.
     runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
@@ -95,7 +96,6 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ['3.9', '3.10', '3.11', '3.12']
-        shard: [1, 2, 3]
 
     steps:
     - uses: actions/checkout@v7
@@ -141,8 +141,10 @@ jobs:
         VOUCH_SIDECAR_BIN: ${{ runner.temp }}/built/vouch-sidecar
         COVERAGE_CORE: sysmon
       run: |
-        files=$(python .github/scripts/shard.py ${{ matrix.shard }} 3)
-        python -m pytest $files -v --tb=short --durations=50 \
+        # The two media server suites need a C2PA signing setup CI does not
+        # have. worksteal lets an idle worker take tests from a busy one.
+        python -m pytest tests -n auto --dist worksteal -v --tb=short --durations=50 \
+          --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py \
           ${{ matrix.python-version == '3.12' && '--cov=vouch --cov-report=xml --cov-report=term-missing' || '' }}
 
     - name: Upload coverage to Codecov
@@ -151,13 +153,13 @@ jobs:
       with:
         files: ./coverage.xml
         flags: unittests
-        name: codecov-vouch-${{ matrix.shard }}
+        name: codecov-vouch
         fail_ci_if_error: false
         verbose: true
         # Tokenless upload for public repos
 
     - name: Run security tests
-      if: ${{ !cancelled() && matrix.shard == 1 }}
+      if: ${{ !cancelled() }}
       run: |
         python tests/red_team.py
 
