@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 
 from vouch import Signer, generate_identity
+from vouch._corecall import WholeNumberError
 from vouch.crypto import data_integrity
 from vouch.limit_store import LimitStoreError, MemoryLimitStore
 from vouch.profiles import budgets as bud
@@ -425,17 +426,25 @@ def test_a_payee_cap_limits_that_payee_and_a_day_limit_limits_them_all():
 
 
 def test_a_large_limit_is_read_as_the_number_that_was_signed():
-    # JSON has one text for both numbers, so one proof fits both.
+    # A limit another signer wrote as a JSON number from 1e21 up is a double,
+    # and it is read as the digits JSON writes for it.
     credential = _budget(daily=100)
-    credential["credentialSubject"]["budget"]["daily"] = 2**70
+    credential["credentialSubject"]["budget"]["daily"] = 2.0**70
     credential = _signed(credential)
+    signed_limit = Decimal("1180591620717411300000")  # how JSON writes 2**70
+    assert _verifier(credential).check_payment(signed_limit, currency="USD").allowed
+    over = _verifier(credential).check_payment(signed_limit + 1, currency="USD")
+    assert [r.split(":")[0] for r in over.reasons] == ["over_daily"]
+    # A copy that holds a whole number outside the 64-bit range has no exact
+    # JSON reading, so it is refused before any limit is read.
     higher = json.loads(json.dumps(credential))
     higher["credentialSubject"]["budget"]["daily"] = 2**70 + 1000
-    signed_limit = Decimal("1180591620717411300000")  # how JSON writes 2**70
-    for shown in (credential, higher):
-        assert _verifier(shown).check_payment(signed_limit, currency="USD").allowed
-        over = _verifier(shown).check_payment(signed_limit + 1, currency="USD")
-        assert [r.split(":")[0] for r in over.reasons] == ["over_daily"]
+    refused = _verifier(higher).check_payment(signed_limit, currency="USD")
+    assert not refused.allowed
+    assert refused.reasons == ["budget_credential_proof_error:WholeNumberError"]
+    # Signing such a number as a JSON number is refused.
+    with pytest.raises(WholeNumberError):
+        _signed({**credential, "extra": 2**70})
 
 
 def test_a_large_limit_is_signed_exactly():
@@ -459,7 +468,10 @@ def test_a_mandate_amount_too_long_for_a_json_number_is_refused():
             agent_did=AGENT,
         )
 
-    assert mandate(limit).allowed and mandate(str(limit)).allowed
+    # A whole number outside the 64-bit range has no exact JSON reading, so
+    # it is sent as text.
+    assert mandate(limit).reasons == ["amount_invalid"] and mandate(str(limit)).allowed
+    assert credential["credentialSubject"]["budget"]["perTransaction"] == str(limit)
     for over in (limit + 5 * 10**8, limit + 1, limit + 10**9 + 1):
         assert mandate(over).reasons == ["amount_invalid"]
         assert mandate(json.loads(str(over))).reasons == ["amount_invalid"]

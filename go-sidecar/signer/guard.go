@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -493,6 +494,9 @@ type Guard struct {
 	// they name the policy's own rule, so a refused log line shows them as
 	// written.
 	fenceNotes sync.Map
+	// How many fenceNotes holds, so rules of an embedder's own that return a
+	// new note for every call cannot grow it without end.
+	fenceNoteCount atomic.Int64
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -1376,11 +1380,28 @@ func didWebHost(did string) (string, bool) {
 // keepFenceNote remembers a note the rules gave about an except, so the log
 // shows it as written. It names a rule of the policy, so there are at most
 // two for each rule with an except.
+//
+// Only the two shapes policy.Decision.FenceNote writes are kept, and at most
+// maxFenceNotes of them: any other note is logged in fixed words.
 func (g *Guard) keepFenceNote(note string) {
-	if note != "" {
-		g.fenceNotes.Store(note, true)
+	if !strings.HasPrefix(note, fenceNoteStart) && !strings.HasPrefix(note, fenceNoteStrictStart) {
+		return
+	}
+	if _, known := g.fenceNotes.Load(note); known || g.fenceNoteCount.Load() >= maxFenceNotes {
+		return
+	}
+	if _, had := g.fenceNotes.LoadOrStore(note, true); !had {
+		g.fenceNoteCount.Add(1)
 	}
 }
+
+// The start of each note policy.Decision.FenceNote writes, and how many
+// notes a guard keeps (two for each rule with an except).
+const (
+	fenceNoteStart       = "an except in rule "
+	fenceNoteStrictStart = "the resource is not in a strict form, which the except in rule "
+	maxFenceNotes        = 2 * 4096
+)
 
 // rules asks ChainRules when it is set, else Rules, which takes no chain.
 func (p GuardPolicy) rules(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {

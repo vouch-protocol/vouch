@@ -21,6 +21,10 @@ const (
 	lateBefore = lateLife + lateSkew - 2*time.Second
 	lateAfter  = lateLife + lateSkew + time.Second
 	lateNote   = "the credential ended while it was being checked"
+	// Past the time every replay store keeps a key: the credential's end plus
+	// the largest clock skew any verifier may allow (120 seconds). A store has
+	// let go of the key by then, so only the check after it answers can refuse.
+	lateForgotten = lateLife + 120*time.Second + time.Second
 )
 
 // lateClock only moves when told to.
@@ -57,6 +61,12 @@ func (c *lateClock) onWallClock(t *testing.T) *lateClock {
 // that runs past its end, and returns the second answer.
 func (c *lateClock) secondUse(t *testing.T, check func() (bool, string)) string {
 	t.Helper()
+	return c.secondUseTo(t, lateAfter, check)
+}
+
+// secondUseTo is secondUse with the look-up running to “to“.
+func (c *lateClock) secondUseTo(t *testing.T, to time.Duration, check func() (bool, string)) string {
+	t.Helper()
 	c.to = 0
 	c.at(0)
 	if ok, why := check(); !ok {
@@ -64,7 +74,7 @@ func (c *lateClock) secondUse(t *testing.T, check func() (bool, string)) string 
 	}
 	c.at(lateBefore)
 	asked := c.asked
-	c.to = lateAfter
+	c.to = to
 	ok, why := check()
 	if c.asked == asked {
 		t.Fatal("nothing was looked up")
@@ -73,7 +83,7 @@ func (c *lateClock) secondUse(t *testing.T, check func() (bool, string)) string 
 		t.Fatal("a used credential was accepted again")
 	}
 	c.to = 0
-	c.at(lateAfter)
+	c.at(to)
 	if ok, _ := check(); ok {
 		t.Fatal("accepted after its end")
 	}
@@ -174,11 +184,27 @@ func TestTheGuardRefusesACredentialThatEndedDuringALookUp(t *testing.T) {
 			if tc.call != nil {
 				tc.call(&call)
 			}
-			var last GuardDecision
-			note := c.secondUse(t, func() (bool, string) {
-				last = g.Check(cred, call)
-				return last.Allowed, last.Note
-			})
+			var answers []GuardDecision
+			check := func() (bool, string) {
+				d := g.Check(cred, call)
+				answers = append(answers, d)
+				return d.Allowed, d.Note
+			}
+			if name == "store" {
+				// The store still holds the key just past the end: a second
+				// use is a replay. Once it has let go, the check after it refuses.
+				c.secondUse(t, check)
+				if during := answers[1]; during.Reason != GuardReasonAlreadyUsed {
+					t.Fatalf("just past the end: %+v, want a replay", during)
+				}
+				c.start = c.start.Add(time.Hour)
+				cred = tc.signed(t, c)
+			}
+			to := lateAfter
+			if name == "store" {
+				to = lateForgotten
+			}
+			note := c.secondUseTo(t, to, check)
 			if note != lateNote {
 				t.Fatalf("refused with note %q, want %q", note, lateNote)
 			}
@@ -340,9 +366,8 @@ func TestVerifyWithRefusesACredentialThatEndedDuringALookUp(t *testing.T) {
 		option VerifyOption
 		store  ReplayStore
 	}{
-		"key":   {cred, resolve, NewMemoryReplayStore(10)},
-		"log":   {logged, fetch, NewMemoryReplayStore(10)},
-		"store": {cred, WithPublicKey(s.PublicKeyEd25519()), lateStore{c, NewMemoryReplayStore(10)}},
+		"key": {cred, resolve, NewMemoryReplayStore(10)},
+		"log": {logged, fetch, NewMemoryReplayStore(10)},
 	} {
 		reason := c.secondUse(t, func() (bool, string) {
 			ok, _, reason, err := VerifyWithReason(tc.cred, tc.option, WithReplayStore(tc.store), WithoutDIDWebVHVersionRecord())
@@ -360,6 +385,26 @@ func TestVerifyWithRefusesACredentialThatEndedDuringALookUp(t *testing.T) {
 	c.to = lateAfter
 	if ok, _, reason, _ := VerifyWithReason(cred, resolve, WithoutReplayStore()); ok || reason != reasonExpired {
 		t.Fatalf("without a store: %v %q", ok, reason)
+	}
+	// A slow store still holds the key just past the end: a second use is a
+	// replay. Once it has let go of the key, the check after it refuses.
+	for _, tc := range []struct {
+		to   time.Duration
+		want string
+	}{{lateAfter, ErrCredentialAlreadyUsed.Error()}, {lateForgotten, reasonExpired}} {
+		c := newLateClock().onWallClock(t)
+		cred := signLate(t, s, c, SignOptions{})
+		store := lateStore{c, NewMemoryReplayStore(10)}
+		reason := c.secondUseTo(t, tc.to, func() (bool, string) {
+			ok, _, reason, err := VerifyWithReason(cred, WithPublicKey(s.PublicKeyEd25519()), WithReplayStore(store), WithoutDIDWebVHVersionRecord())
+			if err != nil && !errors.Is(err, ErrCredentialAlreadyUsed) {
+				t.Fatalf("store: %v", err)
+			}
+			return ok, reason
+		})
+		if reason != tc.want {
+			t.Errorf("store, look-up to %v: refused with %q, want %q", tc.to, reason, tc.want)
+		}
 	}
 }
 

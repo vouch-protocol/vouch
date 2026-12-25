@@ -47,6 +47,8 @@ ALLOWED_CORE_IMPORTS = {
     ("vouch.autosign", "vouch.integrations.crewai"),
     ("vouch.autosign", "vouch.integrations.langchain"),
     ("vouch.autosign", "vouch.integrations.openai"),
+    # A warning about the grant file hides any key pasted into its path.
+    ("vouch._operator_grant", "vouch.tools.scan"),
 }
 
 

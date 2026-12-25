@@ -128,7 +128,7 @@ def _mcp_guard() -> Any:
 
 def _detail_reasons() -> Dict[str, str]:
     """Every fixed guard detail, and the reason it is given under."""
-    from vouch.guard import a2a
+    from vouch.guard import _resource, a2a
     from vouch.identity import spiffe
 
     mcp = _mcp_guard()
@@ -148,10 +148,12 @@ def _detail_reasons() -> Dict[str, str]:
         e.DETAIL_GRANT_NOT_YET_VALID: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_GRANT_WINDOW: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_LIFETIME: e.REASON_DID_NOT_VERIFY,
+        e.DETAIL_GRANT_LIFETIME: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_STORE_UNAVAILABLE: e.REASON_DID_NOT_VERIFY,
         e.DETAIL_GRANT: e.REASON_MISMATCH,
         e.DETAIL_NOT_CANONICAL: e.REASON_MISMATCH,
         e.DETAIL_TEMPLATE: e.REASON_MISMATCH,
+        e.DETAIL_STAR_FROM_FUNCTION: e.REASON_MISMATCH,
         e.DETAIL_RESOURCE: e.REASON_MISMATCH,
         e.DETAIL_NO_TARGET: e.REASON_MISMATCH,
         e.DETAIL_AMOUNT: e.REASON_MISMATCH,
@@ -172,6 +174,17 @@ def _detail_reasons() -> Dict[str, str]:
         pairs[mcp.DETAIL_NEW_ROUND] = e.REASON_NO_CREDENTIAL
     for detail in spiffe.DETAILS:
         pairs[detail] = e.REASON_UNTRUSTED_ISSUER
+    # What the web guard finds wrong with the request itself.
+    for detail in (
+        _resource.DETAIL_HOST,
+        _resource.DETAIL_HOST_CASE,
+        _resource.DETAIL_PORT_ZEROS,
+        _resource.DETAIL_DEFAULT_PORT,
+        _resource.DETAIL_TARGET,
+        _resource.DETAIL_SCHEME,
+        _resource.DETAIL_UNSIGNED_BODY,
+    ):
+        pairs[detail] = e.REASON_INVALID_RESOURCE
     return pairs
 
 

@@ -202,7 +202,11 @@ def _signed_amount(value: Any, name: str = "amount") -> Decimal:
 
 
 def _fits_json(value: int) -> bool:
-    """True when a JSON number holds this whole number digit for digit."""
+    """True when a JSON number holds this whole number digit for digit. A
+    whole number outside the 64-bit range has no exact JSON reading, so the
+    core refuses to sign it as a number (see vouch._corecall)."""
+    if not -(2**63) <= value < 2**64:
+        return False
     try:
         return Decimal(jcs.canonicalize_str(value)) == value
     except (ArithmeticError, TypeError, ValueError):

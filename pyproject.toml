@@ -223,6 +223,9 @@ target-version = ['py39', 'py310', 'py311', 'py312']
 
 [tool.ruff]
 line-length = 100
+# The HTTP client there is made by openapi-generator (sdks/clients/generate.sh),
+# so a hand fix would be lost the next time it is made.
+extend-exclude = ["sdks/clients/python"]
 
 [tool.ruff.lint]
 # Focus on real bugs and security issues for now

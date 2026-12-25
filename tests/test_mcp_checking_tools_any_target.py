@@ -22,6 +22,11 @@ OWN = []
 NOT_REVOCABLE = "NOT REVOCABLE: it verified, but it has no credentialStatus entry to look up."
 
 
+def _verdict(notary, said: str) -> str:
+    """The tool's answer without its "What to do" line."""
+    return said.split(f"\n{notary.HELP_PREFIX}")[0]
+
+
 @pytest.fixture()
 def notary(monkeypatch):
     from vouch.autosign import reset_default_signer
@@ -75,7 +80,7 @@ def test_its_own_credential_for_another_target_verifies(notary):
     signed = notary.sign(action="charge", target="billing", resource="inv/1")
     assert "proof" in json.loads(signed)
     assert notary.verify(signed).startswith("VERIFIED\n")
-    assert notary.check_revocation(signed) == NOT_REVOCABLE
+    assert _verdict(notary, notary.check_revocation(signed)) == NOT_REVOCABLE
 
 
 def test_a_trusted_issuers_credential_for_another_target_verifies(notary):
@@ -87,7 +92,7 @@ def test_a_trusted_issuers_credential_for_another_target_verifies(notary):
     out = notary.verify(call)
     assert out.startswith("VERIFIED\n")
     assert "  target:   crm" in out
-    assert notary.check_revocation(call) == NOT_REVOCABLE
+    assert _verdict(notary, notary.check_revocation(call)) == NOT_REVOCABLE
 
 
 def test_a_grant_for_another_target_verifies(notary):
@@ -101,7 +106,7 @@ def test_a_grant_for_another_target_verifies(notary):
     }
     grant = json.dumps(boss.sign(intent=intent, valid_seconds=600))
     assert notary.verify(grant).startswith("VERIFIED\n")
-    assert notary.check_revocation(grant) == NOT_REVOCABLE
+    assert _verdict(notary, notary.check_revocation(grant)) == NOT_REVOCABLE
 
 
 def test_expected_target_still_decides(notary):
@@ -112,7 +117,7 @@ def test_expected_target_still_decides(notary):
             intent={"action": "read", "target": "billing", "resource": "inv/1"}, valid_seconds=60
         )
     )
-    assert notary.verify(call, expected_target="files") == (
+    assert _verdict(notary, notary.verify(call, expected_target="files")) == (
         "REJECTED: intent.target is not the expected target"
     )
     assert notary.verify(call, expected_target="billing").startswith("VERIFIED\n")

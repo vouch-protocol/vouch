@@ -41,6 +41,7 @@ from vouch.delegation.grants import chain_links, grant_chain
 from vouch.exceptions import Refused
 from vouch.guard import Call, Decision, require
 from vouch.guard import _engine as engine
+from vouch.telemetry import log_digest
 from vouch.identity.fleet import FleetResult, verify_delegated_chain
 from vouch.keys import KeyManager, generate_identity
 from vouch.replay import MemoryNonceTracker, NonceStoreError
@@ -486,14 +487,17 @@ def test_a_guard_log_line_that_says_it_already_gains_nothing(caplog):
         g.check("nonsense", call)
     lines = [r.getMessage() for r in caplog.records if r.name == "vouch.guard"]
     assert len(lines) == 3 and not any("code=" in line for line in lines)
-    assert lines[1] == f"DENY   {did}  read_events  calendar/work  credential already used"
+    # A refused line shows the caller's action and resource as digests.
+    shown = f"{log_digest('read_events')}  {engine._refused_resource(call)}"
+    assert lines[1] == f"DENY   {did}  {shown}  credential already used"
 
 
 def _guard_answer(monkeypatch: Any, reason: str) -> Tuple[Decision, VerifyOutcome]:
     """What the guard answers when the verifier refuses for ``reason``."""
     did, signer = identity()
     outcome = VerifyOutcome(False, None, reason)
-    monkeypatch.setattr("vouch.verifier._verify", lambda *_a, **_k: outcome)
+    # The guard verifies with no span of its own (vouch.verifier._verified).
+    monkeypatch.setattr("vouch.verifier._verified", lambda *_a, **_k: outcome)
     decision = guard({"issuers": [did]}).check(
         json.dumps(_signed(signer)), Call("read_events", "calendar/work")
     )

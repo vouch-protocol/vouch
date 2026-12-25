@@ -36,6 +36,7 @@ WIDE_FIELD = (
 #: What ``resource=`` takes on a guarded function or tool.
 Resource = Union[str, Callable[[Dict[str, Any]], str]]
 
+
 def field_names(template: str) -> List[str]:
     """The argument names ``template`` uses."""
     return FIELD.findall(template)
