@@ -448,7 +448,11 @@ export function argsDigest(args: Record<string, unknown>): string {
  */
 function fenceNote(rules: RuleDecision): Partial<Decision> {
   if (!rules.fence) return {};
-  if (rules.notPlain) return { note: `the resource is not written plain, which the except in rule ${rules.fence} needs` };
+  if (rules.notPlain) {
+    const note = `the resource is not written plain, which the except in rule ${rules.fence} needs`;
+    const why = rules.plainProblem;
+    return { note: why ? `${note}: ${cut(why, 200)}` : note };
+  }
   return { note: `an except in rule ${rules.fence}` };
 }
 
@@ -1101,7 +1105,7 @@ export class Guard {
       // Each on its own, so that a long detail never hides the reason.
       detail = loggable(decision.reason ?? '');
       if (decision.detail) detail += ` (${loggable(cut(decision.detail))})`;
-      if (decision.note) detail += ` [${loggable(cut(decision.note))}]`;
+      if (decision.note) detail += ` [${loggable(cut(decision.note, 400), 400)}]`;
     }
     let shown = call.logResource;
     if (shown === undefined) {

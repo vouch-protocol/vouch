@@ -185,11 +185,19 @@ func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 }
 
 // The log says whether the except covers the call or the resource is only not
-// written plain.
+// written plain, and then why it is not.
 func TestTheDecisionSaysWhenAResourceIsNotPlain(t *testing.T) {
 	rs := exceptPolicy(t, fenceRules).Rules
-	if d := rs.Check("did:web:a", "read", "files", "reports/$x/q3"); !d.NotPlain || d.FenceNote() != "the resource is not written plain, which the except in rule keep-out needs" {
+	want := `the resource is not written plain, which the except in rule keep-out needs: it holds "$x", which is a variable to a shell`
+	if d := rs.Check("did:web:a", "read", "files", "reports/$x/q3"); !d.NotPlain || d.FenceNote() != want {
 		t.Errorf("%+v %q", d, d.FenceNote())
+	}
+	// A form that only the reading of a call refuses has words too.
+	if why := PlainCallProblem("//fs.example@SSL/hr"); !strings.Contains(why, "Windows web folder") {
+		t.Errorf("a web folder: %q", why)
+	}
+	if why := PlainCallProblem("reports/q3"); why != "" {
+		t.Errorf("a plain call has words: %q", why)
 	}
 	if d := rs.Check("did:web:a", "read", "files", "reports/private/q3"); d.NotPlain || d.FenceNote() != "an except in rule keep-out" {
 		t.Errorf("%+v %q", d, d.FenceNote())

@@ -419,9 +419,10 @@ func TestTheSharedRuleCases(t *testing.T) {
 			Chain                               []string
 			Rules                               *rulesFile
 			Expect                              struct {
-				Allow      bool
-				Reason     string
-				UnderFence json.RawMessage `json:"under_fence"`
+				Allow        bool
+				Reason       string
+				UnderFence   json.RawMessage `json:"under_fence"`
+				PlainProblem *string         `json:"plain_problem"`
 			}
 		}
 	}
@@ -451,6 +452,10 @@ func TestTheSharedRuleCases(t *testing.T) {
 		got := p.Rules.CheckChain(did, c.Chain, c.Action, c.Target, c.Resource)
 		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
 			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
+		}
+		if c.Expect.PlainProblem != nil && got.PlainProblem != *c.Expect.PlainProblem {
+			// The words the server's log gets when the resource is not plain.
+			t.Errorf("%s: plain problem %q, want %q", c.Name, got.PlainProblem, *c.Expect.PlainProblem)
 		}
 		if c.Expect.UnderFence != nil {
 			// For a grant: the entry whose except reaches anywhere under the

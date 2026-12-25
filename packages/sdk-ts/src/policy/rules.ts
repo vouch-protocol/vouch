@@ -176,6 +176,12 @@ export interface RuleDecision {
    * the `except` covers it.
    */
   notPlain?: boolean;
+  /**
+   * With `notPlain`: why the resource is not plain, in a few words that start
+   * with "it" or "its" (see `plainCallProblem`), for the server's own log and
+   * the owner only.
+   */
+  plainProblem?: string;
 }
 
 /**
@@ -1308,10 +1314,14 @@ const ENDS_IN_DOT = /[. ](?:[/:?#]|$)/;
 const ENDS_IN_DOLLAR = /\$(?:[/:?#]|$)/;
 
 /** In a name that is not a web address: an option word and a `:`, as in `/out:x` or `-Path:x`, which a tool reads as the name after the `:`. */
-const OPTION_COLON = /(?:^|[ =@])[-/]+[A-Za-z0-9][A-Za-z0-9-]*:/;
+const OPTION_COLON = /(?:^|[ =@])[-/]+[A-Za-z0-9][A-Za-z0-9_.-]*:/;
 
-/** Schemes that read a file on this computer whatever host they name, as PHP reads `phar://x/y` and `zip://x#y`. */
-const FILE_SCHEMES = new Set(['expect', 'glob', 'netdoc', 'ogg', 'phar', 'php', 'rar', 'zip']);
+/**
+ * Schemes that read a file on this computer whatever host they name, as PHP
+ * reads `phar://x/y` and `zip://x#y`, and fsspec reads `local://x/y` as the
+ * file `x/y`.
+ */
+const FILE_SCHEMES = new Set(['expect', 'glob', 'local', 'netdoc', 'ogg', 'phar', 'php', 'rar', 'zip']);
 
 /**
  * In a name that is not a web address: a wildcard, a `#` inside a part, and a
@@ -1321,6 +1331,9 @@ const FILE_SCHEMES = new Set(['expect', 'glob', 'netdoc', 'ogg', 'phar', 'php', 
 const NAME_WILDCARD = /[*?]/;
 const NAME_HASH = /[^/]#/;
 const NAME_SCHEME = /(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):/i;
+
+/** In a name that is not a web address: `local:` with no letter, digit or `_` before it, as fsspec reads `local:x/y` as the file `x/y`. */
+const NAME_LOCAL = /(?:^|[^A-Za-z0-9_])local:/i;
 
 /** In a name that is not a web address: a `~` that a shell or a file tool reads as a home folder, as in `~/x`. */
 const NAME_HOME = /(?:^|[/: =])~/;
@@ -1358,17 +1371,18 @@ function colons(text: string): number {
  *   space or `=`, as in `~/x`, no `*`, no `?`, a `#` only at the start of a
  *   part, as in `slack/#general`, no `://`, as in `--url=https://host` or
  *   `jdbc:mysql://host`, no web scheme after anything but a letter, a digit or
- *   `_`, as in `https:host/path`, no first part with two or more `:`, as an
- *   IPv6 address has, and no option word with a `:`, as in `/out:x` or
- *   `-Path:x`;
+ *   `_`, as in `https:host/path`, no `local:` there either, no first part
+ *   with two or more `:`, as an IPv6 address has, and no option word with a
+ *   `:`, as in `/out:x`, `-Path:x` or `-out_file:x`;
  * - no part that ends in a `$`, as in `//localhost/c$/x`, which Windows reads
  *   as the drive `c:`;
  * - in a web address, no `*` in its path, no `+` or `.` in its scheme, as in
  *   `git+https` or `compress.zlib`, no scheme that reads a file whatever its
- *   host (`php`, `phar`, `zip`, `glob`, `rar`, `ogg`, `expect`, `netdoc`), no
- *   host with two or more `:`, no `~` in the host of a `file:` address, no host
- *   with an empty label, as in `a..example`, and none that is a number written
- *   another way than an IPv4 address is, as in `ssh://127.1`.
+ *   host (`php`, `phar`, `zip`, `glob`, `rar`, `ogg`, `expect`, `netdoc`,
+ *   `local`), no host with two or more `:`, no `~` in the host of a `file:`
+ *   address, no host with an empty label, as in `a..example`, and none that
+ *   is a number written another way than an IPv4 address is, as in
+ *   `ssh://127.1`.
  *
  * With `pattern` it is an `except`, which may also hold `*`. The checks run in
  * this order in every language, so each names the same cause. Same as
@@ -1403,6 +1417,7 @@ export function plainProblem(resource: string, pattern = false): string | null {
     if (NAME_SCHEME.test(text)) {
       return 'it holds a web scheme without its "//"; write a web address in full, as in https://host/path';
     }
+    if (NAME_LOCAL.test(text)) return 'it holds "local:", which a file tool reads as a file on this computer';
     if (colons(text.split('/')[0]) > 1) return TWO_COLONS;
     if (OPTION_COLON.test(text)) {
       return 'it starts with an option word and a ":", as in /out:x or -Path:x, which a tool reads as the name after the ":"';
@@ -1482,25 +1497,97 @@ const MAX_FORMS = 64;
 /** A name that starts with a drive, as in `c:reports` or `c:/reports`. */
 const DRIVE = /^[a-z]:/;
 
+/** Why a name is not plain when its port is written with a sign or a `_`. */
+const SIGNED_PORT = 'it has a port written with a sign or a "_", which some tools read as a number';
+
+/** Why a name is not plain when its port is out of range. */
+const PORT_RANGE = 'its port is not a number from 1 to 65535';
+
+/** Why a name is not plain when its host is a number that tools read two ways. */
+const ZERO_IN_FRONT =
+  'its host is an IP address with a 0 in front of a number, which some tools read as octal and others as ' +
+  'decimal; write it as four numbers from 0 to 255 with no 0 in front';
+
+/**
+ * The IPv4 address a reader that takes every number as decimal, with any zeros
+ * in front, takes a host's labels for, or null. Older readers do this, so
+ * `0127.0.0.1` is `127.0.0.1` to them and `87.0.0.1` to a URL reader (see
+ * `ipv4`). Same as Python's `_decimal_ipv4`.
+ */
+function decimalIpv4(labels: string[]): string | null {
+  if (labels.length > 1 && labels[labels.length - 1] === '') labels = labels.slice(0, -1);
+  if (labels.length === 0 || labels.some((label) => !/^[0-9]+$/.test(label))) return null;
+  return ipv4(labels.map((label) => label.replace(/^0+/, '') || '0'));
+}
+
+/** The host and what follows its `:` in the first part of a name read as an address with no scheme. */
+function hostAndAfter(first: string): [string, string] {
+  const word = first.slice(first.lastIndexOf(' ') + 1);
+  const named = word.slice(word.lastIndexOf('@') + 1);
+  const colon = named.indexOf(':');
+  return colon < 0 ? [named, ''] : [named.slice(0, colon), named.slice(colon + 1)];
+}
+
+/**
+ * Why the first part of a name (or an `except`) cannot be read as an address
+ * with no scheme (see `noScheme`), or null: its port is written with a sign or
+ * a `_`, as in `+8080` or `80_80`, which some readers take as 8080, or is not
+ * one from 1 to 65535, or its host is a number that a URL reader and a decimal
+ * reader take for two addresses (see `decimalIpv4`). Same as Python's
+ * `_no_scheme_problem`.
+ */
+function noSchemeProblem(first: string): string | null {
+  const [written, after] = hostAndAfter(first);
+  if (/^[+-]?[0-9][0-9_]*$/.test(after) && !/^[0-9]+$/.test(after)) return SIGNED_PORT;
+  if (/^[0-9]+$/.test(after)) {
+    const digits = after.replace(/^0+/, '');
+    if (digits === '' || digits.length > 5 || Number(digits) > 65535) return PORT_RANGE;
+  }
+  const labels = written.split('.');
+  const decimal = decimalIpv4(labels);
+  if (decimal !== null && decimal !== ipv4(labels)) return ZERO_IN_FRONT;
+  return null;
+}
+
 /**
  * The first part of a name (or an `except`) read as an address with no scheme,
  * as curl reads `api.example:8443/x` and git reads `git@h.example:org/x`: its
  * host, an IPv4 address in its one form, with its port as a URL reader takes it
- * (`08443` is 8443), or else what follows the `:`. Null when its port is not
- * one from 1 to 65535, or is written with a sign or a `_`, as in `+8080` or
- * `80_80`, which some readers take as 8080.
+ * (`08443` is 8443), or else what follows the `:`. Null when `noSchemeProblem`
+ * names a problem.
  */
 function noScheme(first: string): string[] | null {
-  const word = first.slice(first.lastIndexOf(' ') + 1);
-  const named = word.slice(word.lastIndexOf('@') + 1);
-  const colon = named.indexOf(':');
-  const [written, after] = colon < 0 ? [named, ''] : [named.slice(0, colon), named.slice(colon + 1)];
+  if (noSchemeProblem(first) !== null) return null;
+  const [written, after] = hostAndAfter(first);
   const host = ipv4(written.split('.')) ?? written;
-  if (/^[+-]?[0-9][0-9_]*$/.test(after) && !/^[0-9]+$/.test(after)) return null;
   if (!/^[0-9]+$/.test(after)) return after ? [host, after] : [host];
-  const digits = after.replace(/^0+/, '');
-  if (digits === '' || digits.length > 5 || Number(digits) > 65535) return null;
-  return [`${host}:${digits}`];
+  return [`${host}:${after.replace(/^0+/, '')}`];
+}
+
+/**
+ * Whether a host name (with no port, in lower case) is this computer: empty,
+ * `localhost`, `localhost.localdomain`, a name that ends in `.localhost`, or a
+ * number a URL reader takes for `0.0.0.0` or an address from `127.0.0.0` to
+ * `127.255.255.255`. Same as Python's `_is_local`.
+ */
+function isLocal(name: string): boolean {
+  if (name === '' || name === 'localhost' || name === 'localhost.localdomain' || name.endsWith('.localhost')) {
+    return true;
+  }
+  const address = ipv4(name.split('.'));
+  return address !== null && (address === '0.0.0.0' || address.startsWith('127.'));
+}
+
+/**
+ * An address on this computer (see `isLocal`) read as the name of its path and
+ * as a `file:` address, with and without a first part that starts with `~`, as
+ * ssh reads `localhost/~/x` as `x` in the home folder. Same as Python's
+ * `_local_paths`.
+ */
+function localPaths(path: string[]): string[][] {
+  const paths = [path];
+  if (path.length > 0 && path[0].startsWith('~')) paths.push(path.slice(1));
+  return [...withDrives(paths), ...paths.map((one) => [' file://', '', ...one])];
 }
 
 /**
@@ -1537,17 +1624,26 @@ function withDrives(names: string[][]): string[][] {
 /** A group of short options, as in `-xvf`. The value of the last one may follow it in the same word, as in `-xf/etc/x`. */
 const SHORT_OPTIONS = /^-[a-z0-9]+/;
 
+/** Why a name is not plain when a word in it gives too many names. */
+const TOO_MANY_OPTIONS = 'it has a group of more than 64 short options';
+const TOO_MANY_FORMS = 'it can be read as more than 64 names';
+
+/** Why a name is not plain when it names a Windows web folder. */
+const A_WEB_FOLDER =
+  'it names a Windows web folder, as in host@SSL or host@8080, which Windows reaches over the web';
+
 /**
  * A word without what some tools read before the name it gives: an option up
  * to its last `=`, as in `--file=x` or `if=x`, and a leading `@` or `-`, as in
  * `@x` (the file at x). A group of short options is also read from each place
  * inside it, without any `@` there, as `-T/etc/x` names `/etc/x`, `-xf/etc/x`
  * names `/etc/x` and `-d@x` names `x`. Each form is read the same way again, as
- * in `x=-x169.254.169.254`. Each one differs from `word`. Null when a group of
- * short options is longer than 64 signs or there are more than 64 forms, as no
- * call written plain has that many. Same as Python's `_named_by`.
+ * in `x=-x169.254.169.254`. Each one differs from `word`. With them, why the
+ * word is not plain, or null: a group of short options is longer than 64 signs
+ * or there are more than 64 forms, as no call written plain has that many.
+ * Same as Python's `_named_by`.
  */
-function namedBy(word: string): string[] | null {
+function namedBy(word: string): [string[], string | null] {
   const out: string[] = [];
   const todo = [word];
   while (todo.length > 0) {
@@ -1556,19 +1652,19 @@ function namedBy(word: string): string[] | null {
     const forms = [value.replace(/^[@-]+/, '')];
     const options = value.replace(/^@+/, '');
     const group = SHORT_OPTIONS.exec(options);
-    if (group && group[0].length > MAX_FORMS) return null;
+    if (group && group[0].length > MAX_FORMS) return [[], TOO_MANY_OPTIONS];
     if (group) {
       for (let at = 2; at <= group[0].length; at += 1) forms.push(options.slice(at).replace(/^@+/, ''));
     }
     for (const form of forms) {
       if (form !== word && !out.includes(form)) {
-        if (out.length === MAX_FORMS) return null;
+        if (out.length === MAX_FORMS) return [[], TOO_MANY_FORMS];
         out.push(form);
         todo.push(form);
       }
     }
   }
-  return out;
+  return [out, null];
 }
 
 /**
@@ -1581,44 +1677,45 @@ function withoutWebRoot(reading: string[]): string[][] {
 }
 
 /**
- * A call (from `fenceParts`), and what else a tool may read it as, or null
- * when a tool may read it as an address on a port no rule can name. A name may
- * be a path on this computer, as `/etc/x` is `file:///etc/x`, a name after a
- * method word, an option sign or a drive, as in `GET reports`,
- * `--file=reports`, `@reports`, `-freports` or `c:reports` (see `namedBy` and
- * `withDrives`), or an address without its scheme (see `noScheme`), also after
- * an option sign, as in `--url=169.254.169.254` and `--url=//api.example/x`. A
- * `file:` address may be the name of its path, with or without its host and its
- * drive: `file://reports/x` is `reports/x` to some. One with a host other than
- * `localhost` is also an address with no scheme, as Windows reads
- * `file://host/share/x` as the network path `\\host\share\x`. A web address
- * on another scheme with no host or the host `localhost` is also the name of
- * its path, as PHP reads `compress.zlib:///etc/x` as the file `/etc/x`. A web
- * address whose path starts with a `~` part is also read without it, as ssh and
- * scp read `host/~/x` as `x` in the home folder. An address with no scheme is
- * also read without a web folder's root (see `withoutWebRoot`), and one whose
- * host names a web folder, as in `host@SSL/x` or `host@8080/x`, gives null. An
+ * A call (from `fenceParts`), and what else a tool may read it as, with null;
+ * or no readings and why the call is not plain, as a tool may read it as an
+ * address no rule can name. A name may be a path on this computer, as `/etc/x`
+ * is `file:///etc/x`, a name after a method word, an option sign or a drive, as
+ * in `GET reports`, `--file=reports`, `@reports`, `-freports` or `c:reports`
+ * (see `namedBy` and `withDrives`), or an address without its scheme (see
+ * `noScheme`), also after an option sign, as in `--url=169.254.169.254` and
+ * `--url=//api.example/x`. A `file:` address may be the name of its path, with
+ * or without its host and its drive: `file://reports/x` is `reports/x` to some.
+ * One with a host other than `localhost` is also an address with no scheme, as
+ * Windows reads `file://host/share/x` as the network path `\\host\share\x`. A web
+ * address on another scheme, and an address with no scheme, whose host is this
+ * computer (see `isLocal`) is also the name of its path (see `localPaths`), as
+ * PHP reads `compress.zlib:///etc/x` as the file `/etc/x` and scp reads
+ * `u@localhost:/etc/x` as `/etc/x`. A web address whose path starts with a `~`
+ * part is also read without it, as ssh and scp read `host/~/x` as `x` in the
+ * home folder. An address with no scheme is also read without a web folder's
+ * root (see `withoutWebRoot`), and one whose host names a web folder, as in
+ * `host@SSL/x` or `host@8080/x`, is not plain. An
  * empty reading is the root, which everything is under.
  */
-function readings(call: string[], host = ''): string[][] | null {
+function readings(call: string[], host = ''): [string[][], string | null] {
   if (call[0].endsWith('://')) {
     const out = [call];
     if (call.length > 2 && call[2].startsWith('~')) out.push([...call.slice(0, 2), ...call.slice(3)]);
     const path = call.slice(2);
     if (!call[0].endsWith(' file://')) {
-      const [name] = hostAndPort(call[1]);
-      if (name === '' || name === 'localhost') out.push(...withDrives([path]), [' file://', '', ...path]);
-      return out;
+      if (isLocal(hostAndPort(call[1])[0])) out.push(...localPaths(path));
+      return [out, null];
     }
     out.push(...withDrives(host ? [path, [host, ...path]] : [path]));
     if (host !== '' && host !== 'localhost') out.push(...withoutWebRoot([AN_ADDRESS, ipv4(host.split('.')) ?? host, ...path]));
-    return out;
+    return [out, null];
   }
   const names = [call];
   const word = call[0].slice(call[0].lastIndexOf(' ') + 1);
   if (word !== call[0]) names.push([word, ...call.slice(1)]);
-  const forms = namedBy(word);
-  if (forms === null) return null;
+  const [forms, problem] = namedBy(word);
+  if (problem !== null) return [[], problem];
   // What follows an option sign and an empty value, as in --url=//host/x, is
   // surely an address.
   const bare = word.slice(word.lastIndexOf('=') + 1).replace(/^[@-]+/, '') === '';
@@ -1631,12 +1728,37 @@ function readings(call: string[], host = ''): string[][] | null {
   const addresses: string[][] = [];
   for (const [start, sure] of starts) {
     const first = start[0].slice(start[0].lastIndexOf(' ') + 1);
-    const address = noScheme(first);
-    if (address === null || WEB_FOLDER.test(first)) return null;
+    const why = noSchemeProblem(first) ?? (WEB_FOLDER.test(first) ? A_WEB_FOLDER : null);
+    if (why !== null) return [[], why];
+    const address = noScheme(first) as string[];
     const mark = sure || first.lastIndexOf('@') > 0 ? AN_ADDRESS : NO_SCHEME;
     addresses.push(...withoutWebRoot([mark, ...address, ...start.slice(1)]));
+    if (isLocal(hostAndPort(address[0])[0])) addresses.push(...localPaths([...address.slice(1), ...start.slice(1)]));
   }
-  return [...withDrives(names), [' file://', '', ...call], ...addresses];
+  return [[...withDrives(names), [' file://', '', ...call], ...addresses], null];
+}
+
+/**
+ * A call's resource as `readings` reads it, from the resource as sent: its
+ * readings and null, or none and why it is not plain. Same as Python's
+ * `_call_readings`.
+ */
+function callReadings(resource: string): [string[][], string | null] {
+  const normalised = normalizeResource(resource);
+  if (normalised === null) return [[], 'it is not a resource the rules can read'];
+  const problem = plainProblem(resource) ?? plainProblem(normalised);
+  if (problem !== null) return [[], problem];
+  return readings(fenceParts(normalised, false), fileHost(normalised));
+}
+
+/**
+ * Why a call's resource is not written plain, as an `except` needs it to be,
+ * in a few words that start with "it" or "its", or null when it is plain.
+ * These are the words for the server's log and for the owner. A caller is told
+ * only `resource outside scope`. Same as Python's `plain_call_problem`.
+ */
+export function plainCallProblem(resource: string): string | null {
+  return callReadings(resource)[1];
 }
 
 /** Whether a fence's scheme (`scheme://`) fits a call's: every scheme fits every other, but `file` fits only itself. */
@@ -1798,7 +1920,7 @@ function firstPartProblem(first: string): string | null {
   if (DRIVE.test(folded) && first.length > 2) {
     return `it names a drive with no / after it; write ${first.slice(0, 2)}/${first.slice(2)}`;
   }
-  if (hostLike(folded) && noScheme(folded) === null) return 'its port is not a number from 1 to 65535';
+  if (hostLike(folded)) return noSchemeProblem(folded);
   return null;
 }
 
@@ -2048,7 +2170,14 @@ export class RuleSet {
       if (resourceMatches(rule.resource, normalised)) {
         const hit = this.fenceHit(did, action, target, resource, chain, { anyHost: options.anyHost });
         if (hit !== null) {
-          return { allow: false, reason: REASON_RESOURCE_OUTSIDE_SCOPE, fence: hit.ruleId, notPlain: hit.notPlain };
+          const decision: RuleDecision = {
+            allow: false,
+            reason: REASON_RESOURCE_OUTSIDE_SCOPE,
+            fence: hit.ruleId,
+            notPlain: hit.notPlain,
+          };
+          if (hit.plainProblem !== undefined) decision.plainProblem = hit.plainProblem;
+          return decision;
         }
         return { allow: true, reason: ALLOWED, ruleId: rule.id, tier: rule.tier };
       }
@@ -2065,7 +2194,8 @@ export class RuleSet {
    * one that covers anything under it, for a grant that would cover all of
    * it. `notPlain` is true when the resource is refused because it is not
    * written plain, which that entry's `except` needs, and false when the
-   * `except` covers it.
+   * `except` covers it. With it, `plainProblem` says why (see
+   * `plainCallProblem`).
    *
    * An `except` holds in the caller's block, the `"*"` block and the block of
    * every DID in `chain` (see `check`), for a call the entry's own action and
@@ -2087,7 +2217,7 @@ export class RuleSet {
     resource: string,
     chain?: readonly string[],
     options: { under?: boolean; anyHost?: boolean } = {},
-  ): { ruleId: string; notPlain: boolean } | null {
+  ): { ruleId: string; notPlain: boolean; plainProblem?: string } | null {
     checkChain(chain);
     checkOptions(options);
     const under = options.under === true;
@@ -2103,12 +2233,8 @@ export class RuleSet {
       }
     }
     if (entries.length === 0) return null;
-    const normalised = normalizeResource(resource);
-    if (normalised === null || plainProblem(resource) !== null || plainProblem(normalised) !== null) {
-      return { ruleId: entries[0].id, notPlain: true };
-    }
-    const read = readings(fenceParts(normalised, false), fileHost(normalised));
-    if (read === null) return { ruleId: entries[0].id, notPlain: true };
+    const [read, problem] = callReadings(resource);
+    if (problem !== null) return { ruleId: entries[0].id, notPlain: true, plainProblem: problem };
     const [call, ...rest] = read;
     for (const rule of entries) {
       const excepts = exceptsOf(rule);

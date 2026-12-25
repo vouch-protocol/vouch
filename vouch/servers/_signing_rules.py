@@ -72,15 +72,23 @@ def allow_it(
     what an except leaves out, so the words then name the entry and give no
     command. They are for the owner: a model is told no more than it is for
     any resource outside what is allowed."""
-    from vouch.policy.rules import _looks_like_url, _url_start, _url_tail, normalize_resource
+    from vouch.policy.rules import (
+        _looks_like_url,
+        _url_start,
+        _url_tail,
+        normalize_resource,
+        plain_call_problem,
+    )
 
     if fence is not None:
         rule, not_plain = fence
         if not_plain:
+            why = plain_call_problem(resource)
             return (
                 f"The except in rule {rule} needs a resource written plain: one path or web "
-                "address that every tool reads the same way. This one is not, so this tool "
-                "needs a resource of its own"
+                "address that every tool reads the same way. This one is not"
+                + (f" ({why})" if why else "")
+                + ", so this tool needs a resource of its own"
             )
         return (
             f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "

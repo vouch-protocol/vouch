@@ -76,6 +76,12 @@ def test_shield_vector(case, default_rules):
         assert fence == expected["under_fence"], (
             f"{case['name']}: expected under_fence {expected['under_fence']!r}, got {fence!r}"
         )
+    if "plain_problem" in expected:
+        # The words the server's log gets when the resource is not plain.
+        assert decision.plain_problem == expected["plain_problem"], (
+            f"{case['name']}: expected plain_problem {expected['plain_problem']!r}, "
+            f"got {decision.plain_problem!r}"
+        )
     if "rule_id" in expected:
         assert decision.rule_id == expected["rule_id"], (
             f"{case['name']}: expected rule_id {expected['rule_id']!r}, got {decision.rule_id!r}"
