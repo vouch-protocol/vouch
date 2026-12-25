@@ -874,10 +874,9 @@ def _checked_link(
         method = signature.get("verificationMethod")
         if not isinstance(method, str) or method.split("#", 1)[0] != did:
             return None
-    elif (
-        _first_heartbeat_problem(request) is not None
-        or signature.get("proofPurpose") != "assertionMethod"
-        or not data_integrity.proof_names_issuer(signature, did)
+    # The validator's own rule: a proof for assertionMethod naming the agent.
+    elif _first_heartbeat_problem(request) is not None or not data_integrity._proof_bound_to_issuer(
+        signature, did
     ):
         return None
     try:

@@ -1395,9 +1395,7 @@ class HeartbeatValidator:
             return "signature_missing", None
         # The key's published names, and only those: the same rule everyone
         # who checks an equivocation proof follows.
-        if proof.get("proofPurpose") != "assertionMethod" or not data_integrity.proof_names_issuer(
-            proof, subject_did
-        ):
+        if not data_integrity._proof_bound_to_issuer(proof, subject_did):
             return "signature_invalid", None
         key = None
         if self.key_resolver is not None:

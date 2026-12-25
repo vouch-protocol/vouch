@@ -321,13 +321,17 @@ pub fn issuer_did(credential: &Value) -> Option<&str> {
     }
 }
 
-/// True when one proof is bound to `issuer`: its proofPurpose is
-/// "assertionMethod" and its verificationMethod names a key of the issuer's
-/// DID (see [`crate::verification_method::proof_method_names`]: a did:key
-/// issuer's Ed25519 proof names `#<mb>` or `#key-1`, otherwise the part
-/// before '#' equals the issuer DID). Applies to every member of a proof set.
+/// True when one proof is bound to `issuer`: the issuer is a DID
+/// ([`is_did`]), the proofPurpose is "assertionMethod" and the
+/// verificationMethod names a key of the issuer's DID (see
+/// [`crate::verification_method::proof_method_names`]: a did:key issuer's
+/// Ed25519 proof names `#<mb>` or `#key-1`, otherwise the part before '#'
+/// equals the issuer DID). Applies to every member of a proof set.
 pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
     crate::nesting::deep_guard!(false; proof);
+    if !is_did(issuer) {
+        return false;
+    }
     let Some(p) = proof.as_object() else {
         return false;
     };
@@ -338,6 +342,26 @@ pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
         Some(vm) if !vm.is_empty() => crate::verification_method::proof_method_names(p, issuer),
         _ => false,
     }
+}
+
+/// True when `credential` names a DID as its issuer ([`did_issuer`]) and
+/// every proof in `proofs` is bound to it ([`proof_bound_to_issuer`]). Both checks of a proof set
+/// ([`crate::hybrid`] and [`crate::proof_json`]) ask this one question, so
+/// every language gives the same answer.
+pub(crate) fn proofs_bound_to_issuer(credential: &Value, proofs: &[Value]) -> bool {
+    did_issuer(credential)
+        .is_some_and(|issuer| proofs.iter().all(|p| proof_bound_to_issuer(p, issuer)))
+}
+
+/// The credential's issuer when it is a DID ([`is_did`]), the only issuer
+/// the full check and the proof-set checks take.
+pub(crate) fn did_issuer(credential: &Value) -> Option<&str> {
+    issuer_did(credential).filter(|i| is_did(i))
+}
+
+/// True when `text` is a DID: "did:" and something after it.
+fn is_did(text: &str) -> bool {
+    text.starts_with("did:") && text.len() > 4
 }
 
 /// Refuse a credential whose `credentialSubject.vouchVersion` is missing or
@@ -774,7 +798,7 @@ fn verify_with_selected_keys(
     check_vouch_version(credential)?;
     check_intent_resource(credential)?;
 
-    let issuer = issuer_did(credential).filter(|i| i.starts_with("did:") && i.len() > 4);
+    let issuer = did_issuer(credential);
     let proof_valid = match (issuer, credential.get("proof")) {
         (Some(issuer), Some(proof)) => {
             let members: Vec<&Value> = match proof {

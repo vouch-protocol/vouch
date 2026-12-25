@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -8,9 +9,12 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 // collector is a stand-in OpenTelemetry collector that records what it is sent.
@@ -162,6 +166,66 @@ func TestSigningRequestsBecomeSpans(t *testing.T) {
 		if regexp.MustCompile(regexp.QuoteMeta(secret)).MatchString(first.raw) {
 			t.Fatalf("payload contains %q", secret)
 		}
+	}
+}
+
+// The log line and the span name the proofs the credential really carries:
+// one, two, or three with an SLH-DSA key.
+func TestTheLogAndTheSpanNameTheProofsMade(t *testing.T) {
+	_, slh, err := signer.GenerateSLHDSA128KeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	three, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seedOf(9), SLHDSA128SecretKey: slh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, path, want string
+		signer           *signer.Signer
+	}{
+		{"one proof", "/sign", "eddsa-jcs-2022", newTestSigner(t)},
+		{"one proof, with an SLH-DSA key", "/sign", "eddsa-jcs-2022", three},
+		{"two proofs", "/sign/hybrid", "eddsa-jcs-2022+mldsa44-jcs-2024", newTestSigner(t)},
+		{"three proofs", "/sign/hybrid", "eddsa-jcs-2022+mldsa44-jcs-2024+slhdsa128-jcs-2024", three},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			col := &collector{}
+			server := httptest.NewServer(col)
+			defer server.Close()
+			exporter, err := newTraceExporter(server.URL, quiet())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			h := localHandler(t, c.signer, serverConfig{tracer: exporter, logger: logger})
+
+			rec := do(t, h, http.MethodPost, c.path, goodIntent)
+			do(t, h, http.MethodPost, c.path, `{}`) // refused: nothing was signed
+			exporter.close()
+
+			var cred map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &cred); err != nil {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if got := strings.Join(signer.ProofSuites(cred), "+"); got != c.want {
+				t.Fatalf("the credential carries %s, want %s", got, c.want)
+			}
+			var logged any
+			for _, line := range logLines(t, &buf) {
+				if line["msg"] == "signed" {
+					logged = line["proof"]
+				}
+			}
+			spans := col.spans()
+			if logged != c.want || len(spans) != 2 || attrsOf(spans[0])["vouch.proof"] != c.want {
+				t.Fatalf("logged %v, traced %v; want %s", logged, spans, c.want)
+			}
+			if named, ok := attrsOf(spans[1])["vouch.proof"]; ok {
+				t.Fatalf("a refused request names the proof %s", named)
+			}
+		})
 	}
 }
 
