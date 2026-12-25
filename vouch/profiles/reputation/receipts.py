@@ -16,10 +16,12 @@ that mint the other two types.
 
 from __future__ import annotations
 
+import math
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from vouch.crypto import data_integrity
 from vouch import timefmt
@@ -87,9 +89,71 @@ def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     return credential
 
 
-def _type_list(credential: Dict[str, Any]) -> list:
-    t = credential.get("type") or []
-    return [t] if isinstance(t, str) else list(t)
+def _type_list(credential: Any) -> List[str]:
+    t = credential.get("type") if isinstance(credential, dict) else None
+    if isinstance(t, str):
+        return [t]
+    return [item for item in t if isinstance(item, str)] if isinstance(t, (list, tuple)) else []
+
+
+def _subject(credential: Any) -> Dict[str, Any]:
+    subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    return subject if isinstance(subject, dict) else {}
+
+
+# Number text is plain digits with at most one point, here and in the
+# reputation engine's stored values.
+_DECIMAL = re.compile(r"[0-9]{1,20}(\.[0-9]{1,20})?")
+
+
+def _number(value: Any) -> Optional[float]:
+    """
+    A finite number, or plain decimal text such as "0.5", as a float. None for
+    the rest, bytes and bools included.
+    """
+    if isinstance(value, str):
+        if not _DECIMAL.fullmatch(value):
+            return None
+    elif isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _in_force(
+    credential: Any, at: Optional[datetime] = None, clock_skew_seconds: Union[int, float] = 30
+) -> bool:
+    """
+    True when ``at`` (an aware datetime, default now) lies between a signed
+    document's ``validFrom`` and ``validUntil``, both included.
+
+    A document with no ``validUntil`` has no end. False when ``validFrom`` is
+    missing, when a date cannot be read, and when the end is before the start.
+    ``clock_skew_seconds`` (a whole number from 0 to 120) widens the window at
+    both ends, for an issuer whose clock is not quite the checker's.
+
+    Raises:
+        vouch.timefmt.ProtocolTimeError: ``at`` is a naive datetime, or the
+            clock skew is not allowed.
+    """
+    at = timefmt.resolve_now(at, "at")
+    return _window(credential, at, timefmt.check_clock_skew(clock_skew_seconds)) == "ok"
+
+
+def _window(credential: Any, at: datetime, clock_skew_seconds: int = 0) -> Optional[str]:
+    """Where ``at`` lies in a document's dates (``timefmt.window_state``), or
+    None when the dates cannot be read."""
+    if not isinstance(credential, dict) or not isinstance(credential.get("validFrom"), str):
+        return None
+    try:
+        return timefmt.window_state(
+            at, credential["validFrom"], credential.get("validUntil"), clock_skew_seconds
+        )
+    except timefmt.ProtocolTimeError:
+        return None
 
 
 def _verify(credential: Dict[str, Any], public_key: Any) -> bool:

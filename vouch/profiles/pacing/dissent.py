@@ -41,9 +41,11 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from vouch import timefmt
 from vouch.crypto.jcs import canonicalize
 from vouch.profiles.pacing._common import (
     PacingError,
+    aware,
     blinded_commitment,
     constant_time_eq,
     digest_bytes,
@@ -291,6 +293,12 @@ def corroboration_count(
     return count
 
 
+def _not_ahead(moment: datetime, now: datetime, name: str) -> None:
+    """Refuse a sign of life dated more than the clock allowance ahead of ``now``."""
+    if moment > now + timedelta(seconds=timefmt.MAX_CLOCK_SKEW_SECONDS):
+        raise PacingError(f"{name} cannot lie ahead of this clock: a sign of life is in the past")
+
+
 @dataclass
 class LivenessChain:
     """
@@ -299,27 +307,73 @@ class LivenessChain:
     Each period the author reveals the previous secret and commits to the next.
     A lapse is a declared release condition, so a registration outlives the
     author's capacity or willingness to act.
+
+    A lapse is silence after a sign of life, so a chain that has seen none has
+    not lapsed. The chain lives in this object only: a service that restarts
+    must save ``commitment`` and ``last_seen`` and pass them back, because a
+    new chain knows nothing about the author and never lapses. ``last_seen``
+    may come back as the text it was saved as, such as
+    ``chain.last_seen.isoformat()``. To count the author's silence from the
+    day of the registration, start the chain with
+    ``LivenessChain(last_seen=registered_at)``.
+
+    Raises:
+        PacingError: A saved ``last_seen`` is not a time with a timezone, or
+            lies more than two minutes ahead of this clock, or a saved
+            ``commitment`` is not text.
     """
 
     commitment: Optional[str] = None
     last_seen: Optional[datetime] = None
 
+    def __post_init__(self) -> None:
+        if self.commitment is not None and not isinstance(self.commitment, str):
+            raise PacingError("a saved commitment must be text")
+        if isinstance(self.last_seen, str):
+            self.last_seen = parse_iso(self.last_seen)
+        elif self.last_seen is not None:
+            self.last_seen = aware(self.last_seen, "last_seen")
+        if self.last_seen is not None:
+            _not_ahead(self.last_seen, now_utc(), "last_seen")
+
     def pulse(self, secret: bytes, next_secret: bytes, at_time: Optional[datetime] = None) -> bool:
-        """Reveal the previous secret and commit to the next. False on a break."""
+        """
+        Reveal the previous secret and commit to the next. False on a break.
+
+        ``at_time`` is when this service got the sign of life, by its own
+        clock, so that a lapse is measured on that one clock.
+
+        Raises:
+            PacingError: ``at_time`` has no timezone, or lies more than two
+                minutes ahead of this clock. Nothing is changed then.
+        """
         from vouch.heartbeat.canary import compute_commitment, verify_reveal
 
+        now = now_utc()
+        seen = now if at_time is None else aware(at_time, "at_time")
+        _not_ahead(seen, now, "at_time")
         revealed = mb64(secret)
         if self.commitment is not None and not verify_reveal(revealed, self.commitment):
             return False
-        self.commitment = compute_commitment(next_secret)
-        self.last_seen = at_time or now_utc()
+        commitment = compute_commitment(next_secret)
+        # A clock that was moved back must not make the author look silent.
+        self.last_seen = seen if self.last_seen is None else max(self.last_seen, seen)
+        self.commitment = commitment
         return True
 
     def lapsed(self, max_gap_seconds: int, at_time: Optional[datetime] = None) -> bool:
-        """True if the chain has gone quiet for longer than the declared gap."""
+        """
+        True if the chain has gone quiet for longer than the declared gap.
+
+        False for a chain that has seen no sign of life yet. A release cannot
+        be undone, so it needs a chain that is known to have gone quiet.
+
+        Raises:
+            PacingError: ``at_time`` has no timezone.
+        """
+        moment = now_utc() if at_time is None else aware(at_time, "at_time")
         if self.last_seen is None:
-            return True
-        moment = at_time or now_utc()
+            return False
         return (moment - self.last_seen).total_seconds() > max_gap_seconds
 
 

@@ -258,6 +258,25 @@ print(score.score, score.tier)  # e.g., 85, "trusted"
 
 Backends: `MemoryReputationStore`, `RedisReputationStore`, `KafkaReputationStore`.
 
+A read raises `ReputationStoreError` when the store cannot answer. For example,
+Redis is down, or it holds a value the store did not write. You get an error,
+never a neutral score in place of an unknown one. Catch it where you read a
+score, and treat the agent as one you do not know yet:
+
+```python
+from vouch.profiles.reputation.engine import ReputationStoreError
+
+try:
+    score = await engine.get_score(did)
+except ReputationStoreError:
+    score = None  # unknown, so give this agent the least room
+```
+
+A slash or a boost takes a finite number, such as `5` or `2.5`. Infinity or NaN
+(not a number) is refused with a `ValueError`. An amount that is not an int or a
+float, such as `True`, is refused with a `TypeError`. Nothing is saved when an
+amount is refused.
+
 ## DID-level revocation
 
 This cancels a whole identity at once, for example when its key is stolen:

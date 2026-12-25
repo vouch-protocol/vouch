@@ -3,19 +3,39 @@ Vouch Protocol Reputation Engine.
 
 Provides reputation scoring, history tracking, and slashing for AI agents.
 Implements a dynamic scoring algorithm with decay toward baseline.
+
+A store that cannot answer raises :class:`ReputationStoreError`. Read it as
+"the score is unknown", never as a score.
 """
 
 import time
+import json
 import logging
 import asyncio
 import math
+import threading
 from abc import ABC, abstractmethod
-from typing import Optional, List, Dict, Literal
+from typing import Any, Callable, Optional, List, Dict, Literal
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from collections import defaultdict
 
+from vouch.exceptions import VouchError
+from vouch.profiles.reputation.receipts import _number
+
 logger = logging.getLogger(__name__)
+
+
+class ReputationStoreError(VouchError):
+    """
+    A reputation store could not read: it did not answer, or what it holds
+    cannot be read.
+
+    The score is unknown. Treat the agent as one you know nothing good about,
+    or try again later.
+
+    Import it with ``from vouch.profiles.reputation.engine import ReputationStoreError``.
+    """
 
 
 class ActionType(Enum):
@@ -121,9 +141,32 @@ class ReputationStoreInterface(ABC):
         pass
 
 
+def _clamped(score: Any) -> Any:
+    """A score as a store keeps it, from 0 to 100."""
+    if score != score:
+        raise ValueError("a score must be a number")
+    return max(0, min(100, score))
+
+
+def _replaced(store: Any, owner: type) -> bool:
+    """
+    True when a subclass, or a patch on the object, has its own version of a
+    method that ``owner`` skips when it does a change in one step.
+    """
+    return any(
+        getattr(getattr(store, name), "__func__", None) is not getattr(owner, name)
+        for name in ("get_score", "set_score", "add_event", "get_stats")
+    )
+
+
 class MemoryReputationStore(ReputationStoreInterface):
     """
     In-memory reputation store for testing and single-instance deployments.
+
+    Threads may share one store. With :class:`ReputationEngine`, a change is
+    one step: changes that arrive together are all counted. It holds
+    everything in this process, so a restart starts every agent at the base
+    score again.
     """
 
     def __init__(self):
@@ -132,52 +175,132 @@ class MemoryReputationStore(ReputationStoreInterface):
         self._stats: Dict[str, Dict] = defaultdict(
             lambda: {"successes": 0, "failures": 0, "last_action_at": None}
         )
+        # The one lock of the store. Held only while values are read or set,
+        # never across an await.
+        self._thread_lock = threading.Lock()
         self._lock_obj: Optional[asyncio.Lock] = None
 
     @property
     def _lock(self) -> asyncio.Lock:
-        # Made on first use, inside a running loop (Python 3.9 needs a
-        # loop when an asyncio.Lock is made).
+        """
+        An asyncio lock this class no longer uses, kept for a subclass that does.
+
+        Made on first use, inside a running loop: Python 3.9 needs a loop when
+        an asyncio.Lock is made.
+        """
         if self._lock_obj is None:
             self._lock_obj = asyncio.Lock()
         return self._lock_obj
 
+    def __getstate__(self) -> Dict:
+        """What a copy takes over: everything but the locks."""
+        locks = ("_lock_obj", "_thread_lock")
+        return {name: value for name, value in self.__dict__.items() if name not in locks}
+
+    def __setstate__(self, state: Dict) -> None:
+        self.__dict__.update(state)
+        self._thread_lock = threading.Lock()
+        self._lock_obj = None
+
     async def get_score(self, did: str) -> int:
-        async with self._lock:
+        with self._thread_lock:
             return self._scores[did]
 
     async def set_score(self, did: str, score: int) -> None:
-        async with self._lock:
-            self._scores[did] = max(0, min(100, score))
+        with self._thread_lock:
+            self._scores[did] = _clamped(score)
 
     async def add_event(self, event: ReputationEvent) -> None:
-        async with self._lock:
-            self._events[event.did].append(event)
-            self._stats[event.did]["last_action_at"] = event.timestamp
+        with self._thread_lock:
+            self._record(event)
 
-            if event.action_type == ActionType.SUCCESS.value:
-                self._stats[event.did]["successes"] += 1
-            elif event.action_type == ActionType.FAILURE.value:
-                self._stats[event.did]["failures"] += 1
+    def _record(self, event: ReputationEvent) -> None:
+        self._events[event.did].append(event)
+        self._stats[event.did]["last_action_at"] = event.timestamp
+
+        if event.action_type == ActionType.SUCCESS.value:
+            self._stats[event.did]["successes"] += 1
+        elif event.action_type == ActionType.FAILURE.value:
+            self._stats[event.did]["failures"] += 1
 
     async def get_events(self, did: str, limit: int = 100) -> List[ReputationEvent]:
-        async with self._lock:
+        with self._thread_lock:
             events = self._events.get(did, [])
             return sorted(events, key=lambda e: e.timestamp, reverse=True)[:limit]
 
     async def get_stats(self, did: str) -> Dict:
-        async with self._lock:
-            stats = self._stats[did]
-            total = stats["successes"] + stats["failures"]
-            success_rate = stats["successes"] / total if total > 0 else 0.0
+        with self._thread_lock:
+            return _stats_summary(**self._stats[did])
 
-            return {
-                "total_actions": total,
-                "successes": stats["successes"],
-                "failures": stats["failures"],
-                "success_rate": success_rate,
-                "last_action_at": stats["last_action_at"],
-            }
+    def _change_score(
+        self, event: ReputationEvent, change: Callable[[Any, Optional[int]], Any]
+    ) -> Any:
+        """
+        Work out the new score from the score and the time of the last action,
+        save it and record the event, as one step. Returns the new score.
+        """
+        with self._thread_lock:
+            new_score = _clamped(
+                change(self._scores[event.did], self._stats[event.did]["last_action_at"])
+            )
+            self._scores[event.did] = new_score
+            self._record(event)
+        return new_score
+
+
+def _stats_summary(successes: int, failures: int, last_action_at: Optional[int]) -> Dict:
+    total = successes + failures
+    return {
+        "total_actions": total,
+        "successes": successes,
+        "failures": failures,
+        "success_rate": successes / total if total > 0 else 0.0,
+        "last_action_at": last_action_at,
+    }
+
+
+# -- Reading what Redis holds --------------------------------------------------
+
+
+def _text(value: Any) -> Any:
+    """A value as text, whether the client answers in bytes or in text."""
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else value
+
+
+def _stored_number(
+    value: Any, what: str, lowest: float = -math.inf, highest: float = math.inf
+) -> Any:
+    """
+    A number Redis holds, written the way this store writes one: ASCII digits
+    with at most one point (the grammar of ``receipts._number``). It comes back
+    as an int, or as a float when it has a fraction.
+
+    Raises:
+        ReputationStoreError: It is written another way, or it lies outside
+            ``lowest`` to ``highest``.
+    """
+    number = _number(_text(value))
+    if number is None:
+        raise ReputationStoreError(f"the stored {what} is not a number: {str(value)[:40]!r}")
+    if not lowest <= number <= highest:
+        raise ReputationStoreError(f"the stored {what} is out of range: {str(value)[:40]!r}")
+    return int(number) if number.is_integer() else number
+
+
+def _stored_count(value: Any, what: str) -> int:
+    """A count Redis holds: a whole number, zero or more."""
+    number = _stored_number(value, what, 0)
+    if not isinstance(number, int):
+        raise ReputationStoreError(f"the stored {what} is not a whole number")
+    return number
+
+
+def _for_redis(score: Any) -> Any:
+    """A score as Redis is given it: a whole number, or plain decimal text, never an exponent."""
+    clamped = _clamped(score)
+    if isinstance(clamped, float):
+        return ("%.9f" % clamped).rstrip("0").rstrip(".")
+    return clamped
 
 
 class RedisReputationStore(ReputationStoreInterface):
@@ -185,6 +308,11 @@ class RedisReputationStore(ReputationStoreInterface):
     Redis-backed reputation store for distributed deployments (10K-50K RPS).
 
     Provides sub-millisecond reads and fast writes suitable for production.
+
+    When Redis does not answer, or holds a value the store did not write,
+    reads raise :class:`ReputationStoreError` and never give a score. It works
+    with a client that answers in bytes and with one made with
+    ``decode_responses=True``.
 
     Requires: pip install redis
 
@@ -211,25 +339,28 @@ class RedisReputationStore(ReputationStoreInterface):
     def _events_key(self, did: str) -> str:
         return f"{self._prefix}events:{did}"
 
+    def _no_answer(self, what: str, exc: Exception) -> ReputationStoreError:
+        logger.warning("Redis did not give the %s: %s", what, exc)
+        return ReputationStoreError(f"Redis did not give the {what}, so it is unknown: {exc}")
+
     async def get_score(self, did: str) -> int:
         try:
-            score = await self._redis.get(self._score_key(did))
-            return int(score) if score else self._default_score
+            raw = await self._redis.get(self._score_key(did))
         except Exception as e:
-            logger.warning(f"Redis get_score error: {e}")
+            raise self._no_answer("score", e) from e
+        if raw is None:
             return self._default_score
+        return _stored_number(raw, "score", 0, 100)
 
     async def set_score(self, did: str, score: int) -> None:
         try:
-            clamped = max(0, min(100, score))
+            clamped = _for_redis(score)
             await self._redis.set(self._score_key(did), clamped)
         except Exception as e:
             logger.error(f"Redis set_score error: {e}")
             raise
 
     async def add_event(self, event: ReputationEvent) -> None:
-        import json
-
         try:
             # Store event in list
             await self._redis.lpush(self._events_key(event.did), json.dumps(event.to_dict()))
@@ -249,48 +380,30 @@ class RedisReputationStore(ReputationStoreInterface):
             raise
 
     async def get_events(self, did: str, limit: int = 100) -> List[ReputationEvent]:
-        import json
-
         try:
             raw_events = await self._redis.lrange(self._events_key(did), 0, limit - 1)
-            events = []
-            for raw in raw_events:
-                data = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
-                events.append(ReputationEvent.from_dict(data))
-            return events
         except Exception as e:
-            logger.warning(f"Redis get_events error: {e}")
-            return []
+            raise self._no_answer("history", e) from e
+        events = []
+        for raw in raw_events:
+            try:
+                events.append(ReputationEvent.from_dict(json.loads(_text(raw))))
+            except (ValueError, TypeError, AttributeError) as e:
+                logger.warning("Left out an event that cannot be read: %s", e)
+        return events
 
     async def get_stats(self, did: str) -> Dict:
         try:
-            stats = await self._redis.hgetall(self._stats_key(did))
-
-            def decode(v):
-                return v.decode() if isinstance(v, bytes) else v
-
-            successes = int(decode(stats.get(b"successes", 0)) or 0)
-            failures = int(decode(stats.get(b"failures", 0)) or 0)
-            last_action = stats.get(b"last_action_at")
-
-            total = successes + failures
-
-            return {
-                "total_actions": total,
-                "successes": successes,
-                "failures": failures,
-                "success_rate": successes / total if total > 0 else 0.0,
-                "last_action_at": int(decode(last_action)) if last_action else None,
-            }
+            raw = await self._redis.hgetall(self._stats_key(did))
         except Exception as e:
-            logger.warning(f"Redis get_stats error: {e}")
-            return {
-                "total_actions": 0,
-                "successes": 0,
-                "failures": 0,
-                "success_rate": 0.0,
-                "last_action_at": None,
-            }
+            raise self._no_answer("statistics", e) from e
+        stats = {_text(name): value for name, value in raw.items()}
+        last = stats.get("last_action_at")
+        return _stats_summary(
+            _stored_count(stats.get("successes", 0), "number of successes"),
+            _stored_count(stats.get("failures", 0), "number of failures"),
+            int(_stored_number(last, "time of the last action")) if last else None,
+        )
 
 
 class KafkaReputationStore(ReputationStoreInterface):
@@ -360,8 +473,6 @@ class KafkaReputationStore(ReputationStoreInterface):
         while the event is streamed to Kafka for durable storage and
         downstream processing.
         """
-        import json
-
         # Publish to Kafka asynchronously
         try:
             key = event.did.encode("utf-8")
@@ -430,8 +541,6 @@ class KafkaReputationConsumer:
         except ImportError:
             raise ImportError("Kafka consumer requires: pip install aiokafka redis")
 
-        import json
-
         consumer = AIOKafkaConsumer(
             self._topic,
             bootstrap_servers=self._bootstrap,
@@ -461,7 +570,7 @@ class KafkaReputationConsumer:
                     new_score = max(0, min(100, current_score + event.delta))
                     await store.set_score(event.did, new_score)
 
-                    logger.debug(f"Processed event for {event.did}: {event.delta:+d}")
+                    logger.debug(f"Processed event for {event.did}: {event.delta:+}")
                 except Exception as e:
                     logger.error(f"Error processing message: {e}")
         finally:
@@ -471,6 +580,29 @@ class KafkaReputationConsumer:
     def stop(self) -> None:
         """Signal the consumer to stop."""
         self._running = False
+
+
+def _check_change(delta: Any) -> None:
+    """
+    Refuse a score change that is not a finite number.
+
+    Infinity, NaN and a whole number too large for a float would be saved in
+    the history as they are, and other readers could not use that event.
+    """
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)):
+        raise TypeError("a score change must be a whole number or a float")
+    try:
+        finite = math.isfinite(delta)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError("a score change must be a finite number")
+
+
+def _checked(amount: Any) -> Any:
+    """The amount of a slash or boost, once :func:`_check_change` has passed it."""
+    _check_change(amount)
+    return amount
 
 
 class ReputationEngine:
@@ -589,10 +721,15 @@ class ReputationEngine:
 
         Returns:
             New score after slashing.
+
+        Raises:
+            ValueError: ``amount`` is infinite, not a number (NaN), or a
+                whole number too large for a float.
+            TypeError: ``amount`` is not an int or a float (a bool is refused too).
         """
         return await self._apply_delta(
             did=did,
-            delta=-abs(amount),
+            delta=-abs(_checked(amount)),
             action_type=ActionType.SLASH,
             reason=reason,
             metadata=metadata or {},
@@ -612,10 +749,15 @@ class ReputationEngine:
 
         Returns:
             New score after boost.
+
+        Raises:
+            ValueError: ``amount`` is infinite, not a number (NaN), or a
+                whole number too large for a float.
+            TypeError: ``amount`` is not an int or a float (a bool is refused too).
         """
         return await self._apply_delta(
             did=did,
-            delta=abs(amount),
+            delta=abs(_checked(amount)),
             action_type=ActionType.BOOST,
             reason=reason,
             metadata=metadata or {},
@@ -625,18 +767,9 @@ class ReputationEngine:
         self, did: str, delta: int, action_type: ActionType, reason: str, metadata: Dict
     ) -> int:
         """Apply a score change and record event."""
-        now = int(time.time())
-
-        # Get current score with decay applied
-        current = await self._get_score_with_decay(did)
-
-        # Calculate new score
-        new_score = max(self._config["min_score"], min(self._config["max_score"], current + delta))
-
-        # Save new score
-        await self._store.set_score(did, new_score)
-
-        # Record event
+        _check_change(delta)
+        clock = time.time()
+        now = int(clock)
         event = ReputationEvent(
             did=did,
             action_type=action_type.value,
@@ -645,23 +778,41 @@ class ReputationEngine:
             timestamp=now,
             metadata=metadata,
         )
-        await self._store.add_event(event)
+        store = self._store
+        if isinstance(store, MemoryReputationStore) and not _replaced(store, MemoryReputationStore):
+            # Read, change and save in one step, so changes that arrive
+            # together are all counted.
+            new_score = store._change_score(
+                event, lambda score, last: self._new_score(score, last, delta, clock)
+            )
+        else:
+            current = await self._get_score_with_decay(did)
+            new_score = self._new_score(current, None, delta, clock)
+            await store.set_score(did, new_score)
+            await store.add_event(event)
 
-        logger.debug(f"Reputation update: {did} {delta:+d} -> {new_score}")
+        logger.debug(f"Reputation update: {did} {delta:+} -> {new_score}")
 
         return new_score
+
+    def _new_score(self, score: Any, last_action: Optional[int], delta: Any, clock: float) -> Any:
+        """The score after one change: first the decay, then the change, within the limits."""
+        current = self._decayed(score, last_action, clock)
+        return max(self._config["min_score"], min(self._config["max_score"], current + delta))
 
     async def _get_score_with_decay(self, did: str) -> int:
         """Get score with time-based decay applied."""
         current = await self._store.get_score(did)
         stats = await self._store.get_stats(did)
+        return self._decayed(current, stats.get("last_action_at"), time.time())
 
-        last_action = stats.get("last_action_at")
+    def _decayed(self, current: Any, last_action: Optional[int], clock: float) -> Any:
+        """A score after the time since the last action has drawn it toward the base."""
         if not last_action:
             return current
 
         # Calculate days since last action
-        days_inactive = (time.time() - last_action) / 86400
+        days_inactive = (clock - last_action) / 86400
 
         if days_inactive < self._config["decay_threshold_days"]:
             return current
