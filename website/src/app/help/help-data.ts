@@ -2013,6 +2013,7 @@ vouch policy check
 
 - \`vouch policy init --root yourcompany.com\` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows. There's nothing to edit.
 - \`--action read_file\` and \`--resource reports\` narrow it. A web service also needs \`--target api.example.com\`, the name callers sign for. An MCP server uses its own name.
+- \`--except reports/private\` keeps one part of \`--resource\` closed. Give it more than once to keep more parts closed. See [Keep part of it out](/help/#policy-except).
 - It writes \`vouch-policy.json\` unless you name another file. It won't overwrite one unless you pass \`--force\`.
 - \`vouch policy init --signer --action send_email\` writes one for a signer: what this machine's own identity may sign. Run it again with another action to allow more.
 - \`vouch policy check [FILE]\` loads the file and lists every problem with where it is. \`--show\` also prints the policy as it was read.
@@ -2036,7 +2037,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
 | \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\` |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
-| \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number |
+| \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier, except}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number. \`except\` lists the parts an entry leaves out |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
 | \`network\` | \`replayStore\`, \`didResolution\`, \`fetchHosts\`, \`fetchBudget\`, \`allowedHosts\`, \`allowedOrigins\`, \`workers\`, \`maxPending\` and more |
 | \`heartbeat\` | \`trustedValidators\`, \`quorum\`, \`client\`, \`validator\` |
@@ -2280,6 +2281,38 @@ Anything not allowed is refused. There's nothing to switch on, and no way to swi
 
 \`vouch policy check\` loads the file and lists every problem it finds.
 
+### Keep part of it out {#policy-except}
+
+An entry can leave part of what it allows out, with an \`except\` list. Say an agent may read the \`reports\` folder, but two files in it hold salaries and passwords:
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\` and \`reports/2026/q3.txt\`. It can't read either file in the list. The command line writes the same rule:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+What an \`except\` does:
+
+- **It wins over every allow.** No other entry can open those files again: not one in the same block, not one in the \`"*"\` block, and not the rules of a DID in the caller's grant chain. Write it under your own DID, and it holds for every agent that works under your grant.
+- **It covers everything under a name.** So \`reports/private\` keeps the whole \`private\` folder closed, the same as \`reports/private/**\`.
+- **It covers other ways of writing the name.** Letters count in either case, so \`reports/SALARIES.csv\` is refused too. So are the forms common tools use for the same file, such as \`--file=reports/salaries.csv\` and \`file:///reports/salaries.csv\`.
+- **The call must be written plainly.** Where an \`except\` holds, a name with an escape such as \`%70\`, a wildcard, a quote, or a shell sign such as \`$HOME\`, \`&\` or \`~\` is refused. So is a call that has no resource of its own and signs its arguments instead. Give such a tool a resource, as in \`resource="reports/{path}"\`. Section 10.7 of the specification lists every form.
+- **The caller learns nothing.** A refused call gets the usual \`resource outside scope\`, so it can't tell an \`except\` from a path no rule allows. Only the server's log names the entry, and it says why when a name wasn't plain.
+- **Signers keep to it too.** The MCP signer and the sidecar won't sign a call it covers, even with \`signing.allowAnyAction\` on. They won't issue a grant that reaches into it either: a grant for all of \`reports\` is refused, because it would cover the two files.
+- **It sits in a block a caller can match.** That's a block for a DID such as \`did:web:me.example\`, or the \`"*"\` block. If it isn't, the policy doesn't load, and the error says what's wrong.
+
+In a web guard (the FastAPI guard and the TypeScript \`checkRequest\`), the client picks the host it sends. So there an \`except\` covers its path on every host. An \`except\` that names only a host, such as \`169.254.169.254\`, then refuses every request its entry covers. Put it on the entry for the tool that fetches web addresses, with its own action or target.
+
+The starter check files from \`vouch onboard\` look at the action alone, so they don't start on a policy with an \`except\`. Use a guard there.
+
 ### Ask it directly
 
 Usually you don't call the rules yourself, because the guard does. To check a rule on its own, load the \`rules\` section:
@@ -2309,6 +2342,12 @@ if (decision.allow) {
   runTheTool();
 }
 \`\`\`
+
+With an \`except\` in the rules:
+
+- Pass the DIDs of the caller's grant chain, root first, as \`chain\` (\`CheckChain\` in Go). Leave it out, and the \`except\` lists of every block hold.
+- \`rules.fence_hit(...)\` (\`fenceHit\` in TypeScript, \`FenceHit\` in Go) names the entry whose \`except\` holds for a call.
+- When a name wasn't plain, \`decision.plain_problem\` (\`plainProblem\`, \`PlainProblem\`) says why, for your own logs.
 
 ### Glob semantics
 
