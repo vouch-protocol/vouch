@@ -87,7 +87,11 @@ describe('two Vouch-Credential headers', () => {
     const answers: unknown[] = [];
     const server = createServer((req: IncomingMessage, res) => {
       const headers = new Headers();
-      for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
+      // The credential lines as Node.js hands them over. The Host line names this test
+      // server, not URL_, so it stays out.
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        if (req.rawHeaders[i].toLowerCase() === 'vouch-credential') headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
+      }
       const joined = new Request(URL_, { headers: { 'Vouch-Credential': String(req.headers['vouch-credential']) } });
       void (async () => {
         for (const request of [joined, new Request(URL_, { headers })]) {

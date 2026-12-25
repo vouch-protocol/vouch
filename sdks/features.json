@@ -358,7 +358,8 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "resolve_did", "safeFetchBytes", "vouch.net.*"
+        "resolve_did", "safeFetchBytes", "vouch.net.*", "DIDWebDocumentURL",
+        "WithDIDDocumentFetcher", "WithGuardDIDDocumentFetcher", "WithGuardDIDLogFetcher"
       ]
     },
     {
@@ -751,7 +752,12 @@
         "Policy.RuleDecision", "Policy.RuleDecision.allow", "Policy.RuleDecision.reason",
         "Policy.RuleDecision.rule_id", "Policy.RuleDecision.tier", "Policy::check_rules",
         "RuleDecision::refused", "RuleSet::is_empty", "RuleSet::names", "RuleSet::to_json",
-        "RuleSet::written", "load_blocks"
+        "RuleSet::written", "load_blocks", "RuleSet.fence_hit", "RuleSet.fence_map",
+        "block_did_problem", "except_list_problem", "normalize_except", "pattern_problem",
+        "url_text", "plain_problem", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote",
+        "IsURL", "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
+        "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
+        "RuleSet::fence_hit"
       ]
     },
     {

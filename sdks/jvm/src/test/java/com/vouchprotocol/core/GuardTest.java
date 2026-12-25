@@ -392,7 +392,7 @@ class GuardTest {
         // As in the core, Rust, Swift and .NET: the core decides on a null answer.
         String fetch = "{\"next\":\"fetch\",\"fetch\":{\"statusLists\":[\"https://a.example/1\"]}}";
         for (Throwable e : THROWN) {
-            FakeCore core = FakeCore.with(fetch, FakeCore.done(FakeCore.YES));
+            FakeCore core = FakeCore.with(fetch, FakeCore.mark("k", LATER));
             Guard gate = guard(core, quiet().fetchStatusList(url -> {
                 GuardTest.<RuntimeException>raise(e);
                 return "{}";

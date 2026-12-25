@@ -23,8 +23,8 @@ const read = (...at: string[]) => JSON.parse(fs.readFileSync(path.join(ROOT, ...
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
-const decide = (rules: Rules, did: string, action: string, target: string, resource: string) =>
-  policyFromObject(rules.toJSON(), { env: {} }).rules.check(did, action, target, resource);
+const decide = (rules: Rules, did: string, action: string, target: string, resource: string, chain?: string[]) =>
+  policyFromObject(rules.toJSON(), { env: {} }).rules.check(did, action, target, resource, chain);
 const thrown = (make: () => unknown): Error => {
   try {
     make();
@@ -71,7 +71,8 @@ describe('the shared vectors, through Rules', () => {
       }
       if (!built) continue;
       ran += 1;
-      const got = decide(built, c.did ?? shared.did, c.action, c.target, c.resource);
+      // A case without a chain is about a caller with none, as in the vectors' own runner.
+      const got = decide(built, c.did ?? shared.did, c.action, c.target, c.resource, c.chain ?? []);
       expect([got.allow, got.reason], c.name).toEqual([c.expect.allow, c.expect.reason]);
     }
     expect(ran).toBeGreaterThan(60);
