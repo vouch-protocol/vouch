@@ -138,7 +138,11 @@ class _Given:
         #: The newest credentials an Agent's own check handed on, at most
         #: :data:`_MOST_HANDED`: only those keep their copy.
         self.handing: Deque[_Kept] = collections.deque()
-        self.lock = threading.Lock()
+        #: Held only inside :meth:`take`, which calls nothing that comes
+        #: back to it. On Python 3.9 a Ctrl-C that lands as the ``with``
+        #: block ends can leave it held: the next take in that thread then
+        #: finds it already holds it, and lets it go (see :meth:`take`).
+        self.lock = threading.RLock()
 
     def take(
         self,
@@ -170,6 +174,8 @@ class _Given:
           NoCredentialError: it was given before, it is a copy of the one
             the Agent gave, or it is too old to tell.
         """
+        if self.lock._is_owned():  # left held here by a Ctrl-C as a take ended
+            self.lock._release_save()  # lets go of it at once, however deep
         with self.lock:
             kept = self.ids.get(given)
             if kept is not None:
@@ -201,10 +207,12 @@ class _Given:
             return
         first = sorted(self.ids.items(), key=lambda item: item[1].starts)
         gone = first[: len(self.ids) - self.most * 9 // 10]
-        for given, _ in gone:
-            del self.ids[given]
+        # The floor is raised before any of them goes: a Ctrl-C between the
+        # two never lets one that went through again.
         last = gone[-1][1].starts
         self.floor = last if self.floor is None else max(self.floor, last)
+        for given, _ in gone:
+            del self.ids[given]
 
 
 #: How many copies an Agent's own check keeps for the helper above it,

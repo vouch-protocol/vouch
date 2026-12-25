@@ -9,6 +9,8 @@ import asyncio
 import json
 import logging
 import os
+import sys
+import threading
 import time
 
 import pytest
@@ -858,3 +860,61 @@ def test_a_plain_grant_path_is_still_logged(monkeypatch, caplog, tmp_path):
         with pytest.raises(_operator_grant.OperatorGrantError):
             _operator_grant.grant_for("did:web:agent.example.com")
     assert path in caplog.text
+
+
+def _take_with_ctrl_c_on(step, said):
+    """Fill a list of three, then take one more, as Ctrl-C lands on the
+    ``step``-th step of taking it in; then take the next one."""
+    taking = {_operator_grant._Given.take.__code__, _operator_grant._Given._make_room.__code__}
+    seen = [0]
+
+    def each(frame, event, arg):
+        frame.f_trace_opcodes = True
+        if event == "opcode":
+            seen[0] += 1
+            if seen[0] == step:
+                raise KeyboardInterrupt
+        return each
+
+    def trace(frame, event, arg):
+        return each if frame.f_code in taking else None
+
+    given = said["given"] = _operator_grant._Given(3)
+    for n in range(3):
+        given.take(f"old{n}", n, 10**12, None, 0)
+    sys.settrace(trace)
+    try:
+        given.take("new", 100, 10**12, None, 0)  # the list is full: it makes room
+    except KeyboardInterrupt:
+        said["interrupted"] = True
+    finally:
+        sys.settrace(None)
+    given.take("next", 200, 10**12, None, 0)
+    said["taken"] = True
+
+
+def test_ctrl_c_on_any_step_of_taking_a_credential_leaves_the_next_one_taken_at_once():
+    """Ctrl-C lands on each step of taking in a credential, as a list that is
+    full makes room. The next credential is taken at once, and no credential
+    that went is taken again. Before: one that landed as the step ended left
+    its lock held, and the next call of that thread waited for good. Python
+    3.9 lets a real Ctrl-C land there."""
+    step = 0
+    while True:
+        step += 1
+        said = {}
+        worker = threading.Thread(target=_take_with_ctrl_c_on, args=(step, said), daemon=True)
+        started = time.monotonic()
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), f"after a Ctrl-C on step {step} the next one waits for good"
+        assert said.get("taken") and time.monotonic() - started < 5
+        given = said["given"]
+        assert given.lock.acquire(timeout=1), "another thread would wait for good"
+        given.lock.release()
+        for gone in ("old0", "old1", "old2", "next"):
+            with pytest.raises(_operator_grant.NoCredentialError):
+                given.take(gone, 0 if gone.startswith("old") else 200, 10**12, None, 0)
+        if not said.get("interrupted"):
+            break
+    assert step > 30, "the trace never reached the steps"
