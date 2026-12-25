@@ -31,8 +31,14 @@ type PhysicalAction struct {
 	ForceN     *float64
 	SpeedMps   *float64
 	NearHumans bool
-	Zone       string // "" = not specified
-	TimeHm     string // "HH:MM" local; "" = not specified
+	Zone       string // "" = not specified, unless ZoneGiven
+	TimeHm     string // "HH:MM" local; "" = not specified, unless TimeHmGiven
+	// ZoneGiven and TimeHmGiven say that Zone or TimeHm was given even when
+	// it is "". An empty zone given this way is not in any allowedZones list,
+	// and an empty time is not a time, so the check refuses them, as Python
+	// does for zone="" and time_hm="".
+	ZoneGiven   bool
+	TimeHmGiven bool
 }
 
 // CheckResult is the outcome of CheckPhysicalAction.
@@ -250,10 +256,10 @@ func actionJSON(action PhysicalAction) (map[string]any, []string) {
 		}
 		a[f.key] = *f.v
 	}
-	if action.Zone != "" {
+	if action.Zone != "" || action.ZoneGiven {
 		a["zone"] = action.Zone
 	}
-	if action.TimeHm != "" {
+	if action.TimeHm != "" || action.TimeHmGiven {
 		a["timeHm"] = action.TimeHm
 	}
 	return a, reasons

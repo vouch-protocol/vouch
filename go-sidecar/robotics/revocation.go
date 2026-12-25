@@ -92,9 +92,9 @@ func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurp
 	return set, nil
 }
 
-// KeysNeeded is the refusal when CheckRobotCredentialStatus is given no key
+// ReasonKeysNeeded is the refusal when CheckRobotCredentialStatus is given no key
 // source.
-const KeysNeeded = "CheckRobotCredentialStatus always checks the status list's signature: give keys, the keys of the list's issuer"
+const ReasonKeysNeeded = "CheckRobotCredentialStatus always checks the status list's signature: give keys, the keys of the list's issuer"
 
 // CheckRobotCredentialStatus returns true if the robot credential's status
 // bit for statusPurpose is set in the status list, after checking the list's
@@ -112,7 +112,7 @@ const KeysNeeded = "CheckRobotCredentialStatus always checks the status list's s
 // now is the verifier's clock for the list's proof dates (zero = host clock).
 func CheckRobotCredentialStatus(cred, statusList map[string]any, statusPurpose string, keys Keys, now time.Time) (bool, error) {
 	if NoKeySource(keys) {
-		return false, &StatusError{KeysNeeded}
+		return false, &StatusError{ReasonKeysNeeded}
 	}
 	return CheckCredentialStatusSigned(cred, statusList, statusPurpose, keys, now)
 }

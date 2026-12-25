@@ -676,7 +676,7 @@ func TestSharedNameStatusEditedListIsNeverRead(t *testing.T) {
 	}
 	for label, keys := range map[string]Keys{"none": {}, "empty map": KeyMap(map[string]ed25519.PublicKey{}), "pinned only": PinnedDID(IssuerID(list["issuer"]))} {
 		_, err := CheckRobotCredentialStatus(cred, list, "", keys, snNow)
-		if err == nil || err.Error() != KeysNeeded {
+		if err == nil || err.Error() != ReasonKeysNeeded {
 			t.Errorf("%s: want the keys-needed refusal, got %v", label, err)
 		}
 	}
@@ -744,4 +744,23 @@ func TestSharedNameStatusNoEntryForThePurposeIsNotRevoked(t *testing.T) {
 		return
 	}
 	t.Fatal("no case without an entry for the purpose")
+}
+
+func TestSharedNameSignedScopeRefusesAnEmptyZoneOrTimeThatIsGiven(t *testing.T) {
+	s := snScopeSetup(t)
+	scope := s.cred["credentialSubject"].(map[string]any)["physicalScope"].(map[string]any)
+	left := PhysicalAction{SpeedMps: fptr(0.1)}
+	if got := CheckSignedPhysicalAction(s.cred, left, s.keys, "", snNow); !got.OK {
+		t.Fatalf("zone and time left out: want ok, got %+v", got)
+	}
+	for label, act := range map[string]PhysicalAction{
+		"empty zone": {SpeedMps: fptr(0.1), ZoneGiven: true},
+		"empty time": {SpeedMps: fptr(0.1), TimeHmGiven: true},
+	} {
+		signed := CheckSignedPhysicalAction(s.cred, act, s.keys, "", snNow)
+		plain := CheckPhysicalAction(scope, act)
+		if signed.OK || plain.OK || !snSameResult(signed, plain) {
+			t.Errorf("%s: want the same no from both, got %+v and %+v", label, signed, plain)
+		}
+	}
 }
