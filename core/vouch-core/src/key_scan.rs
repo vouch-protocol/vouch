@@ -8,11 +8,13 @@
 //! file's `secretKeyMultibase`, an identity file's keys, an Ed25519 key in
 //! PEM or OpenSSH form, a seed given to a setting, recovery shares, a locked
 //! identity file, a DID document that holds a private key, and a line shaped
-//! like a recovery phrase.
+//! like a recovery phrase. A key is read in JSON (also JSON held in a
+//! string), YAML, TOML, settings lines, tables, a CSV cell and a web address.
 //!
 //! Each finding says what kind of key it is, how bad that is, where it starts
 //! (line and column, counted in characters from 1), the name of the field
-//! with `[hidden]` in place of the key, and a short hash. The hash is left
+//! with `[hidden]` in place of the key, and a short hash of the key's
+//! letters, so one key has one hash in every file. The hash is left
 //! empty for a key that someone could find by hashing guesses (a seed in a
 //! setting, a phrase, a key of repeated or counted letters). No letter of a
 //! key is in the answer.
@@ -374,11 +376,21 @@ fn written_at_random(written: &Text) -> bool {
 // The patterns, written as the reference writes them.
 // --------------------------------------------------------------------------
 
-const Q: &str = r#"(?:\\{0,15}[\"'`]|&quot;|&\#(?:34|39|x22|x27);|\\{1,15}u002[27])"#;
+// A quote may also be written twice, as in a CSV cell.
+const Q: &str = r#"(?:""|\\{0,15}[\"'`]|&quot;|&\#(?:34|39|x22|x27);|\\{1,15}u002[27])"#;
 const WS: &str = r"(?:\s|\\{1,15}[nrt]){0,200}";
 const B58: &str = "[1-9A-HJ-NP-Za-km-z]";
 const B64U: &str = "[A-Za-z0-9_-]";
 const FREE: &str = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))";
+/// Where the name of a member may begin: not inside a longer name. In JSON
+/// held in a string, a line break before the name is written "\n".
+const MEMBER_START: &str = r"(?:(?<![\w$])|(?<=\\[nrt]))";
+/// The name of a member of a JWK may also end a longer name, as in a
+/// settings line such as JWK_D=... beside JWK_CRV=Ed25519.
+const JWK_MEMBER_START: &str = r"(?:(?<![\w$])|(?<=\\[nrt])|(?<=[A-Za-z0-9]_))";
+/// A quoted string that holds one of these is read for a JWK. Any other
+/// quoted string on one line is passed over whole.
+const READ_IN_STRING: &str = r"(?:ed25519|&quot;|&\#34;)";
 
 struct Patterns {
     jwk_token: Regex,
@@ -396,16 +408,22 @@ struct Patterns {
     methods: Regex,
     private_name: Regex,
     broken: Regex,
+    proof_value: Regex,
+    diff: Regex,
+    share_break: Regex,
+    layout: Regex,
 }
 
 fn patterns() -> &'static Patterns {
     static PATTERNS: OnceLock<Patterns> = OnceLock::new();
     PATTERNS.get_or_init(|| {
-        let sep = format!(r"{WS}(?::=|=>|[:=]){WS}");
+        // Between a name and its value: ":", "=", ":=", "=>", the "|" of a
+        // table, or the word "to" of a Kotlin map.
+        let sep = format!(r"(?:{WS}(?::=|=>|[:=|]){WS}|\s{{1,20}}to\s{{1,20}})");
         Patterns {
             jwk_token: Regex::new(
                 &format!(
-                    r"(?P<open>[(\[{{])|(?P<close>[)\]}}])|(?<![\w$]){Q}?(?:(?P<crv>crv{Q}?{sep}{Q}?Ed25519(?!\w){Q}?)|(?P<kty>kty{Q}?{sep}{Q}?OKP(?!\w){Q}?)|(?P<d>d{Q}?{sep}{Q}?(?P<value>{B64U}{{43,44}}=?)(?![A-Za-z0-9_=-]){Q}?))"
+                    r#"(?P<open>[(\[{{])|(?P<close>[)\]}}])|{JWK_MEMBER_START}{Q}?(?:(?P<crv>crv{Q}?{sep}{Q}?Ed25519(?!\w){Q}?)|(?P<kty>kty{Q}?{sep}{Q}?OKP(?!\w){Q}?)|(?P<d>d{Q}?{sep}{Q}?(?P<value>{B64U}{{43,44}}=?)(?![A-Za-z0-9_=-]){Q}?))|(?P<string>"(?![^"\n]*{READ_IN_STRING})[^"'\\\n]*"|'(?![^'\n]*{READ_IN_STRING})[^"'\\\n]*')"#
                 ),
                 "i",
             ),
@@ -434,14 +452,14 @@ fn patterns() -> &'static Patterns {
             ),
             pem_space: Regex::new(r"\\{1,15}[nrt]|\s", ""),
             share: Regex::new(
-                r"vouch-recovery-2:(?P<value>[A-Za-z0-9+/]{40,}={0,2})(?![A-Za-z0-9+/=])",
+                r"vouch-recovery-2:(?P<value>[A-Za-z0-9+/]{40,}={0,2}(?:(?:[^\S\n]*(?:\r?\n|\\{1,15}n)[^\S\n]*)[A-Za-z0-9+/]{4,}={0,2}(?![^\s\\])){0,400})(?![A-Za-z0-9+/=])",
                 "",
             ),
             seed: Regex::new(
                 &format!(
-                    r"\b(?P<name>VOUCH_ED25519_SEED|ED25519_SEED|ED25519_PRIVATE_KEY(?:_HEX)?|VOUCH_PRIVATE_SEED)(?:(?:{Q}\]?)?{sep}|\s+is\s+){Q}?(?P<value>[0-9a-fA-F]{{64}}){Q}?"
+                    r"(?<![A-Za-z0-9])(?P<name>(?:vouch[_-]?)?ed25519[_-]?(?:seed|private[_-]?key(?:[_-]?hex)?)|vouch[_-]?private[_-]?seed)(?:(?:{Q}\]?)?{sep}|\s+is\s+){Q}?(?:0x)?(?P<value>[0-9a-fA-F]{{64}}){Q}?"
                 ),
-                "",
+                "i",
             ),
             hybrid: Regex::new(
                 &format!(
@@ -450,7 +468,7 @@ fn patterns() -> &'static Patterns {
                 "",
             ),
             phrase: Regex::new(
-                r"^[^\S\n]*(?=[a-z])(?:[a-z]{3,8}\s+){11,23}[a-z]{3,8}[^\S\n]*$",
+                r"^[^\S\n]*(?=[a-z])(?:(?:[a-z]{3,8}[^\S\n]+){11,23}[a-z]{3,8}|(?:[a-z]{3,8}[^\S\n]*\r?\n[^\S\n]*){11,23}[a-z]{3,8})[^\S\n]*$",
                 "m",
             ),
             locked: Regex::new(
@@ -466,10 +484,14 @@ fn patterns() -> &'static Patterns {
             ),
             broken: Regex::new(
                 &format!(
-                    r"(?<![A-Za-z0-9])(?P<multikey>(?:z3u2[A-Za-z0-9]{{12,}}|zHF[TU][A-Za-z0-9]{{60,}}|unS[YZab]{B64U}{{40,}}))|(?<![\w$]){Q}d{Q}{sep}[\[\s]{{0,20}}{Q}?(?P<d>[A-Za-z0-9_+/-]{{16,}}=*)|private_key{Q}{sep}{Q}(?P<row>[A-Za-z0-9+/]{{40,}}=*)|PRIVATE KEY-----(?P<pem>[A-Za-z0-9+/=\s\\]{{20,}})"
+                    r#"(?<![A-Za-z0-9])(?P<multikey>(?:z3u2[A-Za-z0-9]{{12,}}|zHF[TU][A-Za-z0-9]{{60,}}|unS[YZab]{B64U}{{40,}}))|{MEMBER_START}{Q}d{Q}{sep}[\[\s]{{0,20}}{Q}?(?P<d>(?:[A-Za-z0-9_+/-]|\\{{1,15}}u[0-9a-fA-F]{{4}}){{16,}}=*)|private_key{Q}{sep}{Q}(?P<row>[A-Za-z0-9+/]{{40,}}=*)|PRIVATE KEY-----(?P<pem>[A-Za-z0-9+/=\s\\]{{20,}})|vouch-recovery-2:(?P<share>[^\s"'`]{{8,}}(?:\s+[A-Za-z0-9+/=]{{16,}}(?![^\s"'`]))*)"#
                 ),
                 "",
             ),
+            proof_value: Regex::new(&format!(r"proofValue{Q}?{sep}{Q}?(?=[zu])"), ""),
+            diff: Regex::new(r"^@@[ \n]", "m"),
+            share_break: Regex::new(r"[^\S\n]*(?:\r?\n|\\{1,15}n)[^\S\n]*", ""),
+            layout: Regex::new(r"\s|\\{1,15}[nrt]", ""),
         }
     })
 }
@@ -482,6 +504,8 @@ fn patterns() -> &'static Patterns {
 /// many lines apart where nothing encloses them (YAML, TOML).
 const JWK_SPAN: usize = 8192;
 const JWK_LINES: usize = 10;
+/// The most letters before a member on its line where nothing encloses it.
+const LINE_HEAD: usize = 256;
 
 /// The members seen directly inside one pair of brackets. The bracket is
 /// `None` for the text outside every bracket.
@@ -528,14 +552,10 @@ fn indent(line: &Text) -> usize {
     line.iter().take_while(|&&c| c == ' ' || c == '\t').count()
 }
 
-/// Where each line of a text ends, worked out once, so a test of one block
-/// costs only the lines the block spans.
+/// Where each line of a text ends, worked out once.
 struct Lines<'t> {
     text: &'t Text,
     breaks: Vec<usize>,
-    /// By the start of a line: how many of its letters after the first are
-    /// in " \t-", and how many are in " \t", before any other letter.
-    leads: HashMap<usize, (usize, usize)>,
 }
 
 impl<'t> Lines<'t> {
@@ -546,101 +566,80 @@ impl<'t> Lines<'t> {
             .filter(|(_, &c)| c == '\n')
             .map(|(i, _)| i)
             .collect();
-        Lines {
-            text,
-            breaks,
-            leads: HashMap::new(),
-        }
-    }
-
-    fn lead(&mut self, begin: usize) -> (usize, usize) {
-        let text = self.text;
-        *self.leads.entry(begin).or_insert_with(|| {
-            let rest = text.get(begin + 1..).unwrap_or(&[]);
-            let dashes = rest
-                .iter()
-                .take_while(|&&c| matches!(c, ' ' | '\t' | '-'))
-                .count();
-            (dashes, indent(rest))
-        })
+        Lines { text, breaks }
     }
 }
 
 /// True when the lines of one block hold both places, where no bracket
 /// does: YAML, TOML, settings, or a part of a diff. No line between them may
-/// step out of the block or start a new list item.
-fn same_block(lines: &mut Lines, low: usize, high: usize) -> bool {
+/// step out of the block or start a new list item. `diff` is true when the
+/// text is a diff: each line then opens with a mark of one letter.
+fn same_block(lines: &Lines, low: usize, high: usize, diff: bool) -> bool {
     let text = lines.text;
     let breaks = &lines.breaks;
     let first = breaks.partition_point(|&b| b < low);
-    let count = breaks.partition_point(|&b| b < high) - first + 1;
-    if count > JWK_LINES + 1 {
+    let count = breaks.partition_point(|&b| b < high) - first;
+    if count == 0 {
+        return true;
+    }
+    if count > JWK_LINES {
         return false;
     }
-    let begin = if first == 0 { 0 } else { breaks[first - 1] + 1 };
-    let span = |i: usize| {
-        let start = if i == 0 {
-            begin
-        } else {
-            breaks[first + i - 1] + 1
-        };
-        let end = if i + 1 == count {
-            high
-        } else {
-            breaks[first + i]
-        };
-        &text[start..end]
+    // Only the start of the first line is read, so a long line costs little.
+    // A line of YAML, TOML or settings is short.
+    let from = low.saturating_sub(LINE_HEAD + 1);
+    let begin = match first.checked_sub(1).map(|i| breaks[i]) {
+        Some(b) if b >= from => b + 1,
+        _ => 0,
     };
-    // The mark of an added line stands for a space, and so does the mark of
-    // a removed one where the lines are JSON (each but the last ends in a
-    // comma).
-    let json_lines = (0..count - 1).all(|i| {
-        let line = span(i);
-        line.iter()
-            .rposition(|&c| !is_space(c))
-            .is_some_and(|j| line[j] == ',')
-    });
-    let marked = |line: &Text| {
-        line.first()
-            .is_some_and(|&c| c == '+' || c == '>' || (json_lines && c == '-'))
-    };
-    let later: Vec<&Text> = (1..count).map(span).collect();
-    // The part of the first line before the block, with its mark read as a
-    // space.
-    let width = low - begin;
-    let column = if width == 0 {
-        0
-    } else {
-        let head = if marked(&text[begin..]) {
-            ' '
-        } else {
-            text[begin]
-        };
-        let (dashes, blanks) = lines.lead(begin);
-        if matches!(head, ' ' | '\t' | '-') && dashes >= width - 1 {
-            width
-        } else if matches!(head, ' ' | '\t') {
-            1 + blanks.min(width - 1)
-        } else {
-            0
+    if begin == 0 && low > LINE_HEAD {
+        return false;
+    }
+    let mut rows: Vec<Zeroizing<Vec<char>>> = text[begin..high]
+        .split(|&c| c == '\n')
+        .map(|row| Zeroizing::new(row.to_vec()))
+        .collect();
+    if diff
+        && rows
+            .iter()
+            .all(|row| row.first().is_none_or(|c| matches!(c, '+' | '-' | ' ')))
+    {
+        // The mark of an added, removed or unchanged line stands for a space.
+        for row in rows.iter_mut() {
+            match row.first_mut() {
+                Some(c) => *c = ' ',
+                None => row.push(' '),
+            }
         }
+    } else {
+        // The mark of an added line stands for a space, and so does the mark
+        // of a removed one where the lines are JSON (each but the last ends
+        // in a comma).
+        let json_lines = rows[..rows.len() - 1].iter().all(|row| {
+            row.iter()
+                .rposition(|&c| !is_space(c))
+                .is_some_and(|j| row[j] == ',')
+        });
+        for row in rows.iter_mut() {
+            if let Some(c) = row.first_mut() {
+                if *c == '+' || *c == '>' || (json_lines && *c == '-') {
+                    *c = ' ';
+                }
+            }
+        }
+    }
+    let before = &rows[0][..low - begin];
+    let column = if before.iter().all(|c| matches!(c, ' ' | '\t' | '-')) {
+        before.len()
+    } else {
+        indent(before)
     };
-    later.iter().all(|&line| {
-        let (head, rest) = match line.split_first() {
-            Some((&c, rest)) => (if marked(line) { ' ' } else { c }, rest),
-            None => return true,
-        };
-        let ink = !is_space(head) || has_ink(rest);
-        let line_indent = if head == ' ' || head == '\t' {
-            1 + indent(rest)
-        } else {
-            0
-        };
-        !ink || line_indent >= column
-    })
+    rows[1..]
+        .iter()
+        .all(|row| !has_ink(row) || indent(row) >= column)
 }
 
-fn frame_keys(frame: &Frame, lines: &mut Lines, out: &mut Vec<Found>) {
+fn frame_keys(frame: &Frame, lines: &Lines, diff: bool, out: &mut Vec<Found>) {
     let text = lines.text;
     for &(start, end, value_start, value_end) in &frame.d {
         let mut spans = vec![(start, end)];
@@ -653,7 +652,7 @@ fn frame_keys(frame: &Frame, lines: &mut Lines, out: &mut Vec<Found>) {
             if high - low > JWK_SPAN {
                 continue;
             }
-            if frame.bracket.is_none() && !same_block(lines, low, high) {
+            if frame.bracket.is_none() && !same_block(lines, low, high, diff) {
                 continue;
             }
             if is_crv || spans.len() > 1 {
@@ -686,6 +685,7 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
         re.group("kty"),
     );
     let value = re.group("value");
+    let string = re.group("string");
     // An opening bracket is kept as its own letter until a member is seen in
     // it, so a text of brackets costs little.
     let mut stack: Vec<Slot> = vec![Slot::Frame(Box::new(Frame::new(None)))];
@@ -698,6 +698,11 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
         }
     };
     for token in re.find_iter(text) {
+        // A quoted string on one line that cannot hold a JWK is passed over
+        // whole, so a bracket inside it does not close the JWK around it.
+        if token.span(string).is_some() {
+            continue;
+        }
         if token.span(open).is_some() {
             stack.push(Slot::Bracket(text[token.start]));
             continue;
@@ -744,9 +749,11 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
     }
     let mut out = Vec::new();
     if !done.is_empty() {
-        let mut lines = Lines::new(text);
+        let lines = Lines::new(text);
+        let diff = done.iter().any(|frame| frame.bracket.is_none())
+            && patterns().diff.search(text, 0).is_some();
         for frame in &done {
-            frame_keys(frame, &mut lines, &mut out);
+            frame_keys(frame, &lines, diff, &mut out);
         }
     }
     out
@@ -769,8 +776,21 @@ fn jwks_by_json(text: &Text, seen: &[(usize, usize)]) -> Vec<Found> {
         .iter()
         .zip(places)
         .map(|(letters, place)| {
-            let start = place.unwrap_or(0);
-            let end = place.map_or(start, |at| at + letters.len());
+            let Some(start) = place else {
+                // The key is written with escapes, so its letters are not in
+                // the text as they are: the finding covers the whole JSON
+                // text, and has no hash.
+                let begin = text
+                    .iter()
+                    .take_while(|&&c| matches!(c, '\u{feff}' | ' ' | '\t' | '\r' | '\n'))
+                    .count();
+                let end = text
+                    .iter()
+                    .rposition(|&c| !is_space(c))
+                    .map_or(0, |j| j + 1);
+                return Found::new(begin, end, format!("\"d\": {HIDDEN}"));
+            };
+            let end = start + letters.len();
             let raw = b64u_bytes(&string_of(letters));
             Found::new(start, end, format!("\"d\": {HIDDEN}"))
                 .with_secret((start, end))
@@ -857,8 +877,97 @@ fn first_places(text: &Text, needles: &[Zeroizing<Vec<char>>]) -> Vec<Option<usi
     places
 }
 
-/// Every Ed25519 private JWK, its members in any order.
+/// Every Ed25519 private JWK, its members in any order. A JWK written in a
+/// web address, with "%22" for each quote, is found as well.
 fn find_private_jwks(text: &Text) -> Vec<Found> {
+    let mut out = jwks_in(text);
+    let mut seen: HashSet<(usize, usize)> = out.iter().filter_map(|f| f.secret).collect();
+    let Some((plain, places)) = percent_decoded(text) else {
+        return out;
+    };
+    for found in jwks_in(&plain) {
+        let mut secret = None;
+        let mut same_letters = false;
+        if let Some((low, mut high)) = found.secret {
+            // The "=" of padding is left out, as it may be written "%3D".
+            while high > low && plain[high - 1] == '=' {
+                high -= 1;
+            }
+            let mapped = (places[low], places[high]);
+            if !seen.insert(mapped) {
+                continue;
+            }
+            // The hash is of the letters as the file has them, so it is shown
+            // only where they are the same as the key's own.
+            same_letters = text[mapped.0..mapped.1] == plain[low..high];
+            secret = Some(mapped);
+        }
+        let mut shown = Found::new(places[found.start], places[found.end], found.label)
+            .with_hash(found.hash_ok && same_letters);
+        shown.secret = secret;
+        out.push(shown);
+    }
+    out
+}
+
+/// How many times a text written for a web address is read back: a JWK in a
+/// web address that is itself put in a web address is written twice.
+const PERCENT_ROUNDS: usize = 3;
+
+fn holds_escaped_quote(text: &Text) -> bool {
+    contains(text, "%22") || contains(text, "%27") || contains(text, "%25")
+}
+
+/// The text with each "%" and two hex digits read as the letter it stands
+/// for, and "+" as a space, and where each letter of it starts in `text`
+/// (with one more place for the end). A text written that way twice or more
+/// ("%2522" for a quote) is read back each time. `None` when the text holds
+/// no quote written that way.
+fn percent_decoded(text: &Text) -> Option<(Zeroizing<Vec<char>>, Vec<usize>)> {
+    if !holds_escaped_quote(text) {
+        return None;
+    }
+    let mut plain = Zeroizing::new(text.to_vec());
+    let mut places: Vec<usize> = (0..=text.len()).collect();
+    for _ in 0..PERCENT_ROUNDS {
+        if !holds_escaped_quote(&plain) {
+            break;
+        }
+        let (next, inner) = percent_decoded_once(&plain);
+        places = inner.iter().map(|&at| places[at]).collect();
+        plain = next;
+    }
+    (plain[..] != *text).then_some((plain, places))
+}
+
+/// `percent_decoded`, read back once.
+fn percent_decoded_once(text: &Text) -> (Zeroizing<Vec<char>>, Vec<usize>) {
+    let mut out = Zeroizing::new(Vec::with_capacity(text.len()));
+    let mut places = Vec::with_capacity(text.len() + 1);
+    let mut at = 0;
+    while at < text.len() {
+        let c = text[at];
+        let hex = |i: usize| text.get(i).filter(|d| d.is_ascii_hexdigit())?.to_digit(16);
+        let digits = if c == '%' {
+            hex(at + 1).zip(hex(at + 2))
+        } else {
+            None
+        };
+        places.push(at);
+        if let Some((high, low)) = digits {
+            // Two hex digits make one byte, read as the letter of that number.
+            out.push(char::from(u8::try_from(high * 16 + low).unwrap_or(0)));
+            at += 3;
+        } else {
+            out.push(if c == '+' { ' ' } else { c });
+            at += 1;
+        }
+    }
+    places.push(text.len());
+    (out, places)
+}
+
+fn jwks_in(text: &Text) -> Vec<Found> {
     // The reference looks in `text.lower()`. Only E and D lower to letters
     // of "ed25519", so a test without regard to ASCII case is the same.
     let target = b"ed25519";
@@ -1012,7 +1121,7 @@ fn find_post_quantum_keys(text: &Text) -> Vec<Found> {
         let value = &text[start..end];
         // A value whose padding is one letter short cannot be read. It is
         // still reported, without a hash.
-        let raw = b64decode(&string_of(value), false);
+        let raw = b64decode(&string_of(value), true);
         out.push(
             Found::new(m.start, m.end, format!("\"private_key\": {HIDDEN}"))
                 .with_secret((start, end))
@@ -1103,46 +1212,143 @@ fn find_ed25519_pem_keys(text: &Text) -> Vec<Found> {
 // Recovery shares
 // --------------------------------------------------------------------------
 
+/// The widest lines a share is wrapped to.
+const SHARE_WRAP_WIDTH: usize = 128;
+
+/// What the letters after "vouch-recovery-2:" hold.
+enum Share {
+    /// A share: its bytes.
+    Bytes(Zeroizing<Vec<u8>>),
+    /// Base64 with no share in it, such as a made-up example of zeros.
+    NotAShare,
+    /// Not even the first line is base64, as when the share was cut short.
+    Damaged,
+}
+
+/// The parts of `text` between the matches of `re`, as Python's
+/// `re.split` gives them, and where each match ends.
+fn split_at(re: &Regex, text: &Text) -> (Vec<(usize, usize)>, Vec<usize>) {
+    let mut parts = Vec::new();
+    let mut ends = Vec::new();
+    let mut at = 0;
+    for m in re.find_iter(text) {
+        parts.push((at, m.start));
+        ends.push(m.end);
+        at = m.end;
+    }
+    parts.push((at, text.len()));
+    (parts, ends)
+}
+
+/// The bytes of a share, and how many letters of `value` it took. A wrapped
+/// share takes as many of its lines as decode as one share.
+fn share_bytes(value: &Text) -> (Share, usize) {
+    let (lines, breaks) = split_at(&patterns().share_break, value);
+    let size = |i: usize| lines[i].1 - lines[i].0;
+    // A wrapped share has short lines of one width, and a last line no longer
+    // than them. Any line after that is other text.
+    let width = size(0);
+    let mut most = 1;
+    if width <= SHARE_WRAP_WIDTH {
+        while most < lines.len() && size(most) <= width {
+            most += 1;
+            if size(most - 1) < width {
+                break;
+            }
+        }
+    }
+    let mut decoded = false;
+    for count in (1..=most).rev() {
+        let joined: Zeroizing<String> = Zeroizing::new(
+            lines[..count]
+                .iter()
+                .flat_map(|&(a, b)| value[a..b].iter())
+                .collect(),
+        );
+        let Some(raw) = b64decode(&joined, true) else {
+            continue;
+        };
+        decoded = true;
+        if raw.len() >= 11 && raw[8] >= 2 && raw[9] != 0 {
+            let used = if count > 1 {
+                breaks[count - 2] + size(count - 1)
+            } else {
+                width
+            };
+            return (Share::Bytes(raw), used);
+        }
+    }
+    (
+        if decoded {
+            Share::NotAShare
+        } else {
+            Share::Damaged
+        },
+        width,
+    )
+}
+
 /// Every recovery share in a text, and whether the text holds enough shares
 /// of its backup to rebuild the keys. A share is this text and the base64
 /// of: the id of its backup (8 bytes), how many shares rebuild the keys (1
-/// byte), its own number (1 byte), its body.
+/// byte), its own number (1 byte), its body. It may be wrapped over lines. A
+/// share that is cut short or mistyped is listed as one share, with no hash.
 fn recovery_shares(text: &Text) -> Vec<(Found, bool)> {
     if !contains(text, "vouch-recovery-2:") {
         return Vec::new();
     }
-    let re = &patterns().share;
+    let p = patterns();
+    let re = &p.share;
     let value_group = re.group("value");
-    let mut shares: Vec<(Found, [u8; 9])> = Vec::new();
+    let mut shares: Vec<(Found, Option<[u8; 9]>)> = Vec::new();
     let mut numbers: HashMap<[u8; 9], HashSet<u8>> = HashMap::new();
     for m in re.find_iter(text) {
         let Some((start, end)) = m.span(value_group) else {
             continue;
         };
-        let Some(raw) = b64decode(&string_of(&text[start..end]), true) else {
-            continue;
+        let (share, used) = share_bytes(&text[start..end]);
+        let label = format!("recovery share: {HIDDEN}");
+        let raw = match share {
+            Share::NotAShare => continue,
+            Share::Damaged => {
+                // Part of a share is part of the keys, so it is listed too.
+                let found =
+                    Found::new(m.start, start + used, label).with_secret((start, start + used));
+                shares.push((found, None));
+                continue;
+            }
+            Share::Bytes(raw) => raw,
         };
-        if raw.len() < 11 || raw[8] < 2 || raw[9] == 0 {
-            continue;
-        }
         let mut backup = [0u8; 9];
         backup.copy_from_slice(&raw[..9]);
         numbers.entry(backup).or_default().insert(raw[9]);
+        let written = without_matches(&p.share_break, &text[start..start + used]);
         // A share by itself is random, whatever the keys are, so its hash
         // tells nothing of them. A share someone typed as an example gets no
         // hash.
-        let found = Found::new(m.start, m.end, format!("recovery share: {HIDDEN}"))
-            .with_secret((start, end))
-            .with_hash(looks_random(Some(&raw[10..]), &text[start..end]));
-        shares.push((found, backup));
+        let found = Found::new(m.start, start + used, label)
+            .with_secret((start, start + used))
+            .with_hash(looks_random(Some(&raw[10..]), &written));
+        shares.push((found, Some(backup)));
     }
     shares
         .into_iter()
         .map(|(found, backup)| {
-            let enough = numbers[&backup].len() >= usize::from(backup[8]);
+            let enough = backup.is_some_and(|b| numbers[&b].len() >= usize::from(b[8]));
             (found, enough)
         })
         .collect()
+}
+
+/// `text` with every match of `re` taken out.
+fn without_matches(re: &Regex, text: &Text) -> Zeroizing<Vec<char>> {
+    let (parts, _) = split_at(re, text);
+    Zeroizing::new(
+        parts
+            .iter()
+            .flat_map(|&(a, b)| text[a..b].iter().copied())
+            .collect(),
+    )
 }
 
 // --------------------------------------------------------------------------
@@ -1189,12 +1395,27 @@ fn find_hybrid_keys(text: &Text) -> Vec<Found> {
     out
 }
 
-/// Every line shaped like a 12 to 24 word recovery phrase. Its hash is
-/// never shown: a phrase can be a sentence someone made up.
+/// Every run of words shaped like a 12 to 24 word recovery phrase, on one
+/// line or one word to a line. A run in which one word makes up more than a
+/// quarter of the words is passed over: that is code or a list, not a
+/// phrase. Its hash is never shown: a phrase can be a sentence someone made
+/// up.
 fn find_word_phrases(text: &Text) -> Vec<Found> {
     patterns()
         .phrase
         .find_iter(text)
+        .filter(|m| {
+            let words: Vec<&Text> = text[m.start..m.end]
+                .split(|&c| is_space(c))
+                .filter(|word| !word.is_empty())
+                .collect();
+            let most = words
+                .iter()
+                .map(|word| words.iter().filter(|other| *other == word).count())
+                .max()
+                .unwrap_or(0);
+            most * 4 <= words.len()
+        })
         .map(|m| {
             Found::new(m.start, m.end, format!("word phrase: {HIDDEN}"))
                 .with_secret((m.start, m.end))
@@ -1263,7 +1484,7 @@ fn find_did_document_keys(text: &Text) -> Vec<Found> {
 
 /// The text with every private key in it replaced by `[hidden]`, keys cut
 /// short or mistyped included. A bare hex or base64url value is left as it
-/// is: it looks the same as a hash.
+/// is: it looks the same as a hash. So is a signature's `proofValue`.
 fn hide_secrets(text: &Text) -> Zeroizing<Vec<char>> {
     let mut spans: Vec<(usize, usize)> = Vec::new();
     let finders: [fn(&Text) -> Vec<Found>; 6] = [
@@ -1274,17 +1495,27 @@ fn hide_secrets(text: &Text) -> Zeroizing<Vec<char>> {
         find_ed25519_pem_keys,
         find_seed_settings,
     ];
+    // A key written with escapes has no place of its own: all its match is
+    // hidden.
+    let place = |f: Found| f.secret.unwrap_or((f.start, f.end));
     for finder in finders {
-        spans.extend(finder(text).into_iter().filter_map(|f| f.secret));
+        spans.extend(finder(text).into_iter().map(place));
     }
-    spans.extend(
-        recovery_shares(text)
-            .into_iter()
-            .filter_map(|(f, _)| f.secret),
-    );
-    let re = &patterns().broken;
-    let groups = ["multikey", "d", "row", "pem"].map(|name| re.group(name));
+    spans.extend(recovery_shares(text).into_iter().map(|(f, _)| place(f)));
+    let p = patterns();
+    // A signature's value is left as it is: a cut Multikey is not read in it.
+    let proofs: HashSet<usize> = if contains(text, "proofValue") {
+        p.proof_value.find_iter(text).map(|m| m.end).collect()
+    } else {
+        HashSet::new()
+    };
+    let re = &p.broken;
+    let multikey = re.group("multikey");
+    let groups = ["multikey", "d", "row", "pem", "share"].map(|name| re.group(name));
     for m in re.find_iter(text) {
+        if m.span(multikey).is_some() && proofs.contains(&m.start) {
+            continue;
+        }
         if let Some(span) = groups.iter().find_map(|&g| m.span(g)) {
             spans.push(span);
         }
@@ -1333,12 +1564,31 @@ fn find(kind: Kind, text: &Text) -> Vec<Found> {
     }
 }
 
+/// The letters a finding's hash is of: the key itself where the finder knows
+/// where it is, else the whole match. Spaces, line breaks and their escapes
+/// are taken out, and so is the "=" of padding at the end, written or not:
+/// one key has one hash in every file.
+fn key_letters(text: &Text, found: &Found) -> Zeroizing<String> {
+    let (start, end) = found.secret.unwrap_or((found.start, found.end));
+    let mut letters = without_matches(&patterns().layout, &text[start..end]);
+    while letters.last() == Some(&'=') {
+        letters.pop();
+    }
+    string_of(&letters)
+}
+
 /// Every finding in a text, in the reference's order.
 fn scan(text: &Text) -> Vec<Value> {
     let mut line_starts: Vec<usize> = Vec::new();
     let mut findings = Vec::new();
-    for kind in ORDER {
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    for (index, kind) in ORDER.into_iter().enumerate() {
         for found in find(kind, text) {
+            // One key of one kind is listed once.
+            let place = found.secret.map_or(found.start, |s| s.0);
+            if !seen.insert((index, place)) {
+                continue;
+            }
             if line_starts.is_empty() {
                 line_starts.push(0);
                 line_starts.extend(
@@ -1351,7 +1601,7 @@ fn scan(text: &Text) -> Vec<Value> {
             let line = line_starts.partition_point(|&s| s <= found.start);
             let column = found.start - line_starts[line - 1] + 1;
             let matched_hash = if found.hash_ok {
-                let part = string_of(&text[found.start..found.end]);
+                let part = key_letters(text, &found);
                 let digest = Sha256::digest(part.as_bytes());
                 let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
                 format!("sha256:{hex}")

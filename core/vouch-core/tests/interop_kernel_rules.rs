@@ -182,6 +182,28 @@ fn hard_texts() -> Vec<(&'static str, String)> {
             }
             text
         }),
+        (
+            "quotes for a web address",
+            fill("%2522crv%2522%253A%2522Ed25519%2522%252C%2522d%2522%253A%2522"),
+        ),
+        (
+            "a share over many short lines",
+            format!("vouch-recovery-2:{}", "AAAA\n".repeat((size - 20) / 5)),
+        ),
+        ("members on long lines", {
+            let mut text = String::new();
+            let mut i = 0;
+            while text.len() < size - 400 {
+                text.push_str(&format!(
+                    "{}crv: Ed25519\n d: {}\n",
+                    " ".repeat(300),
+                    letters(i + 1)
+                ));
+                i += 1;
+            }
+            text
+        }),
+        ("strings that hide brackets", fill("\"a}b\" ")),
     ]
 }
 
@@ -337,4 +359,60 @@ fn key_scan_matches_python_on_random_texts() {
         "key scan: {compared} texts, {found} findings, no difference; \
          {python_failed} with no Python list"
     );
+}
+
+/// One key has one hash, however the text writes it: with or without its
+/// padding, in JSON, YAML, a CSV cell, a web address, settings lines or a
+/// table. The hash is the one the Python reference gives.
+#[test]
+fn one_key_has_one_hash_in_every_form() {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    // The key is made here, so no key is written in this file.
+    let raw = sha2::Sha256::digest(b"vouch protocol scan vector one");
+    let d = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+    let quoted = |text: &str| -> String {
+        text.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                    char::from(b).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect()
+    };
+    let forms = [
+        (
+            format!(r#"{{"crv": "Ed25519", "d": "{d}", "kty": "OKP"}}"#),
+            2,
+        ),
+        (
+            format!(r#"{{"crv": "Ed25519", "d": "{d}=", "kty": "OKP"}}"#),
+            2,
+        ),
+        (format!("crv: Ed25519\nd: {d}\nkty: OKP\n"), 1),
+        (format!(r#""{{""crv"":""Ed25519"",""d"":""{d}""}}""#), 4),
+        (
+            format!(
+                "https://x.example/?k={}",
+                quoted(&format!(r#"{{"crv": "Ed25519", "d": "{d}"}}"#))
+            ),
+            25,
+        ),
+        (format!("JWK_CRV=Ed25519\nJWK_D={d}\n"), 5),
+        (format!("| crv | Ed25519 |\n| d | {d} |"), 3),
+    ];
+    for (text, column) in forms {
+        let out = rules_json(&json!({"fn": "scanText", "text": text})).unwrap();
+        let findings = out["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1, "{out}");
+        assert_eq!(findings[0]["column"], json!(column), "{text}");
+        assert_eq!(
+            findings[0]["matchedHash"],
+            json!("sha256:74ac52dee8238d8a"),
+            "{text}"
+        );
+        assert!(!out.to_string().contains(&d[..10]), "{out}");
+    }
 }
