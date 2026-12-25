@@ -479,6 +479,28 @@ int main() {
         "{\"fn\":\"pulseWindow\",\"lastPulse\":\"2026-12-04T00:00:00Z\",\"intervalSeconds\":60,"
         "\"execTime\":\"2026-12-04T00:00:30Z\"}");
     check(vouch::detail::json_member(pulse, "inWindow") == "true", "reasoning_rules pulseWindow");
+    // A justification is signed only for the action it names.
+    vouch::Agent payer = vouch::Agent::create();
+    auto sign_reasoned = [&payer](const std::string& named) {
+      return vouch::reasoning_rules(
+          "{\"fn\":\"signReasonedAction\",\"issuerDid\":\"" + payer.did() +
+          "\",\"verificationMethod\":\"" + payer.did() + "#key-1\",\"validFrom\":\"2026-12-24T10:00:00Z\"," +
+          "\"credentialId\":\"urn:uuid:1\",\"intent\":{\"action\":\"pay\",\"target\":\"acme\",\"resource\":\"i/7\"}," +
+          "\"justification\":{\"intent\":" + named + ",\"evidenceAnchors\":[{\"claim\":\"it is due\"}]}}");
+    };
+    check(!sign_reasoned("{\"resource\":\"i/7\",\"target\":\"acme\",\"action\":\"pay\"}").empty(),
+          "a justification for the action is signed");
+    for (const char* named : {"{\"action\":\"read\",\"target\":\"acme\",\"resource\":\"i/7\"}",
+                              "{\"action\":\"pay\",\"target\":\"acme\",\"resource\":\"i/8\"}",
+                              "{\"action\":\"pay\",\"target\":\"acme\"}"}) {
+      bool refused = false;
+      try {
+        sign_reasoned(named);
+      } catch (const vouch::VouchError& e) {
+        refused = std::string(e.what()).find("justification_intent_mismatch") != std::string::npos;
+      }
+      check(refused, "a justification for another action is refused");
+    }
     std::string problem = vouch::voucher_authority_problem("{\"authorityStatus\":\"active\"}");
     check(vouch::detail::json_member(problem, "problem") != "null", "voucher_authority_problem");
   }

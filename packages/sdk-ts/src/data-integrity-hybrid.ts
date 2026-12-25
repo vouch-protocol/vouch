@@ -492,8 +492,12 @@ export interface ProofSetKeys {
  *   SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
  *   One failing member fails the whole set; a malformed member throws.
  *
- * Binding each member to the issuer (proofPurpose and verificationMethod) is
- * the caller's job; {@link Verifier.verify} does it for every member.
+ * A proof set speaks for the credential's `issuer`, which is a DID: every proof
+ * in it has `proofPurpose` `assertionMethod` and a `verificationMethod` that
+ * names a key of the issuer (the naming rule of {@link proofNamesIssuer}), as
+ * in {@link Verifier.verify}. Anything else makes the answer false. For a document
+ * that someone other than its issuer signed, check its Ed25519 proof with
+ * {@link verifyProof}.
  *
  * @example
  * ```ts
@@ -531,8 +535,8 @@ export function verifyProofSet(
 
 /**
  * Verify a dual proof: both the Ed25519 and the ML-DSA-44 proof in the array
- * MUST validate. Returns true only if the array is a proof set of those two
- * proofs and both validate. Accepts the pre-alignment
+ * MUST validate, and both name a key of the credential's issuer. Returns true
+ * only if the array is a proof set of those two proofs and both validate. Accepts the pre-alignment
  * `mldsa44-jcs-2026` identifier and the pre-alignment signing input; the
  * ML-DSA proofValue must be base64url ("u"). A set that also carries an
  * SLH-DSA proof fails here, because this call has no key to check it with;
