@@ -68,7 +68,13 @@
                     <a class="variable" href="#IRREVERSIBLE_CLASSES">IRREVERSIBLE_CLASSES</a>
             </li>
             <li>
+                    <a class="variable" href="#REQUIRE_WITNESS_BY_DEFAULT">REQUIRE_WITNESS_BY_DEFAULT</a>
+            </li>
+            <li>
                     <a class="function" href="#action_digest">action_digest</a>
+            </li>
+            <li>
+                    <a class="function" href="#announcement_digest">announcement_digest</a>
             </li>
             <li>
                     <a class="function" href="#requires_window">requires_window</a>
@@ -108,36 +114,89 @@
                     <h1 class="modulename">
 <a href="./../../../vouch.html">vouch</a><wbr>.<a href="./../../profiles.html">profiles</a><wbr>.<a href="./../reasoning.html">reasoning</a><wbr>.deliberation    </h1>
 
-                        <div class="docstring"><p>Proof of Deliberation: gate irreversible agent actions behind a challenge window.</p>
+                        <div class="docstring"><p>Proof of Deliberation: a risky action is announced, waits, and can be stopped.</p>
 
-<p>Identity, delegation, reasoning, and reputation all answer questions <em>after</em> an
-action takes effect. For a reversible action that is enough: the effect can be
-rolled back. For an <em>irreversible</em> one (wiring funds, deleting without backup,
-publishing, actuating) it is not, and by the time an audit log is read the money
-is already gone.</p>
-
-<p>This module adds the one preventive control in the accountable-autonomy set. A
-consequential action runs in two phases:</p>
+<p>Identity, delegation, reasoning and reputation answer questions after an action
+takes effect. For an action you can undo, that is enough. For one you cannot
+undo (wiring money, deleting with no backup, publishing, moving a machine) you
+want the pause to come first. Here the action runs in two steps:</p>
 
 <ol>
-<li>commit_intent  -> the agent signs and broadcasts a VouchIntentCredential
-naming the action, its reversibility class, a challenge window, and the
-parties allowed to object. The exact action is fixed by a digest.</li>
-<li>execute        -> only after the window has provably elapsed, and only if no
-valid veto exists, the agent signs a VouchExecuteCredential that a verifier
-will accept.</li>
+<li><code><a href="#commit_intent">commit_intent()</a></code>: the agent signs an announcement (a
+<code>VouchIntentCredential</code>). It names the action, how hard the action is to
+undo (its class), how long to wait, and who may object. A digest fixes the
+exact action.</li>
+<li><code><a href="#execute">execute()</a></code>: after the wait, the agent signs a
+<code>VouchExecuteCredential</code> for that announcement.</li>
 </ol>
 
-<p>During the window any named authority may veto_intent, producing a
-VouchVetoCredential bound to the committed intent that any verifier treats as a
-hard block. The verifier, not the agent, decides when the action may proceed: the
-agent cannot shorten the window (elapse is checked) and cannot clear its own veto
-(the veto authority is a separate DID). Reversible actions pay no delay.</p>
+<p>In between, anyone the announcement names may sign a <code>VouchVetoCredential</code>
+with <code><a href="#veto_intent">veto_intent()</a></code>.</p>
+
+<p>What <code><a href="#check_execution">check_execution()</a></code> checks, using your own clock (<code>now</code>):</p>
+
+<ul>
+<li>The execution has a good signature under the key you give
+(<code>executor_public_key</code>). So does the announcement, under that key or under
+<code>intent_public_key</code>. An announcement no key checked is refused.</li>
+<li>The execution and the announcement name the same agent as issuer.</li>
+<li>The execution is for this announcement (<code>intentRef</code> is its <code>id</code>) and for
+exactly the action it announced.</li>
+<li>With <code>min_class</code> (your own rule for this action), the announcement gives
+the action a class at least that careful.</li>
+<li>An action of a risky class has a wait above zero.</li>
+<li>The wait is over. The closing time in the execution is no later than your
+clock (plus the clock skew), and the wait fits between its start (the
+opening time, or the witness time when that is later) and the closing time.</li>
+<li>No person who may object has signed a veto you passed in. That is a person
+the announcement names, or one you gave a key for. A veto counts for the
+exact action it was signed for, every member the same. When a veto you pass
+names such a person as its issuer and this action's digest, and the key you
+gave for them does not verify it, the answer is a refusal that names the
+person. You gave no key, the veto names another key (for example a newer
+one), or something in the veto was changed after it was signed, its type or
+its decision too. A veto may carry a proof set, such as an Ed25519 proof next
+to an ML-DSA-44 one; it counts when its Ed25519 proof verifies.</li>
+<li>With <code>other_intents</code> (announcements you kept): the exact same action was not
+also announced with a riskier class, a longer wait or more people who may
+object. Such a kept announcement that the agent's key you gave does not
+verify is a refusal too.</li>
+</ul>
+
+<p>A witness says when the wait began: the time you first saw the announcement
+(<code>seen_at</code>), an escrow receipt for it, or a transparency log receipt for it.
+The wait counts from the witness, or from the opening time when that is later.
+It must be over on your own clock, and the closing time the agent wrote must be
+a full wait after that start too, so no clock skew shortens it. An action that
+is risky or that sets a wait above zero is refused when no witness is given
+(<code>window_not_witnessed</code>). The one line to add is <code>seen_at=first_seen</code>, the
+time from your own records.</p>
+
+<p>With <code>require_witness=False</code> an action with no witness is checked against the
+opening time the agent wrote. When you leave <code>require_witness</code> out,
+<code><a href="#REQUIRE_WITNESS_BY_DEFAULT">REQUIRE_WITNESS_BY_DEFAULT</a></code> decides. It ships as True.</p>
+
+<p>What stays with you:</p>
+
+<ul>
+<li>The keys. Take the agent's key, and each objector's key, from a source you
+trust, such as that party's DID document.</li>
+<li>The class is the agent's own word. Pass your own rule for that kind of action
+as <code>min_class</code>, and a safer-looking class is refused.</li>
+<li>An escrow receipt fixes only the time the announcement existed. The escrow
+takes a digest, so it shows the announcement to nobody. The people who may
+object must get the announcement itself, through its broadcast channels or a
+log they read.</li>
+<li>A veto counts when you pass it in, so collect vetoes before you check. It
+counts for the exact action it was signed for. Keep the announcements you
+saw and pass them as <code>other_intents</code>.</li>
+<li>Nothing is remembered between calls. Keep the ids of the executions you
+accepted, so that each one counts once.</li>
+</ul>
 
 <p>Everything here is an ordinary <code>eddsa-jcs-2022</code> Verifiable Credential, so the
-intent, veto, and execution verify across the language SDKs and compose with the
-delegation, reasoning, and accountability primitives. This is the on-protocol
-form of the method disclosed in PAD-085.</p>
+announcement, the veto and the execution verify across the language SDKs. This
+is the on-protocol form of the method disclosed in PAD-085.</p>
 </div>
 
                 
@@ -279,6 +338,18 @@ form of the method disclosed in PAD-085.</p>
     
 
                 </section>
+                <section id="REQUIRE_WITNESS_BY_DEFAULT">
+                    <div class="attr variable">
+            <span class="name">REQUIRE_WITNESS_BY_DEFAULT</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REQUIRE_WITNESS_BY_DEFAULT"></a>
+    
+    
+
+                </section>
                 <section id="action_digest">
                     <div class="attr function">
             
@@ -291,6 +362,26 @@ form of the method disclosed in PAD-085.</p>
     
             <div class="docstring"><p>Multibase SHA-256 over the JCS-canonical action, so the executed action
 must be byte-identical to the announced one.</p>
+</div>
+
+
+                </section>
+                <section id="announcement_digest">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">announcement_digest</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">intent_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#announcement_digest"></a>
+    
+            <div class="docstring"><p>The digest that names one announcement: SHA-256 of its canonical JSON
+without the proof, in the form an escrow takes (<code>committed_digest</code>).</p>
+
+<p>It covers everything the announcement says, the wait and the class included.
+Keep the time you first saw an announcement under this digest, and deposit
+this digest with an escrow.</p>
 </div>
 
 
@@ -334,8 +425,8 @@ Broadcast the returned credential to those channels so objectors can see it.</p>
 <li><strong>intent:</strong>  The action to be taken (<code>action</code>/<code>target</code>/<code>resource</code>).</li>
 <li><strong>reversibility_class:</strong>  One of the module's class constants. Irreversible
 classes require <code>min_seconds &gt; 0</code>.</li>
-<li><strong>min_seconds:</strong>  Minimum deliberation window, in seconds.</li>
-<li><strong>veto_authorities:</strong>  DIDs permitted to block execution during the window.</li>
+<li><strong>min_seconds:</strong>  How long to wait, a whole number of seconds.</li>
+<li><strong>veto_authorities:</strong>  DIDs of the people who may stop the action.</li>
 <li><strong>broadcast:</strong>  Opaque channel locators the intent is published to.</li>
 <li><strong>opens_at:</strong>  Window open time (defaults to now, UTC).</li>
 <li><strong>credential_id:</strong>  Optional credential id (defaults to a <code>urn:uuid</code>).</li>
@@ -354,7 +445,9 @@ classes require <code>min_seconds &gt; 0</code>.</li>
     </div>
     <a class="headerlink" href="#verify_intent"></a>
     
-            <div class="docstring"><p>Verify an intent credential's proof and structure. Returns (ok, subject).</p>
+            <div class="docstring"><p>Verify an announcement's proof and structure. Returns (ok, subject).</p>
+
+<p>The action people read (<code>intent</code>) must be the action the digest fixes.</p>
 </div>
 
 
@@ -390,10 +483,11 @@ match it to exactly this intent.</p>
     
             <div class="docstring"><p>Issue a <code>VouchExecuteCredential</code> for a committed intent after its window.</p>
 
-<p><code>closed_at</code> records when the window is claimed to have closed; a verifier
-rejects it if that is earlier than <code>opensAt + minSeconds</code>. The credential
-references the intent and repeats its digest, so the executed action is bound
-to exactly what was announced.</p>
+<p><code>closed_at</code> (now, unless you give it) records when the window closed. A
+verifier refuses it when it is earlier than <code>opensAt + minSeconds</code>, and
+when it is later than the verifier's own clock. The credential references the
+announcement and repeats its digest, so the executed action is bound to
+exactly what was announced.</p>
 </div>
 
 
@@ -402,7 +496,7 @@ to exactly what was announced.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_execution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">execute_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">intent_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">executor_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">intent_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vetoes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">veto_public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">check_execution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">execute_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">intent_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">executor_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">intent_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vetoes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">veto_public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">seen_at</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_receipt</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_receipt</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">other_intents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_witness</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">min_class</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -410,11 +504,96 @@ to exactly what was announced.</p>
     
             <div class="docstring"><p>Verify a two-phase execution; return None on success or a structured reason.</p>
 
-<p>Checks the executor's proof, that the executed action matches the committed
-intent digest, that the executor is the intent's issuer, that the challenge
-window has provably elapsed, and that no valid veto from a listed authority
-blocks it. Pass <code>intent_public_key</code> to also verify the intent's own proof,
-and <code>vetoes</code> plus <code>veto_public_keys</code> (issuer DID -> key) to enforce vetoes.</p>
+<p>The checks, in order:</p>
+
+<ol>
+<li>The type (<code>not_execute_credential</code>) and the executor's proof under
+<code>executor_public_key</code> (<code>invalid_proof</code>).</li>
+<li>The executor is the agent that made the announcement
+(<code>unauthorized_executor</code>).</li>
+<li>The announcement's own proof: under <code>intent_public_key</code> when you give
+it (<code>invalid_proof</code>), else under <code>executor_public_key</code>
+(<code>intent_not_checked</code>: give the key that signed the announcement).</li>
+<li>The execution names this announcement (<code>intentRef</code> is its <code>id</code>) and
+exactly the action it announced (<code>intent_mismatch</code>).</li>
+<li>With <code>min_class</code>, the announced class takes at least that much care
+(<code>class_below_minimum</code>).</li>
+<li>The announcement sets a wait that can be read, above zero for a risky
+class (<code>window_missing</code>), and its times can be read
+(<code>malformed_time</code>).</li>
+<li>The closing time is no later than <code>now</code> plus the skew
+(<code>closed_in_future</code>).</li>
+<li>Any witness you give holds up: <code>escrow_receipt_invalid</code>,
+<code>escrow_agent_mismatch</code>, <code>escrow_digest_mismatch</code>,
+<code>invalid_signed_tree_head</code> or <code>inclusion_failed</code> when it does not, and
+<code>window_not_witnessed</code> when the agent is its own witness, or when a
+witness is needed and none is given.</li>
+<li>The wait is over (<code>challenge_window_not_elapsed</code>). It starts at
+<code>opensAt</code>, or at the witness time when that is later. With a witness,
+it must be over on your clock (<code>now</code>) with no skew allowed, and the
+closing time the agent wrote must be a full wait after that start (to
+the whole second, as closing times are written). With no witness, the
+closing time must be a full wait after <code>opensAt</code>.</li>
+<li>No veto from a person who may object (<code>vetoed</code>): one the announcement
+names, or one you gave a key for in <code>veto_public_keys</code>, for this exact
+action. A veto that names such a person as its issuer and this
+action's digest, and that the key you gave does not verify, is
+<code>veto_not_checked:issuer=&lt;did&gt;</code>: you gave no key, the veto names
+another key, or something in it was changed after signing, its type
+or its decision too.
+Fetch their current key. If the veto still does not verify with it, it
+is not theirs: leave it out of <code>vetoes</code>. A veto with a proof set
+counts when one of its <code>eddsa-jcs-2022</code> proofs verifies.</li>
+<li><code>other_intents</code> holds no announcement of the exact same action by the
+same agent with more care (<code>intent_weakened</code>). One the agent's key
+does not verify is <code>other_intent_not_checked</code>.</li>
+</ol>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>execute_credential:</strong>  The execution to check.</li>
+<li><strong>intent_credential:</strong>  The announcement it is for.</li>
+<li><strong>executor_public_key:</strong>  The agent's key.</li>
+<li><strong>intent_public_key:</strong>  The key that signed the announcement, when it is
+another one than the executor's.</li>
+<li><strong>vetoes:</strong>  The vetoes you collected.</li>
+<li><strong>veto_public_keys:</strong>  The key of each person who may object, by DID. A
+veto for this action from any DID here counts, even when the
+announcement does not name that DID.</li>
+<li><strong>now:</strong>  Your clock, an aware <code>datetime</code> (the current time by default).</li>
+<li><strong>clock_skew_seconds:</strong>  How far the agent's clock may run ahead of yours.</li>
+<li><strong>seen_at:</strong>  When you first saw this announcement, from your own records.
+Keep it under <code><a href="#announcement_digest">announcement_digest()</a></code>.</li>
+<li><strong>escrow_receipt:</strong>  A receipt from an escrow you trust, for
+<code>announcement_digest(intent_credential)</code>.</li>
+<li><strong>escrow_public_key:</strong>  That escrow's key.</li>
+<li><strong>log_receipt:</strong>  A receipt from a transparency log you trust:
+<code>{"index": n, "proof": [...], "sth": &lt;SignedTreeHead&gt;}</code>, with the
+announcement as the log's entry. The time is the tree head's.</li>
+<li><strong>log_public_key:</strong>  That log's key.</li>
+<li><strong>other_intents:</strong>  Other announcements you kept from this agent.</li>
+<li><strong>require_witness:</strong>  True refuses an action that is risky or sets a wait
+above zero when no witness is given. False checks it against the
+opening time the agent wrote. None uses
+<code><a href="#REQUIRE_WITNESS_BY_DEFAULT">REQUIRE_WITNESS_BY_DEFAULT</a></code>, which is True.</li>
+<li><strong>min_class:</strong>  Your own rule for this kind of action: one of the class
+constants. An announcement that gives the action a class taking
+less care is refused. Leave it out to take the agent's class.</li>
+</ul>
+
+<p>With more than one witness the wait counts from the latest of them.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong><a href="../../timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>:</strong>  <code>now</code> or <code>seen_at</code> is not usable, or
+the skew is outside 0..120 (a caller error).</li>
+<li><strong>DeliberationError:</strong>  a veto or an other announcement is not a JSON object,
+<code>veto_public_keys</code> is not a dict,
+<code>require_witness</code> is not True, False or None, or <code>min_class</code> is
+not a known class.</li>
+</ul>
 </div>
 
 
@@ -423,14 +602,18 @@ and <code>vetoes</code> plus <code>veto_public_keys</code> (issuer DID -> key) t
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_execution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">execute_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">intent_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">executor_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">intent_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vetoes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">veto_public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_execution</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">execute_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">intent_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">executor_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">intent_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vetoes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">veto_public_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">seen_at</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_receipt</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">escrow_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_receipt</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_public_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">other_intents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_witness</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">min_class</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_execution"></a>
     
-            <div class="docstring"><p>Convenience wrapper over <code><a href="#check_execution">check_execution()</a></code> returning
-<code>(ok, credentialSubject)</code> in the style of the rest of the SDK.</p>
+            <div class="docstring"><p>Convenience wrapper over <code><a href="#check_execution">check_execution()</a></code> (the same checks and
+arguments) returning <code>(ok, credentialSubject)</code> in the style of the rest of
+the SDK.</p>
+
+<p>It gives no reason. Call <code><a href="#check_execution">check_execution()</a></code> to see why an action is
+refused, for example <code>window_not_witnessed</code>.</p>
 </div>
 
 
