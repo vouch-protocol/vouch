@@ -209,9 +209,17 @@ SHA-256 check. Nothing was installed.</p>
 <li><strong>url:</strong>  the sidecar's address (default <code>VOUCH_SIDECAR_URL</code>, else
 http://127.0.0.1:8877).</li>
 <li><strong>token:</strong>  the bearer token (default <code>VOUCH_SIDECAR_TOKEN</code>, else the saved
-token file, else none).</li>
-<li><strong>timeout:</strong>  seconds to wait for an answer. A sidecar started with
-<code>--consent</code> waits for a person, so give it longer.</li>
+token file, else none; "" for none). It is sent over https, or over
+plain http to a nearby sidecar: this machine (127.0.0.1, ::1 or
+localhost), a private address such as 10.0.0.5, or one word with no
+dot such as <code>vouch-sidecar</code>. A call that would send it over plain
+http to any other host is refused. The saved
+token file is for the sidecar on this machine: it is sent to this
+machine only, and calls to another host are made without it.</li>
+<li><strong>timeout:</strong>  seconds the whole call may take, from finding the sidecar's
+address to the end of the answer. A sidecar started with
+<code>--consent</code> waits for a person, so give it longer. None (or
+<code>math.inf</code>) means no time limit.</li>
 </ul>
 </div>
 
@@ -219,7 +227,7 @@ token file, else none).</li>
                             <div id="SidecarClient.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span></span>)</span>
+        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mf">10.0</span></span>)</span>
 
         
     </div>
