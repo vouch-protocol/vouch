@@ -15,13 +15,22 @@ import * as crypto from 'crypto';
 
 import { capabilityView, inherit, nonExpansion } from './attenuation';
 import type { ReplayStore } from './replay';
-import { tryParseProtocolTimeNs } from './timefmt';
+import { resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 
 import { presentedChainProblem } from './grant-chain';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { MISSING_MLDSA_KEY, chooseReplayStore, rememberOnce, verify } from './verifier';
+import {
+  MISSING_MLDSA_KEY,
+  REASON_EXPIRED,
+  chooseReplayStore,
+  hasEnded,
+  rememberOnce,
+  statusRefusal,
+  verifyOnClock,
+  type VerifyOptions,
+} from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -149,6 +158,9 @@ export async function verifyDelegatedChain(
   const store = chooseReplayStore(opts.replayStore);
 
   const passports: CredentialPassport[] = [];
+  // For each credential, the last moment each status list its check used
+  // still counts: judged again before the mark and after the store answers.
+  const listEnds: Array<Map<string, bigint>> = [];
   for (let index = 0; index < credentials.length; index++) {
     const cred = credentials[index];
     const issuer = issuerOf(cred);
@@ -165,8 +177,8 @@ export async function verifyDelegatedChain(
       if (problem !== null) return { ok: false, reason: problem };
     }
 
-    const result: CredentialVerificationResult = await verify(cred, key, {
-      clockSkewSeconds: skew,
+    const ends = new Map<string, bigint>();
+    const options: VerifyOptions = {
       // Grants embedded in a credential's own chain resolve from the trusted
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
@@ -183,7 +195,8 @@ export async function verifyDelegatedChain(
       // Every credential above the leaf is a grant: checked in the grant
       // role, where intent.target may be left out.
       asGrant: index + 1 < credentials.length,
-    });
+    };
+    const result: CredentialVerificationResult = await verifyOnClock(cred, key, skew, options, undefined, ends);
     if (!result.isValid || !result.passport) {
       // The key was pinned from trustedRoots, so nothing can supply the
       // post-quantum half of a proof set.
@@ -200,6 +213,7 @@ export async function verifyDelegatedChain(
       return { ok: false, reason: `credential ${index} (${result.passport.credentialId}) is revoked` };
     }
     passports.push(result.passport);
+    listEnds.push(ends);
   }
 
   // Each child is compared against its parent's effective capability
@@ -243,16 +257,22 @@ export async function verifyDelegatedChain(
     }
   }
 
-  // Replay: only the leaf, only after every chain check passed.
-  if (store) {
-    const marked = await rememberOnce(
-      store,
-      leaf.rawCredential as unknown as Record<string, unknown>,
-      leaf.issuer,
-      skew
-    );
-    if (marked !== null) return { ok: false, leaf, reason: marked };
-  }
+  // Replay: only the leaf, only after every chain check passed. A leaf, or a
+  // grant above it, that ended meanwhile is refused, before the mark and after
+  // the store answers, and so is a chain with a status list that stopped
+  // counting meanwhile (what checking it now would say).
+  const ended = (): string | null => {
+    const nowNs = resolveNowNs();
+    const raw = passports.map((p) => p.rawCredential as unknown as Record<string, unknown>);
+    if (raw.some((credential) => hasEnded(credential, nowNs, skew))) return REASON_EXPIRED;
+    const index = raw.findIndex((credential, i) => statusRefusal(credential, listEnds[i], nowNs) !== null);
+    return index < 0 ? null : `credential ${index} failed verification`;
+  };
+  const marked =
+    ended() ??
+    (await rememberOnce(store, leaf.rawCredential as unknown as Record<string, unknown>, leaf.issuer, skew)) ??
+    ended();
+  if (marked !== null) return { ok: false, leaf, reason: marked };
 
   return { ok: true, leaf, rootDid: passports[0].issuer };
 }

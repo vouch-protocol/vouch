@@ -14,6 +14,7 @@
 #define VOUCH_HPP
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <functional>
 #include <map>
@@ -200,6 +201,15 @@ inline std::string json_escape(const std::string& v) {
     }
   }
   return out;
+}
+
+// The clock the replay mark reads, in seconds since the epoch, with the
+// part of a second. Tests set another one.
+inline std::function<double()>& mark_clock() {
+  static std::function<double()> clock = [] {
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  };
+  return clock;
 }
 
 inline std::string iso_now(int64_t plus_seconds = 0) {
@@ -417,8 +427,11 @@ class Agent {
     if (detail::json_member(replay, "singleUse") != "true") return true;
     std::string key = detail::json_member_string(replay, "key");
     double expires = std::stod(detail::json_member(replay, "expiresAt"));
-    double now_s = static_cast<double>(std::time(nullptr));
     std::lock_guard<std::mutex> lock(*mutex_);
+    // Read once more here: a credential that ended while it was being checked
+    // is refused, since its key is no longer kept.
+    double now_s = detail::mark_clock()();
+    if (expires < now_s) return false;
     for (auto it = seen_->begin(); it != seen_->end();) {
       it = it->second < now_s ? seen_->erase(it) : std::next(it);
     }

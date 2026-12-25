@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: the guard counts a session voucher only when somebody other than the agent signed it.
 - Go: the guard keeps to `network.fetchBudget` (20 seconds when the policy sets none). Once that time is spent in a check, the guard asks for no more DID documents or status lists in that check. Give your fetch function its own time limit too. `policy.Network` and `signer.GuardPolicy` carry it as `FetchBudget`.
 - The policy reference says what a pinned key in `trust.keys` does: the Ed25519 signature is checked with it, and the DID document is still read when lookups are on, so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher.
+- A credential that ends while it is being checked is refused. A check can take a few seconds, such as when it looks up a key or a list on the web. If the credential's time runs out in those seconds, the answer is no. The same goes for anything the check depends on, such as a grant above it or a status list. This holds in Python, TypeScript and Go. The ROS 2 gate does the same when it reads grant status lists. The C++, .NET, Java and Swift agents also say no to a credential that has ended by the time it is marked as used.
 
 ## [4.4.1] - 2026-12-24
 

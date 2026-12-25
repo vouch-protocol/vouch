@@ -292,6 +292,18 @@ type PeerCheck interface {
 	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
 }
 
+// peerCheckUntil is a PeerCheck that reads the guard's clock and, with a
+// yes, says the last moment the binding that counted still counts.
+// spiffe.Bindings is one. The guard judges that moment again before and
+// after it marks the credential used.
+type peerCheckUntil interface {
+	RefusalUntil(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time)
+}
+
+// guardDetailBindingEnded is the peer check's detail for a binding that ended
+// during the check (spiffe.DetailBindingInvalid).
+const guardDetailBindingEnded = "the SPIFFE binding did not verify"
+
 // notCounted stands in for a binding that came with a call and cannot count,
 // so the peer check answers as for any other that does not verify.
 type notCounted struct{}
@@ -642,7 +654,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed)
+		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport}
 		}
@@ -651,8 +663,10 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		return *failed
 	}
 
-	// 6. Verify, without marking.
-	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed)
+	// 6. Verify, without marking. listEnds keeps, for each status list used,
+	// the last moment it counts, to judge it again below.
+	listEnds := map[string]time.Time{}
+	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed, listEnds)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -679,7 +693,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
-	if note := g.sealRefusal(tier, credential, passport.Issuer, listed); note != "" {
+	// The last pulse is asked for once: the checks after the look-ups reuse it.
+	pulse := &onePulse{}
+	if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
 		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
 	}
 	// Grant epochs, on every tier, when the guard was given an epoch source:
@@ -690,6 +706,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
 		}
 	}
+	var bindingUntil time.Time
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
@@ -703,7 +720,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
 			presented = notCounted{}
 		}
-		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC()); detail != "" {
+		var detail string
+		if timed, ok := g.peer.(peerCheckUntil); ok {
+			// The end of the binding that counted, to judge it again below.
+			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, func() time.Time { return g.now().UTC() })
+		} else {
+			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC())
+		}
+		if detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
 		}
 	} else if call.PeerRead || call.PeerSpiffeID != "" {
@@ -714,15 +738,54 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 	}
 
-	// 9. Mark it used, last.
+	// The look-ups take time, and so does the store: a credential, grant,
+	// status list, session voucher, intent seal or workspace binding that
+	// ended meanwhile no longer counts. Nothing is fetched again.
+	ended := GuardDecision{
+		Reason: GuardReasonDidNotVerify, Detail: GuardDetailFailed,
+		Note: noteEnded, Issuer: shown, Passport: passport,
+	}
+	late := func() (GuardDecision, bool) {
+		if hasEnded(credential, g.skew, g.now()) {
+			return ended, true
+		}
+		if reason := statusRefusal(credential, listEnds, g.now()); reason != "" {
+			d := guardVerifyRefusal(reason)
+			d.Note, d.Issuer, d.Passport = noteListEnded, shown, passport
+			return d, true
+		}
+		if call.SessionVoucher != nil {
+			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
+				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			}
+		}
+		if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
+			return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}, true
+		}
+		if !bindingUntil.IsZero() && g.now().After(bindingUntil) {
+			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: guardDetailBindingEnded, Issuer: shown, Passport: passport}, true
+		}
+		return GuardDecision{}, false
+	}
+	if d, refused := late(); refused {
+		return d
+	}
+
+	// 9. Mark it used, last. A store keeps a key until its credential ends, so
+	// its answer counts only up to then.
 	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, g.skew, g.now().UTC()); refusal != "" {
+		if refusal := rememberOnce(passport, g.store, g.skew, g.now); refusal != "" {
 			switch refusal {
 			case ErrCredentialAlreadyUsed.Error():
 				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
+			case reasonExpired:
+				return ended
 			default:
 				return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}
 			}
+		}
+		if d, refused := late(); refused {
+			return d
 		}
 	}
 
@@ -933,14 +996,33 @@ func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][
 	return ml, slh
 }
 
+// noteEnded is the log note for a credential that ended while it was being
+// checked.
+const noteEnded = "the credential ended while it was being checked"
+
+// noteListEnded is the log note when a status list stops counting while the
+// call is checked.
+const noteListEnded = "a status list stopped counting while the call was being checked"
+
+// endReasons are what the verifier says when a credential, a proof or a
+// grant has ended.
+var endReasons = map[string]bool{reasonExpired: true, "a proof expired": true, "delegation_expired": true}
+
 // verified checks a credential without marking it used: the refusal, or its
 // passport and the Ed25519 key it was checked with.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
+//
+// listEnds is filled with the last moment each status list used still counts:
+// its own end, or the tier's statusMaxAge, whichever comes first.
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
 	p := g.policy
+	// The moment each list handed on becomes older than the tier accepts, and
+	// each list's own end.
+	aged, ends := map[string]time.Time{}, map[string]time.Time{}
 	opts := []VerifyOption{
 		// The core decides on the text as received, not on Go's reading of it.
 		WithCredentialText(text),
-		WithNow(formatProtocolTime(g.now())),
+		// Every date is read from this guard's own clock.
+		withClock(g.now),
 		WithClockSkew(g.skew),
 		WithoutReplayStore(),
 		// The guard decides issuer trust itself (step 2).
@@ -965,8 +1047,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}),
 	}
 	// One time budget for every fetch of this check (network.fetchBudget).
-	ends := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
-	spent := func() bool { return !g.wall().Before(ends) }
+	budgetEnds := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
+	spent := func() bool { return !g.wall().Before(budgetEnds) }
 	opts = append(opts, g.didFetchers(spent)...)
 	// The claimed issuer's key comes from a pin, through the key resolver
 	// above, or from its DID document. VerifyWithReason asks for the last two
@@ -1046,6 +1128,10 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			if g.now().Sub(issued) > maxAge {
 				return refuse("the status list is older than this tier accepts")
 			}
+			kept := issued.Add(maxAge)
+			if old, there := aged[url]; !there || kept.Before(old) {
+				aged[url] = kept
+			}
 			handedOn = true
 			return list, nil
 		}
@@ -1054,6 +1140,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if listed.there {
 		opts = append(opts, WithRevokedList(listed.text))
 	}
+	opts = append(opts, func(c *verifyConfig) { c.listEnds = ends })
+	started := g.now()
 	outcome, err := VerifyWithOutcome(credential, opts...)
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
@@ -1081,11 +1169,23 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 				d.Note = "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list"
 			}
 		}
+		// The log says it ended during the check only when that is why it
+		// was refused.
+		if d.Note == "" && endReasons[reason] && !hasEnded(credential, g.skew, started) {
+			d.Note = noteEnded
+		}
 		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 		return &d, nil, nil
+	}
+	for _, found := range []map[string]time.Time{ends, aged} {
+		for url, end := range found {
+			if kept, there := listEnds[url]; !there || end.Before(kept) {
+				listEnds[url] = end
+			}
+		}
 	}
 	algorithm, key, err := MultikeyDecode(outcome.IssuerKey)
 	if err != nil || algorithm != "Ed25519" {
@@ -1353,27 +1453,37 @@ var guardSealTier = map[string]int{"routine": TierRoutine, "sensitive": TierHigh
 // so only the receipt and the tier's intentSealMaxAge decide.
 const noPulseKnown = "1970-01-01T00:00:00Z"
 
+// onePulse holds an issuer's last pulse, asked for at most once per call.
+type onePulse struct {
+	read  bool
+	value string
+}
+
 // sealRefusal is step 8's intent seal part: when the tier sets
 // intentSealMaxAge, the verified credential must carry an escrow receipt
 // that verifies under the guard's escrow key and is fresh enough (the Rust
 // core's intent recheck). It returns "" when the call may go on, else the
 // core's reason, for the log, or "escrow_revoked" for an escrow this server
 // revoked: by the did:key of its key, by the DID its receipt names, or by a
-// DID the policy pins that key for.
-func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading) string {
+// DID the policy pins that key for. pulse keeps the last pulse once it has
+// been asked for.
+func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading, pulse *onePulse) string {
 	settings, name := g.policy.tierSettings(tier)
 	if settings.IntentSealMaxAge == nil {
 		return ""
 	}
-	pulse := ""
-	if g.lastPulse != nil {
-		pulse = g.lastPulse(issuer)
+	if !pulse.read {
+		if g.lastPulse != nil {
+			pulse.value = g.lastPulse(issuer)
+		}
+		pulse.read = true
 	}
-	if pulse == "" {
-		pulse = noPulseKnown
+	last := pulse.value
+	if last == "" {
+		last = noPulseKnown
 	}
 	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
-	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], pulse, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
 	if err != nil {
 		return "intent_recheck_error"
 	}

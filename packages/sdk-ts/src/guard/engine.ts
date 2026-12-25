@@ -21,7 +21,11 @@
  * The rules behind steps 6 and 8 run in the Rust core (`../core`), the same
  * code as every other Vouch Protocol SDK: this engine fetches, keeps the
  * replay store and asks the host's authority source.
- *  9. Mark the credential used, last.
+ *  9. Read the clock again, since looking things up takes time: a credential,
+ *     grant, status list, session voucher, authority state, intent seal or
+ *     workspace binding that ended meanwhile is refused.
+ *     Mark the credential used, last, then read the clock once more, since
+ *     the store takes time too.
  * 10. Allow.
  */
 
@@ -49,7 +53,7 @@ import { type ReplayStore } from '../replay';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
-import { type SpiffeBindings } from '../spiffe';
+import { DETAIL_BINDING_INVALID, type SpiffeBindings } from '../spiffe';
 import { fillTemplate, type Resource } from '../template';
 import {
   ATTR_ACTION,
@@ -64,8 +68,15 @@ import {
   showableAction,
   telemetryEnabled,
 } from '../telemetry';
-import { tryParseProtocolTimeNs } from '../timefmt';
-import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
+import { dateToNs, tryParseProtocolTimeNs } from '../timefmt';
+import {
+  defaultReplayStore,
+  hasEnded,
+  keptUntilMs,
+  replayIdentity,
+  statusRefusal,
+  verifyOnClock,
+} from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
@@ -114,6 +125,12 @@ export const DETAIL_NOT_OBJECT = 'credential must be a JSON object';
 export const DETAIL_TOO_LARGE = 'credential too large';
 export const DETAIL_NO_ISSUER = 'no issuer';
 export const DETAIL_FAILED = 'signature, issuer binding, or validity window failed';
+/** For the log only. */
+const NOTE_ENDED = 'the credential ended while it was being checked';
+/** The log note when a status list stops counting while the call is checked. */
+const NOTE_LIST_ENDED = 'a status list stopped counting while the call was being checked';
+/** What the verifier says when a credential, a proof or a grant has ended. */
+const END_REASONS = new Set(['the credential expired', 'a proof expired', 'delegation_expired']);
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
@@ -666,13 +683,15 @@ export class Guard {
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map());
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
-    // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed);
+    // 6. Verify, without marking. `listEnds` keeps, for each status list used,
+    // the last moment it counts, to judge it again below.
+    const listEnds = new Map<string, bigint>();
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -687,9 +706,13 @@ export class Guard {
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
+    // The last pulse and the authority source's answer are asked for once: the
+    // checks after the look-ups reuse them.
+    const pulse: { read?: boolean; value?: string } = {};
+    const authority: { facts?: AuthorityFacts } = {};
     const fresh =
-      (await this.freshness(tier, call, passport, issuerKey, listed)) ??
-      this.intentRefusal(tier, credential, passport.issuer as string, listed);
+      (await this.freshness(tier, call, passport, issuerKey, listed, authority)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
@@ -708,6 +731,7 @@ export class Guard {
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
     // bound itself to.
+    let bindingUntil: bigint | undefined;
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
@@ -719,12 +743,18 @@ export class Guard {
           pinnedKeys?.mldsa44 ||
           pinnedKeys?.slhdsa128,
       );
-      const detail = this.options.spiffe.refusal(passport.issuer as string, call.peerSpiffeId, {
-        now: this.now(),
-        presented: call.spiffeBinding,
-        postQuantum,
-        issuerKey,
-      });
+      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
+      const spiffe = this.options.spiffe;
+      let detail: string | undefined;
+      if (typeof spiffe.refusalUntil === 'function') {
+        // The end of the binding that counted, to judge it again below.
+        ({ detail, until: bindingUntil } = spiffe.refusalUntil(passport.issuer as string, call.peerSpiffeId, {
+          ...asked,
+          clock: () => this.now(),
+        }));
+      } else {
+        detail = spiffe.refusal(passport.issuer as string, call.peerSpiffeId, { ...asked, now: this.now() });
+      }
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
     } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {
       // The server read the caller's workspace, and nothing here checks it.
@@ -735,7 +765,34 @@ export class Guard {
       });
     }
 
-    // 9. Mark it used, last.
+    // The look-ups take time, and so does the store: a credential, grant,
+    // status list, session voucher, authority state, intent seal or workspace
+    // binding that ended meanwhile no longer counts. Nothing is fetched again.
+    const late = (): Decision | undefined => {
+      if (hasEnded(credential, dateToNs(this.now()), p.credential.clockSkew)) {
+        return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, passport, note: NOTE_ENDED });
+      }
+      const stopped = statusRefusal(credential, listEnds, dateToNs(this.now()));
+      if (stopped !== null) return withExtra(verifyRefusal(stopped), { issuer: shown, passport, note: NOTE_LIST_ENDED });
+      const again =
+        (call.sessionVoucher !== undefined && call.sessionVoucher !== null
+          ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed)
+          : undefined) ??
+        (authority.facts !== undefined
+          ? this.authorityRefusal(tier, call, passport, issuerKey, listed, authority.facts)
+          : undefined) ??
+        this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
+      if (again) return deny(again[0], undefined, { passport, issuer: shown, note: again[1] });
+      if (bindingUntil !== undefined && dateToNs(this.now()) > bindingUntil) {
+        return deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID, { issuer: shown, passport });
+      }
+      return undefined;
+    };
+    refusal = late();
+    if (refusal) return refusal;
+
+    // 9. Mark it used, last. A store keeps a key until its credential ends, so
+    // its answer counts only up to then.
     if (call.consume !== false) {
       // Every accepted credential is marked, whatever its window, the same
       // way the Python engine's _mark does: the lifetime cap (step 4) keeps
@@ -744,7 +801,7 @@ export class Guard {
       try {
         const nowMs = this.now().getTime();
         const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
-        first = await this.store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+        first = await this.store.checkAndMark(replay.key, keptUntilMs(replay), nowMs);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,
@@ -758,6 +815,8 @@ export class Guard {
       if (first !== true) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, { issuer: shown, passport, note: typeof first });
       }
+      refusal = late();
+      if (refusal) return refusal;
     }
 
     // 10. Allow.
@@ -817,24 +876,32 @@ export class Guard {
     credential: Record<string, unknown>,
     claimed: string,
     tier: string,
-    text?: string,
-    listed?: string,
+    text: string | undefined,
+    listed: string | undefined,
+    listEnds: Map<string, bigint>,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
     const unusable: string[] = [];
-    const fetchStatusList = this.statusFetcher(tier, unusable);
+    // The moment each list handed on becomes older than the tier accepts, and
+    // each list's own end.
+    const aged = new Map<string, bigint>();
+    const ends = new Map<string, bigint>();
+    const fetchStatusList = this.statusFetcher(tier, unusable, aged);
     let result;
+    const clock = (): bigint => dateToNs(this.now());
+    let started = 0n;
     try {
-      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
+      started = clock();
+      // Every date is read from this guard's own clock.
+      result = await verifyOnClock(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoots: chainRoots(p.trust),
-        now: this.now(),
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
@@ -848,7 +915,7 @@ export class Guard {
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
         revokedList: listed,
-      });
+      }, clock, ends);
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
@@ -865,10 +932,18 @@ export class Guard {
         else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
+      // The log says it ended during the check only when that is why it was refused.
+      if (note === undefined && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+        note = NOTE_ENDED;
+      }
       return [withExtra(refusal, { note }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
+    for (const [url, end] of [...ends, ...aged]) {
+      const kept = listEnds.get(url);
+      listEnds.set(url, kept !== undefined && kept < end ? kept : end);
+    }
     return [undefined, passport, result.issuerKey];
   }
 
@@ -902,9 +977,10 @@ export class Guard {
 
   /**
    * The status list fetch for one check. What is wrong with a list goes into
-   * `unusable`, and '' for one that came.
+   * `unusable`, and '' for one that came. `aged` gets, for each list handed
+   * on, the moment (nanoseconds) it becomes older than the tier accepts.
    */
-  private statusFetcher(tier: string, unusable: string[]): JsonFetcher | undefined {
+  private statusFetcher(tier: string, unusable: string[], aged?: Map<string, bigint>): JsonFetcher | undefined {
     const p = this.policy;
     const base = this.options.statusFetch;
     const maxAge = tierOf(p, tier).statusMaxAge;
@@ -935,9 +1011,43 @@ export class Guard {
       if ((this.now().getTime() - issued) / 1000 > maxAge) {
         refuse('the status list is older than this tier accepts');
       }
+      if (aged) {
+        const old = BigInt(issued) * 1_000_000n + BigInt(Math.round(maxAge * 1e9));
+        const kept = aged.get(url);
+        aged.set(url, kept !== undefined && kept < old ? kept : old);
+      }
       return document;
     };
     return Object.assign(fetch, { notAskedFor: () => unusable.push(NOT_ASKED_FOR) });
+  }
+
+  /** The session part of step 8, at the time now. */
+  private sessionRefusal(
+    tier: string,
+    call: Call,
+    issuer: string,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    try {
+      return askRefusal(core().guardSessionRefusal, {
+        requireSession: settings.requireSession,
+        trustThreshold: settings.trustThreshold,
+        voucher: call.sessionVoucher ?? null,
+        issuer,
+        issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
+        validators: this.validators,
+        quorum: p.heartbeat.quorum,
+        revokedList: listed,
+        now: this.now().toISOString(),
+        clockSkewSeconds: p.credential.clockSkew,
+      });
+    } catch {
+      // A validator key that cannot be used, or a voucher that cannot be read.
+      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
+    }
   }
 
   /**
@@ -951,31 +1061,11 @@ export class Guard {
     passport: Record<string, unknown>,
     verifiedKey: string | undefined,
     listed: string | undefined,
+    authority: { facts?: AuthorityFacts },
   ): Promise<[string, string] | undefined> {
-    const p = this.policy;
-    const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
-    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
     const voucher = call.sessionVoucher ?? null;
-    const now = this.now().toISOString();
-    let session: [string, string] | undefined;
-    try {
-      session = askRefusal(core().guardSessionRefusal, {
-      requireSession: settings.requireSession,
-      trustThreshold: settings.trustThreshold,
-      voucher,
-      issuer,
-      issuerKey: issuerKey ?? null,
-      validators: this.validators,
-      quorum: p.heartbeat.quorum,
-      revokedList: listed,
-      now,
-      clockSkewSeconds: p.credential.clockSkew,
-      });
-    } catch {
-      // A validator key that cannot be used, or a voucher that cannot be read.
-      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
-    }
+    const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed);
     if (session) return session;
     const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
@@ -987,6 +1077,25 @@ export class Guard {
       return [REASON_AUTHORITY, error instanceof Error ? error.name : 'Error'];
     }
     if (!facts || typeof facts !== 'object') return [REASON_AUTHORITY, 'the authority source gave no answer'];
+    authority.facts = facts;
+    return this.authorityRefusal(tier, call, passport, verifiedKey, listed, facts);
+  }
+
+  /** The authority part of step 8, on the authority source's answer `facts`, at the time now. */
+  private authorityRefusal(
+    tier: string,
+    call: Call,
+    passport: Record<string, unknown>,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+    facts: AuthorityFacts,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    const issuer = passport.issuer as string;
+    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
+    const voucher = call.sessionVoucher ?? null;
+    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     const rule = authorityRule(settings);
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? []).map((link) => ({
       issuer: link?.issuer,
@@ -1003,12 +1112,21 @@ export class Guard {
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
         revokedList: listed,
-        now,
+        now: this.now().toISOString(),
         clockSkewSeconds: p.credential.clockSkew,
       });
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
     }
+  }
+
+  /** The issuer's last pulse, asked for at most once per call. */
+  private lastPulseOnce(issuer: string, pulse: { read?: boolean; value?: string }): string | undefined {
+    if (!pulse.read) {
+      pulse.value = this.options.lastPulse?.(issuer);
+      pulse.read = true;
+    }
+    return pulse.value;
   }
 
   /**
@@ -1019,12 +1137,14 @@ export class Guard {
    * fresh" with the core's intent recheck reason as its note, or
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
    * key, by the DID its receipt names, or by a DID the policy pins that key for.
+   * `pulse` keeps the last pulse once it has been asked for.
    */
   private intentRefusal(
     tier: string,
     credential: Record<string, unknown>,
     issuer: string,
     listed: string | undefined,
+    pulse: { read?: boolean; value?: string } = {},
   ): [string, string] | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
@@ -1037,7 +1157,7 @@ export class Guard {
         fn: 'recheckIntentFreshness',
         credential,
         tier: SEAL_TIER[tier] ?? 4,
-        lastPulse: this.options.lastPulse?.(issuer) || NO_PULSE,
+        lastPulse: this.lastPulseOnce(issuer, pulse) || NO_PULSE,
         requirement: { requireFreshSeal: true, maxAgeSeconds: Math.trunc(maxAge) },
         now: this.now().toISOString(),
         clockSkewSeconds: this.policy.credential.clockSkew,

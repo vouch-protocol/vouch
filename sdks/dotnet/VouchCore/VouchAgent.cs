@@ -29,6 +29,9 @@ public sealed class VouchAgent
     private readonly Dictionary<string, string> _trusted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _seen = new(StringComparer.Ordinal);
     private readonly object _lock = new();
+    // The clock the replay mark reads, in seconds since the epoch, with the
+    // part of a second. Tests set another one.
+    private Func<double> _markClock = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
     private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
     {
@@ -130,9 +133,12 @@ public sealed class VouchAgent
                 return true;
             string key = replay.GetProperty("key").GetString() ?? "";
             double expires = replay.GetProperty("expiresAt").GetDouble();
-            double now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             lock (_lock)
             {
+                // Read once more here: a credential that ended while it was
+                // being checked is refused, since its key is no longer kept.
+                double now = _markClock();
+                if (expires < now) return false;
                 foreach (string old in new List<string>(_seen.Keys))
                     if (_seen[old] < now) _seen.Remove(old);
                 if (_seen.ContainsKey(key)) return false;

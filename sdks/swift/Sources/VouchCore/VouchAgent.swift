@@ -26,6 +26,12 @@ public struct VouchAgent {
     // copies of this value.
     private let state = VerifierState()
 
+    /// The clock the replay mark reads, for tests in this module.
+    var markClock: () -> Double {
+        get { state.markClock }
+        nonmutating set { state.markClock = newValue }
+    }
+
     /// The raw seed, for same-module ergonomic layers (e.g. ``VouchFleet``).
     var seedData: Data { seed }
 
@@ -117,7 +123,10 @@ public struct VouchAgent {
               let key = replay["key"] as? String,
               let expires = (replay["expiresAt"] as? NSNumber)?.doubleValue
         else { return true }
-        let now = Date().timeIntervalSince1970
+        // Read once more here: a credential that ended while it was being
+        // checked is refused, since its key is no longer kept.
+        let now = state.markClock()
+        if expires < now { return false }
         state.seen = state.seen.filter { $0.value >= now }
         if state.seen[key] != nil { return false }
         state.seen[key] = expires
@@ -283,4 +292,7 @@ final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]
     var seen: [String: Double] = [:]
+    // The clock the replay mark reads, in seconds since the epoch. Tests set
+    // another one.
+    var markClock: () -> Double = { Date().timeIntervalSince1970 }
 }

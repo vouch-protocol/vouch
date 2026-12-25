@@ -34,10 +34,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from vouch import timefmt
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
 from vouch.delegation.grants import presented_chain_problem
 from vouch.signer import Signer
-from vouch.verifier import CredentialPassport, MissingMLDSA44KeyError, verify
+from vouch.verifier import (
+    REASON_EXPIRED,
+    CredentialPassport,
+    MissingMLDSA44KeyError,
+    _has_ended,
+    _status_refusal,
+    verify,
+)
 
 
 def _root_signer(root: Any) -> Signer:
@@ -242,6 +250,9 @@ def _verify_delegated_chain(
         return also(did) if also is not None else None
 
     passports: List[CredentialPassport] = []
+    # For each credential, the last moment each status list its check used
+    # still counts: judged again before the mark and after the store answers.
+    list_ends: List[Dict[str, int]] = []
     for index, cred in enumerate(credentials):
         issuer = _issuer_of(cred)
         if not issuer:
@@ -265,6 +276,7 @@ def _verify_delegated_chain(
         # fleet's trusted roots are the chain's trusted starting points. The
         # grants are standing authority, checked again on every call; only the
         # leaf action is a presentation, remembered so it is used once.
+        ends: Dict[str, int] = {}
         try:
             ok, passport = verify(
                 cred,
@@ -280,6 +292,7 @@ def _verify_delegated_chain(
                 # Every credential above the leaf is a grant: checked in the
                 # grant role, where intent.target may be left out.
                 as_grant=grants_only or index + 1 < len(credentials),
+                _list_ends=ends,
             )
         except MissingMLDSA44KeyError:
             return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")
@@ -297,6 +310,7 @@ def _verify_delegated_chain(
                 ok=False, reason=f"credential {index} ({passport.credential_id}) is revoked"
             )
         passports.append(passport)
+        list_ends.append(ends)
 
     # Walk parent -> child links, comparing each child against its parent's
     # effective capability (dimensions a grant omits are inherited).
@@ -331,13 +345,39 @@ def _verify_delegated_chain(
         if expected is not None and intent.get(field) != expected:
             return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{field} != {expected!r}")
 
-    if grants_only:
-        return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
-    # Every check passed: remember the leaf action, so it is used once.
-    replay_reason = _mark_leaf(leaf.raw_credential, replay_store)
+    # Every check passed: remember the leaf action, so it is used once (a
+    # grant is not remembered). A leaf, or a grant above it, that ended
+    # meanwhile is refused, before the mark and after the store answers, and
+    # so is a chain with a status list that stopped counting meanwhile.
+    skew = options.get("clock_skew_seconds", 30)
+    replay_reason = _ended(passports, list_ends, skew) or _mark_leaf(
+        leaf.raw_credential, False if grants_only else replay_store, skew
+    )
+    if replay_reason is None:
+        replay_reason = _ended(passports, list_ends, skew)
     if replay_reason is not None:
         return FleetResult(ok=False, reason=replay_reason)
     return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
+
+
+def _ended(
+    passports: List[CredentialPassport],
+    list_ends: List[Dict[str, int]],
+    clock_skew_seconds: int,
+) -> Optional[str]:
+    """Why the chain no longer counts now (one clock reading): "the credential
+    expired" when any credential of it has ended, or "credential {i} failed
+    verification" (what checking it now would say) when a status list
+    credential ``i`` was checked with has stopped counting. None while all of
+    it still counts."""
+    now = timefmt.resolve_now()
+    for passport in passports:
+        if _has_ended(passport.raw_credential, now, clock_skew_seconds):
+            return REASON_EXPIRED
+    for index, (passport, ends) in enumerate(zip(passports, list_ends)):
+        if _status_refusal(passport.raw_credential, ends, now) is not None:
+            return f"credential {index} failed verification"
+    return None
 
 
 def _link_problem(
@@ -358,11 +398,15 @@ def _link_problem(
     return None
 
 
-def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optional[str]:
+def _mark_leaf(
+    credential: Dict[str, Any], replay_store: Optional[Any], clock_skew_seconds: int
+) -> Optional[str]:
     """Mark the leaf action in the replay store; the refusal, or None."""
     from vouch.verifier import remember_once
 
-    return remember_once(credential, None if replay_store is True else replay_store)
+    return remember_once(
+        credential, None if replay_store is True else replay_store, clock_skew_seconds
+    )
 
 
 def _issuer_of(cred: Dict[str, Any]) -> Optional[str]:

@@ -37,7 +37,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import (
     Any,
     Callable,
@@ -988,15 +988,26 @@ def remember_once(
     no replay tracking. A credential valid longer than ``max_replay_window``
     is not remembered (it is meant to be shown many times).
 
+    The steps before this one take time, so the clock is read again here,
+    before and after the store answers: a credential that has ended meanwhile
+    is refused, remembered or not. Its own end, the end of every grant above
+    it, and the end of every proof count.
+
     Returns:
       None when it may be accepted, otherwise the refusal ("this credential
-      was already used", or why the store could not answer).
+      was already used", "the credential expired", or why the store could not
+      answer).
     """
     from vouch.replay import NonceStoreError
 
+    def ended_by_now() -> Optional[str]:
+        ended = _has_ended(credential, timefmt.resolve_now(), clock_skew_seconds)
+        return REASON_EXPIRED if ended else None
+
     store = _replay_store_for(replay_store, default_replay_store)
-    if store is None or replay_window_too_long(credential, max_replay_window):
-        return None
+    ended = ended_by_now()
+    if ended is not None or store is None or replay_window_too_long(credential, max_replay_window):
+        return ended
     mark = getattr(store, "check_and_mark_sync", None)
     if not callable(mark):
         return "the replay store has no synchronous check-and-mark"
@@ -1005,7 +1016,91 @@ def remember_once(
         first_use = mark(key, expires_at)
     except (NonceStoreError, TypeError, ValueError):
         return "the replay store could not answer"
-    return None if first_use is True else REASON_REPLAYED
+    if first_use is not True:
+        return REASON_REPLAYED
+    return ended_by_now()
+
+
+def _earliest_end_ns(held: Any, need_valid_until: bool) -> Optional[int]:
+    """The earliest of a document's ``validUntil`` and every proof's
+    ``expires``, in nanoseconds since the epoch. None when it has neither,
+    which only a document that may leave ``validUntil`` out can have
+    (``need_valid_until`` False). Raises when a time cannot be read, or when
+    ``validUntil`` is needed and missing."""
+    proof = held.get("proof")
+    proofs = proof if isinstance(proof, list) else [proof]
+    times = [held["validUntil"]] if need_valid_until or "validUntil" in held else []
+    times += [p["expires"] for p in proofs if isinstance(p, dict) and "expires" in p]
+    return min(timefmt.parse_protocol_time_ns(t) for t in times) if times else None
+
+
+def _has_ended(
+    credential: Dict[str, Any], now: datetime, clock_skew_seconds: Union[int, float]
+) -> bool:
+    """Whether a credential that has verified has ended by ``now``: its own
+    ``validUntil``, that of any grant in its delegation chain, or the
+    ``expires`` of a proof on one of them, plus the clock skew, is past. One
+    that cannot be read counts as ended.
+    """
+    latest = timefmt.datetime_to_ns(now) - timefmt.check_clock_skew(clock_skew_seconds) * 10**9
+    try:
+        chain = _chain_of(credential) or []
+        for held in (credential, *(link["parentCredential"] for link in chain)):
+            end = _earliest_end_ns(held, need_valid_until=True)
+            if end is None or end < latest:
+                return True
+    except (timefmt.ProtocolTimeError, AttributeError, KeyError, TypeError, ValueError):
+        return True
+    return False
+
+
+def _status_ends(lists: Mapping[str, Any], clock_skew_seconds: Union[int, float]) -> Dict[str, int]:
+    """For each status list a decision used (``url -> list``), the last moment
+    it still counts, in nanoseconds since the epoch: its ``validUntil`` or the
+    ``expires`` of a proof on it, the earliest, plus the clock skew (the
+    core's rule). A list with neither is left out. One whose time cannot be
+    read counts as ended already (0)."""
+    skew = int(timefmt.check_clock_skew(clock_skew_seconds) * 10**9)
+    ends: Dict[str, int] = {}
+    for url, held in lists.items():
+        try:
+            end = _earliest_end_ns(held, need_valid_until=False)
+            if end is not None:
+                ends[url] = end + skew
+        except (timefmt.ProtocolTimeError, AttributeError, KeyError, TypeError, ValueError):
+            ends[url] = 0
+    return ends
+
+
+def _status_refusal(
+    credential: Dict[str, Any], ends: Mapping[str, int], now: datetime
+) -> Optional[str]:
+    """The core's refusal once a status list in ``ends`` (``url -> last
+    moment it counts``, in nanoseconds) no longer counts at ``now``:
+    ``status_unavailable`` for one of the credential's own lists, otherwise
+    ``delegation_status_unavailable`` (a grant's list). None while every one
+    still counts."""
+    now_ns = timefmt.datetime_to_ns(now)
+    ended = {url for url, end in ends.items() if now_ns > end}
+    if not ended:
+        return None
+    return (
+        "status_unavailable"
+        if ended & _own_status_urls(credential)
+        else ("delegation_status_unavailable")
+    )
+
+
+def _own_status_urls(credential: Dict[str, Any]) -> set:
+    """The ``statusListCredential`` URLs a credential's own
+    ``credentialStatus`` names (one entry or a list of them)."""
+    status = credential.get("credentialStatus") if isinstance(credential, dict) else None
+    entries = status if isinstance(status, list) else [status]
+    return {
+        entry["statusListCredential"]
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("statusListCredential"), str)
+    }
 
 
 def replay_window_too_long(
@@ -1029,6 +1124,8 @@ def replay_window_too_long(
 
 #: The answer when a credential is presented a second time.
 REASON_REPLAYED = "this credential was already used"
+#: The answer when a credential is past its end (the core's words).
+REASON_EXPIRED = "the credential expired"
 
 _process_store_lock = threading.Lock()
 _process_store: Optional[Any] = None
@@ -1416,6 +1513,7 @@ class Verifier:
         as_grant: bool = False,
         revoked_list: Optional[str] = None,
         fetch_hosts: Collection[str] = (),
+        _list_ends: Optional[Dict[str, int]] = None,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1529,6 +1627,9 @@ class Verifier:
             policy's own.
           fetch_hosts: The only hosts to fetch DID documents and status lists
             from, as in a policy's ``network.fetchHosts``. Default: any.
+          _list_ends: Private, for the chain checks in this package only
+            (not a supported option): filled with the last moment each status
+            list used still counts, so the caller can judge them again later.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1562,6 +1663,7 @@ class Verifier:
             ),
             trusted_roots=trusted_roots,
             moment=moment,
+            clock=timefmt.resolve_now if now is None else None,
             skew=clock_skew_seconds,
             require_post_quantum=require_post_quantum,
             expected_resource=expected_resource,
@@ -1573,6 +1675,7 @@ class Verifier:
             pin_did_key=require_pinned_did_key,
             as_grant=as_grant,
             revoked_list=revoked_list,
+            status_ends=_list_ends,
         )
 
     @staticmethod
@@ -1699,9 +1802,12 @@ class Verifier:
         did_webvh_record: Optional[Any] = None,
         did_log_fetcher: Optional[Callable[[str], Any]] = None,
         require_pinned_did_key: bool = True,
+        list_ends: Optional[Dict[str, int]] = None,
     ) -> VerifyOutcome:
         """One verification with this verifier's settings (shared by
-        check_vouch_credential and acheck_vouch_credential)."""
+        check_vouch_credential and acheck_vouch_credential). ``list_ends``,
+        when given, is filled with the last moment each status list used still
+        counts, so a chain check can judge them again later."""
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
         roots = trusted_roots
@@ -1731,6 +1837,7 @@ class Verifier:
             ),
             trusted_roots=roots,
             moment=moment,
+            clock=timefmt.resolve_now if now is None else None,
             skew=self._clock_skew,
             require_post_quantum=(
                 self._require_post_quantum if require_post_quantum is None else require_post_quantum
@@ -1743,6 +1850,7 @@ class Verifier:
             max_replay_window=self._max_replay_window,
             trusted_issuers=dict(self._trusted_roots) if self._require_trusted_issuer else None,
             pin_did_key=require_pinned_did_key,
+            status_ends=list_ends,
         )
 
     def _webvh_record_for(self, choice: Optional[Any] = None) -> Optional[Any]:
@@ -2083,6 +2191,8 @@ def _verify_core(
     pin_did_key: bool = False,
     as_grant: bool = False,
     revoked_list: Optional[str] = None,
+    clock: Optional[Callable[[], datetime]] = None,
+    status_ends: Optional[Dict[str, int]] = None,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -2116,7 +2226,30 @@ def _verify_core(
     trusted roots does not lift the rule for anyone else. A did:key
     carries its own key, so without this anyone could make one and be
     accepted (``REASON_UNPINNED_DID_KEY``).
+
+    Finding keys and lists takes time, so each decision after one, and the
+    mark in the replay store, reads the time again from ``clock``. When the
+    caller fixed the time (``clock`` is None), every decision and the mark use
+    ``moment``. The one exception is the check right after the replay store
+    answers: a shared store forgets a key in real time, so there the time
+    this check has taken, to the microsecond, is added to ``moment``. A credential that
+    ends while it is being checked is refused, and so is one whose status
+    list stops counting meanwhile.
+
+    ``status_ends``, when given, is filled with the last moment each status
+    list used still counts (:func:`_status_ends`), so a caller with more steps
+    to run (the guard) can judge them again later.
     """
+    started = time.monotonic()
+
+    def later() -> datetime:
+        return clock() if clock is not None else moment
+
+    def after_store() -> datetime:
+        if clock is not None:
+            return clock()
+        return moment + timedelta(seconds=time.monotonic() - started)
+
     cred = _parse_credential(credential)
     if cred is None:
         return _refuse("the credential is not a JSON object")
@@ -2198,7 +2331,7 @@ def _verify_core(
         # lookups, or the issuer's DID document, require of the issuer.
         _supply_post_quantum(source, issuer, supplied)
         _supply_document(source, issuer, supplied, wanted)
-    first = dict(supplied.into(request), checkStatus=False)
+    first = dict(supplied.into(request), checkStatus=False, now=_micro(later()))
     if revoked_list is not None:
         # The policy's own revoked list, as text: the core reads it.
         first["revokedList"] = revoked_list
@@ -2224,6 +2357,7 @@ def _verify_core(
 
     # 4. Status lists, only for a credential whose signatures and chain
     # verified: the credential's own, then every grant's.
+    ends: Dict[str, int] = {}
     if check_status:
         full = supplied.into(request)
         lists = _ask("verify_inputs_needed", dict(full, phase="statusLists"))
@@ -2261,11 +2395,17 @@ def _verify_core(
                         supplied.documents[did] = (
                             doc.raw if isinstance(doc, did_web.DIDDocument) else doc
                         )
-            decision = _ask("verify_decision", dict(supplied.into(request), statusLists=fetched))
+            decision = _ask(
+                "verify_decision",
+                dict(supplied.into(request), statusLists=fetched, now=_micro(later())),
+            )
             if isinstance(decision, str):
                 return _refuse(decision)
             if not decision["valid"]:
                 return _refusal_of(decision, decision["reason"] or "the credential did not verify")
+            ends = _status_ends(fetched, skew)
+            if status_ends is not None:
+                status_ends.update(ends)
 
     # A credential given as text is read by the core alone: the passport
     # carries the core's reading of the intent and window, never this
@@ -2285,11 +2425,19 @@ def _verify_core(
         if not callable(mark):
             return _refuse("the replay store has no synchronous check-and-mark")
         try:
-            first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
+            first_use = mark(replay["key"], replay["expiresAt"], later().timestamp())
         except (NonceStoreError, TypeError, ValueError):
             return _refuse("the replay store could not answer")
         if first_use is not True:
             return _refuse(REASON_REPLAYED)
+        # A store keeps a key until its credential ends, so its answer counts
+        # only up to then. A status list counts only up to its own end.
+        now = after_store()
+        if _has_ended(cred, now, skew):
+            return _refuse(REASON_EXPIRED)
+        ended_list = _status_refusal(cred, ends, now)
+        if ended_list is not None:
+            return _refuse(ended_list)
 
     issuer_key = decision.get("issuerKey")
     return VerifyOutcome(
@@ -2367,6 +2515,7 @@ def verify(
     as_grant: bool = False,
     revoked_list: Optional[str] = None,
     fetch_hosts: Collection[str] = (),
+    _list_ends: Optional[Dict[str, int]] = None,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2436,6 +2585,8 @@ def verify(
         is not such a list. It counts beside the policy's own.
       fetch_hosts: the only hosts to fetch DID documents and status lists
         from. With a policy that names some too, a host must be in both.
+      _list_ends: private, for the chain checks in this package only (not a
+        supported option); see :meth:`Verifier.verify`.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2531,6 +2682,7 @@ def verify(
         as_grant=as_grant,
         revoked_list=revoked_list,
         fetch_hosts=fetch_hosts,
+        _list_ends=_list_ends,
     )
 
 

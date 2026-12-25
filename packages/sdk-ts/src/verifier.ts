@@ -51,7 +51,7 @@ import {
   DEFAULT_FETCH_MAX_BYTES,
 } from './safe-fetch';
 import { MAX_STATUS_LIST_BYTES } from './status-list';
-import { checkClockSkew, resolveNowNs } from './timefmt';
+import { checkClockSkew, parseProtocolTimeNs, resolveNowNs } from './timefmt';
 import { normalizeRoot } from './trusted-roots';
 import {
   ATTR_ACTION,
@@ -279,6 +279,8 @@ const PER_FETCH_MS = 10_000;
 // many times.)
 /** The refusal for a credential presented a second time. */
 export const REASON_REPLAYED = 'this credential was already used';
+/** The refusal for a credential past its end (the core's words). */
+export const REASON_EXPIRED = 'the credential expired';
 /** The refusal when the public key given is not the key a did:key issuer encodes (or the DID does not decode). */
 export const REASON_KEY_NOT_DID_KEY = "the public key given is not the did:key issuer's key";
 
@@ -340,38 +342,135 @@ export function replayIdentity(
   });
 }
 
-/** Mark a key in a store: null when it was the first use, else the refusal. */
-async function markOnce(store: ReplayStore, replay: ReplayIdentity, nowMs: number): Promise<string | null> {
+/** The first millisecond at which a store no longer keeps a credential's key. */
+export function keptUntilMs(replay: ReplayIdentity): number {
+  return Math.floor(replay.expiresAt * 1000) + 1;
+}
+
+/**
+ * Mark a key in a store at `nowMs`: null when it was the first use, else the
+ * refusal. A store keeps a key until its credential ends, so its answer counts
+ * only up to then: `ended` is asked once more after it, and its refusal (or
+ * null) is the answer.
+ */
+async function markOnce(
+  store: ReplayStore,
+  replay: ReplayIdentity,
+  nowMs: number,
+  ended: () => string | null
+): Promise<string | null> {
   if (!replay.singleUse) return null;
   let first: boolean;
   try {
-    first = await store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+    first = await store.checkAndMark(replay.key, keptUntilMs(replay), nowMs);
   } catch {
     return 'the replay store could not answer';
   }
-  return first ? null : REASON_REPLAYED;
+  if (!first) return REASON_REPLAYED;
+  return ended();
+}
+
+/**
+ * The earliest of a document's validUntil and every proof's `expires`, in
+ * nanoseconds since the epoch. Null when it has neither, which only a document
+ * that may leave validUntil out can have (`needValidUntil` false). Throws when
+ * a time cannot be read, or when validUntil is needed and missing.
+ */
+function earliestEndNs(held: Record<string, unknown>, needValidUntil: boolean): bigint | null {
+  const proofs = (Array.isArray(held.proof) ? held.proof : [held.proof]) as Array<Record<string, unknown>>;
+  const times = [
+    ...(needValidUntil || 'validUntil' in held ? [held.validUntil] : []),
+    ...proofs.filter((proof) => proof && typeof proof === 'object' && 'expires' in proof).map((proof) => proof.expires),
+  ];
+  if (times.length === 0) return null;
+  return times.map((time) => parseProtocolTimeNs(time)).reduce((a, b) => (b < a ? b : a));
+}
+
+/**
+ * For each status list a decision used (`url -> list`), the last moment it
+ * still counts, in nanoseconds since the epoch: its validUntil or the
+ * `expires` of a proof on it, the earliest, plus the clock skew (the core's
+ * rule). A list with neither is left out. One whose time cannot be read counts
+ * as ended already (0).
+ */
+export function statusEnds(lists: Record<string, unknown>, clockSkewSeconds: number): Map<string, bigint> {
+  const skew = BigInt(checkClockSkew(clockSkewSeconds)) * 1_000_000_000n;
+  const ends = new Map<string, bigint>();
+  for (const [url, list] of Object.entries(lists)) {
+    try {
+      const first = earliestEndNs(list as Record<string, unknown>, false);
+      if (first !== null) ends.set(url, first + skew);
+    } catch {
+      ends.set(url, 0n);
+    }
+  }
+  return ends;
+}
+
+/**
+ * The core's refusal once a status list in `ends` (`url -> last moment it
+ * counts`, in nanoseconds) no longer counts at `nowNs`: `status_unavailable`
+ * for one of the credential's own lists, otherwise
+ * `delegation_status_unavailable` (a grant's list). Null while every one still
+ * counts.
+ */
+export function statusRefusal(credential: Record<string, unknown>, ends: Map<string, bigint>, nowNs: bigint): string | null {
+  const ended = [...ends].filter(([, end]) => nowNs > end).map(([url]) => url);
+  if (ended.length === 0) return null;
+  const status = credential.credentialStatus;
+  const own = (Array.isArray(status) ? status : [status])
+    .map((entry) => (entry && typeof entry === 'object' ? (entry as Record<string, unknown>).statusListCredential : undefined))
+    .filter((url): url is string => typeof url === 'string');
+  return ended.some((url) => own.includes(url)) ? 'status_unavailable' : 'delegation_status_unavailable';
+}
+
+/**
+ * Whether a credential that has verified has ended by `nowNs`: its own
+ * validUntil, that of any grant in its delegation chain, or the `expires` of a
+ * proof on one of them, plus the clock skew, is past. One that cannot be read
+ * counts as ended.
+ */
+export function hasEnded(credential: Record<string, unknown>, nowNs: bigint, clockSkewSeconds: number): boolean {
+  const latest = nowNs - BigInt(checkClockSkew(clockSkewSeconds)) * 1_000_000_000n;
+  try {
+    const grants = chainLinks(credential).map((link) => link.parentCredential as Record<string, unknown>);
+    return [credential, ...grants].some((held) => {
+      const end = earliestEndNs(held, true);
+      return end === null || end < latest;
+    });
+  } catch {
+    return true;
+  }
 }
 
 /**
  * Mark a credential that has passed every other check as used, for flows that
  * verify it in several steps (a fleet chain, an identity chain), with the
  * verifier's rules: the same key, and single use only for a window of 12 hours
- * or less. Null when it may be accepted, otherwise the refusal.
+ * or less. The steps before this one take time, so the clock is read again,
+ * before and after the store answers: a credential that has ended meanwhile is
+ * refused, remembered or not (`false` remembers nothing). Its own end, the end
+ * of every grant above it, and the end of every proof count. Null when it may
+ * be accepted, otherwise the refusal.
  */
 export async function rememberOnce(
-  store: ReplayStore,
+  store: ReplayStore | false,
   credential: Record<string, unknown>,
   issuer: string,
   clockSkew: number
 ): Promise<string | null> {
   void issuer; // the core reads the issuer from the credential itself
+  const ended = (): string | null => (hasEnded(credential, resolveNowNs(), clockSkew) ? REASON_EXPIRED : null);
+  if (ended()) return REASON_EXPIRED;
+  if (!store) return null;
   let replay: ReplayIdentity;
+  const nowNs = resolveNowNs();
   try {
-    replay = replayIdentity(credential, BigInt(Date.now()) * 1_000_000n, clockSkew);
+    replay = replayIdentity(credential, nowNs, clockSkew);
   } catch {
     return REASON_WINDOW_MALFORMED;
   }
-  return markOnce(store, replay, Date.now());
+  return markOnce(store, replay, Number(nowNs / 1_000_000n), ended);
 }
 
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
@@ -979,32 +1078,7 @@ export class Verifier {
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
   ): Promise<CredentialVerificationResult> {
-    const nowNs = resolveNowNs(options.now);
-    const skew = checkClockSkew(clockSkewSeconds);
-    const webvh: WebvhSettings = {
-      record: webvhRecord(options.didWebvhRecord),
-      fetchLog: logFetcher(options.fetchDidLog),
-    };
-    const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
-    return verifyCredential(credential, {
-      explicitKey: publicKey,
-      options,
-      source: new KeySource(
-        null,
-        options.keyResolver,
-        options.mldsa44KeyResolver,
-        options.allowDidResolution ?? true,
-        options.fetchDidDocument,
-        budget,
-        webvh,
-        options.slhdsa128KeyResolver
-      ),
-      budget,
-      replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
-      trustedRoots: options.trustedRoots,
-      nowNs,
-      skew,
-    });
+    return verifyOnClock(credential, publicKey, clockSkewSeconds, options);
   }
 
   /**
@@ -1018,6 +1092,19 @@ export class Verifier {
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {}
+  ): Promise<CredentialVerificationResult> {
+    return this.checkKeepingListEnds(credential, options);
+  }
+
+  /**
+   * @internal For the identity chain only. What `checkVouchCredential`
+   * answers. `listEnds`, when given, is filled with the last moment each
+   * status list used still counts, so the chain can judge them again later.
+   */
+  async checkKeepingListEnds(
+    credential: VouchCredential | Record<string, unknown> | string,
+    options: VerifyOptions = {},
+    listEnds?: Map<string, bigint>
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
@@ -1048,8 +1135,54 @@ export class Verifier {
       trustedRoots: roots,
       nowNs,
       skew: this.clockSkew,
+      listEnds,
     });
   }
+}
+
+/**
+ * {@link Verifier.verify}. With `clock`, every date in the check is read from
+ * it, and `options.now` is not used: a guard hands over its own clock this
+ * way. `listEnds`, when given, is filled with the last moment each status
+ * list used still counts ({@link statusEnds}), so a caller with more steps to
+ * run (the guard) can judge them again later.
+ */
+export async function verifyOnClock(
+  credential: VouchCredential | Record<string, unknown> | string,
+  publicKey: PublicKeyInput | undefined,
+  clockSkewSeconds: number,
+  options: VerifyOptions,
+  clock?: () => bigint,
+  listEnds?: Map<string, bigint>
+): Promise<CredentialVerificationResult> {
+  const nowNs = clock ? clock() : resolveNowNs(options.now);
+  const skew = checkClockSkew(clockSkewSeconds);
+  const webvh: WebvhSettings = {
+    record: webvhRecord(options.didWebvhRecord),
+    fetchLog: logFetcher(options.fetchDidLog),
+  };
+  const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
+  return verifyCredential(credential, {
+    explicitKey: publicKey,
+    options,
+    source: new KeySource(
+      null,
+      options.keyResolver,
+      options.mldsa44KeyResolver,
+      options.allowDidResolution ?? true,
+      options.fetchDidDocument,
+      budget,
+      webvh,
+      options.slhdsa128KeyResolver
+    ),
+    budget,
+    replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
+    trustedRoots: options.trustedRoots,
+    nowNs,
+    clock,
+    skew,
+    listEnds,
+  });
 }
 
 interface VerifyContext {
@@ -1060,7 +1193,11 @@ interface VerifyContext {
   replayStore: ReplayStore | false;
   trustedRoots: VerifyOptions['trustedRoots'];
   nowNs: bigint;
+  /** Where every date in the check is read, when the caller gave a clock. */
+  clock?: () => bigint;
   skew: number;
+  /** Filled with the end of each status list used, when given. */
+  listEnds?: Map<string, bigint>;
 }
 
 /** The core's verdict (see `decide_json` in core/vouch-core/src/decision.rs). */
@@ -1189,6 +1326,20 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
 
 async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
   const { options, source, nowNs, skew } = ctx;
+  // Finding keys and lists takes time, so each decision after one, and the mark
+  // in the replay store, reads the time again from the clock. When the caller
+  // fixed the time, every decision and the mark use it. The one exception is
+  // the check right after the replay store answers: a shared store forgets a
+  // key in real time, so there the time this check has taken, rounded up to the
+  // microsecond, is added to the fixed time. A credential that ends while it is
+  // being checked is refused, and so is one whose status list stops counting
+  // meanwhile.
+  const started = performance.now();
+  const fixed = !ctx.clock && options.now !== undefined && options.now !== null;
+  const later = ctx.clock ?? ((): bigint => (fixed ? nowNs : resolveNowNs()));
+  // The core reads a time to the microsecond.
+  const afterStore = (): bigint =>
+    fixed ? (nowNs / 1000n) * 1000n + BigInt(Math.ceil((performance.now() - started) * 1000)) * 1000n : later();
   const parsed = parseCredential(credential);
   if (!parsed) return refuse('the credential is not a JSON object');
   const cred = plainJson(parsed);
@@ -1272,6 +1423,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   // for a credential whose signatures and chain have verified.
   let decision = ask<CoreDecision>(core().verifyDecision, {
     ...request,
+    now: nsToProtocolTime(later()),
     checkStatus: false,
     ...(options.revokedList !== undefined && { revokedList: options.revokedList }),
   });
@@ -1290,6 +1442,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   ) {
     return refuse(REASON_UNPINNED_DID_KEY);
   }
+  let ends = new Map<string, bigint>();
   if (request.checkStatus) {
     const lists = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'statusLists' });
     if (typeof lists === 'string') return refuse(lists);
@@ -1309,15 +1462,22 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
       // document is fetched even when the Ed25519 key was pinned or handed
       // over, so a post-quantum key it publishes is required on its lists.
       Object.assign(documents, await source.fetchDocuments([issuer, ...signers], documents));
-      decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });
+      const now = nsToProtocolTime(later());
+      decision = ask<CoreDecision>(core().verifyDecision, { ...request, now, documents, statusLists });
       if (typeof decision === 'string') return refuse(decision);
       if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
+      ends = statusEnds(statusLists, skew);
+      for (const [url, end] of ends) ctx.listEnds?.set(url, end);
     }
   }
 
   // 4. Accept each short-lived credential once.
   if (ctx.replayStore && decision.replay) {
-    const refusal = await markOnce(ctx.replayStore, decision.replay, Number(nowNs / 1_000_000n));
+    // A status list counts only up to its own end, too.
+    const refusal = await markOnce(ctx.replayStore, decision.replay, Number(later() / 1_000_000n), () => {
+      const at = afterStore();
+      return hasEnded(cred, at, skew) ? REASON_EXPIRED : statusRefusal(cred, ends, at);
+    });
     if (refusal !== null) return refuse(refusal);
   }
   return { isValid: true, passport: toPassport(decision.passport!, cred), issuerKey: decision.issuerKey ?? undefined };

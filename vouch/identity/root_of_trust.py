@@ -38,7 +38,7 @@ from vouch.crypto import data_integrity, multikey
 from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
 from vouch.signer import Signer
-from vouch.verifier import Verifier, CredentialPassport, remember_once
+from vouch.verifier import Verifier, CredentialPassport, _status_refusal, remember_once
 
 __all__ = [
     "ROOT_OF_TRUST_TYPE",
@@ -317,6 +317,9 @@ def verify_identity_chain(
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
     action: Dict[str, Any] = {}
+    # The last moment each status list the action was checked with still
+    # counts: judged again before the mark and after the store answers.
+    action_list_ends: Dict[str, int] = {}
 
     def verify_action() -> Dict[str, Any]:
         # The issuer must be the agent the chain names (checked in the core).
@@ -326,8 +329,8 @@ def verify_identity_chain(
             clock_skew_seconds=clock_skew_seconds,
             replay_store=False,  # marked below, after the binding checks
         )
-        ok, passport = verifier.check_vouch_credential(
-            action_credential, require_pinned_did_key=False
+        ok, passport = verifier._check(
+            action_credential, require_pinned_did_key=False, list_ends=action_list_ends
         )
         verified = bool(ok) and passport is not None
         action["passport"] = passport if verified else None
@@ -352,13 +355,22 @@ def verify_identity_chain(
     )
     if not result["ok"]:
         return IdentityChainResult(ok=False, reason=result["reason"])
+    # The walk answers one question at a time, and each answer takes time: a
+    # credential of the chain that ended meanwhile no longer counts, and
+    # neither does one that ends while the store answers below.
+    held = (
+        ("recognized_issuer_", recognized_issuer_credential),
+        ("identity_", identity_credential),
+        ("root_", root_credential),
+    )
     action_passport: Optional[CredentialPassport] = action.get("passport")
-    if action_passport is not None:
+    replay_reason = _chain_ended(held, action_passport, action_list_ends, clock_skew_seconds)
+    if replay_reason is None and action_passport is not None:
         replay_reason = remember_once(
             action_passport.raw_credential, replay_store, clock_skew_seconds=clock_skew_seconds
-        )
-        if replay_reason is not None:
-            return IdentityChainResult(ok=False, reason=replay_reason)
+        ) or _chain_ended(held, action_passport, action_list_ends, clock_skew_seconds)
+    if replay_reason is not None:
+        return IdentityChainResult(ok=False, reason=replay_reason)
     return IdentityChainResult(
         ok=True,
         agent_did=result["agentDid"],
@@ -367,6 +379,44 @@ def verify_identity_chain(
         attributes=result["attributes"],
         action=action_passport,
     )
+
+
+def _chain_ended(
+    held: Tuple[Tuple[str, Optional[Dict[str, Any]]], ...],
+    action: Optional[CredentialPassport],
+    action_list_ends: Dict[str, int],
+    clock_skew_seconds: int,
+) -> Optional[str]:
+    """Why the chain no longer counts now: a credential of ``held`` that
+    ended (:func:`_trust_ended`), or ``action_proof_invalid`` (what checking
+    the action now would say) once a status list the action was checked with
+    has stopped counting. None while all of it still counts."""
+    ended = _trust_ended(held, clock_skew_seconds)
+    if ended is None and action is not None:
+        if _status_refusal(action.raw_credential, action_list_ends, timefmt.resolve_now()):
+            ended = "action_proof_invalid"
+    return ended
+
+
+def _trust_ended(
+    held: Tuple[Tuple[str, Optional[Dict[str, Any]]], ...], clock_skew_seconds: int
+) -> Optional[str]:
+    """The core's refusal (``<prefix>expired``) for the first credential of
+    ``held`` whose ``validUntil``, plus the clock skew, is past now, else
+    None. The walk has read every one of them, so an unreadable time counts
+    as ended."""
+    now = timefmt.datetime_to_ns(timefmt.resolve_now())
+    skew = timefmt.check_clock_skew(clock_skew_seconds) * 10**9
+    for prefix, credential in held:
+        if credential is None:
+            continue
+        try:
+            ended = now - timefmt.parse_protocol_time_ns(credential["validUntil"]) > skew
+        except (timefmt.ProtocolTimeError, KeyError, TypeError, ValueError):
+            ended = True
+        if ended:
+            return prefix + "expired"
+    return None
 
 
 def walk_chain(
@@ -390,7 +440,6 @@ def walk_chain(
 
     request = dict(
         request,
-        now=_now_text(),
         keys=[],
         checkRevoked=is_revoked is not None,
         revoked={},
@@ -415,6 +464,8 @@ def walk_chain(
         request["unreadable"] = unreadable
     # Each question is asked once: two keys, two revocations, one action.
     for _ in range(16):
+        # Answering one takes time, so the dates are read at the time now.
+        request["now"] = _now_text()
         out = _corecall.call("root_of_trust_rules", request)
         if "result" in out:
             return out["result"]
