@@ -697,13 +697,16 @@ fn key_bytes(
 
 /// A post-quantum key from its two members. A public half that is left out
 /// is worked out from the private half (`public_of`).
+/// A public key and the secret key it goes with.
+type KeyPair = (Vec<u8>, Zeroizing<Vec<u8>>);
+
 fn pair(
     members: &Map<String, Value>,
     secret_name: &str,
     public_name: &str,
     sizes: (usize, usize),
     public_of: impl Fn(&[u8]) -> Option<Vec<u8>>,
-) -> Result<Option<(Vec<u8>, Zeroizing<Vec<u8>>)>> {
+) -> Result<Option<KeyPair>> {
     match (
         key_bytes(members, secret_name, sizes.0)?,
         key_bytes(members, public_name, sizes.1)?,
@@ -775,7 +778,7 @@ pub(crate) fn keys_from_json(value: &Value) -> Result<Keys> {
         "mldsa44SecretKey",
         "mldsa44PublicKey",
         (MLDSA44_SECRET_LEN, MLDSA44_PUBLIC_LEN),
-        |secret| crate::mldsa_check::mldsa44_public_from_secret(secret),
+        crate::mldsa_check::mldsa44_public_from_secret,
     )?;
     if let Some((public, secret)) = &mldsa44 {
         if !crate::mldsa_check::mldsa44_keys_match(public, secret) {

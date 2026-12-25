@@ -34,7 +34,9 @@ pub(crate) struct Style {
     pub compact: bool,
 }
 
-/// Python's defaults: `json.dumps(value)`.
+/// Python's defaults: `json.dumps(value)`. The accountability trail writes
+/// its lines with these.
+#[allow(dead_code)]
 pub(crate) const PYTHON_DEFAULT: Style = Style {
     ascii: true,
     sort: false,
@@ -46,6 +48,7 @@ pub(crate) const PYTHON_DEFAULT: Style = Style {
 pub(crate) struct TooDeep;
 
 /// The text `json.dumps(value)` gives in Python, with its default options.
+#[allow(dead_code)]
 pub(crate) fn dumps(value: &Value) -> String {
     match dumps_with(value, PYTHON_DEFAULT, None) {
         Ok(text) => text,
