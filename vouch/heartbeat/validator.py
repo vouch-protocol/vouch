@@ -69,6 +69,7 @@ from vouch.heartbeat.session import (
     _fits,
     _iso,
     _log,
+    _first_heartbeat_problem,
     _parse_iso,
     _shown,
 )
@@ -1038,6 +1039,9 @@ class HeartbeatValidator:
             return HeartbeatValidationResult(
                 ok=False, reasons=["schema_invalid:the request cannot be canonicalized"]
             )
+        misplaced = _first_heartbeat_problem(req)
+        if misplaced is not None:
+            return HeartbeatValidationResult(ok=False, reasons=[f"schema_invalid:{misplaced}"])
 
         agent_key: Any = None
         if self.require_signature:
@@ -1404,6 +1408,8 @@ class HeartbeatValidator:
         proof = request.get("proof")
         if not isinstance(proof, dict):
             return "signature_missing", None
+        # The key's published names, and only those: the same rule everyone
+        # who checks an equivocation proof follows.
         if not data_integrity._proof_bound_to_issuer(proof, subject_did):
             return "signature_invalid", None
         key = None

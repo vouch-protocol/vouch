@@ -1124,6 +1124,28 @@ For more safety, run several validators under different operators, and have the 
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
+        q: 'What happens to heartbeats when my agent\'s computer sleeps?',
+        a: `The agent recovers by itself. \`HeartbeatScheduler\` does it for you.
+
+When the computer wakes up, the validator answers that the session lapsed. The scheduler starts a new session that follows the old one, and the next heartbeat opens it and gets a voucher.
+
+This works the same with one validator and with a quorum.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'My heartbeat is refused with audience_missing. What do I do?',
+        a: `Name the validator in the heartbeat. Most validators take only heartbeats that name them, so a copy meant for one validator gets nothing from another.
+
+\`GET /healthz\` on the validator shows its DID, and the refusal from \`vouch validator\` lists the names to use. Put them in \`audience\`:
+
+\`\`\`python
+session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:validator.example.com")
+\`\`\`
+
+For a quorum, set \`audience\` to the list of its members.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
         q: 'How should I run a status list in production?',
         a: `Three things matter.
 
