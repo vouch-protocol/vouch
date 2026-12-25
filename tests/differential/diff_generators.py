@@ -374,10 +374,13 @@ def decision_cases(rnd: random.Random, n: int) -> List[Dict[str, Any]]:
                 cred = b.resign(signer, mutate(rnd, base_cred, 1))
             except Exception:  # noqa: BLE001 - an unsignable mutation stays unsigned
                 cred = mutate(rnd, base_cred, 1)
+        # 299, not 300: at exactly validUntil plus the skew, a check with a
+        # replay store also counts the time it took, so the answer would
+        # depend on how fast each language runs.
         req: Dict[str, Any] = {
             "credential": cred,
             "now": b.protocol_time(
-                BASE + timedelta(seconds=rnd.choice([0, 30, 300, 400, -120, 3000]))
+                BASE + timedelta(seconds=rnd.choice([0, 30, 299, 400, -120, 3000]))
             ),
         }
         if rnd.random() < 0.3:
