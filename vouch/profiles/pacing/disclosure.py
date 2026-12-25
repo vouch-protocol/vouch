@@ -202,7 +202,7 @@ def commit_measurement(
         "round": subject_descriptor.get("id"),
         "descriptor": digest,
         "participant": signer.get_did(),
-        "commitment": blinded_commitment(payload, blinding),
+        "commitment": blinded_commitment(payload, blinding, new=True),
     }
     if log_index is not None:
         body["logIndex"] = int(log_index)

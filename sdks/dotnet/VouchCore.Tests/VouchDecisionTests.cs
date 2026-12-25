@@ -188,4 +188,40 @@ public class VouchDecisionTests
         Assert.True(Vouch.VerifyDual(signed, pub, mlPub));
         Assert.False(Vouch.VerifyDual(signed.Replace("VerifiableCredential", "VerifiableCredentiaX"), pub, mlPub));
     }
+    [Fact]
+    public void ASignedDocumentHoldsOnlyExactWholeNumbers()
+    {
+        using var file = JsonDocument.Parse(File.ReadAllText("exact-numbers-vector.json"));
+        var v = file.RootElement;
+        string Text(string name) => v.GetProperty(name).GetString()!;
+        foreach (var c in v.GetProperty("cases").EnumerateArray())
+        {
+            var name = c.GetProperty("name").GetString()!;
+            var document = c.GetProperty("document").GetString()!;
+            var unsigned = c.GetProperty("unsigned").GetString()!;
+            string Sign() => Vouch.Sign(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
+            if (c.GetProperty("accepted").GetBoolean())
+            {
+                Assert.True(Vouch.VerifyProof(document, Text("publicKeyB64")), name);
+                Assert.True(Vouch.VerifyProof(Sign(), Text("publicKeyB64")), name);
+                continue;
+            }
+            var message = c.GetProperty("message").GetString()!;
+            var refused = Assert.Throws<VouchException>(() => Vouch.VerifyProof(document, Text("publicKeyB64")));
+            Assert.EndsWith(message, refused.Message);
+            if (!c.TryGetProperty("proofOnly", out _))
+                Assert.EndsWith(message, Assert.Throws<VouchException>(() => { Sign(); }).Message);
+        }
+        foreach (var p in v.GetProperty("passportUris").EnumerateArray())
+        {
+            var uri = p.GetProperty("uri").GetString()!;
+            if (p.GetProperty("accepted").GetBoolean())
+            {
+                Assert.StartsWith("{", VouchRobotics.DecodePassport(uri));
+                continue;
+            }
+            var refused = Assert.Throws<VouchException>(() => VouchRobotics.DecodePassport(uri));
+            Assert.EndsWith(p.GetProperty("message").GetString()!, refused.Message);
+        }
+    }
 }

@@ -23,6 +23,13 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
+#: How a template refuses a whole number outside the 64-bit range, after the
+#: field's name. It leaves the value out: a refusal can go into a log.
+WIDE_FIELD = (
+    "holds a whole number outside the 64-bit range, which has no exact JSON reading: "
+    "write it as text"
+)
+
 #: What ``resource=`` takes on a guarded function or tool.
 Resource = Union[str, Callable[[Dict[str, Any]], str]]
 
@@ -63,8 +70,10 @@ def field_text(value: Any, name: str = "value") -> str:
     false as JSON writes them.
 
     Raises:
-      TemplateError: a list, an object, or a number JSON cannot hold.
+      TemplateError: a list, an object, or a number JSON cannot hold,
+        such as a whole number outside the 64-bit range.
     """
+    from vouch._corecall import check_whole_numbers
     from vouch.crypto import jcs
 
     plain = value
@@ -79,6 +88,14 @@ def field_text(value: Any, name: str = "value") -> str:
             f"{{{name}}} is {'an object' if isinstance(plain, dict) else 'a list'}, and a template "
             "takes text, a number, or true or false"
         )
+    if isinstance(plain, int) and not isinstance(plain, bool):
+        try:
+            check_whole_numbers(plain)
+        except ValueError:
+            # JSON keeps only the nearest double of it, so two amounts would
+            # fill the template the same way. The refusal names the field and
+            # never the value, which may go into a log.
+            raise TemplateError(f"{{{name}}} {WIDE_FIELD}") from None
     try:
         return jcs.canonicalize_str(plain)
     except Exception as exc:  # noqa: BLE001 - JCS has several

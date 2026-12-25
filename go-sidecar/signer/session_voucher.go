@@ -76,6 +76,11 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 	if now.IsZero() {
 		now = time.Now()
 	}
+	// A voucher with no exact JSON form (core.CheckExactJSON) goes over as none, so it
+	// is refused as malformed.
+	if core.CheckExactJSON(voucher) != nil {
+		voucher = nil
+	}
 	request := map[string]any{
 		"voucher":          voucher,
 		"validators":       keys,
@@ -103,6 +108,9 @@ func VerifySessionVoucher(voucher any, validators map[string]string, opts Sessio
 func EvaluateTrust(voucher any, threshold float64, now time.Time) (TrustEvaluation, error) {
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if err := core.CheckExactJSON(voucher); err != nil {
+		return TrustEvaluation{}, err
 	}
 	answer, err := core.EvaluateTrust(map[string]any{
 		"voucher":   voucher,

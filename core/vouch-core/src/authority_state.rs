@@ -461,55 +461,11 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
             d.deserialize_any(Visit).map(NoDup)
         }
     }
-    if let Some(literal) = integer_out_of_range(text) {
-        return Err(CoreError::Json(format!(
-            "the whole number {literal} is outside the 64-bit range, so it has no exact \
-             JSON reading"
-        )));
-    }
+    crate::jcs::check_whole_numbers(text)?;
     crate::nesting::check_text(text.as_bytes())?;
     serde_json::from_str::<NoDup>(text)
         .map(|NoDup(v)| v)
         .map_err(|e| CoreError::Json(e.to_string()))
-}
-
-/// The first number literal with no fraction and no exponent that does not
-/// fit a 64-bit integer (signed or unsigned), outside strings. Such a number
-/// is read as the nearest double, so several texts would read the same and
-/// verify under one signature.
-fn integer_out_of_range(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    if bytes[i] == b'\\' {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                i += 1;
-            }
-            b'-' | b'0'..=b'9' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len()
-                    && matches!(bytes[i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
-                {
-                    i += 1;
-                }
-                let literal = &text[start..i];
-                let integer = !literal.contains(['.', 'e', 'E']);
-                if integer && literal.parse::<i64>().is_err() && literal.parse::<u64>().is_err() {
-                    return Some(literal.chars().take(40).collect());
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    None
 }
 
 /// Parse an AuthorityState sent as JSON text: duplicate keys refused (see

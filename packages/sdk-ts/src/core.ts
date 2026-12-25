@@ -202,6 +202,90 @@ function wellFormed(text: string): boolean {
   return true;
 }
 
+const TWO_TO_64 = 2 ** 64;
+const TWO_TO_63 = 2 ** 63;
+
+/**
+ * A value holds a whole number outside the 64-bit range, which has no exact
+ * JSON reading. The message is the core's, with the number's first digits, so
+ * it is not for a log.
+ */
+export class WholeNumberError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WholeNumberError';
+  }
+}
+
+/** The core's refusal for a whole number outside the 64-bit range. */
+export function outOfRangeMessage(digits: string): string {
+  return `the whole number ${digits.slice(0, 40)} is outside the 64-bit range, so it has no exact JSON reading`;
+}
+
+/**
+ * A Number, String or Boolean object as the plain value JSON.stringify writes
+ * for it, so a replacer checks that value. JSON.stringify calls the replacer
+ * before it unwraps such an object.
+ */
+export function unboxed(v: unknown): unknown {
+  if (v === null || typeof v !== 'object') return v;
+  if (v instanceof Number || v instanceof String || v instanceof Boolean) return v.valueOf();
+  // One made in another realm (a vm context, an iframe).
+  switch (Object.prototype.toString.call(v)) {
+    case '[object Number]':
+      return unwrap(Number.prototype.valueOf, v);
+    case '[object String]':
+      return unwrap(String.prototype.valueOf, v);
+    case '[object Boolean]':
+      return unwrap(Boolean.prototype.valueOf, v);
+  }
+  return v;
+}
+
+function unwrap(valueOf: () => unknown, v: object): unknown {
+  try {
+    return valueOf.call(v);
+  } catch {
+    return v; // only named so by Symbol.toStringTag
+  }
+}
+
+/**
+ * The core's refusal for a number that is a whole number outside the 64-bit
+ * range, or null. A number read by JSON.parse has lost its exact digits, and
+ * JSON.stringify writes 1e21 as "1e+21", which the core reads as a double. So
+ * 1e21 counts as the whole number it stands for. Its digits are written the
+ * way Go writes them: 1e21 is "1000000000000000000000", 2^64 is
+ * "18446744073709552000".
+ */
+export function wideWholeNumber(v: number): string | null {
+  if (!Number.isInteger(v) || (v < TWO_TO_64 && v >= -TWO_TO_63)) return null;
+  const text = String(Math.abs(v));
+  const m = /^(\d)(?:\.(\d+))?e\+(\d+)$/.exec(text);
+  const digits = m ? m[1] + (m[2] ?? '') + '0'.repeat(Number(m[3]) - (m[2] ?? '').length) : text;
+  return outOfRangeMessage((v < 0 ? '-' : '') + digits);
+}
+
+/**
+ * The value with each whole number outside the 64-bit range written as 0, so
+ * the core can be shown it. Only for a rule that reads no number, such as the
+ * DID document rules (which key a document gives a DID): a number there is
+ * still a number, so the answer is the same. Never for a document whose
+ * signature is checked. Past 512 levels the rest is left as it is, and the
+ * core refuses it for its depth.
+ */
+export function wideNumbersAsZero(value: unknown, depth = 0): unknown {
+  const v = unboxed(value);
+  if (typeof v === 'number') return wideWholeNumber(v) === null ? value : 0;
+  if (typeof v === 'bigint') return v >= -(BigInt(2) ** BigInt(63)) && v < BigInt(2) ** BigInt(64) ? value : 0;
+  if (v === null || typeof v !== 'object' || depth > 512) return value;
+  if (Array.isArray(v)) return v.map((item) => wideNumbersAsZero(item, depth + 1));
+  // No prototype, so a member named __proto__ stays a member.
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [k, item] of Object.entries(v)) out[k] = wideNumbersAsZero(item, depth + 1);
+  return out;
+}
+
 /**
  * A value as JSON text for the core, refused (TypeError or RangeError) when
  * it has no JSON form the other languages can read: a number that is not
@@ -210,11 +294,24 @@ function wellFormed(text: string): boolean {
  * undefined list item as null, so the core would see another value than the
  * one given; it is refused, as the JCS writer refuses it. An undefined member
  * of an object is left out, as JCS leaves it out.
+ *
+ * A whole number outside the 64-bit range is refused too, with the core's
+ * message ({@link wideWholeNumber}), so a document to sign or verify reads
+ * the same here as in every other language. `exact` false leaves that rule
+ * out, for a value whose digest is taken over the text written here (a
+ * grant's digest).
  */
-export function toJsonText(value: unknown): string {
-  const text = JSON.stringify(value, function (this: unknown, _key: string, v: unknown) {
+export function toJsonText(value: unknown, exact = true): string {
+  const text = JSON.stringify(value, function (this: unknown, _key: string, given: unknown) {
+    const v = unboxed(given);
     if (v === undefined && Array.isArray(this)) throw new TypeError('undefined in a list has no JSON form');
-    if (typeof v === 'number' && !Number.isFinite(v)) throw new RangeError('a number is not finite');
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) throw new RangeError('a number is not finite');
+      if (exact) {
+        const wide = wideWholeNumber(v);
+        if (wide !== null) throw new WholeNumberError(wide);
+      }
+    }
     if (typeof v === 'string' && !wellFormed(v)) throw new RangeError('the text is not valid Unicode');
     if (typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') {
       throw new TypeError(`a ${typeof v} has no JSON form`);

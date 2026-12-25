@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -119,12 +120,20 @@ def _short(value: Any, limit: int = 80) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+# A date, or a date and time with no timezone, as some logs write them: read as
+# UTC. One fixed form, so a file gives the same timeline on every Python.
+_PLAIN_TIME = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2})(?:[T ]([0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?)"
+    r"(Z|[+-][0-9]{2}:[0-9]{2})?)?"
+)
+
+
 def _time(value: Any) -> Optional[str]:
-    """A time as protocol time (UTC, whole seconds), from protocol-time
-    text, other ISO 8601 text or a Unix timestamp. None when unreadable."""
+    """A time as protocol time (UTC, whole seconds), from protocol-time text,
+    a date with or without a time (UTC when it names no timezone, a space for
+    the ``T`` accepted), or a Unix timestamp. None when unreadable."""
     from vouch import timefmt
 
-    moment: Optional[datetime] = None
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -132,24 +141,31 @@ def _time(value: Any) -> Optional[str]:
             moment = datetime.fromtimestamp(value, tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
             return None
-    elif isinstance(value, str):
-        try:
-            moment = timefmt.parse_protocol_time(value)
-        except ValueError:
-            try:
-                moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            except ValueError:
-                return None
-            if moment.tzinfo is None:
-                moment = moment.replace(tzinfo=timezone.utc)
-    if moment is None:
+        return timefmt.format_protocol_time(moment)
+    match = _PLAIN_TIME.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
         return None
-    return timefmt.format_protocol_time(moment.astimezone(timezone.utc))
+    day, clock, zone = match.groups()
+    try:
+        return timefmt.format_protocol_time(
+            timefmt.parse_protocol_time(f"{day}T{clock or '00:00:00'}{zone or 'Z'}")
+        )
+    except ValueError:
+        return None
 
 
-def _read(path: str) -> bytes:
+def _read(path: str, *, trail: bool = False) -> bytes:
+    """A source file's bytes. ``trail``: an audit trail, read between its
+    writer's writes."""
+    from vouch.accountability.audit_trail import _locked
+
     with open(path, "rb") as handle:
-        data = handle.read(MAX_SOURCE_BYTES + 1)
+        if trail:
+            with _locked(handle.fileno(), shared=True):
+                handle.seek(0)
+                data = handle.read(MAX_SOURCE_BYTES + 1)
+        else:
+            data = handle.read(MAX_SOURCE_BYTES + 1)
     if len(data) > MAX_SOURCE_BYTES:
         raise ValueError("the file is larger than 64 MiB")
     return data
@@ -400,16 +416,17 @@ def _head_verdict(
     read. ``count`` is how many entries, from the start, the head covers.
 
     The head counts only when it is checked with a key the caller vouched for
-    (``head_key``, or the key ``keys`` gives a DID in ``head_signers``), and
-    never when the agent signed it: an agent vouching for its own trail
-    proves nothing. Then every entry from the first to the ``count``-th must
+    (``head_key``, or the key ``keys`` gives a DID in ``head_signers``) and its
+    proof names a key of the party in ``signedBy``. It never counts when the
+    agent signed it: an agent vouching for its own trail proves nothing. Then
+    every entry from the first to the ``count``-th must
     link to the one before and hash to what it says, recomputed here, and the
     last one's recomputed hash must be the head. One break anywhere in that
     range fails the whole range (``head_chain_broken``): a forged prefix
     followed by the genuine last entry must not pass as covered.
     """
     from vouch.accountability import audit_trail as at
-    from vouch.crypto import data_integrity
+    from vouch.accountability._owner import proof_problem
 
     if head is None:
         return UNVERIFIABLE, "no_signed_head", 0
@@ -439,11 +456,7 @@ def _head_verdict(
     agent_key = _raw_key(keys.get(did))
     if agent_key is not None and agent_key == _raw_key(key):
         return UNVERIFIABLE, "head_signed_by_agent", 0
-    try:
-        proof_ok = data_integrity.verify_proof(dict(doc), key)
-    except Exception:  # noqa: BLE001 - a head that cannot be checked is not valid
-        proof_ok = False
-    if not proof_ok:
+    if proof_problem(dict(doc), signer, key) is not None:
         return FAILED, "signed_head_invalid", 0
     if len(entries) < count:
         return FAILED, "truncated", 0
@@ -485,7 +498,7 @@ def _audit_trail(
     signed is ``unverifiable`` (``after_signed_head``)."""
     from vouch.accountability import audit_trail as at
 
-    text = _read(path).decode("utf-8", errors="replace")
+    text = _read(path, trail=True).decode("utf-8", errors="replace")
     parsed: List[Tuple[str, Any]] = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line:
@@ -655,7 +668,8 @@ def _transparency(did: str, path: str, keys: _Keys, log_key: Any) -> List[Histor
             summary = f"{_short(action, 40)}, {summary}"
         out.append(
             HistoryRecord(
-                _time(entry.get("validFrom")) or _time((sth or {}).get("validFrom")),
+                _time(entry.get("validFrom"))
+                or _time(sth.get("validFrom") if isinstance(sth, dict) else None),
                 "transparency",
                 "action logged",
                 status,
@@ -697,7 +711,7 @@ def _grants(did: str, paths: Sequence[str], keys: _Keys) -> List[HistoryRecord]:
                 issuer = _issuer(grant)
                 if not isinstance(delegatee, str) or did not in (issuer, delegatee):
                     continue
-                key = (grant.get("id"), json.dumps(grant.get("proof"), sort_keys=True, default=str))
+                key = json.dumps([grant.get("id"), grant.get("proof")], sort_keys=True, default=str)
                 if key in seen:
                     continue
                 seen.add(key)
@@ -818,7 +832,8 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
             follows = ""
             if isinstance(pred, str):
                 follows = f" follows {_short(pred[len('session:') :] if pred.startswith('session:') else pred, 60)}"
-            held = openings.get((session, text)) if isinstance(session, str) else None
+            known = isinstance(session, str) and (text is None or isinstance(text, str))
+            held = openings.get((session, text)) if known else None
             if held is not None:
                 if follows and " follows " not in held.summary:
                     held.summary += follows
@@ -851,17 +866,16 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                         ref,
                     )
             out.append(shown)
-            if isinstance(session, str):
+            if known:
                 openings[(session, text)] = shown
         elif op == "freeze" and isinstance(record, dict) and isinstance(record.get("keys"), dict):
             agent_key = keys.get(did)
             for frozen_key, proof in record["keys"].items():
                 beats = proof.get("heartbeats") if isinstance(proof, dict) else None
-                times = [_time(b.get("issued_at")) for b in beats or [] if isinstance(b, dict)]
+                beats = [b for b in beats if isinstance(b, dict)] if isinstance(beats, list) else []
+                times = [_time(b.get("issued_at")) for b in beats]
                 when = max([t for t in times if t], default=None)
-                sessions = [
-                    _short(b.get("session_id"), 40) for b in beats or [] if isinstance(b, dict)
-                ]
+                sessions = [_short(b.get("session_id"), 40) for b in beats]
                 summary = "key held twice: sessions " + " and ".join(sessions)
                 if agent_key is not None:
                     ok, why = verify_equivocation_proof(proof, agent_key)

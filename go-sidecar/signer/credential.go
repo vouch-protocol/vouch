@@ -443,13 +443,18 @@ func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 
 // requestPlainJSON checks that a signing request has a JSON form, and
 // blames the part that has none: the intent, the parent grant, or another
-// field.
+// field. A whole float outside the 64-bit range is refused with the core's
+// message.
 func requestPlainJSON(request map[string]any) error {
 	if err := plainJSON(request["intent"]); err != nil {
 		return notPlainJSONError("the intent", err)
 	}
 	if parent, has := request["parentCredential"]; has {
 		if err := plainJSON(parent); err != nil {
+			var wide *core.WholeNumberError
+			if errors.As(err, &wide) {
+				return err
+			}
 			return errors.New(parentNotPlainJSON)
 		}
 	}
@@ -461,6 +466,12 @@ func requestPlainJSON(request map[string]any) error {
 
 // notPlainJSONError names what has no JSON form and why.
 func notPlainJSONError(what string, err error) error {
+	// A whole number outside the 64-bit range: the core's own message, the
+	// one signing gives for those digits.
+	var wide *core.WholeNumberError
+	if errors.As(err, &wide) {
+		return err
+	}
 	var e *notPlainJSON
 	if errors.As(err, &e) {
 		switch e.kind {

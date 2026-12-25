@@ -599,6 +599,18 @@ for (const c of decisionVec.cases) {
 }
 ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
   (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+// Whole numbers in a signed document: refused outside the 64-bit range, with
+// one message. The document goes in as text, so JavaScript changes no number.
+const numbers = rd('../../test-vectors/exact-numbers/vector.json');
+const numbersBad = numbers.cases.filter((c) => {
+  let got;
+  try {
+    got = JSON.parse(core.proofRules(`{"op":"verify","publicKey":"${numbers.publicKeyB64}","document":${c.document}}`)).valid;
+  } catch (e) { got = String(e.message || e); }
+  return c.accepted ? got !== true : got !== `json error: ${c.message}`;
+}).map((c) => c.name);
+ok(`a signed document holds only exact whole numbers in ${numbers.cases.length} cases` +
+  (numbersBad.length ? ` (differs: ${numbersBad.join('; ')})` : ''), numbersBad.length === 0);
 const compatVec = rd('../../test-vectors/compat-4.3.0/vector.json');
 const compatBad = compatVec.cases.filter((c) => {
   const got = JSON.parse(core.verifyDecision(JSON.stringify(c.request)));

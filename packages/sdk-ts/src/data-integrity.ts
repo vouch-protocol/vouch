@@ -23,6 +23,15 @@
  * over the JCS form of the credential with the unsigned proof attached) so
  * credentials issued before this alignment keep verifying. See
  * {@link legacyProofDigest}.
+ *
+ * A document holds only whole numbers inside the 64-bit range (from -2^63 to
+ * 2^64 - 1). Signing and verifying refuse any other whole number, a bigint or a
+ * number, wherever it sits: it has no exact JSON reading. Write an amount that
+ * large as text. A JavaScript number keeps no difference between 1e21 and the
+ * whole number it stands for, so a whole number from 2^64 up is refused too,
+ * as is one below -2^63. JSON.parse reads a long amount that way: read such a
+ * document with a parser that keeps big numbers as bigints, or write the
+ * amount as text.
  */
 
 import * as crypto from 'crypto';

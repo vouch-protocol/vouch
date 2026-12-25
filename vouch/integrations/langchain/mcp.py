@@ -74,7 +74,7 @@ import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
-from vouch.crypto import jcs
+from vouch._corecall import exact_canonical_text
 from vouch._person import offer_identity_soon
 from vouch._template import field_names, fill_template
 from vouch.autosign import (
@@ -423,7 +423,8 @@ class SignEachCall:
                 )
             # The server fills an argument the call leaves out with its default.
             return _fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
-        return jcs.canonicalize_str(args)
+        # As the guard reads it: write a whole number past 64 bits as text.
+        return exact_canonical_text(args, floats=True)
 
     def _amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
         """Which argument holds what a call spends: ``amount=``, else the one

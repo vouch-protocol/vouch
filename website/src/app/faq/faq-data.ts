@@ -1230,6 +1230,19 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root in the policy in use.`,
       },
       {
+        q: 'Can I sign a very large number, such as an amount in wei?',
+        a: `Yes. Write it as text:
+
+\`\`\`python
+intent = {"action": "pay", "target": "wallet", "resource": "pay/bob", "wei": "100000000000000000001"}
+\`\`\`
+
+A plain whole number works up to 18446744073709551615, and down to -9223372036854775808. Many programs round a bigger one while they read it. So signing refuses it, in every language, and tells you which number it is. A credential, an audit trail entry and any other signed record follow the same rule.
+
+Written as text, the number stays exactly as you wrote it.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
         q: 'Vouch Protocol says my key file can be read by other users. What do I do?',
         a: `On Linux and macOS, a private key file must be readable only by its owner. If anyone else can read or change it, it is refused, in Python, TypeScript and Go alike.
 

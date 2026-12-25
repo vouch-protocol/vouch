@@ -29,7 +29,7 @@
 
 import * as crypto from 'crypto';
 
-import { core, coreJson, coreMessage, toJsonText } from './core';
+import { core, coreJson, coreMessage, toJsonText, WholeNumberError } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
 import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
 import { fetchDidWebDocument } from './did-resolve';
@@ -781,10 +781,14 @@ function parseCredential(credential: unknown): Obj | null {
  * The credential when it is plain JSON (what the core reads, and what has a
  * JCS form to sign): null when it holds a number that is not finite, text
  * that is not valid Unicode, a value JSON cannot carry, or nests too deeply.
+ * A credential given as an object is null too when it holds a whole number
+ * outside the 64-bit range: JSON.parse kept only a rounded double of it. One
+ * given as text (`fromText`) goes to the core as that text, which reads every
+ * number exactly.
  */
-function plainJson(cred: Obj): Obj | null {
+function plainJson(cred: Obj, fromText = false): Obj | null {
   try {
-    if (nestingTooDeep(toJsonText(cred), MAX_JSON_DEPTH)) return null;
+    if (nestingTooDeep(toJsonText(cred, !fromText), MAX_JSON_DEPTH)) return null;
     return cred;
   } catch {
     return null;
@@ -929,7 +933,8 @@ export class Verifier {
     let problem: string | null;
     try {
       problem = coreJson<{ problem: string | null }>(core().checkStructureOnly, {
-        credential: cred,
+        // Text goes to the core as that text, which reads every number exactly.
+        credential: typeof credential === 'string' ? credential : cred,
         now: nsToProtocolTime(nowNs),
         clockSkewSeconds: skew,
         expectedResource: opts.expectedResource,
@@ -1084,6 +1089,11 @@ function errorVerdict(error: unknown): string | null {
   const message = coreMessage(error);
   if (message.includes('missing_mldsa44_key')) return MISSING_MLDSA_KEY;
   if (message.startsWith('json:')) return 'the credential is malformed (Error)';
+  // A document read with JSON.parse that holds a whole number outside the
+  // 64-bit range (toJsonText refuses it before the core is asked).
+  if (error instanceof WholeNumberError) {
+    return 'the credential is malformed (Error)';
+  }
   return null;
 }
 
@@ -1191,7 +1201,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   const { options, source, nowNs, skew } = ctx;
   const parsed = parseCredential(credential);
   if (!parsed) return refuse('the credential is not a JSON object');
-  const cred = plainJson(parsed);
+  const cred = plainJson(parsed, typeof credential === 'string');
   if (!cred) return refuse('the credential is malformed (Error)');
 
   // Caller configuration is checked first, so a bad setting is an error
@@ -1474,11 +1484,12 @@ export async function verifyDelegationChain(
     fetchLog: logFetcher(options.fetchDidLog),
   };
   const parsed = parseCredential(credential);
-  const cred = parsed ? plainJson(parsed) : null;
+  const cred = parsed ? plainJson(parsed, typeof credential === 'string') : null;
   if (!cred) return 'malformed_delegation';
   const [rootKeys, rootDids] = resolveRoots(options.trustedRoots);
   const request: Obj = {
-    credential: cred,
+    // Text goes to the core as that text, which reads every number exactly.
+    credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
     requirePostQuantum: options.requirePostQuantum === true,

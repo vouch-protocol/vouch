@@ -551,8 +551,11 @@ proof = tree.proof(leaf_index=1)
 # proof.steps = [ProofStep(sibling, is_right), ...]
 
 # Verify
-ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root())
+ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root(), tree_size=len(tree))
 ```
+
+The check covers the leaf's position too. Pass `tree_size` whenever you know it:
+it settles the position exactly.
 
 An unpaired node at the end of a level moves up to the next level unchanged (the
 RFC 6962 tree shape). So a list of leaves, and the same list with its last leaf

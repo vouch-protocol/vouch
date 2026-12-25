@@ -31,7 +31,7 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
-import { canonicalizeToString } from '../jcs';
+import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
 import {
@@ -50,7 +50,7 @@ import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
-import { fillTemplate, type Resource } from '../template';
+import { fillTemplate, WHOLE_NUMBER_KIND, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -365,7 +365,9 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
 
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
- * arguments (the `credential` key left out). `resource` says what the call acts
+ * arguments (the `credential` key left out). A whole number outside the 64-bit
+ * range is refused: JSON keeps only the nearest double of it, so write such an
+ * amount as text. `resource` says what the call acts
  * on instead, as a path a grant can cover and a rule can match: a template such
  * as `reports/{path}`, filled from the arguments, or a function of them.
  *
@@ -391,7 +393,7 @@ export function callResource(
     }
     return value;
   }
-  return canonicalizeToString(payload);
+  return canonicalizeExact(payload);
 }
 
 /**
@@ -637,7 +639,12 @@ export class Guard {
     // 3. and 4. The claimed intent, lifetime and chain.
     if (call.resourceError !== undefined || typeof call.resource !== 'string') {
       const [kind, ...why] = String(call.resourceError).split(': ');
-      const detail = kind === 'TemplateError' ? [DETAIL_TEMPLATE, ...why].join(': ') : DETAIL_NOT_CANONICAL;
+      const detail =
+        kind === 'TemplateError'
+          ? [DETAIL_TEMPLATE, ...why].join(': ')
+          : kind === WHOLE_NUMBER_KIND && why.length > 0
+            ? [DETAIL_NOT_CANONICAL, ...why].join(': ') // what to fix, in fixed text (resourceProblem)
+            : DETAIL_NOT_CANONICAL;
       return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);

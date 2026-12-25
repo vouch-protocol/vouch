@@ -23,6 +23,12 @@ input (a single SHA-256 over the JCS form of the credential with the unsigned
 proof attached) so credentials issued before this alignment keep verifying.
 See :func:`legacy_proof_digest`.
 
+A document holds only whole numbers inside the 64-bit range (from -2**63 to
+2**64 - 1). Signing and verifying refuse any other whole number, wherever it
+sits, with ``ValueError``: it has no exact JSON reading. Write an amount that
+large as text. A float is a double in every language, and is written as RFC
+8785 says.
+
 Every step except the signature itself runs in the Rust core
 (``proof_rules``): the signing input, the proof's shape, the proofValue
 encoding and the whole verification. Python keeps the key: an Ed25519 private
@@ -73,7 +79,8 @@ def content_digest(credential: Dict[str, Any]) -> bytes:
 
     Raises:
       ValueError: the credential is not a JSON object.
-      TypeError / ValueError: it has no JCS form (see `vouch.crypto.jcs`).
+      TypeError / ValueError: it has no JCS form (see `vouch.crypto.jcs`), or
+        holds a whole number outside the 64-bit range.
     """
     return unb64(proof_rules("contentDigest", document=unsecured_document(credential))["digest"])
 
@@ -196,6 +203,10 @@ def build_proof(
     Returns the proof dict (caller attaches it to the credential).
 
     Conforms to eddsa-jcs-2022 §3.1.
+
+    Raises:
+      ValueError: the document has no JSON form, or holds a whole number
+        outside the 64-bit range (write such an amount as text).
     """
     prepared = proof_rules(
         "prepare",
@@ -233,7 +244,12 @@ def verify_proof(credential: Dict[str, Any], public_key: Ed25519PublicKey) -> bo
     Raises ValueError on malformed proof structure, including a proofValue
     that is not exactly one strict Ed25519 signature (see
     :func:`decode_proof_value`) and a public key the strict Ed25519 rules
-    refuse.
+    refuse, and on a document that holds a whole number outside the 64-bit
+    range.
+
+    This checks the signature against the key you pass. That the key belongs
+    to the party the document names is the caller's check:
+    :func:`proof_names_issuer`.
     """
     from vouch.crypto.ed25519_check import raw_public_key
 

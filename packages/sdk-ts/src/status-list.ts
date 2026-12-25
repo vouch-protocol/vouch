@@ -12,7 +12,7 @@
 
 import * as crypto from 'crypto';
 
-import { core, coreMessage, toJsonText } from './core';
+import { core, coreMessage, toJsonText, wideNumbersAsZero } from './core';
 import { ed25519RawPublicKey, proofNamesIssuer } from './data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { proofCall } from './proof-rules';
@@ -689,7 +689,9 @@ function coerceSlhDsa128(key: unknown): Uint8Array | null {
 /** Which post-quantum assertion keys `doc` lists for `did` (the core's rule; closed when unreadable). */
 function publishedSuites(doc: Record<string, unknown>, did: string): { mldsa44: boolean; slhdsa128: boolean } {
   try {
-    const r = proofCall<{ mldsa44: boolean; slhdsa128: boolean }>({ op: 'documentPublishes', document: doc, did });
+    // The rules read no number, so one past 64 bits goes over as 0.
+    const document = wideNumbersAsZero(doc);
+    const r = proofCall<{ mldsa44: boolean; slhdsa128: boolean }>({ op: 'documentPublishes', document, did });
     return { mldsa44: r.mldsa44 === true, slhdsa128: r.slhdsa128 === true };
   } catch {
     return { mldsa44: true, slhdsa128: true };

@@ -467,7 +467,9 @@ def _prove_one(entry: Any, evidence: Dict[str, Any], log: TrustedLog) -> Optiona
     if leaf is None or isinstance(logged, (bytes, bytearray)):
         return None
     try:
-        failure = transparency.check_inclusion(leaf, index, tree_head, path)
+        failure = transparency.check_inclusion(
+            leaf, index, tree_head, path, log_public_key=log.public_key
+        )
         logged_by = parse_iso(str(tree_head.get("validFrom")))
     except (
         PacingError,

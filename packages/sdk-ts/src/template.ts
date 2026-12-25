@@ -16,9 +16,19 @@
  * A value is text, a number, or true or false.
  */
 
-import { canonicalizeToString } from './jcs';
+import { WholeNumberError } from './core';
+import { canonicalizeExact } from './jcs';
 
 const FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+/** The kind {@link resourceProblem} gives for an argument that holds a whole number outside the 64-bit range. */
+export const WHOLE_NUMBER_KIND = 'WholeNumber';
+
+/**
+ * How a template refuses a whole number outside the 64-bit range, after the
+ * field's name. It leaves the value out: a refusal can go into a log.
+ */
+const WIDE_FIELD = 'holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text';
 
 /**
  * A value that names a place of its own, wherever it is put: an absolute path,
@@ -63,6 +73,8 @@ export type Resource = string | ((args: Record<string, unknown>) => string);
  */
 export function resourceProblem(error: unknown): string {
   if (error instanceof TemplateError) return `TemplateError: ${error.message}`;
+  // Fixed text with no value in it: it goes into the guard's log.
+  if (error instanceof WholeNumberError) return `${WHOLE_NUMBER_KIND}: an argument ${WIDE_FIELD}`;
   return error instanceof Error ? error.name : 'Error';
 }
 
@@ -85,8 +97,14 @@ function fieldText(given: unknown, name: string): string {
     );
   }
   try {
-    return canonicalizeToString(value);
-  } catch {
+    return canonicalizeExact(value);
+  } catch (e) {
+    // A whole number outside the 64-bit range: JSON keeps only the nearest
+    // double of it, so two amounts would fill the template the same way. The
+    // refusal names the field and never the value, which may go into a log.
+    if (e instanceof WholeNumberError) {
+      throw new TemplateError(`{${name}} ${WIDE_FIELD}`);
+    }
     throw new TemplateError(`{${name}} has no JSON form`);
   }
 }

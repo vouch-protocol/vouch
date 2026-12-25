@@ -61,6 +61,7 @@ from vouch._operator_grant import (
     grant_at_start,
     signer_grant,
 )
+from vouch._corecall import exact_canonical_text
 from vouch._template import FIELD, field_names, fill_template
 from vouch.autosign import (
     _parent_intent,
@@ -70,7 +71,6 @@ from vouch.autosign import (
     reset_default_signer,
     resolve_signer,
 )
-from vouch.crypto import jcs
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
@@ -384,7 +384,8 @@ class CallSigner:
         spec = self.tools.get(name, {})
         template = spec.get("resource")
         if template is None:
-            resource = jcs.canonicalize_str(given)
+            # As the guard reads it: write a whole number past 64 bits as text.
+            resource = exact_canonical_text(given, floats=True)
         else:
             filled = {**spec.get("defaults", {}), **given}
             for needed in field_names(template):

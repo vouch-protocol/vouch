@@ -1074,9 +1074,14 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if tool is None:
             credential = _pick_credential(_meta_value(meta), arguments.get(CREDENTIAL_ARG))
             payload = {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
+            try:
+                resource, error = call_resource(payload), None
+            except Exception as exc:  # noqa: BLE001 - refused as not canonical
+                resource, error = "", resource_problem(exc)
             call = Call(
                 name,
-                call_resource(payload),
+                resource,
+                resource_error=error,
                 target=self._vouch_target,
                 transport="mcp",
                 session_voucher=_meta_value(meta, SESSION_VOUCHER_META_KEY),

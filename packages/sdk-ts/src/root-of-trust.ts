@@ -265,10 +265,12 @@ const UNREADABLE_COPY_DEPTH = 64;
  * True when the value goes over to the core exactly as it is: it has a
  * canonical form, every part of it has a JSON form (no bigint, function or
  * symbol, no value that writes as nothing), and it nests at most 500 levels.
+ * A whole number outside the 64-bit range passes here: the request to the
+ * core refuses it with the core's message.
  */
 function hasCanonicalForm(value: unknown): boolean {
   try {
-    toJsonText(value);
+    toJsonText(value, false);
     const text = jsonText(value);
     return typeof text === 'string' && !nestingTooDeep(text, MAX_CANONICAL_DEPTH);
   } catch {
@@ -323,7 +325,7 @@ export async function walkChain(
     if (value === undefined || value === null) continue;
     // A value that writes as null (a toJSON answering null) was still
     // given: it goes over named unreadable, so the core checks it.
-    if (!hasCanonicalForm(value) || toJsonText(value) === 'null') {
+    if (!hasCanonicalForm(value) || toJsonText(value, false) === 'null') {
       request[member] = readableCopy(value, 1);
       unreadable.push(slot);
     }

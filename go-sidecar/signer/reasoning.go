@@ -56,7 +56,7 @@ const (
 // reasoningRules runs one reasoned-action rule of the core and decodes its
 // answer (numbers as json.Number). A seed or an escrow seed goes in secrets.
 func reasoningRules(request map[string]any, secrets map[string][]byte) (any, error) {
-	if err := checkUTF8(request); err != nil {
+	if err := core.CheckExactJSON(request); err != nil {
 		return nil, err
 	}
 	out, err := core.ReasoningRules(request, secrets)

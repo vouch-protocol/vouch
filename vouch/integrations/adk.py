@@ -33,9 +33,10 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
+from vouch._corecall import WholeNumberError, exact_canonical_text
 from vouch._person import offer_identity_soon
+from vouch._template import WIDE_FIELD
 from vouch._wrapped import SIGNED, mark, own_mark, settings_of
-from vouch.crypto import jcs
 from vouch.autosign import (
     AmountField,
     IntentField,
@@ -524,11 +525,21 @@ class VouchIntegrator:
             # Step 3: Sign this exact call: the tool, the target, and the
             # arguments by name (their JCS form is the resource).
             timestamp = datetime.now(timezone.utc).isoformat()
-            canonical = _canonical_args(call_args)
-            args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             vouch_signature: Any = "unsigned"
             agent_id = self._did
             signing_refused = False
+            args_hash: Optional[str] = None
+            try:
+                canonical = _canonical_args(call_args)
+                args_hash = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            except ValueError:
+                # A whole number outside the 64-bit range: the call has no
+                # exact form to sign, so it never runs. The text names no
+                # value: it goes into the log.
+                if execution_allowed:
+                    execution_allowed = False
+                    signing_refused = True
+                    error_msg = f"{tool_name} was not run: an argument {WIDE_FIELD}"
             if execution_allowed:
                 credential, refusal = self._sign_call(
                     tool_name,
@@ -672,7 +683,9 @@ class VouchIntegrator:
             check_signable(intent_of(action, target, resource, extra=extra))
         except Exception as e:  # noqa: BLE001 - arguments that cannot be signed refuse the call
             hint = "" if resource_field is not None else _resource_hint(parent, call_args)
-            return None, f"{not_run} ({e}){hint}"
+            # The refusal goes into the log, so a number's digits stay out of it.
+            why = f"a value {WIDE_FIELD}" if isinstance(e, WholeNumberError) else e
+            return None, f"{not_run} ({why}){hint}"
         if signer is None and self._private_key:  # this integrator's own key cannot sign
             return cannot(self._no_signer_reason())
         try:
@@ -788,19 +801,34 @@ def _accepted_injections(tool: Callable) -> frozenset:
 
 def _canonical_args(call_args: Dict[str, Any]) -> str:
     """The JCS form of a call's arguments. A value JCS cannot hold (an object)
-    is put in as its ``repr``, so the hash still changes when it does."""
+    is put in as its ``repr``, so the hash still changes when it does.
+
+    Raises:
+      ValueError: an argument holds a whole number outside the 64-bit range,
+        or a float whose JSON text reads back as another whole number. Write
+        such an amount as text.
+    """
     try:
-        return jcs.canonicalize_str(call_args)
-    except (TypeError, ValueError):
-        return jcs.canonicalize_str({k: _plain(v) for k, v in call_args.items()})
+        return exact_canonical_text(call_args, floats=True)
+    except (TypeError, ValueError) as exc:
+        _whole_number_refused(exc)
+        return exact_canonical_text({k: _plain(v) for k, v in call_args.items()}, floats=True)
 
 
 def _plain(value: Any) -> Any:
     try:
-        jcs.canonicalize_str(value)
+        exact_canonical_text(value, floats=True)
         return value
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        _whole_number_refused(exc)
         return repr(value)
+
+
+def _whole_number_refused(exc: BaseException) -> None:
+    """Raise ``exc`` again when it is the refusal of a whole number outside
+    the 64-bit range: its text form would match a text argument."""
+    if isinstance(exc, WholeNumberError):
+        raise exc
 
 
 # Convenience function for quick setup
