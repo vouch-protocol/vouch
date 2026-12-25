@@ -471,6 +471,203 @@
    ]
   },
   {
+   "name": "grant lifetime 30 days",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": "30d"
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "grant lifetime exactly 1 minute",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": "1m"
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "grant lifetime exactly 400 days",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": "400d"
+    }
+   },
+   "errors": []
+  },
+  {
+   "name": "grant lifetime too short",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": "59s"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxGrantLifetime: must be between 1m and 400d"
+   ]
+  },
+  {
+   "name": "grant lifetime too long",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": "401d"
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxGrantLifetime: must be between 1m and 400d"
+   ]
+  },
+  {
+   "name": "grant lifetime as a number",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": 2592000
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxGrantLifetime: must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+   ]
+  },
+  {
+   "name": "grant lifetime null",
+   "document": {
+    "version": 1,
+    "target": "t",
+    "trust": {
+     "issuers": [
+      "did:web:agents.acme.com:nightly"
+     ]
+    },
+    "rules": [
+     {
+      "did": "*",
+      "allow": [
+       {
+        "action": "*",
+        "resource": "**"
+       }
+      ]
+     }
+    ],
+    "credential": {
+     "maxGrantLifetime": null
+    }
+   },
+   "errors": [
+    "vouch-policy.json: /credential/maxGrantLifetime: must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+   ]
+  },
+  {
    "name": "skew too long",
    "document": {
     "version": 1,

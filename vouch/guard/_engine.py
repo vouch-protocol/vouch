@@ -74,7 +74,14 @@ from vouch._help import _KeepsCode, code_for, help_for
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
-from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
+from vouch.policy import (
+    MAX_GRANT_LIFETIME_LIMIT,
+    MAX_LIFETIME_LIMIT,
+    MIN_GRANT_LIFETIME,
+    Policy,
+    grant_too_long,
+    replay_store_for,
+)
 from vouch.policy._revoked import RevokedList, refused_by
 from vouch.policy.rules import (
     REASON_INVALID_RESOURCE,
@@ -145,6 +152,7 @@ DETAIL_GRANT_EXPIRED = "a delegating grant has expired"
 DETAIL_GRANT_NOT_YET_VALID = "a delegating grant is not valid yet"
 DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's"
 DETAIL_LIFETIME = "validity window is longer than this server accepts"
+DETAIL_GRANT_LIFETIME = "a grant in the chain lasts longer than this server accepts"
 DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
 DETAIL_GRANT = "a delegation grant is not a call credential"
@@ -832,6 +840,8 @@ class Guard:
         if refusal is None:
             refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
         if refusal is None:
+            refusal = self._grant_lifetime_refusal(passport)
+        if refusal is None:
             from vouch.delegation.replica import replica_chain_problem
 
             replica = replica_chain_problem(passport)
@@ -1060,6 +1070,14 @@ class Guard:
         if seconds > limit:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME)
         return None
+
+    def _grant_lifetime_refusal(self, passport: Any) -> Optional[Decision]:
+        """credential.maxGrantLifetime, on the verified grants: their windows
+        come from the signed grants, so a forged one has already failed."""
+        windows = [(link.valid_from, link.valid_until) for link in passport.delegation_chain or []]
+        if grant_too_long(windows, self._policy.credential.max_grant_lifetime) is None:
+            return None
+        return _deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME)
 
     def _issuer_key(self, did: str) -> Any:
         pinned = self._policy.trust.keys.get(did)
@@ -1585,6 +1603,11 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
             "credential.maxLifetime must be between 1s and 12h, so every accepted "
             "credential stays single use"
         )
+    grant_limit = policy.credential.max_grant_lifetime
+    if grant_limit is not None and not (
+        MIN_GRANT_LIFETIME <= grant_limit <= MAX_GRANT_LIFETIME_LIMIT
+    ):
+        raise PolicyError("credential.maxGrantLifetime must be between 1m and 400d")
     if authority_source is None:
         for tier in policy.freshness.needs_authority():
             raise PolicyError(

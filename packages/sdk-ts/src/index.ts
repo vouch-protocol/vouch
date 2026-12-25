@@ -238,6 +238,7 @@ export {
   resolvePolicy,
   checkSigner,
   signerMaySign,
+  grantTooLong,
   cliPolicyPath,
   vouchDir,
   chainRoots,

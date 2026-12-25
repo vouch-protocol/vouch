@@ -143,6 +143,13 @@
             "7d"
           ]
         },
+        "maxGrantLifetime": {
+          "$ref": "#/$defs/duration",
+          "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+          "examples": [
+            "30d"
+          ]
+        },
         "clockSkew": {
           "$ref": "#/$defs/duration",
           "description": "How much clock drift is allowed when reading validity windows.",

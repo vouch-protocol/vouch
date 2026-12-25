@@ -27,6 +27,8 @@ The resource is a plain prefix, not a pattern. `--resource orders` covers `order
 
 A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
 ```bash

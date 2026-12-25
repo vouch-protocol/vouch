@@ -15,6 +15,7 @@ import { othersCanWrite, ownedByAnother } from '../file-mode';
 import { b58decode, decode as decodeMultikey } from '../multikey';
 import { inFolder, pathAsWritten } from '../paths';
 import { shellQuote, vouchDir } from '../readfile';
+import { tryParseProtocolTimeNs } from '../timefmt';
 import { normalizeRoot } from '../trusted-roots';
 import { ANY, RuleError, RuleSet, TIERS, loadPolicyRules, normalizePattern } from './rules';
 import {
@@ -41,6 +42,9 @@ export class PolicyError extends Error {
 export const DEFAULT_MAX_LIFETIME = 3600;
 export const MAX_LIFETIME_LIMIT = 12 * 3600;
 export const DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400;
+/** The bounds of `credential.maxGrantLifetime`: one minute to 400 days. */
+export const MIN_GRANT_LIFETIME = 60;
+export const MAX_GRANT_LIFETIME_LIMIT = 400 * 86400;
 export const DEFAULT_MAX_BYTES = 262144;
 /** The default `robotics.maxInputBytes`: the largest log or history the robotics log checks and fork check read in one call (64 MiB). */
 export const DEFAULT_ROBOTICS_MAX_INPUT_BYTES = 64 * 1024 * 1024;
@@ -99,6 +103,12 @@ export interface Policy {
      */
     requireSuites: string[];
     maxBytes: number;
+    /**
+     * The longest a grant may last (maxGrantLifetime), in seconds, or
+     * undefined for no limit. With it, every grant in a chain must end, and
+     * end at most this long after it starts.
+     */
+    maxGrantLifetime?: number;
   };
   checks: { revocation: boolean; chain: 'auto' | 'required' | 'optional'; requireResource: boolean; revokedList?: string };
   rules: RuleSet;
@@ -238,6 +248,7 @@ const DAY = 86400;
 const LIMITS: Record<string, [number, number]> = {
   maxLifetime: [1, MAX_LIFETIME_LIMIT],
   maxPresentationLifetime: [1, 366 * DAY],
+  maxGrantLifetime: [MIN_GRANT_LIFETIME, MAX_GRANT_LIFETIME_LIMIT],
   clockSkew: [0, 120],
   statusMaxAge: [0, 366 * DAY],
   intentSealMaxAge: [1, DAY],
@@ -757,7 +768,7 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
@@ -765,6 +776,7 @@ export function policyFromObject(
     requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', false),
     requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
+    maxGrantLifetime: own(c, 'maxGrantLifetime') ? r.seconds(c, 'maxGrantLifetime', '/credential', 0, 'maxGrantLifetime') : undefined,
   };
 
   // checks
@@ -924,6 +936,27 @@ export function policyFromObject(
 
 const rulesFor = (policy: Policy, did: string): number =>
   (policy.rules as unknown as { byDid?: Map<string, unknown[]> }).byDid?.get(did)?.length ?? 0;
+
+/**
+ * Which grant breaks `credential.maxGrantLifetime`: the index of the first
+ * one, root first, that lasts longer than `limit` seconds or whose start or
+ * end is missing or unreadable, or undefined when every grant keeps it
+ * (always undefined with no limit). A grant that lasts exactly `limit` keeps
+ * it. `test-vectors/grant-lifetime` holds every language to the same answers.
+ *
+ * @example
+ * grantTooLong([['2026-01-01T00:00:00Z', '2026-03-01T00:00:00Z']], 30 * 86400); // 0
+ */
+export function grantTooLong(windows: ReadonlyArray<readonly [unknown, unknown]>, limit: number | undefined): number | undefined {
+  if (limit === undefined) return undefined;
+  const most = BigInt(Math.trunc(limit)) * 1_000_000_000n;
+  for (let i = 0; i < windows.length; i++) {
+    const from = tryParseProtocolTimeNs(windows[i][0]);
+    const until = tryParseProtocolTimeNs(windows[i][1]);
+    if (from === null || until === null || until - from > most) return i;
+  }
+  return undefined;
+}
 
 /**
  * True when a signer with DID `did` may sign something under `policy`: the

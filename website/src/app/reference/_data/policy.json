@@ -397,6 +397,31 @@
       ]
     },
     {
+      "key": "credential.maxGrantLifetime",
+      "pointer": "/credential/maxGrantLifetime",
+      "section": "credential",
+      "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+      "type": "duration",
+      "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
+      "example": "30d",
+      "snippet": {
+        "version": 1,
+        "credential": {
+          "maxGrantLifetime": "30d"
+        }
+      },
+      "refusals": [
+        {
+          "value": "10",
+          "message": "must be a duration like \"90s\", \"5m\", \"1h\" or \"30d\""
+        },
+        {
+          "value": "999999999d",
+          "message": "must be between 1m and 400d"
+        }
+      ]
+    },
+    {
       "key": "credential.clockSkew",
       "pointer": "/credential/clockSkew",
       "section": "credential",

@@ -2042,7 +2042,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`version\` | Always \`1\` |
 | \`target\` | The name of the service. A credential must carry this target |
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
-| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\` |
+| \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
 | \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
@@ -3184,6 +3184,7 @@ These are the policy settings a server reads:
 | \`checks.chain\` | \`"auto"\` (the default) or \`"required"\`. |
 | \`checks.revocation\` | \`false\` skips status-list lookups. Default: on. |
 | \`credential.maxLifetime\` | Longest validity a credential may have. Default 1 hour, never more than 12. |
+| \`credential.maxGrantLifetime\` | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
 | \`network.replayStore\` | Where used credentials are remembered: \`"memory"\`, or a \`redis://...\` address shared by all copies of the server. The Redis address is checked once at start, and the server won't start if Redis doesn't answer. Needs the \`redis\` extra. |
 
 \`rules\` can't be left out: a guard always applies them.

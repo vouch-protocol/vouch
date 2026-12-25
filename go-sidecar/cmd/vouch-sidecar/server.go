@@ -796,6 +796,16 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if !ok {
 		return
 	}
+	// A sidecar whose policy limits how long a grant may last
+	// (credential.maxGrantLifetime) makes none longer: the default is cut to
+	// the limit, and a longer one asked for is refused.
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && requested == 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		validSeconds = int(h.cfg.policy.MaxGrantLifetime)
+	}
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("a grant may last at most %d seconds on this sidecar (credential.maxGrantLifetime in its policy)", h.cfg.policy.MaxGrantLifetime))
+		return
+	}
 
 	opts := signer.SignOptions{Intent: intent, ValidSeconds: validSeconds}
 	if raw, ok := member(top, "reputationScore"); ok {

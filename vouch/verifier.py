@@ -2647,6 +2647,9 @@ def verify(
         clock skew, post-quantum, status, DID resolution, fetch budget and
         replay store settings are used. Arguments given here still apply
         where they are stricter.
+        With ``credential.maxGrantLifetime``, every grant the credential
+        carries (and the credential itself, with ``as_grant``) must end, and
+        last no longer than that; its signature is checked first.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
@@ -2702,6 +2705,8 @@ def verify(
     rules: Any = None
     freshness: Any = None
     target: Optional[str] = None
+    grant_limit: Optional[float] = None
+    too_long = False
     if policy is not None:
         from vouch.policy._revoked import joined
 
@@ -2754,6 +2759,17 @@ def verify(
         )
 
         fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
+        grant_limit = options["max_grant_lifetime"]
+        if grant_limit is not None:
+            from vouch.policy import grant_too_long
+
+            claimed = _grant_windows(options["credential"], as_grant)
+            if grant_too_long(claimed, grant_limit) is not None:
+                # The signature is checked first, and nothing is marked used:
+                # a forged grant is refused as forged, and a real one that is
+                # too long is refused for that.
+                replay_store = False
+                too_long = True
 
     # One set of options for every verification below, so none is left out of one.
     given: Dict[str, Any] = dict(
@@ -2782,13 +2798,40 @@ def verify(
         fetch_hosts=fetch_hosts,
         _list_ends=_list_ends,
     )
-    if rules is not None:
-        return _decided_once(
-            lambda: _verified_under_rules(
+
+    def decide() -> VerifyOutcome:
+        if rules is not None:
+            outcome = _verified_under_rules(
                 credential, given, rules, freshness, target, now, replay_store, as_grant
             )
-        )
-    return Verifier.verify(credential, now=now, replay_store=replay_store, **given)
+        else:
+            outcome = Verifier.verify(credential, now=now, replay_store=replay_store, **given)
+        return _held_to_grant_limit(outcome, grant_limit, too_long, as_grant)
+
+    if rules is not None:
+        return _decided_once(decide)
+    return decide()
+
+
+def _held_to_grant_limit(
+    outcome: VerifyOutcome, grant_limit: Optional[float], too_long: bool, as_grant: bool
+) -> VerifyOutcome:
+    """``outcome``, or the refusal when a policy's
+    ``credential.maxGrantLifetime`` (``grant_limit``) refuses a grant of a
+    credential that verified: one the credential carries, or the credential
+    itself with ``as_grant``. ``too_long`` says the windows as written already
+    broke it (nothing was marked used then)."""
+    if grant_limit is None or not outcome[0]:
+        return outcome
+    from vouch.policy import grant_too_long
+
+    passport = outcome[1]
+    verified = [(link.valid_from, link.valid_until) for link in passport.delegation_chain]
+    if as_grant:
+        verified.append((passport.valid_from, passport.valid_until))
+    if too_long or grant_too_long(verified, grant_limit) is not None:
+        return _refuse(REASON_POLICY_GRANT_LIFETIME)
+    return outcome
 
 
 def _verified_under_rules(
@@ -2940,6 +2983,23 @@ def _status_fetch_within(
     return fetch
 
 
+def _grant_windows(cred: Dict[str, Any], as_grant: bool) -> List[Tuple[Any, Any]]:
+    """The ``(validFrom, validUntil)`` of every grant a credential carries, as
+    written, root first: each link's grant, then the credential itself when it
+    is checked as a grant. Nothing here is verified yet."""
+    windows: List[Tuple[Any, Any]] = []
+    for link in _chain_of(cred) or []:
+        grant = link.get("parentCredential") if isinstance(link, dict) else None
+        source = grant if isinstance(grant, dict) else link
+        if not isinstance(source, dict):
+            windows.append((None, None))
+            continue
+        windows.append((source.get("validFrom"), source.get("validUntil")))
+    if as_grant:
+        windows.append((cred.get("validFrom"), cred.get("validUntil")))
+    return windows
+
+
 #: Refusals of ``vouch.verify(..., policy=)`` before any key is looked up.
 REASON_POLICY_UNTRUSTED_ISSUER = "the policy does not trust this issuer"
 REASON_POLICY_TOO_LARGE = "credential too large"
@@ -2980,6 +3040,9 @@ def _same_ed25519(given: Any, pinned: Any) -> bool:
 REASON_POLICY_LIFETIME = "credential lifetime is longer than the policy's credential.maxLifetime"
 REASON_POLICY_NO_RESOURCE = "intent.resource is empty or unspecified (checks.requireResource)"
 REASON_POLICY_CHAIN_REQUIRED = "delegation chain required"
+REASON_POLICY_GRANT_LIFETIME = (
+    "a grant lasts longer than the policy's credential.maxGrantLifetime, or has no end date"
+)
 
 
 def _first_answer(
@@ -3326,7 +3389,7 @@ def _policy_options(
       keys; a pinned ML-DSA-44 or SLH-DSA key is the issuer's too, and makes
       that suite's proof required. ``roots`` (else the issuers and pinned DIDs) are the chain's
       trusted starting points unless ``trusted_roots`` is given.
-    - ``credential``: ``maxBytes``, ``maxLifetime``, ``clockSkew``,
+    - ``credential``: ``maxBytes``, ``maxLifetime``, ``maxGrantLifetime``, ``clockSkew``,
       ``requirePostQuantum``, ``requireSuites`` (the cryptosuites the
       credential's proofs must include).
     - ``checks``: ``requireResource``, ``chain`` ("required" refuses a
@@ -3424,6 +3487,11 @@ def _policy_options(
         "rules": policy.rules if policy.rules.present else None,
         "freshness": policy.freshness,
         "target": policy.target,
+        # credential.maxGrantLifetime, which vouch.verify checks on every
+        # grant the credential carries, and on the credential itself when it
+        # is checked as a grant.
+        "max_grant_lifetime": policy.credential.max_grant_lifetime,
+        "credential": cred,
     }
 
 
