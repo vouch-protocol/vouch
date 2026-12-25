@@ -107,7 +107,18 @@ def read_call(case: Dict[str, Any]) -> Dict[str, Any]:
 
 ALL = ["python", "typescript", "go", "rust", "cpp", "dotnet", "java", "swift"]
 NOT_TYPESCRIPT = [name for name in ALL if name != "typescript"]
-ROUNDED = "JavaScript has rounded the number before the SDK sees it."
+#: Why TypeScript cannot check a case: JavaScript rounds the number it is sent
+#: to the nearest double before the SDK sees it.
+TOO_LARGE_TO_JS = (
+    "JavaScript reads 2**64 - 1 as 2**64, which is outside the range, so it refuses it."
+)
+IN_RANGE_TO_JS = (
+    "JavaScript reads -2**63 - 1 as -2**63, which is inside the range, so it cannot refuse it."
+)
+DECIMAL_TO_JS = (
+    "JavaScript reads 10**30 as the same double as the decimal 1e30, which every language allows, "
+    "so it cannot refuse it."
+)
 
 
 def questions() -> List[Any]:
@@ -249,23 +260,28 @@ def questions() -> List[Any]:
             {},
         ),
         # -- numbers that are not the same in every language
-        ("the largest whole number", params({"n": 2**64 - 1}), {"languages": NOT_TYPESCRIPT}),
-        ("a whole number that is too large", params({"n": 2**64}), {"languages": NOT_TYPESCRIPT}),
+        (
+            "the largest whole number",
+            params({"n": 2**64 - 1}),
+            {"languages": NOT_TYPESCRIPT, "why": TOO_LARGE_TO_JS},
+        ),
+        ("a whole number that is too large", params({"n": 2**64}), {}),
         (
             "a whole number that is too small",
             params({"n": -(2**63) - 1}),
-            {"languages": NOT_TYPESCRIPT},
+            {"languages": NOT_TYPESCRIPT, "why": IN_RANGE_TO_JS},
         ),
         (
             "a whole number that is too large, inside a list",
             params({"n": [{"m": 10**30}]}),
-            {"languages": NOT_TYPESCRIPT},
+            {"languages": NOT_TYPESCRIPT, "why": DECIMAL_TO_JS},
         ),
         (
-            "a whole number that is too large, in a template",
-            params({"path": 2**64}),
-            {**path, "languages": NOT_TYPESCRIPT},
+            "a whole number that is too large, inside a list, below 1e21",
+            params({"n": [{"m": 2**65}]}),
+            {},
         ),
+        ("a whole number that is too large, in a template", params({"path": 2**64}), path),
     ]
     return out
 
@@ -275,7 +291,7 @@ def build() -> Dict[str, Any]:
     for name, params, more in questions():
         case: Dict[str, Any] = {"name": name}
         if "languages" in more:
-            case["languages"], case["why"] = more["languages"], ROUNDED
+            case["languages"], case["why"] = more["languages"], more["why"]
         case.update(
             {
                 "params": json.dumps(params, ensure_ascii=False, separators=(",", ":")),

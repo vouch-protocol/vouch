@@ -1016,7 +1016,7 @@
     "java",
     "swift"
    ],
-   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "why": "JavaScript reads 2**64 - 1 as 2**64, which is outside the range, so it refuses it.",
    "params": "{\"name\":\"read\",\"arguments\":{\"n\":18446744073709551615},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
    "resource": null,
    "amount": null,
@@ -1035,16 +1035,6 @@
   },
   {
    "name": "a whole number that is too large",
-   "languages": [
-    "python",
-    "go",
-    "rust",
-    "cpp",
-    "dotnet",
-    "java",
-    "swift"
-   ],
-   "why": "JavaScript has rounded the number before the SDK sees it.",
    "params": "{\"name\":\"read\",\"arguments\":{\"n\":18446744073709551616},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
    "resource": null,
    "amount": null,
@@ -1064,7 +1054,7 @@
     "java",
     "swift"
    ],
-   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "why": "JavaScript reads -2**63 - 1 as -2**63, which is inside the range, so it cannot refuse it.",
    "params": "{\"name\":\"read\",\"arguments\":{\"n\":-9223372036854775809},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
    "resource": null,
    "amount": null,
@@ -1084,7 +1074,7 @@
     "java",
     "swift"
    ],
-   "why": "JavaScript has rounded the number before the SDK sees it.",
+   "why": "JavaScript reads 10**30 as the same double as the decimal 1e30, which every language allows, so it cannot refuse it.",
    "params": "{\"name\":\"read\",\"arguments\":{\"n\":[{\"m\":1000000000000000000000000000000}]},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
    "resource": null,
    "amount": null,
@@ -1094,17 +1084,17 @@
    }
   },
   {
+   "name": "a whole number that is too large, inside a list, below 1e21",
+   "params": "{\"name\":\"read\",\"arguments\":{\"n\":[{\"m\":36893488147419103232}]},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
+   "resource": null,
+   "amount": null,
+   "schemaDefaults": {},
+   "expect": {
+    "refused": true
+   }
+  },
+  {
    "name": "a whole number that is too large, in a template",
-   "languages": [
-    "python",
-    "go",
-    "rust",
-    "cpp",
-    "dotnet",
-    "java",
-    "swift"
-   ],
-   "why": "JavaScript has rounded the number before the SDK sees it.",
    "params": "{\"name\":\"read\",\"arguments\":{\"path\":18446744073709551616},\"_meta\":{\"com.vouch-protocol/credential\":\"{the credential}\"}}",
    "resource": "reports/{path}",
    "amount": null,

@@ -74,11 +74,34 @@ export class TemplateError extends Error {
   }
 }
 
+/** Why a whole number outside 64 bits is refused, after the words that name it. */
+export const WIDE_NUMBER =
+  'is a whole number outside the range every language reads exactly (-2**63 to 2**64 - 1), so it could stand for another number';
+
+/**
+ * Whether a whole number outside 64 bits sits anywhere in a value: one that is
+ * 2**64 or more, or below -2**63, as JavaScript holds it, and that JSON writes
+ * in digits (below 1e21), as Python and the core refuse it. JavaScript has
+ * already rounded the number it was sent, so it cannot see every one: -2**63 - 1
+ * looks like -2**63, which is inside the range, and 10**30 is the same double
+ * as the decimal 1e30, which every language allows.
+ */
+export function wideNumber(value: unknown, seen: Set<unknown> = new Set()): boolean {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && Math.abs(value) < 1e21 && (value >= 2 ** 64 || value < -(2 ** 63));
+  }
+  if (typeof value === 'bigint') return value >= 2n ** 64n || value < -(2n ** 63n);
+  if (value === null || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  return Object.values(value as Record<string, unknown>).some((each) => wideNumber(each, seen));
+}
+
 /** One argument as a template shows it: text as it is, a number, true or false as JSON writes them. */
 function fieldText(given: unknown, name: string): string {
   const toJSON = (given as { toJSON?: unknown } | null)?.toJSON;
   const value = typeof toJSON === 'function' ? toJSON.call(given) : given; // a Date, for one
   if (typeof value === 'string') return value;
+  if (wideNumber(value)) throw new TemplateError(`{${name}} ${WIDE_NUMBER}`);
   if (typeof value === 'object') {
     throw new TemplateError(
       `{${name}} is ${Array.isArray(value) ? 'a list' : 'an object'}, and a template takes text, a number, or true or false`,

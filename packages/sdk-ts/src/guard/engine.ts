@@ -53,7 +53,7 @@ import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
-import { fillTemplate, type Resource } from '../template';
+import { WIDE_NUMBER, fillTemplate, wideNumber, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -377,6 +377,10 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
  * on instead, as a path a grant can cover and a rule can match: a template such
  * as `reports/{path}`, filled from the arguments, or a function of them.
  *
+ * @throws Error an argument holds a whole number outside 64 bits (see
+ *   wideNumber), which two calls could share; TemplateError the arguments do
+ *   not fit the template.
+ *
  * @example
  * ```ts
  * import { callResource } from '@vouch-protocol-official/sdk';
@@ -399,6 +403,7 @@ export function callResource(
     }
     return value;
   }
+  if (wideNumber(payload)) throw new Error(`an argument ${WIDE_NUMBER}`);
   return canonicalizeToString(payload);
 }
 
