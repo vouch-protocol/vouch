@@ -161,8 +161,8 @@ func advice(p *policy.Policy, did, action, target, resource string, subtree bool
 // Same words as the Python signer's.
 func fenceWords(fence string, notPlain bool) string {
 	if notPlain {
-		return "The except in rule " + fence + " needs a resource written plain, such as reports/q3.txt, and this one " +
-			"is not. So this tool needs a resource of its own"
+		return "The except in rule " + fence + " needs a resource written plain: one path or web address that " +
+			"every tool reads the same way. This one is not, so this tool needs a resource of its own"
 	}
 	return "An except in rule " + fence + " leaves this resource out. To allow it, the owner narrows that except"
 }

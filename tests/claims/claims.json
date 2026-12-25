@@ -10057,7 +10057,7 @@
       "id": "cl-except-a-call-must-be-plain",
       "source": "CHANGELOG.md",
       "line": 13,
-      "text": "A call with an escape such as `%70`, a `*` or `?` in a name or in the path of a web address, `[ ]` or `{ }`, a quote, a shell sign such as `$name`, `&` or `~`, a dot at the end of a name, a `+` in the scheme of a web address (as in `git+https`), a web address inside a name (as in `--url=https://host` or `jdbc:mysql://host`) or an IPv6 address, with or without its brackets, is refused there.",
+      "text": "These are refused there:",
       "languages": [
         "python",
         "typescript",
@@ -10067,7 +10067,7 @@
         "tests/test_policy_except.py::test_is_plain",
         "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
         "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
-        "go-sidecar/policy::TestIsPlain",
+        "go-sidecar/policy::TestPlainProblem",
         "go-sidecar/signer::TestGuardRefusesAFencedHostHoweverItIsWritten",
         "tests/test_policy_rules_vectors.py::test_shield_vector",
         "go-sidecar/policy::TestTheSharedRuleCases"
@@ -10164,7 +10164,7 @@
         "tests/test_policy_except.py::test_is_plain",
         "tests/test_policy_except.py::test_a_fenced_host_is_refused_at_the_guard_however_it_is_written",
         "packages/sdk-ts/tests/policy-except.test.ts::a fenced host is refused however it is written: %s",
-        "go-sidecar/policy::TestIsPlain",
+        "go-sidecar/policy::TestPlainProblem",
         "go-sidecar/signer::TestGuardRefusesAFencedHostHoweverItIsWritten",
         "tests/test_policy_rules_vectors.py::test_shield_vector",
         "go-sidecar/policy::TestTheSharedRuleCases"
@@ -10173,8 +10173,8 @@
     {
       "id": "spec-except-port-out-of-range-is-refused",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 952,
-      "text": "A port of 0 or above 65535 there is refused.",
+      "line": 953,
+      "text": "A port of 0 or above 65535 there is refused, and so is a port written with a sign or a `_`, such as `+443` or `4_43`, which some readers take for a number.",
       "languages": [
         "python",
         "typescript",

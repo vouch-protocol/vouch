@@ -78,8 +78,9 @@ def allow_it(
         rule, not_plain = fence
         if not_plain:
             return (
-                f"The except in rule {rule} needs a resource written plain, such as "
-                "reports/q3.txt, and this one is not. So this tool needs a resource of its own"
+                f"The except in rule {rule} needs a resource written plain: one path or web "
+                "address that every tool reads the same way. This one is not, so this tool "
+                "needs a resource of its own"
             )
         return (
             f"An except in rule {rule} leaves this resource out. To allow it, the owner narrows "

@@ -140,9 +140,6 @@ __all__ = [
     "ANY",
     "normalize_resource",
     "normalize_pattern",
-    "normalize_except",
-    "is_plain",
-    "plain_problem",
     "resource_matches",
     "segment_matches",
     "load_rules",
@@ -1471,6 +1468,10 @@ _NO_SCHEME = " ://"
 #: A port written as digits.
 _DIGITS = re.compile(r"[0-9]+")
 
+#: What a port reader may take for a number, as Python's int() takes
+#: ``+8080`` and ``80_80``.
+_NUMBER_LIKE = re.compile(r"[+-]?[0-9][0-9_]*")
+
 #: A name that starts with a drive, as in ``c:reports`` or ``c:/reports``.
 _DRIVE = re.compile(r"[a-z]:")
 
@@ -1480,9 +1481,13 @@ def _no_scheme(first: str) -> Optional[List[str]]:
     scheme, as curl reads ``api.example:8443/x`` and git reads
     ``git@h.example:org/x``: its host, an IPv4 address in its one form, with
     its port as a URL reader takes it (``08443`` is 8443), or else what
-    follows the ``:``. None when its port is not one from 1 to 65535."""
+    follows the ``:``. None when its port is not one from 1 to 65535, or is
+    written with a sign or a ``_``, as in ``+8080`` or ``80_80``, which some
+    readers take as 8080."""
     host, _, after = first.rpartition(" ")[2].rpartition("@")[2].partition(":")
     host = _ipv4(host.split(".")) or host
+    if _NUMBER_LIKE.fullmatch(after) and not _DIGITS.fullmatch(after):
+        return None
     if not _DIGITS.fullmatch(after):
         return [host, after] if after else [host]
     digits = after.lstrip("0")
@@ -1518,11 +1523,22 @@ def _with_drives(names: List[List[str]]) -> List[List[str]]:
     return out
 
 
-def _named_by(word: str) -> str:
+#: A short option with its value right after it, as in ``-T/etc/x`` or
+#: ``-d@x``.
+_SHORT_OPTION = re.compile(r"-[a-z0-9]")
+
+
+def _named_by(word: str) -> List[str]:
     """A word without what some tools read before the name it gives: an
     option up to its last ``=``, as in ``--file=x`` or ``if=x``, and a
-    leading ``@`` or ``-``, as in ``@x`` (the file at x)."""
-    return word.rpartition("=")[2].lstrip("@-")
+    leading ``@`` or ``-``, as in ``@x`` (the file at x). A short option
+    with its value right after it is also read without its two signs and
+    any ``@`` after them, as ``-T/etc/x`` names ``/etc/x`` and ``-d@x``
+    names ``x``. Each one differs from ``word``."""
+    out = [word.rpartition("=")[2].lstrip("@-")]
+    if _SHORT_OPTION.match(word):
+        out.append(word[2:].lstrip("@"))
+    return [named for named in dict.fromkeys(out) if named != word]
 
 
 def _readings(call: List[str], file_host: str = "") -> Optional[List[List[str]]]:
@@ -1530,12 +1546,16 @@ def _readings(call: List[str], file_host: str = "") -> Optional[List[List[str]]]
     as, or None when a tool may read it as an address on a port no rule can
     name. A name may be a path on this computer, as ``/etc/x`` is
     ``file:///etc/x``, a name after a method word, an option sign or a
-    drive, as in ``GET reports``, ``--file=reports``, ``@reports`` or
-    ``c:reports`` (see :func:`_with_drives`), or an address without its
-    scheme (see :func:`_no_scheme`), also after an option sign, as in
-    ``--url=169.254.169.254``. A ``file:`` address may be the name of its
-    path, with or without its host (``file_host``) and its drive:
-    ``file://reports/x`` is ``reports/x`` to some. A web address whose path
+    drive, as in ``GET reports``, ``--file=reports``, ``@reports``,
+    ``-freports`` or ``c:reports`` (see :func:`_named_by` and
+    :func:`_with_drives`), or an address without its scheme (see
+    :func:`_no_scheme`), also after an option sign, as in
+    ``--url=169.254.169.254`` and ``--url=//api.example/x``. A ``file:``
+    address may be the name of its path, with or without its host
+    (``file_host``) and its drive: ``file://reports/x`` is ``reports/x`` to
+    some. One with a host other than ``localhost`` is also an address with
+    no scheme, as Windows reads ``file://host/share/x`` as the network path
+    ``\\\\host\\share\\x``. A web address whose path
     starts with a ``~`` part is also read without it, as ssh and scp read
     ``host/~/x`` as ``x`` in the home folder. An empty reading is the root,
     which everything is under."""
@@ -1546,23 +1566,26 @@ def _readings(call: List[str], file_host: str = "") -> Optional[List[List[str]]]
         if not call[0].endswith(" file://"):
             return out
         path = call[2:]
-        return [*out, *_with_drives([path, *([[file_host, *path]] if file_host else [])])]
+        out += _with_drives([path, *([[file_host, *path]] if file_host else [])])
+        if file_host not in ("", "localhost"):
+            out.append([_NO_SCHEME, _ipv4(file_host.split(".")) or file_host, *path])
+        return out
     names = [call]
     word = call[0].rpartition(" ")[2]
     if word != call[0]:
         names.append([word, *call[1:]])
-    firsts = [call[0]]
-    named = _named_by(word)
-    if named != word:
-        names.append([named, *call[1:]] if named else call[1:])
-        if named:
-            firsts.append(named)
+    starts = [call]
+    for named in _named_by(word):
+        name = [named, *call[1:]] if named else call[1:]
+        names.append(name)
+        if name:
+            starts.append(name)
     addresses = []
-    for first in firsts:
-        address = _no_scheme(first)
+    for start in starts:
+        address = _no_scheme(start[0])
         if address is None:
             return None
-        addresses.append([_NO_SCHEME, *address, *call[1:]])
+        addresses.append([_NO_SCHEME, *address, *start[1:]])
     return [*_with_drives(names), [" file://", "", *call], *addresses]
 
 
@@ -1617,6 +1640,19 @@ def _fence_fits_any_host(pattern: str, segment: str, url: bool, place: int) -> b
     return (url and place == 1) or _fence_fits(pattern, segment, url, place)
 
 
+def _names_host(fence_host: str, call_host: str) -> bool:
+    """Whether a fence's host (with its port) can cover the host of a call
+    read as an address with no scheme. A fence with no host (a ``file:``
+    address) cannot. A fence whose host is ``*`` alone covers one that has
+    a port or looks like a host (see :func:`_host_like`), as in
+    ``x.example/admin`` or ``169.254.169.254/admin``, but a plain name such
+    as ``reports/admin`` is no host."""
+    name = _host_and_port(fence_host)[0]
+    if name == "":
+        return False
+    return name != "*" or _host_and_port(call_host)[1] is not None or _host_like(call_host)
+
+
 def _fence_covers(
     fence: Sequence[str], call: Sequence[str], under: bool, any_host: bool = False
 ) -> bool:
@@ -1630,8 +1666,8 @@ def _fence_covers(
     if not call:
         return under
     url = call[0].endswith("://")
-    if call[0] == _NO_SCHEME and _host_and_port(fence[1])[0] in ("", "*"):
-        return False  # it names no host, so nothing says the name is one
+    if call[0] == _NO_SCHEME and not _names_host(fence[1], call[1]):
+        return False
     fits = _fence_fits_any_host if any_host else _fence_fits
     if _match_segments([*fence, "**"], call, url, fits):
         return True
@@ -1765,35 +1801,70 @@ def normalize_except(value: Any, resource: Optional[str]) -> str:
 #: lower case, ``:`` and printable ASCII with no space.
 _BLOCK_DID = re.compile(r"did:[a-z0-9]+:[!-~]+")
 
-#: In a ``did:web`` or ``did:webvh`` DID: a domain label, a port, a path
-#: segment and an SCID.
-_WEB_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+#: In a ``did:web`` or ``did:webvh`` DID: a port and an SCID.
 _WEB_PORT = re.compile(r"[1-9][0-9]{0,4}")
-_WEB_SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
 _WEB_SCID = re.compile(r"[1-9A-HJ-NP-Za-km-z]{46}")
 
 
-def _web_did_fits(parts: List[str], at: int) -> bool:
-    """Whether a ``did:web`` or ``did:webvh`` DID, split at its ``:`` with
-    its domain at ``at``, is in the form a caller can present: a domain of
-    lower-case letter, digit and hyphen labels that is not an IP address,
-    then an optional ``%3A`` and a port from 1 to 65535, then path segments
-    of letters, digits, ``.``, ``_`` and ``-`` that are not ``.`` or ``..``.
-    A ``did:webvh`` also has its 46-character SCID, and a domain of two
-    labels or more that is not ``localhost``."""
+def _label_problem(label: str) -> Optional[str]:
+    """What is wrong with one label of a ``did:web`` domain, or None."""
+    if not label:
+        return "its domain has an empty part"
+    if "%" in label:
+        return "its domain holds an escape such as %2E"
+    odd = re.search(r"[^a-z0-9-]", label)
+    if odd:
+        return f'its domain holds "{odd.group()}"'
+    if label[0] == "-" or label[-1] == "-":
+        return 'a part of its domain starts or ends with "-"'
+    if len(label) > 63:
+        return "a part of its domain is longer than 63 characters"
+    return None
+
+
+def _web_did_problem(parts: List[str], at: int) -> Optional[str]:
+    """What keeps a ``did:web`` or ``did:webvh`` DID, split at its ``:`` with
+    its domain at ``at``, from the form a caller can present, in a few words,
+    or None. That form is: a domain of lower-case letter, digit and hyphen
+    labels that is not an IP address, then an optional ``%3A`` and a port
+    from 1 to 65535, then path segments of letters, digits, ``.``, ``_`` and
+    ``-`` that are not ``.`` or ``..``. A ``did:webvh`` also has its
+    46-character SCID, and a domain of two labels or more that does not end
+    in ``localhost``."""
     domain, _, port = re.sub(r"%3[Aa]", "%3a", parts[at]).partition("%3a")
     if port and (not _WEB_PORT.fullmatch(port) or int(port) > 65535):
-        return False
+        return "its port is not a number from 1 to 65535 with no 0 in front"
+    if len(domain) > 253:
+        return "its domain is longer than 253 characters"
     labels = domain.split(".")
-    if len(domain) > 253 or not all(_WEB_LABEL.fullmatch(label) for label in labels):
-        return False
+    for label in labels:
+        problem = _label_problem(label)
+        if problem:
+            return problem
     if labels[-1].isdigit() or _ipv4(labels) is not None:
-        return False
-    if at == 3 and (
-        not _WEB_SCID.fullmatch(parts[2]) or len(labels) < 2 or labels[-1] == "localhost"
-    ):
-        return False
-    return all(_WEB_SEGMENT.fullmatch(p) and p not in (".", "..") for p in parts[at + 1 :])
+        return "its domain is an IP address or ends in a number"
+    if at == 3 and not _WEB_SCID.fullmatch(parts[2]):
+        return "it has no 46-character SCID before its domain"
+    if at == 3 and len(labels) < 2:
+        return "its domain has one part only"
+    if at == 3 and labels[-1] == "localhost":
+        return "its domain ends in localhost"
+    for part in parts[at + 1 :]:
+        odd = re.search(r"[^A-Za-z0-9._-]", part)
+        if not part:
+            return 'it has an empty part between two ":"'
+        if odd:
+            return f'a part of its path holds "{odd.group()}"'
+        if part in (".", ".."):
+            return 'a part of its path is "." or ".."'
+    return None
+
+
+def _with_hint(problem: str, shown: str) -> str:
+    """``problem``, and the DID to write instead when that one would load."""
+    if block_did_problem(shown) is None:
+        return f"{problem}; write {shown}"
+    return problem
 
 
 def block_did_problem(did: Any) -> Optional[str]:
@@ -1803,7 +1874,8 @@ def block_did_problem(did: Any) -> Optional[str]:
     printable ASCII with no space, holds no ``#`` or ``?`` (those make a DID
     URL) and does not end in ``:``. A ``did:web`` or ``did:webvh`` names its
     domain in lower case, with no dot at its end, and is in the form
-    :func:`_web_did_fits` reads. An escape such as ``%3A`` stays as it is."""
+    :func:`_web_did_problem` reads. An escape such as ``%3A`` stays as it
+    is. The words name the DID to write instead only when that one loads."""
     if not isinstance(did, str) or did[:4].translate(_ASCII_LOWER) != "did:":
         return None
     if not _BLOCK_DID.fullmatch(did):
@@ -1813,29 +1885,39 @@ def block_did_problem(did: Any) -> Optional[str]:
         )
     cut = min((at for at in (did.find("#"), did.find("?")) if at >= 0), default=-1)
     if cut >= 0:
-        shown = did[:cut].rstrip(":")
-        return (
-            f'is a DID URL, as it holds "{did[cut]}", so no caller\'s DID matches it; write {shown}'
-        )
+        problem = f'is a DID URL, as it holds "{did[cut]}", so no caller\'s DID matches it'
+        return _with_hint(problem, did[:cut].rstrip(":"))
     if did.endswith(":"):
-        return f'ends in ":", so no caller\'s DID matches it; write {did.rstrip(":")}'
+        return _with_hint('ends in ":", so no caller\'s DID matches it', did.rstrip(":"))
     parts = did.split(":")
     at = {"web": 2, "webvh": 3}.get(parts[1]) if len(parts) > 1 else None
     if at is None:
         return None
     if len(parts) <= at:
-        return f"is not a did:{parts[1]} DID a caller can present, so no caller's DID matches it"
+        return (
+            f"is not a did:{parts[1]} DID a caller can present, as it needs both a "
+            "46-character SCID and a domain, "
+            "so no caller's DID matches it"
+        )
     pieces = re.split(r"(%[0-9A-Fa-f]{2})", parts[at])
     lower = "".join(p if i % 2 else p.translate(_ASCII_LOWER) for i, p in enumerate(pieces))
     domain = re.sub(r"\.+((?:%3[Aa][0-9]*)?)$", r"\1", lower)
     if domain == parts[at]:
-        if _web_did_fits(parts, at):
+        cause = _web_did_problem(parts, at)
+        if cause is None:
             return None
-        return f"is not a did:{parts[1]} DID a caller can present, so no caller's DID matches it"
+        return (
+            f"is not a did:{parts[1]} DID a caller can present, as {cause}, "
+            "so no caller's DID matches it"
+        )
     shown = ":".join([*parts[:at], domain, *parts[at + 1 :]])
     if domain != lower:
-        return f"has a dot at the end of its domain, so no caller's DID matches it; write {shown}"
-    return f"has an upper-case letter in its domain, so no caller's DID matches it; write {shown}"
+        return _with_hint(
+            "has a dot at the end of its domain, so no caller's DID matches it", shown
+        )
+    return _with_hint(
+        "has an upper-case letter in its domain, so no caller's DID matches it", shown
+    )
 
 
 # ---------------------------------------------------------------------------

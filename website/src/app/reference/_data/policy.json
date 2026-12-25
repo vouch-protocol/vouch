@@ -665,7 +665,7 @@
         },
         {
           "value": null,
-          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:zQmScid:corp.example%3A8443:a"
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:corp.example%3A8443:a"
         },
         {
           "value": null,
@@ -685,11 +685,67 @@
         },
         {
           "value": null,
-          "message": "is not a did:web DID a caller can present, so no caller's DID matches it"
+          "message": "is not a did:web DID a caller can present, as its domain has an empty part, so no caller's DID matches it"
         },
         {
           "value": null,
-          "message": "is not a did:webvh DID a caller can present, so no caller's DID matches it"
+          "message": "is not a did:web DID a caller can present, as its port is not a number from 1 to 65535 with no 0 in front, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds an escape such as %2E, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its path holds \"%\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as it needs both a 46-character SCID and a domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "ends in \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain holds \"_\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as a part of its domain starts or ends with \"-\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as it has an empty part between two \":\", so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:web DID a caller can present, as its domain is an IP address or ends in a number, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain ends in localhost, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is not a did:webvh DID a caller can present, as its domain has one part only, so no caller's DID matches it"
+        },
+        {
+          "value": null,
+          "message": "is a DID URL, as it holds \"#\", so no caller's DID matches it; write did:web:me.example"
+        },
+        {
+          "value": null,
+          "message": "has an upper-case letter in its domain, so no caller's DID matches it; write did:webvh:QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p:me.example"
         }
       ]
     },

@@ -12,11 +12,11 @@ import {
   PolicyError,
   REASON_RESOURCE_OUTSIDE_SCOPE,
   RuleSet,
-  isPlain,
   loadPolicyRules,
   policyFromObject,
   refusalPayload,
 } from '../src';
+import { isPlain } from '../src/policy/rules';
 import type { Decision } from '../src';
 
 const TARGET = 'files';

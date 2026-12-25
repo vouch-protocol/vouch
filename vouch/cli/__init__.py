@@ -3662,6 +3662,52 @@ def _rule_resource(value: str) -> str:
     return _shown_resource(written)
 
 
+def _plain_example(resource: str) -> str:
+    """A call written plain that the rule for a ``--resource`` allows, to show
+    what a call under an except looks like: ``reports`` gives
+    ``reports/q3.txt`` and ``https://api.example/**`` gives
+    ``https://api.example/x``."""
+    from vouch.policy.rules import (
+        RuleError,
+        _url_start,
+        is_plain,
+        normalize_pattern,
+        normalize_resource,
+        resource_matches,
+    )
+
+    shown = _rule_resource(resource.strip())
+    url = bool(_url_start(shown))
+    fallback = "https://api.example/x" if url else "reports/q3.txt"
+    base = re.sub(r"(?:/?\*\*?)+$", "", shown)
+    if "*" in base:
+        return fallback
+    if base == shown:
+        example = shown
+    else:
+        example = (base.rstrip("/") + "/x") if url else (f"{base}/q3.txt" if base else fallback)
+    try:
+        pattern = normalize_pattern(shown)
+    except RuleError:
+        return fallback
+    call = normalize_resource(example)
+    if call is None or not is_plain(example) or not resource_matches(pattern, call):
+        return fallback
+    return example
+
+
+def _except_note(args: argparse.Namespace) -> Optional[str]:
+    """The line ``vouch policy init --except`` prints about how a call must be
+    written where an except holds, or None without an except."""
+    if not getattr(args, "excepts", None):
+        return None
+    example = _plain_example((args.resource or ["**"])[0])
+    return (
+        "   Where an except holds, each call must name a resource of its own, written plain, "
+        f"such as {example}. A tool that passes only its arguments is refused there."
+    )
+
+
 def _shown_resource(value: str) -> str:
     """A web address in a rule in its one form, the form the rule is read
     in; anything else, or a rule that does not load, as it is."""
@@ -4040,11 +4086,7 @@ def _policy_init(args: argparse.Namespace) -> int:
             print(f"   Kept from before: checks.revokedList, the list of who is stopped ({kept})")
     else:
         print(f"Added to {path}" if added else f"{path} says so already")
-    if getattr(args, "excepts", None):
-        print(
-            "   Where an except holds, each call must name a resource of its own, written plain, "
-            "such as reports/q3.txt. A tool that passes only its arguments is refused there"
-        )
+    note = _except_note(args)
     if there and there != path:
         order = [DEFAULT_POLICY_FILES.index(os.path.basename(n)) for n in (path, there)]
         if order[0] < order[1]:
@@ -4059,6 +4101,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         under = "" if all("*" in r for r in kept) else " and anything under it"
         resources = f"resource {' or '.join(kept)}{under}" if kept else "any resource"
         print(f"   On: {targets}, {resources}")
+        if note:
+            print(note)
         if added is not None:
             for fence in _fences_kept(path, own, starter, args.target and args.target.strip()):
                 print(f"   An except still leaves out part of it ({fence})")
@@ -4123,6 +4167,8 @@ def _policy_init(args: argparse.Namespace) -> int:
         print(
             "   Callers sign for: your MCP server's own name (for an HTTP API, add --target NAME)"
         )
+    if note:
+        print(note)
     option = _policy_option(path)
     if not roots:
         print(f"   Next, say whose grants count: vouch trust yourcompany.com{option}")

@@ -80,7 +80,7 @@ func TestWithoutAChainTheExceptsOfEveryBlockHold(t *testing.T) {
 	}
 }
 
-func TestIsPlain(t *testing.T) {
+func TestPlainProblem(t *testing.T) {
 	for written, plain := range map[string]bool{
 		"reports/q3.txt": true, "reports/my file (1).txt": true, "slack/#general": true, "#general": true,
 		"C:/reports/q3.txt": true, "GET https://api.example:8443/items?page=2&q=*": true, "ssh://git@github.com/org": true,
@@ -90,7 +90,7 @@ func TestIsPlain(t *testing.T) {
 		"GET https://api.example./x": false, "GET https://api.example.:8443/x": false, "GET https://api.example/*": false,
 		"GET http://[::1]/x": false, "ssh://127.1/x": false, "ssh://git@127.1:22/x": false, "reports/caf\u00e9": false,
 	} {
-		if got := IsPlain(written); got != plain {
+		if got := plainProblem(written, false) == ""; got != plain {
 			t.Errorf("%q: %v", written, got)
 		}
 	}

@@ -1472,7 +1472,8 @@ const DRIVE = /^[a-z]:/;
  * as curl reads `api.example:8443/x` and git reads `git@h.example:org/x`: its
  * host, an IPv4 address in its one form, with its port as a URL reader takes it
  * (`08443` is 8443), or else what follows the `:`. Null when its port is not
- * one from 1 to 65535.
+ * one from 1 to 65535, or is written with a sign or a `_`, as in `+8080` or
+ * `80_80`, which some readers take as 8080.
  */
 function noScheme(first: string): string[] | null {
   const word = first.slice(first.lastIndexOf(' ') + 1);
@@ -1480,6 +1481,7 @@ function noScheme(first: string): string[] | null {
   const colon = named.indexOf(':');
   const [written, after] = colon < 0 ? [named, ''] : [named.slice(0, colon), named.slice(colon + 1)];
   const host = ipv4(written.split('.')) ?? written;
+  if (/^[+-]?[0-9][0-9_]*$/.test(after) && !/^[0-9]+$/.test(after)) return null;
   if (!/^[0-9]+$/.test(after)) return after ? [host, after] : [host];
   const digits = after.replace(/^0+/, '');
   if (digits === '' || digits.length > 5 || Number(digits) > 65535) return null;
@@ -1520,10 +1522,14 @@ function withDrives(names: string[][]): string[][] {
 /**
  * A word without what some tools read before the name it gives: an option up
  * to its last `=`, as in `--file=x` or `if=x`, and a leading `@` or `-`, as in
- * `@x` (the file at x).
+ * `@x` (the file at x). A short option with its value right after it is also
+ * read without its two signs and any `@` after them, as `-T/etc/x` names
+ * `/etc/x` and `-d@x` names `x`. Each one differs from `word`.
  */
-function namedBy(word: string): string {
-  return word.slice(word.lastIndexOf('=') + 1).replace(/^[@-]+/, '');
+function namedBy(word: string): string[] {
+  const out = [word.slice(word.lastIndexOf('=') + 1).replace(/^[@-]+/, '')];
+  if (/^-[a-z0-9]/.test(word)) out.push(word.slice(2).replace(/^@+/, ''));
+  return [...new Set(out)].filter((named) => named !== word);
 }
 
 /**
@@ -1531,10 +1537,13 @@ function namedBy(word: string): string {
  * when a tool may read it as an address on a port no rule can name. A name may
  * be a path on this computer, as `/etc/x` is `file:///etc/x`, a name after a
  * method word, an option sign or a drive, as in `GET reports`,
- * `--file=reports`, `@reports` or `c:reports` (see `withDrives`), or an address
- * without its scheme (see `noScheme`), also after an option sign, as in
- * `--url=169.254.169.254`. A `file:` address may be the name of its path, with
- * or without its host and its drive: `file://reports/x` is `reports/x` to some.
+ * `--file=reports`, `@reports`, `-freports` or `c:reports` (see `namedBy` and
+ * `withDrives`), or an address without its scheme (see `noScheme`), also after
+ * an option sign, as in `--url=169.254.169.254` and `--url=//api.example/x`. A
+ * `file:` address may be the name of its path, with or without its host and its
+ * drive: `file://reports/x` is `reports/x` to some. One with a host other than
+ * `localhost` is also an address with no scheme, as Windows reads
+ * `file://host/share/x` as the network path `\\host\share\x`.
  * A web address whose path starts with a `~` part is also read without it, as
  * ssh and scp read `host/~/x` as `x` in the home folder. An empty reading is
  * the root, which everything is under.
@@ -1545,22 +1554,24 @@ function readings(call: string[], host = ''): string[][] | null {
     if (call.length > 2 && call[2].startsWith('~')) out.push([...call.slice(0, 2), ...call.slice(3)]);
     if (!call[0].endsWith(' file://')) return out;
     const path = call.slice(2);
-    return [...out, ...withDrives(host ? [path, [host, ...path]] : [path])];
+    out.push(...withDrives(host ? [path, [host, ...path]] : [path]));
+    if (host !== '' && host !== 'localhost') out.push([NO_SCHEME, ipv4(host.split('.')) ?? host, ...path]);
+    return out;
   }
   const names = [call];
   const word = call[0].slice(call[0].lastIndexOf(' ') + 1);
   if (word !== call[0]) names.push([word, ...call.slice(1)]);
-  const firsts = [call[0]];
-  const named = namedBy(word);
-  if (named !== word) {
-    names.push(named ? [named, ...call.slice(1)] : call.slice(1));
-    if (named) firsts.push(named);
+  const starts = [call];
+  for (const named of namedBy(word)) {
+    const name = named ? [named, ...call.slice(1)] : call.slice(1);
+    names.push(name);
+    if (name.length > 0) starts.push(name);
   }
   const addresses: string[][] = [];
-  for (const first of firsts) {
-    const address = noScheme(first);
+  for (const start of starts) {
+    const address = noScheme(start[0]);
     if (address === null) return null;
-    addresses.push([NO_SCHEME, ...address, ...call.slice(1)]);
+    addresses.push([NO_SCHEME, ...address, ...start.slice(1)]);
   }
   return [...withDrives(names), [' file://', '', ...call], ...addresses];
 }
@@ -1612,6 +1623,19 @@ function fenceFitsAnyHost(pattern: string, segment: string, url: boolean, place:
 }
 
 /**
+ * Whether a fence's host (with its port) can cover the host of a call read as
+ * an address with no scheme. A fence with no host (a `file:` address) cannot.
+ * A fence whose host is `*` alone covers one that has a port or looks like a
+ * host (see `hostLike`), as in `x.example/admin` or `169.254.169.254/admin`,
+ * but a plain name such as `reports/admin` is no host.
+ */
+function namesHost(fenceHost: string, callHost: string): boolean {
+  const name = hostAndPort(fenceHost)[0];
+  if (name === '') return false;
+  return name !== '*' || hostAndPort(callHost)[1] !== null || hostLike(callHost);
+}
+
+/**
  * Whether an `except` covers a call: a name the `except` matches, or anything
  * under one. With `under`, also whether it covers something under the call's
  * resource: some first parts of the `except` match the resource whole, and what
@@ -1622,8 +1646,7 @@ function fenceFitsAnyHost(pattern: string, segment: string, url: boolean, place:
 function fenceCovers(fence: string[], call: string[], under: boolean, anyHost = false): boolean {
   if (call.length === 0) return under;
   const url = call[0].endsWith('://');
-  // It names no host, so nothing says the name is one.
-  if (call[0] === NO_SCHEME && ['', '*'].includes(hostAndPort(fence[1])[0])) return false;
+  if (call[0] === NO_SCHEME && !namesHost(fence[1], call[1])) return false;
   const fits = anyHost ? fenceFitsAnyHost : fenceFits;
   if (matchSegments([...fence, '**'], call, url, fits)) return true;
   for (let end = 1; under && end < fence.length; end += 1) {
@@ -1764,33 +1787,60 @@ export function normalizeExcept(value: unknown, resource: string | null): string
 /** A DID as a block with an `except` must write it: `did:`, a method in lower case, `:` and printable ASCII with no space. */
 const BLOCK_DID = /^did:[a-z0-9]+:[!-~]+$/;
 
-/** In a `did:web` or `did:webvh` DID: a domain label, a port, a path segment and an SCID. */
-const WEB_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** In a `did:web` or `did:webvh` DID: a port and an SCID. */
 const WEB_PORT = /^[1-9][0-9]{0,4}$/;
-const WEB_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const WEB_SCID = /^[1-9A-HJ-NP-Za-km-z]{46}$/;
 
+/** What is wrong with one label of a `did:web` domain, or null. Same as Python's `_label_problem`. */
+function labelProblem(label: string): string | null {
+  if (label === '') return 'its domain has an empty part';
+  if (label.includes('%')) return 'its domain holds an escape such as %2E';
+  const odd = /[^a-z0-9-]/.exec(label);
+  if (odd) return `its domain holds "${odd[0]}"`;
+  if (label.startsWith('-') || label.endsWith('-')) return 'a part of its domain starts or ends with "-"';
+  if (label.length > 63) return 'a part of its domain is longer than 63 characters';
+  return null;
+}
+
 /**
- * Whether a `did:web` or `did:webvh` DID, split at its `:` with its domain at
- * `at`, is in the form a caller can present: a domain of lower-case letter,
- * digit and hyphen labels that is not an IP address, then an optional `%3A`
- * and a port from 1 to 65535, then path segments of letters, digits, `.`, `_`
- * and `-` that are not `.` or `..`. A `did:webvh` also has its 46-character
- * SCID, and a domain of two labels or more that is not `localhost`. Same as
- * Python's `_web_did_fits`.
+ * What keeps a `did:web` or `did:webvh` DID, split at its `:` with its domain
+ * at `at`, from the form a caller can present, in a few words, or null. That
+ * form is: a domain of lower-case letter, digit and hyphen labels that is not
+ * an IP address, then an optional `%3A` and a port from 1 to 65535, then path
+ * segments of letters, digits, `.`, `_` and `-` that are not `.` or `..`. A
+ * `did:webvh` also has its 46-character SCID, and a domain of two labels or
+ * more that does not end in `localhost`. Same as Python's `_web_did_problem`.
  */
-function webDidFits(parts: string[], at: number): boolean {
+function webDidProblem(parts: string[], at: number): string | null {
   const written = parts[at].replace(/%3[Aa]/g, '%3a');
   const cut = written.indexOf('%3a');
   const [domain, port] = cut < 0 ? [written, ''] : [written.slice(0, cut), written.slice(cut + 3)];
-  if (port && (!WEB_PORT.test(port) || Number(port) > 65535)) return false;
-  const labels = domain.split('.');
-  if (domain.length > 253 || !labels.every((label) => WEB_LABEL.test(label))) return false;
-  if (/^[0-9]+$/.test(labels[labels.length - 1]) || ipv4(labels) !== null) return false;
-  if (at === 3 && (!WEB_SCID.test(parts[2]) || labels.length < 2 || labels[labels.length - 1] === 'localhost')) {
-    return false;
+  if (port && (!WEB_PORT.test(port) || Number(port) > 65535)) {
+    return 'its port is not a number from 1 to 65535 with no 0 in front';
   }
-  return parts.slice(at + 1).every((part) => WEB_SEGMENT.test(part) && part !== '.' && part !== '..');
+  if (domain.length > 253) return 'its domain is longer than 253 characters';
+  const labels = domain.split('.');
+  for (const label of labels) {
+    const problem = labelProblem(label);
+    if (problem) return problem;
+  }
+  const last = labels[labels.length - 1];
+  if (/^[0-9]+$/.test(last) || ipv4(labels) !== null) return 'its domain is an IP address or ends in a number';
+  if (at === 3 && !WEB_SCID.test(parts[2])) return 'it has no 46-character SCID before its domain';
+  if (at === 3 && labels.length < 2) return 'its domain has one part only';
+  if (at === 3 && last === 'localhost') return 'its domain ends in localhost';
+  for (const part of parts.slice(at + 1)) {
+    const odd = /[^A-Za-z0-9._-]/.exec(part);
+    if (part === '') return 'it has an empty part between two ":"';
+    if (odd) return `a part of its path holds "${odd[0]}"`;
+    if (part === '.' || part === '..') return 'a part of its path is "." or ".."';
+  }
+  return null;
+}
+
+/** `problem`, and the DID to write instead when that one would load. */
+function withHint(problem: string, shown: string): string {
+  return blockDidProblem(shown) === null ? `${problem}; write ${shown}` : problem;
 }
 
 /**
@@ -1799,8 +1849,9 @@ function webDidFits(parts: string[], at: number): boolean {
  * DID is `did:`, a method in lower case, `:` and printable ASCII with no space,
  * holds no `#` or `?` (those make a DID URL) and does not end in `:`. A
  * `did:web` or `did:webvh` names its domain in lower case, with no dot at its
- * end, and is in the form `webDidFits` reads. An escape such as `%3A` stays as
- * it is. Same as Python's `block_did_problem`.
+ * end, and is in the form `webDidProblem` reads. An escape such as `%3A` stays
+ * as it is. The words name the DID to write instead only when that one loads.
+ * Same as Python's `block_did_problem`.
  */
 export function blockDidProblem(did: unknown): string | null {
   if (typeof did !== 'string' || asciiLower(did.slice(0, 4)) !== 'did:') return null;
@@ -1810,22 +1861,26 @@ export function blockDidProblem(did: unknown): string | null {
   const cuts = [did.indexOf('#'), did.indexOf('?')].filter((at) => at >= 0);
   if (cuts.length > 0) {
     const cut = Math.min(...cuts);
-    const shown = did.slice(0, cut).replace(/:+$/, '');
-    return `is a DID URL, as it holds "${did[cut]}", so no caller's DID matches it; write ${shown}`;
+    const problem = `is a DID URL, as it holds "${did[cut]}", so no caller's DID matches it`;
+    return withHint(problem, did.slice(0, cut).replace(/:+$/, ''));
   }
-  if (did.endsWith(':')) return `ends in ":", so no caller's DID matches it; write ${did.replace(/:+$/, '')}`;
+  if (did.endsWith(':')) return withHint(`ends in ":", so no caller's DID matches it`, did.replace(/:+$/, ''));
   const parts = did.split(':');
   const at = parts[1] === 'web' ? 2 : parts[1] === 'webvh' ? 3 : undefined;
   if (at === undefined) return null;
-  const cannot = `is not a did:${parts[1]} DID a caller can present, so no caller's DID matches it`;
-  if (parts.length <= at) return cannot;
+  const cannot = (cause: string): string =>
+    `is not a did:${parts[1]} DID a caller can present, as ${cause}, so no caller's DID matches it`;
+  if (parts.length <= at) return cannot('it needs both a 46-character SCID and a domain');
   const pieces = parts[at].split(/(%[0-9A-Fa-f]{2})/);
   const lower = pieces.map((piece, i) => (i % 2 ? piece : asciiLower(piece))).join('');
   const domain = lower.replace(/\.+((?:%3[Aa][0-9]*)?)$/, '$1');
-  if (domain === parts[at]) return webDidFits(parts, at) ? null : cannot;
+  if (domain === parts[at]) {
+    const cause = webDidProblem(parts, at);
+    return cause === null ? null : cannot(cause);
+  }
   const shown = [...parts.slice(0, at), domain, ...parts.slice(at + 1)].join(':');
-  if (domain !== lower) return `has a dot at the end of its domain, so no caller's DID matches it; write ${shown}`;
-  return `has an upper-case letter in its domain, so no caller's DID matches it; write ${shown}`;
+  if (domain !== lower) return withHint("has a dot at the end of its domain, so no caller's DID matches it", shown);
+  return withHint("has an upper-case letter in its domain, so no caller's DID matches it", shown);
 }
 
 // ---------------------------------------------------------------------------

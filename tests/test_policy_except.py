@@ -467,6 +467,56 @@ def test_a_block_did_no_caller_can_present_does_not_load_through_either_loader(d
     assert load_rules({"version": 2, "rules": blocks}).malformed_reason is not None
 
 
+def test_a_did_the_words_say_to_write_always_loads():
+    """A refusal names a DID to write only when that one loads, and every other
+    refusal of a did:web says what keeps it from loading."""
+    import random
+
+    from vouch.policy.rules import block_did_problem
+
+    scid = "QmPEQVM1JPTyrvEgBcDXwjK4TeyLGSX1PxjgyeAisdWM1p"
+    seeds = [
+        "did:web:me.example",
+        "did:web:me.example%3A8443:team",
+        f"did:webvh:{scid}:me.example",
+        "did:webvh:abc:me.example",
+    ]
+    signs = [
+        "A",
+        "E",
+        ".",
+        "..",
+        "_",
+        "-",
+        "%2E",
+        "%3A",
+        "%3A0443",
+        ":",
+        "::",
+        "#x",
+        "?y",
+        "0",
+        "localhost",
+    ]
+    rng = random.Random(20261225)
+    hinted = 0
+    for _ in range(4000):
+        did = rng.choice(seeds)
+        for _ in range(rng.randint(1, 3)):
+            at = rng.randrange(8, len(did) + 1)
+            did = did[:at] + rng.choice(signs) + did[at:]
+        problem = block_did_problem(did)
+        if problem is None:
+            continue
+        head, _, shown = problem.partition("; write ")
+        if shown:
+            hinted += 1
+            assert block_did_problem(shown) is None, (did, problem)
+        elif head.startswith("is not a did:"):
+            assert ", as " in head, (did, problem)
+    assert hinted > 100
+
+
 def test_check_action_speaks_of_excepts_only_for_a_policy_that_has_one(monkeypatch):
     from vouch.servers import mcp_signer
 
@@ -616,11 +666,24 @@ def test_policy_init_writes_except_like_resource(here, capsys):
     entry = read()["rules"][0]["allow"][0]
     assert entry["resource"] == "reports/**"
     assert entry["except"] == ["reports/private", "reports/hr/*"]
-    assert "a resource of its own" in out
+    assert "a resource of its own, written plain, such as reports/q3.txt." in out
+    lines = out.splitlines()
+    note = next(at for at, line in enumerate(lines) if "a resource of its own" in line)
+    assert note > next(at for at, line in enumerate(lines) if "Who may call" in line)
+    assert lines[note].endswith("refused there.")
     rules = load_policy("vouch-policy.json").rules
     assert not rules.check(root, "read", "anything", "reports/private/q3")
     assert not rules.check(root, "read", "anything", "reports/hr/eu/q3")
     assert rules.check(root, "read", "anything", "reports/public/q3")
+
+
+def test_policy_init_shows_a_call_that_fits_a_web_resource(here, capsys):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--resource", "https://api.example/**"]
+    code, out, err = run(capsys, *argv, "--except", "https://api.example/admin")
+    assert code == 0, err
+    assert "such as https://api.example/x." in out
+    assert "reports/q3.txt" not in out
 
 
 def test_policy_init_keeps_an_except_inside_a_one_level_resource(here, capsys):
