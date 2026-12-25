@@ -388,6 +388,11 @@ Returns the proof dict (caller attaches it to the credential).</p>
 falls back to the pre-alignment 32-byte digest so credentials issued before
 the alignment still verify.</p>
 
+<p>The answer is about the signature and the key you pass. Someone other than
+the issuer may sign a document (an endorsement, a co-signature), so this
+call does not compare the names: use <code><a href="#proof_names_issuer">proof_names_issuer()</a></code> for that,
+or <code><a href="../../vouch.html#verify">vouch.verify</a></code>, which checks everything.</p>
+
 <p>Returns True on success, False on signature failure.
 Raises ValueError on malformed proof structure, including a proofValue
 that is not exactly one strict Ed25519 signature (see
