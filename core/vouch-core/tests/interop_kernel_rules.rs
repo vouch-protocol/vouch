@@ -416,3 +416,25 @@ fn one_key_has_one_hash_in_every_form() {
         assert!(!out.to_string().contains(&d[..10]), "{out}");
     }
 }
+
+/// A member name may end a longer setting name only when that name says
+/// "jwk": JWK_D is a key, build_id_d beside a curve is some other value.
+#[test]
+fn a_setting_that_ends_in_d_is_a_jwk_only_when_it_says_so() {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let raw = sha2::Sha256::digest(b"vouch protocol scan vector two");
+    let d = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+    let count = |text: String| {
+        rules_json(&json!({"fn": "scanText", "text": text})).unwrap()["findings"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    for name in ["JWK_D", "AGENT_JWK_D", "my_jwk_d", "d"] {
+        assert_eq!(count(format!("JWK_CRV=Ed25519\n{name}={d}\n")), 1, "{name}");
+    }
+    for name in ["build_id_d", "X_D", "release_d"] {
+        assert_eq!(count(format!("crv: Ed25519\n{name}: {d}\n")), 0, "{name}");
+    }
+}

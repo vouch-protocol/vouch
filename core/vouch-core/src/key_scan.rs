@@ -385,9 +385,29 @@ const FREE: &str = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))";
 /// Where the name of a member may begin: not inside a longer name. In JSON
 /// held in a string, a line break before the name is written "\n".
 const MEMBER_START: &str = r"(?:(?<![\w$])|(?<=\\[nrt]))";
-/// The name of a member of a JWK may also end a longer name, as in a
-/// settings line such as JWK_D=... beside JWK_CRV=Ed25519.
+/// The name of a member of a JWK may also end a longer name that says
+/// "jwk", as in a settings line such as JWK_D=... beside JWK_CRV=Ed25519
+/// (see `named_for_a_jwk`).
 const JWK_MEMBER_START: &str = r"(?:(?<![\w$])|(?<=\\[nrt])|(?<=[A-Za-z0-9]_))";
+/// True for a member found at `start` that begins a name of its own, or that
+/// ends a longer name holding "jwk" (in any case), as JWK_D does. A setting
+/// such as build_id_d is some other value.
+fn named_for_a_jwk(text: &Text, start: usize) -> bool {
+    if start < 2 || text[start - 1] != '_' || !text[start - 2].is_alphanumeric() {
+        return true;
+    }
+    let mut begin = start - 1;
+    while begin > 0
+        && start - begin < 128
+        && (text[begin - 1].is_ascii_alphanumeric() || matches!(text[begin - 1], '_' | '$'))
+    {
+        begin -= 1;
+    }
+    text[begin..start]
+        .windows(3)
+        .any(|w| w.iter().map(char::to_ascii_lowercase).eq("jwk".chars()))
+}
+
 /// A quoted string that holds one of these is read for a JWK. Any other
 /// quoted string on one line is passed over whole.
 const READ_IN_STRING: &str = r"(?:ed25519|&quot;|&\#34;)";
@@ -724,6 +744,9 @@ fn jwks_by_brackets(text: &Text) -> Vec<Found> {
                     finish(slot, &mut done);
                 }
             }
+            continue;
+        }
+        if !named_for_a_jwk(text, token.start) {
             continue;
         }
         let last = stack.len() - 1;
