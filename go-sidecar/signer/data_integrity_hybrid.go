@@ -325,7 +325,8 @@ func verifySet(credential map[string]any, ed25519Public ed25519.PublicKey, mldsa
 }
 
 // VerifyDualProof verifies a proof set of exactly two proofs, eddsa-jcs-2022
-// and mldsa44-jcs-2024: both must be present and both must verify. Returns an
+// and mldsa44-jcs-2024: both must be present, both must verify, and both must
+// name a key of the credential's issuer (see VerifyProofSet). Returns an
 // error on a malformed proof structure; ErrMissingMLDSA44Key without an
 // ML-DSA-44 key.
 func VerifyDualProof(
@@ -346,6 +347,12 @@ func VerifyDualProof(
 // post-quantum proof whose key is not given fails the set. The array must be
 // a proof set (exactly one eddsa-jcs-2022 proof, at least one post-quantum
 // proof, at most one of each post-quantum suite, nothing else).
+//
+// A proof set speaks for the credential's issuer, which is a DID: every proof
+// in it is for assertionMethod and names a key of the issuer
+// (ProofNamesIssuer), as in VerifyWithReason. Anything else is false. For a
+// document that someone other than its issuer signed, check its Ed25519 proof
+// with VerifyDataIntegrityProof.
 func VerifyProofSet(
 	credential map[string]any,
 	ed25519Public ed25519.PublicKey,

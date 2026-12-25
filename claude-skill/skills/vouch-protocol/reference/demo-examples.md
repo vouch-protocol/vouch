@@ -448,8 +448,8 @@ Demo: https://vouch-protocol.org/demos/deliberation/ . Example file: `examples/d
 
 ```python
 """Before an agent wires $5,000, it announces what it wants to do and waits
-out a 15-minute window. A controller can veto it in that time, and the agent
-cannot cut the wait short."""
+out a 15-minute window. A controller can veto it in that time. The verifier
+counts the wait on its own clock, from the moment it saw the announcement."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -478,13 +478,21 @@ intent = commit_intent(
     veto_authorities=[controller.get_did()],
     opens_at=start,
 )
+seen_at = start  # the verifier writes down when it first saw the announcement
 
 
 def try_execute(label, minutes, vetoes, expect_ok):
     """The agent tries to execute after some minutes. The verifier decides."""
-    attempt = execute(agent, intent_credential=intent, closed_at=start + timedelta(minutes=minutes))
+    now = start + timedelta(minutes=minutes)  # a real verifier leaves this out: its clock is used
+    attempt = execute(agent, intent_credential=intent, closed_at=now)
     why = check_execution(
-        attempt, intent, agent_kp.public_key_jwk, vetoes=vetoes, veto_public_keys=veto_keys
+        attempt,
+        intent,
+        agent_kp.public_key_jwk,
+        vetoes=vetoes,
+        veto_public_keys=veto_keys,
+        seen_at=seen_at,
+        now=now,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'accepted' if why is None else 'refused (' + why + ')'}")

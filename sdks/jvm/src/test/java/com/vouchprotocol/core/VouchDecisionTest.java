@@ -116,6 +116,32 @@ class VouchDecisionTest {
         }
     }
 
+    /** A justification is signed only for the action it names. */
+    @Test
+    void signingMatchesTheSharedJustificationVector() throws Exception {
+        Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/justification/vector.json")));
+        for (Object c : (List<Object>) v.get("sign")) {
+            Map<String, Object> cs = (Map<String, Object>) c;
+            String name = (String) cs.get("name");
+            String request = "{\"fn\":\"signReasonedAction\",\"seed\":" + Json.write(v.get("seed_b64"))
+                    + ",\"issuerDid\":" + Json.write(v.get("did"))
+                    + ",\"verificationMethod\":" + Json.write(v.get("verification_method"))
+                    + ",\"validFrom\":" + Json.write(v.get("signed_at")) + ",\"credentialId\":\"urn:uuid:1\""
+                    + ",\"intent\":" + Json.write(cs.get("intent"))
+                    + ",\"justification\":" + Json.write(cs.get("justification")) + "}";
+            String reason = (String) cs.get("expected_reason");
+            if (reason == null) {
+                Map<String, Object> signed = Json.parseObject(Vouch.reasoningRules(request));
+                Map<String, Object> subject = (Map<String, Object>) signed.get("credentialSubject");
+                Map<String, Object> block = (Map<String, Object>) subject.get("justification");
+                assertEquals(cs.get("expected_digest"), ((Map<String, Object>) block.get("commitment")).get("digest"), name);
+            } else {
+                Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.reasoningRules(request), name);
+                assertTrue(refused.getMessage().contains(reason), name);
+            }
+        }
+    }
+
     @Test
     void mldsa44AndTheProofSet() {
         Map<String, Object> k = key();

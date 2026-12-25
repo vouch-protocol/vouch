@@ -331,6 +331,43 @@ class VouchTest {
         assertTrue(field(fresh, "publicKeyMultibase").startsWith("u"));
     }
 
+    /**
+     * Who a proof speaks for (test-vectors/proof-set/issuer.json). Every
+     * signature in the file is a real one. A proof set verifies only when
+     * every proof in it names a key of the credential's issuer; the one-proof
+     * check answers for the signature and the key it is given.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aProofSetSpeaksForTheIssuerItNames() throws Exception {
+        Map<String, Object> slh = Json.parseObject(Files.readString(Path.of("../../test-vectors/slhdsa128-jcs-2024/vector.json")));
+        String hybrid = Files.readString(Path.of("../../test-vectors/hybrid-eddsa-mldsa44/vector.json"));
+        Map<String, Object> vec = Json.parseObject(Files.readString(Path.of("../../test-vectors/proof-set/issuer.json")));
+        String ed = field(extractObject(hybrid, hybrid.indexOf("\"ed25519\"")), "public_key_b64");
+        String ml = field(extractObject(hybrid, hybrid.indexOf("\"mldsa44\"")), "public_key_b64");
+        String slhKey = (String) ((Map<String, Object>) slh.get("keys")).get("publicKey_b64");
+
+        List<Object> cases = (List<Object>) vec.get("cases");
+        assertTrue(cases.size() >= 40);
+        for (Object item : cases) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            String name = (String) c.get("name");
+            String credential = Json.write(c.get("credential"));
+            List<Object> keys = (List<Object>) c.get("keys");
+            boolean got = Vouch.verifyProofSet(credential, ed,
+                    keys.contains("mldsa44-jcs-2024") ? ml : null,
+                    keys.contains("slhdsa128-jcs-2024") ? slhKey : null);
+            assertEquals(c.get("valid"), got, name);
+            assertEquals(c.get("dual"), Vouch.verifyDual(credential, ed, ml), name + " (dual)");
+        }
+        List<Object> single = (List<Object>) vec.get("singleCases");
+        assertTrue(single.size() >= 6);
+        for (Object item : single) {
+            Map<String, Object> c = (Map<String, Object>) item;
+            assertEquals(c.get("valid"), Vouch.verifyProof(Json.write(c.get("credential")), ed), (String) c.get("name"));
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void proofSetOfAllThreeSuites() throws Exception {
