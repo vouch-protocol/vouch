@@ -214,6 +214,7 @@ def test_verify_checks_a_tampered_grant_signature_first():
 
 
 def test_the_mcp_signer_refuses_to_make_a_longer_grant(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     loaded = Policy.from_dict(
@@ -302,6 +303,7 @@ def test_vouch_verify_checks_a_forged_grant_signature_first(cli_home, capsys):
 
 
 def test_the_mcp_signer_cuts_its_default_to_the_limit(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     agent_did, _ = identity()

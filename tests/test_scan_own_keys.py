@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import List, Tuple
 
 import pytest
 
@@ -1530,23 +1531,46 @@ def test_many_typed_keys_are_hidden_quickly():
     assert not any(key in shown for key in keys[:200])
 
 
-def test_many_typed_keys_split_by_slashes_are_hidden_quickly():
-    from vouch.tools.scan.finders import bare_keys_in, hide_keys
+def _slashed_keys_case(count: int) -> Tuple[List[str], str, List[str]]:
+    """``count`` base64 keys holding a ``/``, then a third as many typed
+    seeds, and an answer that shows each key twice, once with every ``/``
+    doubled."""
+    from vouch.tools.scan.finders import bare_keys_in
 
-    rng = random.Random("many keys with slashes")
-    keys = []
-    while len(keys) < 9_000:
+    rng = random.Random(f"many keys with slashes {count}")
+    keys: List[str] = []
+    while len(keys) < count:
         text = base64.b64encode(rng.getrandbits(256).to_bytes(32, "big")).decode()
         if "/" in text:
             keys.append(text)
     argument = "\n".join(keys) + "\n"
-    argument += "".join(f"ED25519_SEED={rng.getrandbits(256):064x}\n" for _ in range(3_000))
-    typed = bare_keys_in([argument])
-    answer = argument.replace("/", "//") + argument
-    began = time.monotonic()
-    shown = hide_keys(answer, typed)
-    # One key at a time took 1.7 s on a quiet machine, and 5 s on a busy one.
-    assert time.monotonic() - began < 1
+    argument += "".join(f"ED25519_SEED={rng.getrandbits(256):064x}\n" for _ in range(count // 3))
+    return keys, argument.replace("/", "//") + argument, bare_keys_in([argument])
+
+
+def _fastest_hide(answer: str, typed: List[str], tries: int) -> Tuple[float, str]:
+    from vouch.tools.scan.finders import hide_keys
+
+    best = float("inf")
+    shown = ""
+    for _ in range(tries):
+        began = time.perf_counter()
+        shown = hide_keys(answer, typed)
+        best = min(best, time.perf_counter() - began)
+    return best, shown
+
+
+def test_many_typed_keys_split_by_slashes_are_hidden_quickly():
+    # One key at a time took 1.7 s on a quiet machine, and its time grew
+    # with the square of the input. A shared test machine can be several
+    # times slower than that, so the test compares two sizes: four times
+    # the keys must take well under sixteen times as long.
+    _, small_answer, small_typed = _slashed_keys_case(2_250)
+    keys, answer, typed = _slashed_keys_case(9_000)
+    small, _ = _fastest_hide(small_answer, small_typed, tries=3)
+    large, shown = _fastest_hide(answer, typed, tries=2)
+    assert large < 10
+    assert large < 8 * max(small, 0.01), (small, large)
     for key in keys[:300]:
         for piece in key.rstrip("=").split("/"):
             if len(piece) >= 8:

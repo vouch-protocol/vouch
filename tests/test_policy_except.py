@@ -487,6 +487,7 @@ def test_a_signer_of_any_action_still_holds_every_except():
 
 
 def test_check_action_holds_the_excepts_its_signing_tools_do(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
@@ -595,6 +596,7 @@ def test_a_did_the_words_say_to_write_always_loads():
 
 
 def test_check_action_speaks_of_excepts_only_for_a_policy_that_has_one(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
@@ -619,6 +621,7 @@ class NoGrant:
 def test_who_receives_a_grant_is_held_to_its_own_excepts(monkeypatch):
     """The delegate tool asks the delegatee's block and the "*" block. An
     except in some other agent's block says nothing about this grant."""
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     helper, other = "did:web:helper.example", "did:web:other.example"
@@ -1132,6 +1135,7 @@ def test_a_signer_refused_by_an_except_offers_no_command(any_action):
 
 
 def test_the_mcp_signer_refusal_offers_no_command_for_an_except(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me = "did:web:me.example"
@@ -1264,6 +1268,7 @@ def test_the_mcp_signer_gives_no_command_for_any_refusal_outside_scope(monkeypat
     """With an except in the policy, a refusal for a resource no rule allows
     reads the same as one an except makes, so the model cannot map the
     excepts by asking."""
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
