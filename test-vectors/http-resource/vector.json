@@ -1,5 +1,5 @@
 {
-  "description": "The default resource an HTTP guard binds a request to, shared by every Vouch Protocol implementation: the upper-case method, a space and the request URL. For POST, PUT and PATCH, and for DELETE with a non-empty body, the URL is followed by '#sha256:' and the lowercase hex SHA-256 of the body bytes (an absent POST, PUT or PATCH body counts as zero bytes). bodyHex null means no body was given. For each case, compute resource from method, url and body.",
+  "description": "The default resource an HTTP guard binds a request to, shared by every Vouch Protocol implementation: the upper-case method, a space and the request URL. The URL's path and query are written in one form, the one both guards sign: every percent escape in upper case, an escaped letter, digit, '-', '.', '_' or '~' decoded, a '%' that starts no escape written '%25', and any character other than a letter, digit, '-', '.', '_', '~', '!', '$', '&', '(', ')', '*', '+', ',', ';', '=', ':', '@', '/' (and '?' in the query) written as the percent escapes of its UTF-8 bytes. An empty path is '/', and a fragment is left out. For POST, PUT and PATCH, and for DELETE with a non-empty body, the URL is followed by '#sha256:' and the lowercase hex SHA-256 of the body bytes (an absent POST, PUT or PATCH body counts as zero bytes). bodyHex null means no body was given. For each case, compute resource from method, url and body.",
   "version": "1.0",
   "cases": [
     {
@@ -85,6 +85,83 @@
       "url": "https://api.example/charge",
       "bodyHex": "7b22726561736f6e223a2022647570227d",
       "resource": "DELETE https://api.example/charge#sha256:0cc035805a821ac0f4db14d9a6d97fe5ff259e7ec07b09d0bc8472a20df9def5"
+    },
+    {
+      "name": "a letter outside ASCII in the path",
+      "method": "GET",
+      "url": "https://api.example/files/café",
+      "bodyHex": null,
+      "resource": "GET https://api.example/files/caf%C3%A9"
+    },
+    {
+      "name": "lower-case escapes in the path",
+      "method": "GET",
+      "url": "https://api.example/files/caf%c3%a9",
+      "bodyHex": null,
+      "resource": "GET https://api.example/files/caf%C3%A9"
+    },
+    {
+      "name": "a space in the path",
+      "method": "GET",
+      "url": "https://api.example/files/my report",
+      "bodyHex": null,
+      "resource": "GET https://api.example/files/my%20report"
+    },
+    {
+      "name": "an escaped letter and tilde in the path",
+      "method": "GET",
+      "url": "https://api.example/%61/%7e",
+      "bodyHex": null,
+      "resource": "GET https://api.example/a/~"
+    },
+    {
+      "name": "an escaped slash and semicolon stay escaped",
+      "method": "GET",
+      "url": "https://api.example/a%2fb%3b",
+      "bodyHex": null,
+      "resource": "GET https://api.example/a%2Fb%3B"
+    },
+    {
+      "name": "a percent sign that starts no escape",
+      "method": "GET",
+      "url": "https://api.example/files/100%",
+      "bodyHex": null,
+      "resource": "GET https://api.example/files/100%25"
+    },
+    {
+      "name": "a quote and a space in the query",
+      "method": "GET",
+      "url": "https://api.example/items?q='x y'&r=a/b?c",
+      "bodyHex": null,
+      "resource": "GET https://api.example/items?q=%27x%20y%27&r=a/b?c"
+    },
+    {
+      "name": "a letter outside ASCII and escapes in the query",
+      "method": "GET",
+      "url": "https://api.example/items?q=é&r=%c3%a9&s=%61",
+      "bodyHex": null,
+      "resource": "GET https://api.example/items?q=%C3%A9&r=%C3%A9&s=a"
+    },
+    {
+      "name": "a fragment is left out",
+      "method": "GET",
+      "url": "https://api.example/items?page=2#top",
+      "bodyHex": null,
+      "resource": "GET https://api.example/items?page=2"
+    },
+    {
+      "name": "an empty path is a slash",
+      "method": "GET",
+      "url": "https://api.example?page=2",
+      "bodyHex": null,
+      "resource": "GET https://api.example/?page=2"
+    },
+    {
+      "name": "POST with a fragment and a body",
+      "method": "POST",
+      "url": "https://api.example/charge#x",
+      "bodyHex": "",
+      "resource": "POST https://api.example/charge#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
   ]
 }

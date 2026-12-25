@@ -571,6 +571,55 @@
       "code": null
     },
     {
+      "reason": "invalid resource",
+      "detail": "the request's Host header is not a plain host and port",
+      "help": "The request's Host header holds more than a host name and a port. Send the request to the server's own address, and have any proxy pass the Host header on unchanged.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "a detail with no row of its own",
+      "help": "The resource is not a plain path: it has an empty part, or a part that is one or two dots. Ask for the resource by its plain path.",
+      "code": null,
+      "why": "detail falls back to the reason"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request's Host header must be in lower case",
+      "help": "The request's Host header has capital letters. Send the host name in lower case.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request's Host header must write its port without leading zeros",
+      "help": "The port in the request's Host header starts with a zero. Write the port without leading zeros.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request's Host header must leave out the default port, 80 for http and 443 for https",
+      "help": "The request's Host header names the default port, 80 for http or 443 for https. Leave the port out.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "the request target is not a plain path and query",
+      "help": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "invalid resource",
+      "detail": "a request with this method must be sent without a body",
+      "help": "This route signs no body for this method, and the request sent one. Send the request without a body.",
+      "code": null,
+      "why": "detail"
+    },
+    {
       "reason": "malformed rules",
       "help": "This server's rules could not be loaded, so it refuses every call. Ask the owner of this server to fix the policy file, which vouch policy check reports on.",
       "code": null

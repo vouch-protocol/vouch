@@ -705,6 +705,18 @@ DETAILS = {
         (
         ),
     ),
+    "invalid resource": (
+        {
+            "the request's Host header is not a plain host and port": "The request's Host header holds more than a host name and a port. Send the request to the server's own address, and have any proxy pass the Host header on unchanged.",
+            "the request's Host header must be in lower case": "The request's Host header has capital letters. Send the host name in lower case.",
+            "the request's Host header must write its port without leading zeros": "The port in the request's Host header starts with a zero. Write the port without leading zeros.",
+            "the request's Host header must leave out the default port, 80 for http and 443 for https": "The request's Host header names the default port, 80 for http or 443 for https. Leave the port out.",
+            "the request target is not a plain path and query": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
+            "a request with this method must be sent without a body": "This route signs no body for this method, and the request sent one. Send the request without a body.",
+        },
+        (
+        ),
+    ),
     "status_unavailable": (
         {
             "credential is not an object": "What was checked is not a credential object. Pass the whole credential.",

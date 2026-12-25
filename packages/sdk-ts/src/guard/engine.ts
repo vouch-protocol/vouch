@@ -59,7 +59,10 @@ import {
   REASON_NO_MATCHING_RULE,
   REASON_RESOURCE_OUTSIDE_SCOPE,
   REASON_UNKNOWN_DID,
+  STRICT_FORM,
+  urlText,
 } from '../policy/rules';
+import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
@@ -488,13 +491,24 @@ export const BODY_BOUND_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 const BODY_BOUND_WHEN_PRESENT = ['DELETE'];
 
+export { urlText };
+
+/** The start of a web address and its path, query and fragment. */
+const URL_PIECES = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)([^?#]*)(?:\?([^#]*))?/;
+
 /**
  * The default resource of an HTTP request: the upper-case method, a space and
  * the URL (`METHOD <url>`), and for POST, PUT and PATCH, and DELETE with a
- * body, `METHOD <url>#sha256:<hex of the body>`. Same as Python's
- * `vouch.guard.http_resource`.
+ * body, `METHOD <url>#sha256:<hex of the body>`. The path and query are
+ * written in the one form the guards sign (see urlText), an empty path is
+ * `/`, and a fragment, which a client never sends, is left out. Same as
+ * Python's `vouch.guard.http_resource`.
  */
 export function httpResource(method: string, url: string, body?: Uint8Array): string {
+  const pieces = URL_PIECES.exec(url);
+  if (pieces !== null) {
+    url = pieces[1] + (urlText(pieces[2]) || '/') + (pieces[3] === undefined ? '' : `?${urlText(pieces[3], true)}`);
+  }
   const verb = method.toUpperCase();
   if (BODY_BOUND_METHODS.includes(verb) && (!BODY_BOUND_WHEN_PRESENT.includes(verb) || (body !== undefined && body.length > 0))) {
     return `${verb} ${url}#sha256:${createHash('sha256').update(body ?? new Uint8Array()).digest('hex')}`;
@@ -519,6 +533,38 @@ export function argsDigest(args: Record<string, unknown>): string {
 function withCode(out: Decision, code: RefusalCode | undefined): Decision {
   if (code !== undefined) {
     Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
+  }
+  return out;
+}
+
+/**
+ * For the server's log: the entry whose `except` refused the call, and whether
+ * it covers the call or the resource is not in a strict form, which that
+ * `except` needs. The caller's refusal never names it.
+ */
+function fenceNote(rules: RuleDecision): Partial<Decision> {
+  if (!rules.fence) return {};
+  return { note: fenceWords(rules.fence, rules.notPlain === true) };
+}
+
+/** The log note for the entry `ruleId` whose `except` refused a call (see {@link fenceNote}). */
+function fenceWords(ruleId: string, notPlain: boolean): string {
+  if (notPlain) {
+    return `the resource is not in a strict form, which the except in rule ${ruleId} needs: ${STRICT_FORM}`;
+  }
+  return `an except in rule ${ruleId}`;
+}
+
+/**
+ * Every note {@link fenceNote} can give for `rules`: the policy's own words,
+ * which a refused log line shows as written.
+ */
+function fenceNotes(rules: RuleSet): Set<string> {
+  const out = new Set<string>();
+  for (const entries of rules.fenceMap().values()) {
+    for (const rule of entries) {
+      if (rule.id) for (const notPlain of [false, true]) out.add(fenceWords(rule.id, notPlain));
+    }
   }
   return out;
 }
@@ -572,6 +618,8 @@ export class Guard {
   private readonly uncounted = new Set<string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
+  /** The log notes that name a rule of this policy with an except. */
+  private readonly fenceNotes: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
   private readonly revoked: RevokedList | undefined;
@@ -615,6 +663,7 @@ export class Guard {
     this.revoked = RevokedList.of(policy);
     this.revokedCount = this.revoked?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
+    this.fenceNotes = fenceNotes(policy.rules);
   }
 
   /** True when this guard checks which workspace each call comes from (`spiffe`). */
@@ -786,12 +835,16 @@ export class Guard {
     // on one reading of it.
     const listed = this.revoked?.text();
 
-    // 5. The rules on the claimed values (D4).
-    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
+    // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
+    // chain wait for step 7, once the chain is verified.
+    // A web guard reads the host from the Host header, which the caller picks,
+    // so an except holds on every host there.
+    const anyHost = call.transport === 'http';
+    let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
       const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map());
-      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
+      if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
 
@@ -809,8 +862,11 @@ export class Guard {
       this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0) ??
       this.grantLifetimeRefusal(passport);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
-    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource);
-    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown });
+    const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
+      .flatMap((link) => [link?.issuer, link?.subject])
+      .filter((did): did is string => typeof did === 'string');
+    rules = p.rules.check(passport.issuer as string, call.action, target ?? '', call.resource, chain, { anyHost });
+    if (!rules.allow) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
@@ -1328,7 +1384,12 @@ export class Guard {
       let detail = loggable(decision.reason ?? '');
       const shownDetail = refusedDetail(decision.reason, decision.detail);
       if (shownDetail) detail += ` (${shownDetail})`;
-      if (decision.note) detail += ` [${loggable(refusedNote(decision.note))}]`;
+      // A note about an except names the policy's own rule, so it is the
+      // owner's text and is shown as written.
+      if (decision.note) {
+        const note = this.fenceNotes.has(decision.note) ? decision.note : refusedNote(decision.note);
+        detail += ` [${loggable(note, 400)}]`;
+      }
       // The exact code, only when it says more than the reason and the detail do.
       if (decision.code !== undefined && decision.code !== codeFor(decision.reason, decision.detail)) {
         detail += ` code=${decision.code}`;

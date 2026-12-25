@@ -299,6 +299,8 @@
           "reason": "a grant in the chain lasts longer than this server accepts",
           "meaning": "A grant in the credential's delegation chain lasts longer than this server's credential.maxGrantLifetime, or has no end date. Every grant in the chain counts, from the root down to the last one.",
           "fix": "Ask whoever gave the grant that is too long for a shorter one (vouch delegate --valid-for), then sign the call again under it. Or raise credential.maxGrantLifetime (at most 400d).",
+          "help": null,
+          "code": null,
           "sources": [
             "vouch/guard/_engine.py"
           ]

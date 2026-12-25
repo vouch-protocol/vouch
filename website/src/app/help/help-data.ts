@@ -2021,6 +2021,7 @@ vouch policy check
 
 - \`vouch policy init --root yourcompany.com\` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows. There's nothing to edit.
 - \`--action read_file\` and \`--resource reports\` narrow it. A web service also needs \`--target api.example.com\`, the name callers sign for. An MCP server uses its own name.
+- \`--except reports/private\` keeps one part of \`--resource\` closed. Give it more than once to keep more parts closed. See [Keep part of it out](/help/#policy-except).
 - It writes \`vouch-policy.json\` unless you name another file. It won't overwrite one unless you pass \`--force\`.
 - \`vouch policy init --signer --action send_email\` writes one for a signer: what this machine's own identity may sign. Run it again with another action to allow more.
 - \`vouch policy check [FILE]\` loads the file and lists every problem with where it is. \`--show\` also prints the policy as it was read.
@@ -2044,7 +2045,7 @@ Python and TypeScript also read \`.yaml\` and \`.yml\` (Python needs \`pip insta
 | \`trust\` | \`issuers\` (DIDs you accept), \`keys\` (a DID and the Multikey it is checked against), \`roots\` (where a delegation chain may start), \`acceptDelegates\`, \`allowAnyIssuer\` |
 | \`credential\` | \`maxLifetime\`, \`maxPresentationLifetime\`, \`clockSkew\`, \`requirePostQuantum\`, \`requireSuites\`, \`maxBytes\`, \`maxGrantLifetime\` |
 | \`checks\` | \`revocation\`, \`chain\` (\`"auto"\` or \`"required"\`), \`requireResource\`, \`revokedList\` (the file \`vouch revoke\` keeps) |
-| \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number |
+| \`rules\` | A list of \`{did, allow: [{id, action, target, resource, tier, except}]}\`. \`"*"\` matches any DID. In a resource, \`*\` is one path segment and \`**\` is any number. \`except\` lists the parts an entry leaves out |
 | \`freshness\` | \`defaultTier\`, \`authorityEpochMaxStep\`, and the tiers \`routine\`, \`sensitive\` and \`critical\` |
 | \`network\` | \`replayStore\`, \`didResolution\`, \`fetchHosts\`, \`fetchBudget\`, \`allowedHosts\`, \`allowedOrigins\`, \`workers\`, \`maxPending\` and more |
 | \`heartbeat\` | \`trustedValidators\`, \`quorum\`, \`client\`, \`validator\` |
@@ -2365,6 +2366,39 @@ Anything not allowed is refused. There's nothing to switch on, and no way to swi
 
 \`vouch policy check\` loads the file and lists every problem it finds.
 
+### Keep part of it out {#policy-except}
+
+An entry can leave part of what it allows out, with an \`except\` list. Say an agent may read the \`reports\` folder, but two files in it hold salaries and passwords:
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\` and \`reports/2026/q3.txt\`. It can't read either file in the list. The command line writes the same rule:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+What an \`except\` does:
+
+- **It wins over every allow for the same action and target.** An \`except\` holds for the calls its own entry covers. For those calls, no other entry can open the files again: not one in the same block, not one in the \`"*"\` block, and not the rules of an agent you hand authority to. Write it under your own DID, and it holds for every agent that works under your grant.
+- **It closes the files to one tool at a time.** An \`except\` on a \`read_file\` entry does not stop \`delete_file\`. To keep the files closed to every tool, put the same \`except\` on each entry that reaches the folder. Don't add an entry whose action is \`*\` only to hold the \`except\`: that entry also lets every tool use the rest of its resource.
+- **It covers everything under a name.** So \`reports/private\` keeps the whole \`private\` folder closed, the same as \`reports/private/**\`.
+- **It covers a name in either case.** So \`reports/SALARIES.csv\` is refused too, and so is \`file:///reports/salaries.csv\`. Give an \`except\` for each name the server uses for a file, such as a link to it.
+- **The call must be in a strict form.** Where an \`except\` holds, a call must name a plain path such as \`reports/q3.txt\` or \`/etc/hosts\`, whose parts hold only letters, digits, \`.\`, \`_\` and \`-\`, or an https address with a host name, such as \`https://api.example/items?page=2\`. Anything else is refused there: a space, an escape such as \`%70\`, a wildcard, a quote, a shell sign such as \`$HOME\` or \`~\`, a letter outside plain ASCII such as the \`é\` in \`résumé.pdf\`, a port, or an IP address in a web address. A call that has no resource of its own and signs its arguments instead is refused too. This holds for every call the entry's action and target cover, also outside the folder. So with the rule above, every \`read_file\` call must name a plain path, and a tool that signs only its arguments needs a resource of its own, as in \`resource="reports/{path}"\`.
+- **The refusal says nothing more.** A refused call gets the usual \`resource outside scope\`, with no detail about the \`except\`. Only the server's log names the entry, and it says which forms are allowed when a call wasn't in one.
+- **Signers keep to it too.** The MCP signer and the sidecar won't sign a call it covers, even with \`signing.allowAnyAction\` on. They won't issue a grant that reaches into it either, such as a grant for all of \`reports\`. A guard still takes such a grant, like the one \`vouch policy init\` suggests next, and refuses only the calls into the two files.
+- **It sits in a block a caller can match.** That's a block for a DID such as \`did:web:me.example\`, or the \`"*"\` block. If it isn't, the policy doesn't load, and the error says what's wrong.
+
+In a web guard (the FastAPI guard and the TypeScript \`checkRequest\`), the client picks the host it sends. So there an \`except\` covers its path on every host. An \`except\` that names only a host, such as \`169.254.169.254\`, then refuses every request its entry covers. Put it on the entry for the tool that fetches web addresses, with its own action or target.
+
+The starter check files from \`vouch onboard\` look at the action alone, so they don't start on a policy with an \`except\`. Use a guard there.
+
 ### Ask it directly
 
 Usually you don't call the rules yourself, because the guard does. To check a rule on its own, load the \`rules\` section:
@@ -2395,6 +2429,13 @@ if (decision.allow) {
 }
 \`\`\`
 
+With an \`except\` in the rules:
+
+- Pass the DIDs of the caller's grant chain, root first, as \`chain\` (\`CheckChain\` in Go). Leave it out, and the \`except\` lists of every block hold.
+- \`rules.fence_hit(...)\` (\`fenceHit\` in TypeScript, \`FenceHit\` and \`FenceHitChain\` in Go) names the entry whose \`except\` holds for a call.
+- If your code builds a web address from the request's Host header, pass \`any_host=True\` (\`{ anyHost: true }\` in TypeScript), or use the guard, which does this for you.
+- When a call was refused for not being in a strict form, \`decision.not_plain\` (\`notPlain\`, \`NotPlain\`) is true, for your own logs.
+
 ### Glob semantics
 
 Patterns in a resource work like file paths. A segment is the text between \`/\` marks.
@@ -2405,6 +2446,20 @@ Patterns in a resource work like file paths. A segment is the text between \`/\`
 So \`reports/**\` covers \`reports\`, \`reports/q3.txt\` and \`reports/2026/q3.txt\`, but not \`secrets/keys.txt\`.
 
 A resource with no \`/\` is one segment, which is what lets \`public.*\` match a table name. \`.\` is just a dot.
+
+Write a web address as \`scheme://host/path\`. These rules hold for it:
+
+- The path and the query (everything from the first \`?\` or \`#\`) are matched apart. So a \`*\` in the path never reaches into the query.
+- A rule with no query that ends in \`*\` or \`**\`, such as \`GET https://api.example/items/*\`, covers any query. Any other rule with no query covers no query.
+- To allow \`GET https://api.example/items\` with or without a query, write \`GET https://api.example/items?**\`.
+- In a query, \`*\` covers one value and stops at \`/\`, \`&\`, \`;\` and \`#\`. So \`?q=*\` allows \`?q=cats\` but not \`?q=cats&page=2\`.
+- A \`**\` at the end of a query covers the rest of it. So \`?q=**\` allows \`?q=cats\` and \`?q=cats&page=2\`.
+- A guarded POST, PUT or PATCH ends in \`#sha256:...\` for its body. Allow it with \`POST https://api.example/items#*\`.
+- A \`/\` at the end of the path counts. \`/api\` and \`/api/\` are two addresses, and \`/api/**\` covers both.
+- A web address with a \`.\` or \`..\` part, such as \`https://api.example/a/../b\`, is refused. \`?v=1.2\` is fine.
+- A path with \`//\` or an encoded slash (\`%2F\`) is refused, so no rule can allow it.
+- The host is a name or an \`[IPv6]\` address, with an optional \`:port\`.
+- \`http\`, \`https\`, \`ws\`, \`wss\`, \`ftp\` and \`file\` addresses have no user name. Other schemes may have one, as in \`ssh://git@github.com/org/**\`, or an empty host, as in \`sqlite:///data/**\`.
 
 ### Reasons you can alert on
 

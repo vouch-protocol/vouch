@@ -107,7 +107,7 @@ func TestTheCommandToAllowACallNamesThePolicyThatWasLoaded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if said := allowIt(p, testDID, "pay", "bank", "accounts/1"); !strings.Contains(said, "vouch policy init "+want+" --signer") {
+		if said := allowIt(p, testDID, "pay", "bank", "accounts/1", false); !strings.Contains(said, "vouch policy init "+want+" --signer") {
 			t.Errorf("%s: %s", source, said)
 		}
 	}

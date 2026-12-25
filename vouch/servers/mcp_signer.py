@@ -138,7 +138,14 @@ from vouch.delegation.grants import is_grant_intent
 from vouch.did import webvh as did_webvh
 from vouch.net.hosts import did_host
 from vouch.policy._revoked import RevokedList, refused_by, words
-from vouch.servers._signing_rules import allow_it, revoked_words, rules_problem, signing_refusal
+from vouch.policy.rules import REASON_RESOURCE_OUTSIDE_SCOPE, RuleDecision
+from vouch.servers._signing_rules import (
+    allow_it,
+    grant_chain_dids,
+    revoked_words,
+    rules_problem,
+    signing_refusal,
+)
 from vouch.verifier import REASON_NO_KEY, _names_delegatee
 
 
@@ -209,6 +216,14 @@ def _no_identity_message() -> str:
     return _NO_IDENTITY
 
 
+def _hides_excepts(reason: str) -> bool:
+    """Whether a refusal the model reads gets no command, so that it cannot
+    tell an ``except`` from a resource no rule allows: every ``resource
+    outside scope`` refusal, where the policy has an ``except``. No rule
+    added opens what an except leaves out."""
+    return reason == REASON_RESOURCE_OUTSIDE_SCOPE and _policy().rules.has_excepts
+
+
 def _rules_fix(
     reason: str,
     did: str,
@@ -218,6 +233,7 @@ def _rules_fix(
     *,
     own_did: bool = False,
     grant: Optional[str] = None,
+    subtree: bool = False,
 ) -> Optional[str]:
     """What to do about a refusal that comes from the policy setup rather than
     the rules themselves, or None.
@@ -226,16 +242,23 @@ def _rules_fix(
     the command that writes one where the server reads it. A policy that could
     not be loaded gives its cause. With ``own_did`` (the sign tool), it is the
     command that lets the DID this server signs as do it. ``grant`` is what
-    was wrong with the grant it was asked to sign under.
+    was wrong with the grant it was asked to sign under. ``subtree``: it was
+    asked for a grant, which covers everything under the resource too.
+
+    The model reads these words. Where the policy has an ``except``, no
+    ``resource outside scope`` refusal gets a command (see
+    :func:`_hides_excepts`), so the words never tell an except apart from a
+    resource no rule allows.
     """
     from vouch.policy.rules import (
         ANY,
         REASON_MALFORMED_RULES,
         REASON_NO_MATCHING_RULE,
-        REASON_RESOURCE_OUTSIDE_SCOPE,
         REASON_UNKNOWN_DID,
     )
 
+    if _hides_excepts(reason):
+        return None
     problem = _policy_cache.get("problem")
     if problem:
         return problem
@@ -243,7 +266,7 @@ def _rules_fix(
         from vouch.policy import cli_policy_path
 
         return "no policy file is loaded, so this server signs nothing. " + allow_it(
-            cli_policy_path(os.environ), did, action, target, resource
+            cli_policy_path(os.environ), did, action, target, resource, subtree=subtree
         )
     if reason == REASON_MALFORMED_RULES:
         cause = _shield().rules.malformed_reason
@@ -253,7 +276,7 @@ def _rules_fix(
     if not own_did or reason not in known:
         return None
     source = _policy().source
-    add = allow_it(source, did, action, target, resource)
+    add = allow_it(source, did, action, target, resource, subtree=subtree)
     if reason != REASON_UNKNOWN_DID:
         return f"the policy ({source}) does not allow this. {add}"
     here = f"the policy ({source}) has no rules for {did}, the DID this server signs as"
@@ -350,8 +373,8 @@ class _Rules:
     def __init__(self, rules: Any) -> None:
         self.rules = rules
 
-    def check(self, did: str, action: str, target: str, resource: str):
-        return self.rules.check(did, action, target, resource)
+    def check(self, did: str, action: str, target: str, resource: str, chain: Any = None):
+        return self.rules.check(did, action, target, resource, chain)
 
 
 def _shield() -> _Rules:
@@ -458,7 +481,14 @@ def _signing_refusal(
         "resource": problem.resource,
     }
     fix = _rules_fix(
-        problem.reason, signer_did, action, target, resource, own_did=True, grant=problem.grant
+        problem.reason,
+        signer_did,
+        action,
+        target,
+        resource,
+        own_did=True,
+        grant=problem.grant,
+        subtree=subtree,
     )
     if fix:
         refusal["fix"] = fix
@@ -478,7 +508,9 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
     if revoked is not None:
         return revoked
     named = _policy().rules_naming(delegatee)
-    problem = rules_problem(named, delegatee, action, target, resource, subtree=True)
+    # The excepts of the grants it signs under are asked for its own signature
+    # (see _signing_refusal).
+    problem = rules_problem(named, delegatee, action, target, resource, subtree=True, chain=())
     if problem is None:
         return None
     reason, checked = problem
@@ -489,12 +521,13 @@ def _delegatee_refusal(delegatee: str, action: str, target: str, resource: str) 
         "target": target,
         "resource": checked,
         "delegatee": delegatee,
-        "fix": (
+    }
+    if not _hides_excepts(reason):
+        refusal["fix"] = (
             f"the policy ({_policy().source}) does not allow {delegatee}, the delegatee, this "
             "action on this resource and everything under it. "
-            + allow_it(_policy().source, delegatee, action, target, resource)
-        ),
-    }
+            + allow_it(_policy().source, delegatee, action, target, resource, subtree=True)
+        )
     return json.dumps(refusal, separators=(",", ":"))
 
 
@@ -2399,13 +2432,31 @@ def check_action(
     revoked = revoked_words(_policy(), did, grant)
     if revoked is not None:
         return f"DENY: {revoked}"
-    # For this server's own DID: the answer its signing tools give.
-    if is_own and _policy().signing.allow_any_action:
-        return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
+    # For this server's own DID: the answer its signing tools give. For
+    # another DID: the guard's answer for a caller with no grant.
     rules = _policy().signer_rules(did) if is_own else _shield().rules
-    decision = rules.check(did, action, target, resource)
+    chain: Tuple[str, ...] = ()
+    if grant is not None and rules.has_excepts:
+        try:
+            chain = grant_chain_dids(grant)
+        except (TypeError, ValueError) as exc:
+            return f"DENY: {exc}"
+    if is_own and _policy().signing.allow_any_action:
+        hit = rules.fence_hit(did, action, target, resource, chain)
+        if hit is None:
+            return f"ALLOW: {action} on {resource} (signing.allowAnyAction)."
+        decision = RuleDecision(False, REASON_RESOURCE_OUTSIDE_SCOPE, fence=hit[0])
+    else:
+        decision = rules.check(did, action, target, resource, chain)
+    # Said for another DID when the policy has an except. Whether it has one
+    # shows anyway, as only then does a refusal come with no command.
+    under_grant = (
+        " A caller under a grant is also held to the excepts of the DIDs in that grant."
+        if not is_own and rules.has_excepts
+        else ""
+    )
     if decision.allow:
-        return f"ALLOW: {action} on {resource} (rule {decision.rule_id})."
+        return f"ALLOW: {action} on {resource} (rule {decision.rule_id}).{under_grant}"
     fix = _rules_fix(decision.reason, did, action, target, resource, own_did=is_own)
     if fix:
         return f"DENY: {decision.reason}. {fix[0].upper()}{fix[1:]}"
