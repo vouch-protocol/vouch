@@ -10,9 +10,12 @@ A template says what a call acts on, so a filled one keeps two promises:
   count as something under ``reports/``, and neither does one with a ``.`` or
   ``..`` part, however it is written.
 - One text stands for one call. The value of a field that another field follows
-  cannot hold the character between the two.
+  cannot hold the character between the two, and no value holds ``*``, which a
+  rule reads as a pattern for many names.
 
-A value is text, a number, or true or false.
+A value is text, a number, or true or false. A whole number must fit 64 bits
+(from -2**63 up to 2**64 - 1): JSON readers in most languages hold a larger one
+as the nearest double, so 2**64 and 2**64 + 1 would give one text.
 """
 
 from __future__ import annotations
@@ -25,6 +28,19 @@ FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 #: What ``resource=`` takes on a guarded function or tool.
 Resource = Union[str, Callable[[Dict[str, Any]], str]]
+
+#: Why a whole number outside 64 bits is refused in a resource.
+WIDE_NUMBER = (
+    "is a whole number outside the range the Rust core reads exactly (-2**63 to 2**64 - 1), "
+    "so it could stand for another number"
+)
+
+
+def wide_number(value: Any) -> bool:
+    """True when a whole number outside 64 bits sits anywhere in ``value``."""
+    from vouch._corecall import _wide_int
+
+    return _wide_int(value)
 
 
 def field_names(template: str) -> List[str]:
@@ -63,7 +79,8 @@ def field_text(value: Any, name: str = "value") -> str:
     false as JSON writes them.
 
     Raises:
-      TemplateError: a list, an object, or a number JSON cannot hold.
+      TemplateError: a list, an object, or a number JSON cannot hold, or a
+        whole number outside 64 bits.
     """
     from vouch.crypto import jcs
 
@@ -79,6 +96,8 @@ def field_text(value: Any, name: str = "value") -> str:
             f"{{{name}}} is {'an object' if isinstance(plain, dict) else 'a list'}, and a template "
             "takes text, a number, or true or false"
         )
+    if wide_number(plain):
+        raise TemplateError(f"{{{name}}} {WIDE_NUMBER}")
     try:
         return jcs.canonicalize_str(plain)
     except Exception as exc:  # noqa: BLE001 - JCS has several
@@ -96,8 +115,8 @@ def fill_template(template: str, arguments: Dict[str, Any]) -> str:
     Raises:
       TemplateError: an argument is missing or null, is not text, a number or a
         boolean, names a place of its own (an absolute path after a ``/``),
-        has a ``.`` or ``..`` part, or makes one with the text around it, or
-        holds the character that ends its field.
+        has a ``.`` or ``..`` part, or makes one with the text around it,
+        holds the character that ends its field, or holds ``*``.
     """
     parts = FIELD.split(template)  # text, name, text, name, ..., text
     out = [parts[0]]
@@ -119,6 +138,11 @@ def fill_template(template: str, arguments: Dict[str, Any]) -> str:
 
 def _placed(value: str, name: str, template: str, before: str, after: str, last: bool) -> str:
     """``value``, once it is known to stay where the template puts it."""
+    if "*" in value:
+        raise TemplateError(
+            f"{{{name}}} holds '*', which a rule reads as a pattern for many names: a template "
+            "takes one name"
+        )
     plain = _DROPPED.sub("", value)
     if _DOTS.search(plain):
         raise TemplateError(
@@ -139,6 +163,58 @@ def _placed(value: str, name: str, template: str, before: str, after: str, last:
             else f"nothing stands between {{{name}}} and the next field in '{template}'"
         )
     return value
+
+
+#: Why a call to a tool whose template names none of its arguments is refused.
+NAMES_NO_ARGUMENT = "the resource template names none of the tool's arguments"
+
+#: Why a call with arguments is not signed for a server's template that names
+#: none of them.
+NOT_SIGNED_FOR_FIXED = (
+    "the server's resource template for this tool names none of the call's arguments, so a "
+    "credential for it would cover any arguments"
+)
+
+
+def names_no_argument(resource: Any, names: Optional[Iterable[str]]) -> bool:
+    """True when ``resource`` is a template with no ``{name}`` field, for a
+    tool or a call that has arguments (the credential aside): one credential
+    for it would cover any arguments. The guards and the code that signs a
+    call both ask this, so they agree.
+
+    Args:
+      resource: the template or function.
+      names: the arguments the tool takes or the call sends, or None when
+        they are not known.
+    """
+    if not isinstance(resource, str) or field_names(resource):
+        return False
+    return any(name != "credential" for name in names or ())
+
+
+def fixed_resource_problem(
+    resource: Any, names: Optional[Iterable[str]], tool: str
+) -> Optional[str]:
+    """What to tell the owner of a tool whose template names none of its
+    arguments, when the tool takes some (:func:`names_no_argument`). None
+    when the template can be used.
+
+    Args:
+      resource: the template or function.
+      names: the arguments the tool takes, or None when they are not known.
+      tool: the tool's name, for the message.
+    """
+    takes = [name for name in names or () if name != "credential"]
+    if not names_no_argument(resource, takes):
+        return None
+    # The example keeps the plain parts of the template: a pattern has no place in one.
+    base = "/".join(part for part in resource.split("/") if part and "*" not in part)
+    example = f"{base}/{{{takes[0]}}}" if base else f"{{{takes[0]}}}"
+    return (
+        f"'{tool}': the resource template {resource!r} names none of its arguments, so one "
+        f"credential would cover every call to it. Name an argument in it, such as "
+        f"{example!r}, or leave resource out to have every argument signed"
+    )
 
 
 def plain_number(value: Any) -> Any:
@@ -190,11 +266,17 @@ def check_resource(resource: Any, names: Optional[Iterable[str]], tool: str) -> 
 
 __all__ = [
     "FIELD",
+    "NAMES_NO_ARGUMENT",
+    "NOT_SIGNED_FOR_FIXED",
     "Resource",
     "TemplateError",
+    "WIDE_NUMBER",
     "check_resource",
     "field_names",
     "field_text",
     "fill_template",
+    "fixed_resource_problem",
+    "names_no_argument",
     "plain_number",
+    "wide_number",
 ]

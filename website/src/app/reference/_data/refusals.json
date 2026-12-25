@@ -446,6 +446,14 @@
           ]
         },
         {
+          "reason": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+          "meaning": "The tool works out what a call acts on with a function, and the text it gave back holds `*`. A rule reads `*` as a pattern for many names, so the guard refuses it.",
+          "fix": "Make the resource function return one name with no `*`, such as `reports/q3`.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
           "reason": "replay store unavailable",
           "meaning": "The guard could not reach its replay store (network.replayStore), so it cannot tell whether the credential was used.",
           "fix": "Check the Redis or socket the replay store names is up, then try again.",

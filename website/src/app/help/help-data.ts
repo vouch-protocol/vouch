@@ -2087,7 +2087,7 @@ from vouch import Guard
 guard = Guard()                     # the search order above, or Guard("my-policy.json")
 \`\`\`
 
-\`vouch.verify(credential, policy=guard.policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\` and \`network\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer".
+\`vouch.verify(credential, policy=guard.policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\`, \`network\` and \`rules\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer". When the policy has rules, a call they don't allow comes back not valid too, with a reason such as "no matching rule". When the policy has rules, the credential must name the policy's \`target\` (when it names one), and the resource must be one name, with no \`*\` in it (a tool that signs all its arguments may have \`*\` in a value, as a guard takes it). A call whose rule names a freshness tier that needs a live session, a fresh intent seal or an authority check is refused too, because only a guard sees those. A status list older than the \`statusMaxAge\` of the rule's tier isn't used. \`vouch verify --policy FILE\` gives the same answer. With a policy, check a delegation grant with \`as_grant=True\`: a grant is never the credential for a call. When the policy has rules and names its \`target\`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. \`vouch verify --policy FILE\` checks each grant of a grant chain the same way.
 
 \`\`\`ts
 import { Guard } from '@vouch-protocol-official/sdk';
@@ -3135,7 +3135,7 @@ If your agents run in workspaces with certificates of their own (SPIFFE), the se
 
 This works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the ones before it. pip picks the line that fits your other packages, and your code stays the same. Settings such as \`host=\`, \`port=\` and \`stateless_http=True\` still go to \`FastMCP(...)\` on either line. To serve the app under a path on mcp 2.x, mount it there, such as \`Mount("/tools", app=mcp.sse_app())\`: it finds its own path.
 
-In the newest revision a call can come with no session, and a tool can ask the caller a question before it finishes. The caller then sends the same call again with the answer. Each of those calls is checked on its own and needs a credential of its own, so one credential never covers two rounds. \`vouch connect\` signs each round for you. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer.
+In the newest revision a call can come with no session, and a tool can ask the caller a question before it finishes. The caller then sends the same call again with the answer. Each of those calls is checked on its own and needs a credential of its own, so one credential never covers two rounds. \`vouch connect\` signs each round for you, at most three for each call you start. Identical calls that the server gives the same request state share them. If the server asks for more, the call stops there. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer.
 
 On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (\`Annotated[..., Resolve(...)]\`). The SDK does that after the call is checked. The tool's own checks on its arguments, the server's middleware and its extensions run after the check too. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
 
@@ -3253,6 +3253,8 @@ By default, a credential allows one call with one exact set of arguments. So a c
 \`resource=\` says what a call acts on instead, as a path. With \`resource="reports/{path}"\`, a call for \`q3.txt\` acts on \`reports/q3.txt\`. That's what lets a grant for \`reports\` cover the tool, and a rule match whole folders. The credential then covers that path and nothing else. So name every argument that matters: \`resource="files/{limit}/{path}"\`, not \`files/{path}\`, with the one that may hold a \`/\` last. At start the server names each argument a template leaves out. For money, \`amount="amount"\` beside the resource names the argument that holds what a call spends.
 
 - Every name in \`{}\` must be an argument of the tool. You hear at once if it isn't.
+- A tool that takes arguments needs a template that names one. Under \`resource="reports"\`, every call to such a tool is refused, and the server's log shows a template that works.
+- A value with a \`*\` in it is refused: a template fills in one name, never a pattern.
 - An argument is text, a number, or true or false. A missing one, a list or an object is refused.
 - A value can't lead out of what you wrote. After \`reports/\`, a full path such as \`/etc/passwd\` or a web address is refused.
 - Put a character such as \`/\` between two fields, so that one text stands for one call.

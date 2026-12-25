@@ -12,7 +12,14 @@ import inspect
 import math
 from typing import Any, Callable, Dict, Iterable, Optional, Union
 
-from vouch._template import Resource, TemplateError, fill_template, plain_number
+from vouch._template import (
+    WIDE_NUMBER,
+    Resource,
+    TemplateError,
+    fill_template,
+    plain_number,
+    wide_number,
+)
 from vouch.crypto import jcs
 
 __all__ = [
@@ -22,6 +29,7 @@ __all__ = [
     "SESSION_VOUCHER_META_KEY",
     "BODY_BOUND_METHODS",
     "call_resource",
+    "args_text",
     "call_spend",
     "check_amount_setting",
     "http_resource",
@@ -53,6 +61,13 @@ BODY_BOUND_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 _BODY_BOUND_WHEN_PRESENT = ("DELETE",)
 
 
+#: Why a call is refused when a ``resource=`` function gives text with ``*``.
+STAR_FROM_FUNCTION = (
+    "the resource holds '*', which a rule reads as a pattern for many names: "
+    "a resource function gives one name"
+)
+
+
 def call_resource(args: Dict[str, Any], resource: Optional[Resource] = None) -> str:
     """The resource string a call with ``args`` binds to.
 
@@ -65,10 +80,13 @@ def call_resource(args: Dict[str, Any], resource: Optional[Resource] = None) -> 
     ``resource`` says what the call acts on instead, as a path a delegation
     grant can cover and a rule can match: a template such as
     ``"reports/{path}"``, filled from the arguments, or a function of them.
+    Either way the result names one thing, so it never holds ``*``.
 
     Raises:
-      TemplateError: the arguments do not fit the template (a ValueError).
-      ValueError: the result is not a non-empty string.
+      TemplateError: the arguments do not fit the template, or the function
+        gives text that holds ``*`` (a ValueError).
+      ValueError: the result is not a non-empty string, or an argument holds a
+        whole number outside 64 bits.
       Exception: the arguments have no JSON form (JCS refuses them).
     """
     payload = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
@@ -79,8 +97,26 @@ def call_resource(args: Dict[str, Any], resource: Optional[Resource] = None) -> 
             raise TemplateError("the template gives no text for these arguments")
         if not isinstance(value, str) or not value:
             raise ValueError("resource= must give a non-empty string")
+        if not is_template and "*" in value:
+            # A function's result is one name too, as a filled template is.
+            raise TemplateError(STAR_FROM_FUNCTION)
         return value
-    return jcs.canonicalize_str(json_ready(payload))
+    return args_text(json_ready(payload))
+
+
+def args_text(args: Any) -> str:
+    """The JCS text of a call's arguments, the resource of a call signed for
+    all of them. The signer and the guard both make it here.
+
+    Raises:
+      ValueError: an argument holds a whole number outside 64 bits, which
+        JSON readers in most languages hold as the nearest double, so two
+        calls could share one text.
+      Exception: the arguments have no JSON form (JCS refuses them).
+    """
+    if wide_number(args):
+        raise ValueError(f"an argument {WIDE_NUMBER}")
+    return jcs.canonicalize_str(args)
 
 
 def resource_problem(exc: BaseException) -> str:

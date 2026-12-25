@@ -83,6 +83,7 @@ from vouch.policy.rules import (
 from vouch.guard._epochs import NOTE_AHEAD, SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
 from vouch.status.authority import epochs_left_out
+from vouch.guard._resource import STAR_FROM_FUNCTION
 
 logger = logging.getLogger("vouch.guard")
 
@@ -138,6 +139,8 @@ DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 DETAIL_GRANT = "a delegation grant is not a call credential"
 DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
 DETAIL_TEMPLATE = "an argument does not fit the resource template"
+#: A ``resource=`` function gave text with ``*``: no template is involved.
+DETAIL_STAR_FROM_FUNCTION = STAR_FROM_FUNCTION
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
 # Detail under "tool is not protected".
 DETAIL_NO_TARGET = "the policy has no target, the name callers sign for"
@@ -743,7 +746,9 @@ class Guard:
         if call.resource_error is not None or not isinstance(call.resource, str):
             kind, _, why = str(call.resource_error).partition(": ")
             detail = DETAIL_NOT_CANONICAL
-            if kind == TemplateError.__name__:
+            if kind == TemplateError.__name__ and why == STAR_FROM_FUNCTION:
+                detail = DETAIL_STAR_FROM_FUNCTION
+            elif kind == TemplateError.__name__:
                 detail = f"{DETAIL_TEMPLATE}: {why}" if why else DETAIL_TEMPLATE
             return _deny(REASON_MISMATCH, detail, issuer=printable, note=kind)
         subject = credential.get("credentialSubject")

@@ -151,6 +151,10 @@
     "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
     "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`."
   },
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name": {
+    "meaning": "The tool works out what a call acts on with a function, and the text it gave back holds `*`. A rule reads `*` as a pattern for many names, so the guard refuses it.",
+    "fix": "Make the resource function return one name with no `*`, such as `reports/q3`."
+  },
   "not valid JSON": {
     "meaning": "The credential is not valid JSON. A request that sends two credentials gets this too.",
     "fix": "Send the credential exactly as the signer returned it, as JSON text, in one header."

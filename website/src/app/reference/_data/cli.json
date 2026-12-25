@@ -742,7 +742,7 @@
             "--policy"
           ],
           "positional": false,
-          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, and where it lets a look-up go",
+          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, its rules for a call, and where it lets a look-up go",
           "required": false,
           "repeatable": false,
           "takesValue": true,

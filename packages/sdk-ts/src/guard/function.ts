@@ -11,7 +11,14 @@
 
 import { codeFor, helpFor, type RefusalCode } from '../help';
 import { PolicyError } from '../policy';
-import { checkResource, resourceProblem, type Resource } from '../template';
+import {
+  checkResource,
+  NAMES_NO_ARGUMENT,
+  namesNoArgument,
+  resourceProblem,
+  TemplateError,
+  type Resource,
+} from '../template';
 import { callSpend, checkAmount, type Amount } from './amount';
 import { argsDigest, callResource, shortResource, type Decision, type Guard } from './engine';
 
@@ -41,7 +48,9 @@ export interface RequireOptions {
   /**
    * What the call acts on: a template such as `accounts/{to}`, or a function of
    * the arguments. Leave it out and a credential is for exactly these
-   * arguments, as JSON.
+   * arguments, as JSON. A template names at least one argument: a call with
+   * arguments is refused under a template that names none, because one
+   * credential would stand for calls with any arguments.
    */
   resource?: Resource;
   /**
@@ -100,6 +109,8 @@ export function guardHandler<A extends Args, R>(
     let resource = '';
     let resourceError: string | undefined;
     try {
+      // One credential must not cover calls with any arguments.
+      if (namesNoArgument(options.resource, Object.keys(rest))) throw new TemplateError(NAMES_NO_ARGUMENT);
       resource = callResource(rest, options.resource);
     } catch (error) {
       resourceError = resourceProblem(error);

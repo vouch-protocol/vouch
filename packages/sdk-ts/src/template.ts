@@ -11,7 +11,8 @@
  *   count as something under `reports/`, and neither does one with a `.` or
  *   `..` part, however it is written.
  * - One text stands for one call. The value of a field that another field
- *   follows cannot hold the character between the two.
+ *   follows cannot hold the character between the two, and no value holds
+ *   `*`, which a rule reads as a pattern for many names.
  *
  * A value is text, a number, or true or false.
  */
@@ -25,6 +26,9 @@ const FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
  * a drive letter (`C:`) or a URL.
  */
 const ELSEWHERE = /^(?:[/\\]|[a-z]:|(?:https?|wss?|ftp|file):|[a-z][a-z0-9+.-]*:\/\/)/i;
+
+/** What a rule reads as a pattern for many names. */
+const PATTERN = /\*/;
 
 /** What a URL parser drops, wherever it stands in a value. */
 // eslint-disable-next-line no-control-regex
@@ -96,8 +100,8 @@ function fieldText(given: unknown, name: string): string {
  *
  * @throws TemplateError an argument is missing or null, is not text, a number
  *   or a boolean, names a place of its own (an absolute path after a `/`), has
- *   a `.` or `..` part, or makes one with the text around it, or holds the
- *   character that ends its field.
+ *   a `.` or `..` part, or makes one with the text around it, holds the
+ *   character that ends its field, or holds `*`.
  */
 export function fillTemplate(template: string, args: Record<string, unknown>): string {
   const parts = template.split(FIELD); // text, name, text, name, ..., text
@@ -110,6 +114,11 @@ export function fillTemplate(template: string, args: Record<string, unknown>): s
       throw new TemplateError(`the template '${template}' names {${name}}, which this call does not pass`);
     }
     const value = fieldText(given, name);
+    if (PATTERN.test(value)) {
+      throw new TemplateError(
+        `{${name}} holds '*', which a rule reads as a pattern for many names: a template takes one name`,
+      );
+    }
     const plain = value.replace(DROPPED, '');
     if (plain.match(DOTS)) {
       throw new TemplateError(
@@ -136,6 +145,19 @@ export function fillTemplate(template: string, args: Record<string, unknown>): s
     throw new TemplateError(`these arguments give '${template}' a '.' or '..' part`);
   }
   return out;
+}
+
+/** Why a call to a tool whose template names none of its arguments is refused. */
+export const NAMES_NO_ARGUMENT = "the resource template names none of the tool's arguments";
+
+/**
+ * True when `resource` is a template with no `{name}` field, for a tool or a
+ * call that has arguments (the credential aside): one credential for it would
+ * cover any arguments. Mirrors names_no_argument in vouch/_template.py.
+ */
+export function namesNoArgument(resource: unknown, names: readonly string[]): boolean {
+  if (typeof resource !== 'string' || resource.match(FIELD) !== null) return false;
+  return names.some((name) => name !== 'credential');
 }
 
 /**

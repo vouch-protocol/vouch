@@ -82,7 +82,16 @@ import weakref
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch import _wrapped
-from vouch._template import FIELD, Resource, check_resource, field_names, plain_number
+from vouch._template import (
+    FIELD,
+    NAMES_NO_ARGUMENT,
+    Resource,
+    check_resource,
+    field_names,
+    fixed_resource_problem,
+    names_no_argument,
+    plain_number,
+)
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, load_policy
 from vouch.verifier import showable_did
@@ -934,8 +943,8 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
         if tool is None or mark is None:
             return
         spec, note = _to_publish(mark.facts["resource"], mark.facts["amount"])
-        if spec and hasattr(tool, "meta"):
-            tool.meta = {INTENT_META_KEY: spec, **(tool.meta or {})}
+        if hasattr(tool, "meta"):
+            tool.meta = _with_intent(tool.meta, spec)
         if note and self._vouch_hint:
             tool.description = f"{tool.description or ''}\n\n{note}".strip()
 
@@ -1220,6 +1229,16 @@ def _to_publish(
     return spec, " ".join(notes)
 
 
+def _with_intent(own: Any, spec: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """A tool's own ``_meta``, with what the guard says to sign in place of
+    any intent the tool's own says: the guard checks the call, so its word is
+    the one a client reads. None when that leaves nothing."""
+    out = {k: v for k, v in (own or {}).items() if k != INTENT_META_KEY}
+    if spec:
+        out[INTENT_META_KEY] = spec
+    return out or None
+
+
 def _resource_note(resource: Resource) -> str:
     """What a tool's listing says to sign. An argument the caller leaves out
     counts with the tool's default value."""
@@ -1288,7 +1307,8 @@ def _advice(
             fields = [n for n, value in arguments.items() if _fits_a_template(n, value, schema)]
             # Text goes last: it may hold a "/", which would end its field.
             fields.sort(key=lambda n: "string" in _types(arguments[n], schema))
-            if example is None or (fields and len(example) == 1):
+            # A template must name an argument of a tool that takes some.
+            if (fields or not arguments) and (example is None or (fields and len(example) == 1)):
                 example = [name, *(f"{{{n}}}" for n in fields)]
         elif isinstance(resource, str):
             for n in field_names(resource):
@@ -1324,6 +1344,12 @@ def _advice(
         out.append(
             f"a grant for a path does not cover calls to {', '.join(uncovered)}. Say what each "
             f"call acts on, for example {setting}, which a grant for {example[0]} covers"
+        )
+    elif roots and uncovered:
+        out.append(
+            f"a grant for a path does not cover calls to {', '.join(uncovered)}. Say what each "
+            "call acts on: give resource a function of the arguments that returns a path, such "
+            f"as one under {uncovered[0]}"
         )
     return out
 
@@ -1365,17 +1391,20 @@ def _sdk_view(fn: Any, tool_name: str) -> Any:
         return None
 
 
-def _refuse_renamed(fn: Any, tool_name: str) -> None:
+def _refuse_renamed(fn: Any, tool_name: str) -> Set[str]:
     """Refuse a guarded tool with a parameter renamed with ``alias=``. A
     client sends it under the alias, and a guarded tool takes each argument
-    under its own name. The SDK's own ``Tool`` says which those are."""
+    under its own name. The SDK's own ``Tool`` says which those are.
+
+    Returns the parameters the SDK fills in itself (``Resolve`` on mcp 2.x),
+    which a client never sends."""
     try:
         parameters = inspect.signature(fn).parameters
     except (TypeError, ValueError):
-        return
+        return set()
     tool = _sdk_view(fn, tool_name)
     if tool is None:
-        return
+        return set()
     resolved = set(getattr(tool, "resolved_params", None) or ())
     model = getattr(getattr(tool, "fn_metadata", None), "arg_model", None)
     fields = getattr(model, "model_fields", None) or {}
@@ -1391,6 +1420,7 @@ def _refuse_renamed(fn: Any, tool_name: str) -> None:
             "takes each argument under its own name. Name the parameter as callers send it, and "
             "drop alias=."
         )
+    return resolved
 
 
 def _log_resource(value: Optional[str]) -> Optional[str]:
@@ -1423,10 +1453,18 @@ def _wrap(
     async function, so a check that waits never holds up the server's event
     loop, and the developer's code keeps a plain one, so calling it directly
     still returns a value."""
-    _refuse_renamed(fn, tool_name)
+    resolved = _refuse_renamed(fn, tool_name)
     context_name = _context_parameter(fn)
     check_resource(resource_fn, _argument_names(fn), tool_name)
     check_amount_setting(amount, _argument_names(fn), tool_name)
+    # What a client may send: a parameter the SDK fills in is none of it.
+    names = _argument_names(fn)
+    sent = None if names is None else [name for name in names if name not in resolved]
+    fixed = fixed_resource_problem(resource_fn, sent, tool_name)
+    if fixed:
+        # The server still starts, and says why each call to this tool is
+        # refused: one credential must not cover calls with any arguments.
+        logger.warning("Vouch Protocol: %s. Every call to it is refused", fixed)
 
     def call_for(
         payload: Dict[str, Any],
@@ -1441,6 +1479,10 @@ def _wrap(
             error = None
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, sent, error = "", None, resource_problem(exc)
+        if fixed or names_no_argument(resource_fn, payload):
+            # A tool that takes arguments, or a call that sends some, with a
+            # template that names none of them.
+            value, sent, error = "", None, f"TemplateError: {NAMES_NO_ARGUMENT}"
         digest = args_digest(payload)
         shown = _log_resource(value if resource_fn is not None and not error else None)
         return Call(
@@ -1761,12 +1803,17 @@ async def _listed_schema(lowlevel: Any, name: str, context: Any) -> Any:
     return None
 
 
+def _registered_tool(server: Any, name: str) -> Any:
+    """A tool an SDK ``FastMCP`` server holds, or None."""
+    get_tool = getattr(getattr(server, "_tool_manager", None), "get_tool", None)
+    return get_tool(name) if callable(get_tool) else None
+
+
 async def _tool_properties(
     server: Any, lowlevel: Any, name: str, context: Any = None
 ) -> Dict[str, Any]:
     """The arguments a tool's published schema lists, by name."""
-    get_tool = getattr(getattr(server, "_tool_manager", None), "get_tool", None)
-    tool = get_tool(name) if callable(get_tool) else None
+    tool = _registered_tool(server, name)
     schema = getattr(tool, "parameters", None)
     if tool is None:
         try:
@@ -2298,6 +2345,17 @@ def guard_server(
             "this server is guarded already. Say resource= and amount= on the tool: "
             '@mcp.tool(resource="reports/{path}")'
         )
+    for tool_name, given in resources.items():
+        # A tool the server holds already, whose template names none of its
+        # arguments: the server still starts, the log says why, and each
+        # call to it is refused. One added later is refused the same way.
+        schema = getattr(_registered_tool(server, tool_name), "parameters", None)
+        listed = schema.get("properties") if isinstance(schema, dict) else None
+        fixed = fixed_resource_problem(
+            given, listed if isinstance(listed, dict) else None, tool_name
+        )
+        if fixed:
+            logger.warning("Vouch Protocol: %s. Every call to it is refused", fixed)
     lowlevel = _lowlevel_server_of(server)
     settings = {"resource": resources, "amount": amounts, "hostname": hostname}
     for there in (server, lowlevel):
@@ -2365,6 +2423,12 @@ def guard_server(
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
         digest = args_digest(payload)
+        if isinstance(given, str) and not field_names(given):
+            # What the tool takes and what the call sends: one credential
+            # must not cover calls with any arguments.
+            listed = await _tool_properties(server, lowlevel, name, context)
+            if names_no_argument(given, listed) or names_no_argument(given, payload):
+                value, error = "", f"TemplateError: {NAMES_NO_ARGUMENT}"
         return credential, Call(
             name,
             value,
@@ -2393,14 +2457,19 @@ def guard_server(
             try:
                 check_resource(given, listed or None, tool.name)
                 check_amount_setting(spends, listed or None, tool.name)
+                fixed = fixed_resource_problem(given, listed or None, tool.name)
+                if fixed:
+                    raise ValueError(fixed)
             except ValueError as exc:
                 lines.append(f"{exc}. Every call to it is refused")
             changes: Dict[str, Any] = {}
             spec, note = _to_publish(given, spends)
             if note and credential_hint:
                 changes["description"] = f"{tool.description or ''}\n\n{note}".strip()
-            if spec and hasattr(tool, "meta"):
-                changes["meta"] = {INTENT_META_KEY: spec, **(tool.meta or {})}
+            if hasattr(tool, "meta"):
+                meta = _with_intent(tool.meta, spec)
+                if meta != tool.meta:
+                    changes["meta"] = meta
             out.append(tool.model_copy(update=changes) if changes else tool)
         lines += _advice(
             seen,

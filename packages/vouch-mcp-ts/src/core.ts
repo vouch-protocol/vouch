@@ -308,6 +308,17 @@ function amountNote(amount: Amount): string {
 }
 
 /**
+ * A tool's own `_meta`, with what the guard says to sign in place of any
+ * intent the tool's own says: the guard checks the call, so its word is the
+ * one a client reads. None when that leaves nothing.
+ */
+function withIntent(own: unknown, entry: Obj): Obj | undefined {
+  const out: Obj = { ...asObj(own), ...entry };
+  if (!(INTENT_META_KEY in entry)) delete out[INTENT_META_KEY];
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * What a listing says to sign for one tool: the `_meta` entry, when there is
  * one, and the text for its description.
  */
@@ -325,6 +336,54 @@ const FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 /** The arguments a template names. */
 const named = (template: string): string[] => [...template.matchAll(FIELD)].map((m) => m[1]);
+
+/** Why a call to a tool whose template names none of its arguments is refused. */
+const NAMES_NO_ARGUMENT = "the resource template names none of the tool's arguments";
+
+/** Why a call is refused when a `resource` function gives text with `*`. Same words as the SDK and Python. */
+const STAR_FROM_FUNCTION =
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
+
+/**
+ * Why a call is refused when a value a template puts in place holds `*`,
+ * which a rule reads as a pattern for many names. The SDK's `fillTemplate`
+ * refuses it too, in the same words; this guard checks it itself, so it holds
+ * with any SDK release beside it.
+ */
+function starProblem(template: unknown, args: Obj): string | undefined {
+  if (typeof template !== 'string') return undefined;
+  for (const name of named(template)) {
+    const given = Object.prototype.hasOwnProperty.call(args, name) ? args[name] : undefined;
+    // The text the SDK puts in place: a value's JSON form when it has one of its own.
+    const toJSON = (given as { toJSON?: unknown } | null | undefined)?.toJSON;
+    const value = typeof toJSON === 'function' ? toJSON.call(given) : given;
+    if (typeof value === 'string' && value.includes('*')) {
+      return `TemplateError: {${name}} holds '*', which a rule reads as a pattern for many names: a template takes one name`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The problem with a resource template that names none of a tool's
+ * arguments, when the tool takes some: one credential would cover every call
+ * to it, whatever the arguments. Python says the same after the tool's name;
+ * here the line starts with `tool '<name>'`, as every message in this package
+ * does.
+ */
+function fixedResourceProblem(resource: unknown, tool: string, args: readonly string[]): string | undefined {
+  if (typeof resource !== 'string' || named(resource).length > 0) return undefined;
+  const takes = args.filter((name) => name !== CREDENTIAL_ARG);
+  if (takes.length === 0) return undefined;
+  // The example keeps the plain parts of the template: a pattern has no place in one.
+  const base = resource.split('/').filter((part) => part && !part.includes('*')).join('/');
+  const example = base ? `${base}/{${takes[0]}}` : `{${takes[0]}}`;
+  return (
+    `tool '${tool}': the resource template '${resource}' names none of its arguments, so one credential ` +
+    `would cover every call to it. Name an argument in it, such as '${example}', or leave ` +
+    'resource out to have every argument signed'
+  );
+}
 
 /** One argument of a tool: whether a template can hold it, and whether it may be text. */
 interface Argument {
@@ -434,10 +493,16 @@ function advice(tools: readonly GuardedTool[], roots: boolean, shown: (tool: str
         .sort((a, b) => Number(a.text) - Number(b.text))
         .map((a) => `{${a.name}}`),
     ]);
-    const example = examples.find((e) => e.length > 1) ?? examples[0];
+    // A template must name an argument of a tool that takes some.
+    const takesNone = (t: GuardedTool) => t.arguments.every((a) => a.name === CREDENTIAL_ARG);
+    const example = examples.find((e) => e.length > 1) ?? examples.find((e, i) => takesNone(uncovered[i]));
+    const names = uncovered.map((t) => t.name).join(', ');
     out.push(
-      `a grant for a path does not cover calls to ${uncovered.map((t) => t.name).join(', ')}. Say what each call acts ` +
-        `on, for example ${shown(example[0], JSON.stringify(example.join('/')))}, which a grant for ${example[0]} covers`,
+      example
+        ? `a grant for a path does not cover calls to ${names}. Say what each call acts ` +
+            `on, for example ${shown(example[0], JSON.stringify(example.join('/')))}, which a grant for ${example[0]} covers`
+        : `a grant for a path does not cover calls to ${names}. Say what each call acts on: give resource a ` +
+            `function of the arguments that returns a path, such as one under ${uncovered[0].name}`,
     );
   }
   return out;
@@ -513,6 +578,8 @@ interface Settings {
   defaults?: Obj;
   /** Names that `resource` or `amount` read and the tool does not: what a call says there counts for nothing. */
   unread?: string[];
+  /** The template names none of the arguments the tool takes: every call is refused. */
+  namesNone?: boolean;
 }
 
 async function decide(
@@ -539,6 +606,17 @@ async function decide(
     if (asSent && resourceOf === undefined) resourceAsSent = callResource(asSent);
   } catch (error) {
     resourceError = resourceProblem(error);
+  }
+  if (resourceError === undefined) resourceError = starProblem(resourceOf, counted);
+  if (resourceError === undefined && typeof resourceOf === 'function' && resource.includes('*')) {
+    // A function's result is one name too. The SDK says so in the same words;
+    // this guard checks it itself, as it does for a template.
+    resourceError = `TemplateError: ${STAR_FROM_FUNCTION}`;
+  }
+  // A tool whose template names none of its arguments, or a call with
+  // arguments to one: one credential must not cover calls with any arguments.
+  if (settings.namesNone || fixedResourceProblem(resourceOf, tool, Object.keys(payload))) {
+    resourceError = `TemplateError: ${NAMES_NO_ARGUMENT}`;
   }
   // The log shows what the call acts on when the tool says and it is short
   // plain text; the digest of the arguments follows it on the line.
@@ -1220,6 +1298,14 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
       for (const [option, given] of Object.entries({ resource, amount })) {
         if (unprotected && given !== undefined) throw new Error(`${option} has no meaning on an unprotected tool`);
       }
+      // A template that names none of the tool's arguments: the server still
+      // starts, the log says why, and every call to the tool is refused.
+      const fixedProblem = unprotected
+        ? undefined
+        : fixedResourceProblem(resource, name, Object.keys(fieldsOf(sdkConfig.inputSchema)));
+      // eslint-disable-next-line no-console
+      if (fixedProblem) console.error(`Vouch Protocol: ${fixedProblem}. Every call to it is refused`);
+      const namesNone = fixedProblem !== undefined;
 
       if (unprotected) {
         // eslint-disable-next-line no-console
@@ -1270,7 +1356,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
       refuseChangingDefaults(name, { resource, amount }, changing);
       const check = async (sent: Obj, extra: unknown): Promise<[Decision, Obj]> => {
         const defaults = defaultsFor(fixed, sent);
-        const settings: Settings = { resource, amount, defaults };
+        const settings: Settings = { resource, amount, defaults, namesNone };
         const asSent = withoutCredential(sent);
         // Signed as sent, or with the defaults filled in. The defaults that
         // were counted are the ones the tool gets.
@@ -1287,7 +1373,7 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
         if (call && this.#checked.get(call) === guarded && registry[name]?.handler === guarded && this.#current.get(name) === guarded) {
           this.#checked.delete(call);
         } else {
-          const decision = await decide(guard, name, supplied, metaOf(extra), target, peers.current(), { resource, amount });
+          const decision = await decide(guard, name, supplied, metaOf(extra), target, peers.current(), { resource, amount, namesNone });
           if (!decision.allowed) throw new VouchRefusedError(decision, name);
         }
         return cb(withoutCredential(supplied), extra);
@@ -1295,7 +1381,8 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
 
       const published: Obj = { ...sdkConfig, inputSchema };
       const [entry, note] = toPublish(resource, amount);
-      if (Object.keys(entry).length > 0) published._meta = { ...entry, ...asObj(sdkConfig._meta) };
+      const meta = withIntent(sdkConfig._meta, entry);
+      if (meta) published._meta = meta;
       if (note && this.#hint) published.description = [sdkConfig.description, note].filter(Boolean).join('\n\n');
       // Worked out before the SDK takes the tool: reading the schema may throw.
       const described: GuardedTool = { name, arguments: zodArguments(sdkConfig.inputSchema), resource, amount };
@@ -1580,6 +1667,8 @@ function published(
       try {
         checkResource(resource, name, takes);
         checkAmount(amount, name, takes);
+        const fixedProblem = fixedResourceProblem(resource, name, args.map((a) => a.name));
+        if (fixedProblem) throw new TypeError(fixedProblem);
       } catch (error) {
         lines.push(`${(error as Error).message}. Every call to it is refused`);
       }
@@ -1594,10 +1683,12 @@ function published(
       ...result,
       tools: tools.map((tool, i) => {
         const [entry, note] = toPublish(seen[i].resource, seen[i].amount);
-        if (!note) return tool;
+        if (!note && Object.keys(entry).length === 0) return tool;
         const out: Obj = { ...tool };
-        if (hint) out.description = [tool.description, note].filter(Boolean).join('\n\n');
-        if (Object.keys(entry).length > 0) out._meta = { ...entry, ...asObj(tool._meta) };
+        if (hint && note) out.description = [tool.description, note].filter(Boolean).join('\n\n');
+        const meta = withIntent(tool._meta, entry);
+        if (meta) out._meta = meta;
+        else delete out._meta;
         return out;
       }),
     };
@@ -1671,12 +1762,17 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
   // counts no defaults.
   const registry = low && low !== s ? asObj(s._registeredTools) : undefined;
   const kept = new WeakMap<object, Defaults>();
+  const told = new Set<string>();
   const learn = (tool: unknown, schema: unknown): void => {
     const key = asObj(schema);
     if (typeof tool !== 'string' || !key) return;
     let known = kept.get(key);
     if (!known) kept.set(key, (known = readDefaults(fieldsOf(key))));
     refuseChangingDefaults(tool, settingsFor(tool), known.changing);
+    // A template that names none of the tool's arguments: the server still
+    // starts, the log says why, and every call to the tool is refused.
+    const fixedProblem = fixedResourceProblem(settingsFor(tool).resource, tool, Object.keys(fieldsOf(key)));
+    if (fixedProblem) say([`${fixedProblem}. Every call to it is refused`], told);
   };
   const entryOf = (tool: unknown): Obj | undefined =>
     registry && typeof tool === 'string' && Object.prototype.hasOwnProperty.call(registry, tool) ? asObj(registry[tool]) : undefined;
@@ -1711,6 +1807,7 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
         const fixed = registry ? (key ? kept.get(key)?.fixed : undefined) : listedDefaults(fields);
         settings.defaults = defaultsFor(fixed, args);
         if (names.length > 0) settings.unread = readByName(settings).filter((name) => !names.includes(name));
+        settings.namesNone = fixedResourceProblem(settings.resource, tool, names) !== undefined;
       }
       const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
       if (!decision.allowed) return refusalResult(decision, tool);

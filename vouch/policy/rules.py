@@ -265,10 +265,21 @@ class RuleSet:
 
     by_did: Dict[str, List[Rule]] = field(default_factory=dict)
     malformed_reason: Optional[str] = None
+    #: True when the policy has a ``rules`` section, even an empty one. A
+    #: policy with one allows only what its rules allow; one without has no
+    #: rules to apply (see ``vouch.verify``).
+    written: bool = field(default=False, compare=False)
 
     @property
     def ok(self) -> bool:
         return self.malformed_reason is None
+
+    @property
+    def present(self) -> bool:
+        """True when there are rules to apply: a ``rules`` section was
+        written, rules were added in code, or they failed to load (and so
+        allow nothing). Only an empty ``RuleSet()`` means "no rules"."""
+        return self.written or bool(self.by_did) or not self.ok
 
     def check(self, did: str, action: str, target: str, resource: str) -> RuleDecision:
         """Decide one call. The caller's own block and the ``"*"`` block are
@@ -303,7 +314,7 @@ class RuleSet:
 
 def _deny_all(reason: str) -> RuleSet:
     logger.error("Vouch Protocol rules: denying all calls - %s", reason)
-    return RuleSet(malformed_reason=reason)
+    return RuleSet(malformed_reason=reason, written=True)
 
 
 def load_policy_rules(blocks: Any, *, default_target: Optional[str] = None) -> RuleSet:
@@ -316,9 +327,11 @@ def load_policy_rules(blocks: Any, *, default_target: Optional[str] = None) -> R
     """
     if not isinstance(blocks, list):
         raise RuleError("rules must be a list")
-    return _parse_blocks(
+    rules = _parse_blocks(
         blocks, default_target=default_target, where_prefix="rules", strict_did=True
     )
+    rules.written = True
+    return rules
 
 
 def load_rules(document: Any, *, source: str = "<memory>") -> RuleSet:
@@ -348,7 +361,10 @@ def _load_rules_strict(document: Any, *, source: str) -> RuleSet:
         raw_rules = []
     if not isinstance(raw_rules, list):
         raise RuleError("rules must be a list")
-    return _parse_blocks(raw_rules, default_target=None, where_prefix="rules", strict_did=False)
+    rules = _parse_blocks(raw_rules, default_target=None, where_prefix="rules", strict_did=False)
+    # A rules document is rules, even with none in it: it allows nothing.
+    rules.written = True
+    return rules
 
 
 def _parse_blocks(

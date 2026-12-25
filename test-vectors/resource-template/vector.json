@@ -703,6 +703,39 @@
         "to": "9"
       },
       "text": "./r/1..9"
+    },
+    {
+      "name": "a star",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "wor*"
+      },
+      "text": null
+    },
+    {
+      "name": "two stars",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "**"
+      },
+      "text": null
+    },
+    {
+      "name": "a star alone",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "*"
+      },
+      "text": null
+    },
+    {
+      "name": "a star in the middle of a later field",
+      "template": "calendar/{year}/{id}",
+      "arguments": {
+        "year": 2026,
+        "id": "a*b"
+      },
+      "text": null
     }
   ],
   "badTemplates": [

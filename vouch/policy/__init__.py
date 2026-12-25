@@ -506,7 +506,11 @@ class Policy:
                         else {}
                     ),
                 },
-                "rules": rules,
+                # Only a policy with rules writes a rules section: a policy
+                # without one reads back the same (see RuleSet.present). Rules
+                # that did not load allow nothing, and so does the empty
+                # section written for them.
+                **({"rules": rules} if self.rules.present else {}),
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,

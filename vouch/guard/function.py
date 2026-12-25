@@ -25,10 +25,18 @@ from __future__ import annotations
 import contextvars
 import functools
 import inspect
+import logging
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from vouch import _wrapped
-from vouch._template import Resource, check_resource
+from vouch._template import (
+    NAMES_NO_ARGUMENT,
+    Resource,
+    TemplateError,
+    check_resource,
+    fixed_resource_problem,
+    names_no_argument,
+)
 from vouch.exceptions import Refused
 
 from vouch.guard._engine import Call, Guard, short_resource
@@ -43,6 +51,8 @@ from vouch.guard._resource import (
 )
 
 __all__ = ["require", "require_all", "current_passport", "incoming_credential"]
+
+logger = logging.getLogger("vouch.guard")
 
 #: Why a function is not guarded a second time.
 ALREADY_GUARDED = (
@@ -128,7 +138,14 @@ def require(
         ``__name__``).
       resource: what the call acts on, as a template such as
         ``"accounts/{to}"`` or a function of the arguments. Leave it out and
-        a credential is for exactly these arguments, as JSON.
+        a credential is for exactly these arguments, as JSON. A template
+        names at least one argument of a function that takes some: with one
+        that names none, the log says so and every call is refused, because
+        one credential would stand for calls with any arguments. A method's
+        ``self`` or ``cls`` is not counted when it holds the object (or
+        class) the method is called on; any other value there counts. A
+        function's result names one
+        thing, so a call whose resource holds ``*`` is refused.
       amount: the argument that holds what a call spends, such as
         ``"amount"``, or a function of the arguments. The credential must then
         state the same ``intent.amount``, so a spending cap (``maxSpend``) in
@@ -155,15 +172,28 @@ def require(
         if _wrapped.find_inside(func, (_wrapped.REQUIRED, _wrapped.REGISTERED), include_self=True):
             raise ValueError(ALREADY_GUARDED)
         name = action or getattr(func, "__name__", None) or type(func).__name__
+        receiver: Optional[str] = None
         try:
             parameters = inspect.signature(func).parameters
             declares_credential = CREDENTIAL_ARG in parameters
             spread = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
             names = None if spread else [n for n in parameters if n != CREDENTIAL_ARG]
+            receiver = _receiver(func, parameters)
+            # The object a method is called on is not an argument from the caller.
+            takes: Optional[List[str]] = [
+                n
+                for n, p in parameters.items()
+                if p.kind is not inspect.Parameter.VAR_KEYWORD and n != receiver
+            ]
         except (TypeError, ValueError):
-            declares_credential, names = False, None
+            declares_credential, names, takes = False, None, None
         check_resource(resource, names, name)
         check_amount_setting(amount, names, name)
+        # A template that names none of the function's arguments: the program
+        # still starts, the log says why, and every call is refused.
+        fixed = fixed_resource_problem(resource, takes, name)
+        if fixed:
+            logger.warning("Vouch Protocol: %s. Every call to it is refused", fixed)
 
         def prepare(
             args: Tuple[Any, ...], kwargs: Dict[str, Any]
@@ -176,6 +206,17 @@ def require(
                     if not _absent(credential):
                         raise ArgumentGivenTwice(func)
                     credential = by_position
+                # The receiver is left out only when it really is the object
+                # (or class) the method is called on: a value passed in its
+                # place by a caller counts as an argument.
+                given = [
+                    n
+                    for n in bound
+                    if not (n == receiver and _is_receiver(func, receiver, bound[n]))
+                ]
+                if fixed or names_no_argument(resource, given):
+                    # One credential must not cover calls with any arguments.
+                    raise TemplateError(NAMES_NO_ARGUMENT)
                 value = call_resource(bound, resource)
                 digest = args_digest(bound)
                 call = Call(
@@ -251,6 +292,45 @@ def require_all(guard: Guard, functions: Sequence[Callable[..., Any]]) -> List[C
     guard already guards is kept as it is."""
     decorator = require(guard)
     return [decorator(fn) for fn in functions]
+
+
+def _receiver(func: Callable[..., Any], parameters: Any) -> Optional[str]:
+    """The name of the parameter that holds the object a method is called on
+    (``self`` or ``cls``), when ``func`` is written in a class body and its
+    first parameter is that one. Else None."""
+    qualname = getattr(func, "__qualname__", "") or ""
+    owner = qualname.split(".")[-2] if "." in qualname else None
+    if owner is None or owner == "<locals>":
+        return None
+    first = next(iter(parameters.values()), None)
+    if first is None or first.name not in ("self", "cls"):
+        return None
+    positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    return first.name if first.kind in positional else None
+
+
+def _is_receiver(func: Callable[..., Any], name: str, value: Any) -> bool:
+    """True when ``value``, bound to the receiver parameter ``name``, is the
+    object a method is called on: for ``self`` an instance of the class the
+    method is written in (or of a subclass), for ``cls`` that class or a
+    subclass. The class is found by its qualified name and module along the
+    value's MRO. Anything else, such as a value a caller passes to a
+    staticmethod whose first parameter is named ``self``, is not."""
+    owner = (getattr(func, "__qualname__", "") or "").rpartition(".")[0]
+    module = getattr(func, "__module__", None)
+    if name == "cls":
+        if not inspect.isclass(value):
+            return False
+        mro: Any = getattr(value, "__mro__", ())
+    else:
+        if inspect.isclass(value):
+            return False
+        mro = type(value).__mro__
+    return any(
+        getattr(klass, "__qualname__", None) == owner
+        and getattr(klass, "__module__", None) == module
+        for klass in mro
+    )
 
 
 def _log(resource_fn: Any, value: str) -> Optional[str]:

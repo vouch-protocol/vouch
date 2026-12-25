@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import (
     Any,
+    Callable,
     Dict,
     Iterable,
     Iterator,
@@ -2448,7 +2449,28 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     notes.append(f"   DID log for {did} read from {where}")
             return notes
 
+        from vouch.verifier import _policy_refusal, _policy_status_fetch
+
+        # The rules a server has for a call. A grant is no call, and the
+        # personal policy is no server's.
+        named = policy_file or os.environ.get("VOUCH_POLICY")
+        a_server = policy is not None and (named or not is_personal(policy.source))
         if is_chain:
+
+            def grant_refusal(grant: Any) -> Optional[str]:
+                # The policy's credential limits and checks, then its target
+                # and rules, as vouch.verify applies them with as_grant=True.
+                broken = _within_policy(policy, grant, True)
+                if isinstance(broken, str):
+                    return broken
+                return _policy_refusal(policy, grant["credentialSubject"].get("intent"), "", True)
+
+            held: Optional[Callable[[Any], Optional[str]]] = None
+            if a_server and credential:
+                # Every grant in the chain is held to the policy as
+                # vouch.verify holds one grant with as_grant=True.
+                given["status_fetch"] = _policy_status_fetch(policy, credential[-1], True)
+                held = grant_refusal
             code = _verify_grant_chain(
                 credential,
                 trusted_roots,
@@ -2457,19 +2479,28 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 as_json=args.json,
                 file=policy_file,
                 from_keystore=from_keystore,
+                policy_refusal=held,
             )
             if not args.json:
                 for note in keystore_notes(code == 0):
                     print(note)
             return code
-        # The rules a server has for a call. A grant is no call, and the
-        # personal policy is no server's.
         a_call = grant_delegatee is None and _is_a_call(credential)
-        named = policy_file or os.environ.get("VOUCH_POLICY")
-        if policy is not None and a_call and (named or not is_personal(policy.source)):
-            broken = _within_policy(policy, credential)
+        servers = a_server and a_call
+        # A grant under a server's policy, held to its rules as vouch.verify
+        # holds one with as_grant=True.
+        servers_grant = a_server and grant_delegatee is not None
+        status_fetch = None
+        if servers or servers_grant:
+            # The policy's credential limits and checks, for a call and a
+            # grant alike, as vouch.verify applies them.
+            broken = _within_policy(policy, credential, servers_grant)
             if isinstance(broken, str):
                 return _print_refused(broken, issuer, args.json)
+        if servers or servers_grant:
+            # A status list older than the statusMaxAge of the rule's tier is
+            # not used, as in vouch.verify and a guard.
+            status_fetch = _policy_status_fetch(policy, credential, grant_delegatee is not None)
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
@@ -2479,11 +2510,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
             replay_store=False,
             # A grant is recognised by itself: it names a delegatee.
             as_grant=grant_delegatee is not None,
+            status_fetch=status_fetch,
         )
         valid, passport = outcome
         found = refused_by(revoked, credential) if valid else None
         if found is not None:
             return _print_refused(words(*found), issuer, args.json)
+        if (servers or servers_grant) and valid and passport is not None:
+            # The policy's target and rules, as a server reading it applies them.
+            refusal = _policy_refusal(policy, passport.intent, passport.iss, bool(servers_grant))
+            if refusal is not None:
+                return _print_refused(refusal, issuer, args.json)
         if public_key:
             key_source = "the key you supplied"
         elif issuer in pinned:
@@ -2747,10 +2784,12 @@ def _verify_grant_chain(
     as_json: bool,
     file: Optional[str] = None,
     from_keystore: Sequence[str] = (),
+    policy_refusal: Optional[Callable[[Any], Optional[str]]] = None,
 ) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
-    you trust down to the agent that holds the chain."""
+    you trust down to the agent that holds the chain. ``policy_refusal``
+    (a server's policy) then says why it refuses a grant, or None."""
     from vouch._help import grant_code_for
     from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
 
@@ -2782,6 +2821,14 @@ def _verify_grant_chain(
             reason = result.reason or "verification_failed"
             code = result.code
             lines = _chain_reason(grants, reason, lookups, network)
+        elif policy_refusal is not None:
+            # Every grant has verified: each one is held to the policy.
+            for grant in grants:
+                reason = policy_refusal(grant)
+                if reason is not None:
+                    leaf = None
+                    lines = [f"   Reason: {reason}"]
+                    break
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
@@ -6584,7 +6631,7 @@ def _main(argv: "list[str] | None" = None) -> int:
         metavar="FILE",
         help=(
             "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, "
-            "whom it stopped, and where it lets a look-up go"
+            "whom it stopped, its rules for a call, and where it lets a look-up go"
         ),
     )
     p_verify.add_argument(

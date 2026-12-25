@@ -36,6 +36,7 @@ import logging
 import re
 import threading
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import (
@@ -2083,19 +2084,36 @@ def _verify(credential: Any, **options: Any) -> VerifyOutcome:
 
     if not telemetry.enabled():
         return _verified(credential, **options)
+    if _SPAN_HELD.get():
+        # verify() records this one itself. A verification that starts
+        # inside it, in a resolver say, records its own.
+        token = _SPAN_HELD.set(False)
+        try:
+            return _verified(credential, **options)
+        finally:
+            _SPAN_HELD.reset(token)
     with telemetry.operation("vouch.verify", "verify") as op:
         outcome = _verified(credential, **options)
-        op.decision(outcome.valid, outcome.reason)
-        passport = outcome.passport
-        if outcome.valid and passport is not None:
-            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
-            op.set(telemetry.ATTR_ACTION, telemetry.showable_action(passport.action))
-            op.set(
-                telemetry.ATTR_CREDENTIAL_ID,
-                telemetry.showable_text(passport.credential_id, "<credential>"),
-            )
-            op.set(telemetry.ATTR_PROOF, telemetry.proof_suite(passport.raw_credential))
+        _record_decision(op, outcome)
         return outcome
+
+
+def _record_decision(op: Any, outcome: VerifyOutcome) -> None:
+    """Put one verification's decision on its span: the decision and its
+    fixed reason; the issuer, action, credential id and proof suite only
+    when valid."""
+    from vouch import telemetry
+
+    op.decision(outcome.valid, outcome.reason)
+    passport = outcome.passport
+    if outcome.valid and passport is not None:
+        op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
+        op.set(telemetry.ATTR_ACTION, telemetry.showable_action(passport.action))
+        op.set(
+            telemetry.ATTR_CREDENTIAL_ID,
+            telemetry.showable_text(passport.credential_id, "<credential>"),
+        )
+        op.set(telemetry.ATTR_PROOF, telemetry.proof_suite(passport.raw_credential))
 
 
 def _verify_core(
@@ -2317,17 +2335,9 @@ def _verify_core(
     # remembered (so the store never keeps anything past that window).
     replay = decision.get("replay")
     if replay_store is not None and replay and replay.get("singleUse"):
-        from vouch.replay import NonceStoreError
-
-        mark = getattr(replay_store, "check_and_mark_sync", None)
-        if not callable(mark):
-            return _refuse("the replay store has no synchronous check-and-mark")
-        try:
-            first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError):
-            return _refuse("the replay store could not answer")
-        if first_use is not True:
-            return _refuse(REASON_REPLAYED)
+        refusal = _mark_used(replay_store, replay, moment)
+        if refusal is not None:
+            return _refuse(refusal)
 
     issuer_key = decision.get("issuerKey")
     return VerifyOutcome(
@@ -2336,6 +2346,23 @@ def _verify_core(
         None,
         _coerce_ed25519_public_key(issuer_key) if isinstance(issuer_key, str) else None,
     )
+
+
+def _mark_used(replay_store: Any, replay: Dict[str, Any], moment: datetime) -> Optional[str]:
+    """Mark one credential used (``replay`` is the core's ``{"key",
+    "expiresAt"}``): None the first time, else the refusal."""
+    from vouch.replay import NonceStoreError
+
+    mark = getattr(replay_store, "check_and_mark_sync", None)
+    if not callable(mark):
+        return "the replay store has no synchronous check-and-mark"
+    try:
+        first_use = mark(replay["key"], replay["expiresAt"], moment.timestamp())
+    except (NonceStoreError, TypeError, ValueError):
+        return "the replay store could not answer"
+    if first_use is not True:
+        return REASON_REPLAYED
+    return None
 
 
 def _passport(
@@ -2455,12 +2482,22 @@ def verify(
       max_replay_window, fetch_budget_seconds: see :meth:`Verifier.verify`;
       every one is passed through.
       policy: a :class:`vouch.policy.Policy`, a policy file path or a policy
-        dict. Its ``trust``, ``credential``, ``checks`` and ``network``
-        sections then apply too (see :func:`_policy_options`): the issuer
-        must be one the policy trusts, the credential must fit its size,
-        lifetime, resource and chain rules, and its clock skew, post-quantum,
-        status, DID resolution, fetch budget and replay store settings are
-        used. Arguments given here still apply where they are stricter.
+        dict. Its ``trust``, ``credential``, ``checks``, ``network`` and
+        ``rules`` sections then apply too (see :func:`_policy_options`): the
+        issuer must be one the policy trusts, the credential must fit its
+        size, lifetime, resource and chain rules, and when the policy has
+        rules its action, target and resource must be allowed by them, as in
+        a guard. Under rules the target must be the policy's own ``target``
+        when it names one, and the resource is one name with no ``*``, unless
+        it is a tool's whole arguments as canonical JSON. A rules section
+        with no rule allows nothing, and so do rules that did not load. The
+        rules are checked once the credential has verified. A rule whose
+        freshness tier needs a live session, a fresh intent seal or a
+        written authority check refuses, as only a guard sees those, and a
+        status list older than the tier's ``statusMaxAge`` is not used. Its
+        clock skew, post-quantum, status, DID resolution, fetch budget and
+        replay store settings are used. Arguments given here still apply
+        where they are stricter.
         Without a policy, ``verify`` uses only its arguments. A policy that
         names the issuer (or sets ``allowAnyIssuer``) pins a did:key issuer.
       require_pinned_did_key: a did:key issuer is accepted only when its key
@@ -2469,6 +2506,15 @@ def verify(
         code decides which issuers to trust after this call.
       as_grant: check the credential as a delegation grant on its own (a
         grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
+        With a policy, a grant (a credential whose intent names a
+        ``delegatee``) is accepted only this way: a grant is never the
+        credential for a call, so without ``as_grant`` it is refused. And
+        with ``as_grant``, a credential that is not a grant is refused. With
+        ``as_grant``, the policy checks who signed the grant and its
+        signature. When the policy has rules, the grant must name the
+        policy's own ``target`` (or no target), and rules that allow
+        nothing refuse it. The policy's rules apply to each call made
+        under it.
       revoked_list: the text of a revoked list (the file ``vouch revoke``
         keeps). What it names is refused, and so is everything when the text
         is not such a list. It counts beside the policy's own.
@@ -2502,6 +2548,9 @@ def verify(
         if credential is None:
             return _refuse("there is no credential to verify")
 
+    rules: Any = None
+    freshness: Any = None
+    target: Optional[str] = None
     if policy is not None:
         from vouch.policy._revoked import joined
 
@@ -2514,9 +2563,22 @@ def verify(
             key_resolver=key_resolver,
             trusted_roots=trusted_roots,
             replay_store=replay_store,
+            grant=as_grant and _names_delegatee(credential),
         )
         if isinstance(options, str):
             return _refuse(options)
+        if not as_grant and _names_delegatee(credential):
+            # A grant hands authority on to its delegatee, which signs its own
+            # credential for each call: a grant is never the credential for a
+            # call, as a guard reading the same policy says too.
+            return _refuse(REASON_POLICY_GRANT)
+        if as_grant and not _names_delegatee(credential):
+            # Checked as a grant, a credential must be one: a call credential
+            # never escapes the policy's rules this way.
+            return _refuse(REASON_POLICY_NOT_GRANT)
+        rules = options["rules"]
+        freshness = options["freshness"]
+        target = options["target"]
         public_key = options["public_key"]
         mldsa44_public_key = options["mldsa44_public_key"]
         slhdsa128_public_key = options["slhdsa128_public_key"]
@@ -2542,20 +2604,18 @@ def verify(
 
         fetch_hosts = in_both(options["fetch_hosts"], as_hosts(fetch_hosts))
 
-    return Verifier.verify(
-        credential,
+    # One set of options for every verification below, so none is left out of one.
+    given: Dict[str, Any] = dict(
         public_key=public_key,
         clock_skew_seconds=clock_skew_seconds,
         key_resolver=key_resolver,
         trusted_roots=trusted_roots,
-        now=now,
         mldsa44_public_key=mldsa44_public_key,
         allow_did_resolution=allow_did_resolution,
         require_post_quantum=require_post_quantum,
         expected_resource=expected_resource,
         check_status=check_status,
         status_fetch=status_fetch,
-        replay_store=replay_store,
         max_depth=max_depth,
         mldsa44_key_resolver=mldsa44_key_resolver,
         max_replay_window=max_replay_window,
@@ -2570,12 +2630,162 @@ def verify(
         revoked_list=revoked_list,
         fetch_hosts=fetch_hosts,
     )
+    if rules is not None:
+        return _decided_once(
+            lambda: _verified_under_rules(
+                credential, given, rules, freshness, target, now, replay_store, as_grant
+            )
+        )
+    return Verifier.verify(credential, now=now, replay_store=replay_store, **given)
+
+
+def _verified_under_rules(
+    credential: Any,
+    given: Dict[str, Any],
+    rules: Any,
+    freshness: Any,
+    target: Optional[str],
+    now: Optional[datetime],
+    replay_store: Optional[Any],
+    as_grant: bool = False,
+) -> VerifyOutcome:
+    """One verification under a policy's rules and its ``target``, as in a
+    guard: the credential is verified first and not marked used, so one that
+    does not verify learns nothing of the rules. Then :func:`_refusal_under`
+    decides, and only a credential it allows is marked used, so one it
+    refuses can still be used once."""
+    moment = timefmt.resolve_now(now)
+    given = dict(
+        given,
+        status_fetch=_rules_status_fetch(
+            given, rules, freshness, credential, target, as_grant, moment
+        ),
+    )
+    outcome = Verifier.verify(credential, now=moment, replay_store=False, **given)
+    passport = outcome.passport
+    if not outcome.valid or passport is None:
+        return outcome
+    refusal = _refusal_under(rules, freshness, target, passport.intent, passport.iss, as_grant)
+    if refusal is None:
+        refusal = _use_once(
+            passport.raw_credential,
+            replay_store,
+            given["clock_skew_seconds"],
+            given["max_replay_window"],
+            moment,
+        )
+    return outcome if refusal is None else _refuse(refusal)
+
+
+def _rules_status_fetch(
+    given: Dict[str, Any],
+    rules: Any,
+    freshness: Any,
+    credential: Any,
+    target: Optional[str],
+    as_grant: bool,
+    moment: datetime,
+) -> Optional[Callable[..., Any]]:
+    """The status fetch for a check under a policy's rules, as a guard makes
+    it: the tier of the rule that allows the call is worked out before the
+    status list is fetched, and a list older than that tier's
+    ``statusMaxAge`` is not used. Offline (no ``status_fetch`` given and no
+    DID resolution) it stays None, so nothing is fetched and a status that
+    cannot be read refuses, as in a guard. ``given`` holds
+    ``check_status``, ``status_fetch`` and ``allow_did_resolution``."""
+    base = given.get("status_fetch")
+    offline = base is None and not given.get("allow_did_resolution")
+    if not given.get("check_status") or freshness is None or offline:
+        return base
+    tier = _allowing_tier(rules, freshness, credential, target, as_grant)
+    return _status_fetch_within(base, freshness.tier(tier).status_max_age, moment)
+
+
+def _allowing_tier(
+    rules: Any, freshness: Any, credential: Any, target: Optional[str], as_grant: bool
+) -> str:
+    """The freshness tier of the rule that allows the credential's call, read
+    before it is verified (the rules check the verified intent again after),
+    else the policy's ``defaultTier``. A grant is not a call: it takes the
+    default tier."""
+    tier = freshness.default_tier
+    cred = _parse_credential(credential)
+    subject = cred.get("credentialSubject") if cred is not None else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    said = [intent.get(key) if isinstance(intent, dict) else None for key in _RULE_KEYS]
+    if as_grant or cred is None or not all(isinstance(value, str) and value for value in said):
+        return tier
+    action, claimed_target, resource = said
+    decision = rules.check(_issuer_did(cred) or "", action, target or claimed_target, resource)
+    return (decision.tier or tier) if decision.allow else tier
+
+
+def _status_fetch_within(
+    base: Optional[Callable[..., Any]], max_age: float, moment: datetime
+) -> Callable[..., Dict[str, Any]]:
+    """A status list fetch that refuses a list older than ``max_age``
+    seconds at ``moment``, as a guard's fetch does for a tier's
+    ``statusMaxAge``. It fetches with ``base`` when given, else with the
+    shared fetcher. A fetch that shares a cache (the shared one, or a
+    ``base`` that says ``shares_cache``) keeps only a list young enough."""
+    from vouch.guard._engine import _check_age
+
+    def young(document: Any) -> bool:
+        try:
+            _check_age(document, moment, max_age)
+        except ValueError:
+            return False
+        return True
+
+    def fetch(url: str, **options: Any) -> Dict[str, Any]:
+        usable = options.get("usable")
+
+        def wanted(doc: Any) -> bool:
+            return young(doc) and (usable is None or usable(doc))
+
+        if base is None:
+            from vouch.status.list import _default_fetch
+
+            document = _default_fetch(
+                url,
+                validate=options.get("validate"),
+                timeout=options.get("timeout"),
+                usable=wanted,
+            )
+        elif getattr(base, "shares_cache", False) is True:
+            # A fetch that shares a cache is told which lists the tier can
+            # use, so it fetches afresh in place of serving an old one.
+            document = base(url, **{**options, "usable": wanted})
+        else:
+            document = base(url)
+        _check_age(document, moment, max_age)
+        return document
+
+    fetch.shares_cache = True  # type: ignore[attr-defined]
+    fetch.checks_hosts = getattr(base, "checks_hosts", False)  # type: ignore[attr-defined]
+    return fetch
 
 
 #: Refusals of ``vouch.verify(..., policy=)`` before any key is looked up.
 REASON_POLICY_UNTRUSTED_ISSUER = "the policy does not trust this issuer"
 REASON_POLICY_TOO_LARGE = "credential too large"
 REASON_POLICY_KEY_NOT_PINNED = "the public key given is not the key the policy pins for this issuer"
+REASON_POLICY_GRANT = (
+    "a delegation grant is not a call credential: to check a grant, pass as_grant=True"
+)
+REASON_POLICY_NOT_GRANT = (
+    "as_grant=True checks a delegation grant, and this credential is not one "
+    "(its intent names no delegatee)"
+)
+
+
+def _names_delegatee(credential: Any) -> bool:
+    """True when the credential's intent names a delegatee (with any value),
+    so it is a grant. The guard reads it the same way."""
+    cred = _parse_credential(credential)
+    subject = cred.get("credentialSubject") if cred is not None else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
+    return isinstance(intent, dict) and "delegatee" in intent
 
 
 def _same_ed25519(given: Any, pinned: Any) -> bool:
@@ -2615,10 +2825,15 @@ def _first_answer(
     return resolve
 
 
-def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
+def _within_policy(policy: Any, credential: Any, grant: bool = False) -> Union[str, Dict[str, Any]]:
     """The parsed credential, or (a string) the refusal when it breaks a rule
     of the policy's ``credential`` or ``checks`` section. No signature is
-    checked here."""
+    checked here.
+
+    A ``grant`` is no call: as in a guard, it may last longer than
+    ``maxLifetime`` (a grant is made for days), and ``chain: required`` asks
+    for the chain a call carries, which the first grant of a chain cannot.
+    The size limit and ``requireResource`` hold a grant too."""
     if isinstance(credential, (bytes, bytearray)) and len(credential) > policy.credential.max_bytes:
         return REASON_POLICY_TOO_LARGE
     text = credential if isinstance(credential, str) else None
@@ -2639,7 +2854,7 @@ def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
         lifetime = _window_seconds(cred)
     except (KeyError, TypeError, ValueError):
         return "the credential is malformed"
-    if lifetime > policy.credential.max_lifetime:
+    if not grant and lifetime > policy.credential.max_lifetime:
         return REASON_POLICY_LIFETIME
     subject = cred.get("credentialSubject")
     intent = subject.get("intent") if isinstance(subject, dict) else None
@@ -2648,9 +2863,256 @@ def _within_policy(policy: Any, credential: Any) -> Union[str, Dict[str, Any]]:
         not isinstance(resource, str) or resource.strip() in ("", "unspecified")
     ):
         return REASON_POLICY_NO_RESOURCE
-    if policy.checks.chain == "required" and _chain_of(cred) is None:
+    if not grant and policy.checks.chain == "required" and _chain_of(cred) is None:
         return REASON_POLICY_CHAIN_REQUIRED
     return cred
+
+
+#: A credential checked under a policy's rules must say what they check.
+REASON_POLICY_NO_INTENT = (
+    "the credential does not say the action, target and resource the policy's rules check"
+)
+
+
+#: The rule that allows a call names a freshness tier whose checks only a
+#: guard can make, because they need what comes with the call.
+REASON_POLICY_GUARD_TIER = (
+    "the rule that allows this needs a live session, a fresh intent seal or an authority "
+    "check, which only a guard makes"
+)
+
+
+def _leaves_out_what_rules_check(intent: Any) -> bool:
+    """True when ``intent`` does not name the action, target and resource
+    (each a non-empty string) that a policy's rules check."""
+    said = [intent.get(key) if isinstance(intent, dict) else None for key in _RULE_KEYS]
+    return not all(isinstance(value, str) and value for value in said)
+
+
+def _rules_refusal(
+    rules: Any, freshness: Any, intent: Any, issuer: str, target: Optional[str] = None
+) -> Optional[str]:
+    """Why ``rules`` do not allow a verified credential's intent for its
+    issuer, or None when they do.
+
+    As in a guard, the rules are checked for the policy's ``target`` (the
+    service it guards) when it names one; :func:`_refusal_under` has already
+    held the credential's target to it. The resource is one name, so a resource that holds ``*``
+    (which a rule reads as a pattern for many names) is refused, unless it
+    is a tool's whole arguments as canonical JSON (a guard takes ``*`` in an
+    argument value as it is). The rule
+    that allows it names a freshness tier (its own, else the policy's
+    ``defaultTier``). A tier that needs a live session, a fresh intent seal
+    or a written authority check cannot be checked here, so the credential
+    is refused."""
+    if _leaves_out_what_rules_check(intent):
+        return REASON_POLICY_NO_INTENT
+    action, claimed_target, resource = (intent[key] for key in _RULE_KEYS)
+    if "*" in resource and not _all_arguments_text(resource):
+        return REASON_POLICY_STAR
+    from vouch.policy.rules import REASON_UNKNOWN_DID
+
+    decision = rules.check(issuer, action, target or claimed_target, resource)
+    if not decision.allow:
+        if decision.reason == REASON_UNKNOWN_DID:
+            return REASON_POLICY_NO_RULE_FOR_CALLER
+        return str(decision.reason)
+    if freshness is not None and _guard_only(
+        freshness.tier(decision.tier or freshness.default_tier)
+    ):
+        return REASON_POLICY_GUARD_TIER
+    return None
+
+
+#: Rules that allow nothing (none written, or they did not load) allow no
+#: call under any grant either.
+REASON_POLICY_GRANT_RULES_ALLOW_NOTHING = (
+    "the policy's rules allow nothing, so no call can be made under this grant"
+)
+
+
+def _grant_refusal(rules: Any) -> Optional[str]:
+    """Why a verified delegation grant is refused under a policy's rules, or
+    None. A grant checked as a grant (``as_grant``) is not a call, so the
+    call rules of :func:`_rules_refusal` do not apply to it: its scope is
+    held to the rules at each call made under it. Here rules that allow
+    nothing refuse every grant (:func:`_refusal_under` has already checked
+    its target)."""
+    if not rules.ok or not any(rules.by_did.values()):
+        return REASON_POLICY_GRANT_RULES_ALLOW_NOTHING
+    return None
+
+
+def _target_refusal(target: Optional[str], intent: Any, as_grant: bool) -> Optional[str]:
+    """Why a verified credential's ``intent.target`` is not the policy's own
+    ``target``, or None. A call must name it; a grant may also name no
+    target, and then takes the policy's. With no ``target`` in the policy,
+    any target is fine."""
+    if target is None:
+        return None
+    claimed = intent.get("target") if isinstance(intent, dict) else None
+    if claimed == target or (as_grant and claimed is None):
+        return None
+    if as_grant and not isinstance(claimed, str):
+        return "the grant's intent.target is not a string"
+    return f"intent.target is {_shown(claimed)}, this server is {target!r}"
+
+
+def _refusal_under(
+    rules: Any,
+    freshness: Any,
+    target: Optional[str],
+    intent: Any,
+    issuer: str,
+    as_grant: bool,
+) -> Optional[str]:
+    """Why a policy refuses a credential that has verified, or None. The one
+    sequence ``vouch.verify(policy=)`` and ``vouch verify --policy`` share.
+    ``rules`` is None when the policy has none, and then nothing more is
+    checked here. Under rules the credential must name the policy's own
+    ``target`` when it names one, as in a guard: this is the one place that
+    checks it."""
+    if rules is None:
+        return None
+    if not as_grant and _leaves_out_what_rules_check(intent):
+        # Under rules a call that leaves out what they check says so first.
+        return REASON_POLICY_NO_INTENT
+    refusal = _target_refusal(target, intent, as_grant)
+    if refusal is not None:
+        return refusal
+    if as_grant:
+        return _grant_refusal(rules)
+    return _rules_refusal(rules, freshness, intent, issuer, target)
+
+
+def _all_arguments_text(resource: str) -> bool:
+    """True when ``resource`` is a JSON object in its canonical (JCS) form:
+    the resource of a tool that signs all of its arguments. A ``*`` in it is
+    a value, as the guard takes it, and never a pattern."""
+    if not resource.startswith("{"):
+        return False
+    from vouch.guard._resource import args_text
+
+    def no_constant(name: str) -> Any:
+        raise ValueError(name)
+
+    try:
+        parsed = json.loads(resource, parse_constant=no_constant)
+        # The one maker of this text that the signer and the guard share.
+        return isinstance(parsed, dict) and args_text(parsed) == resource
+    except Exception:  # noqa: BLE001 - text that is not canonical JSON is a name
+        return False
+
+
+#: The resource a rule checks is one name: ``*`` in it would read as a pattern.
+REASON_POLICY_STAR = (
+    "intent.resource holds '*', which a rule reads as a pattern for many names: "
+    "a credential names one resource"
+)
+
+#: The rules name no block for this issuer (the rules engine says "unknown
+#: did"): the policy may trust the issuer and still allow it nothing.
+REASON_POLICY_NO_RULE_FOR_CALLER = "no rule in the policy allows this caller"
+
+
+def _shown(value: str) -> str:
+    """A bounded repr of a claimed value, as a guard shows it."""
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _guard_only(tier: Any) -> bool:
+    """True when a freshness tier checks what only a guard sees: a session
+    voucher, an intent seal, or the authority state (a written rule)."""
+    authority = getattr(tier, "authority", None)
+    return bool(
+        getattr(tier, "require_session", False)
+        or getattr(tier, "intent_seal_max_age", None) is not None
+        or (authority is not None and (authority.enforce_epoch or authority.require_live_cosign))
+    )
+
+
+def _policy_refusal(policy: Any, intent: Any, issuer: str, as_grant: bool) -> Optional[str]:
+    """:func:`_refusal_under` for a loaded policy, as ``vouch verify
+    --policy`` applies it once a credential has verified."""
+    rules = policy.rules if policy.rules.present else None
+    return _refusal_under(rules, policy.freshness, policy.target, intent, issuer, as_grant)
+
+
+def _policy_status_fetch(
+    policy: Any, credential: Any, as_grant: bool
+) -> Optional[Callable[..., Any]]:
+    """The status fetch :func:`verify` uses with ``policy=``, for ``vouch
+    verify --policy``: held to the ``statusMaxAge`` of the tier of the rule
+    that allows the call when the policy has rules, and None when it reads
+    nothing from the network or has no rules."""
+    if not policy.rules.present:
+        return None
+    given = {
+        "check_status": policy.checks.revocation,
+        "status_fetch": None,
+        "allow_did_resolution": policy.network.did_resolution,
+    }
+    moment = timefmt.resolve_now(None)
+    return _rules_status_fetch(
+        given, policy.rules, policy.freshness, credential, policy.target, as_grant, moment
+    )
+
+
+#: Set while :func:`verify` records the ``vouch.verify`` span itself, so the
+#: verification inside it records none of its own.
+_SPAN_HELD: "ContextVar[bool]" = ContextVar("vouch_verify_span_held", default=False)
+
+
+def _decided_once(decide: Callable[[], VerifyOutcome]) -> VerifyOutcome:
+    """``decide()``, recorded as one ``vouch.verify`` span (when telemetry is
+    on) with the decision it ends with: a credential the rules or the replay
+    store refuse after it verified is recorded as refused."""
+    from vouch import telemetry
+
+    if not telemetry.enabled():
+        return decide()
+    with telemetry.operation("vouch.verify", "verify") as op:
+        token = _SPAN_HELD.set(True)
+        try:
+            outcome = decide()
+        finally:
+            _SPAN_HELD.reset(token)
+        _record_decision(op, outcome)
+        return outcome
+
+
+def _use_once(
+    credential: Dict[str, Any],
+    replay_store: Any,
+    clock_skew_seconds: int,
+    max_replay_window: Union[int, float],
+    moment: datetime,
+) -> Optional[str]:
+    """Mark a credential that passed every check as used, as
+    :func:`_verify_core` does: None when it may be accepted, else the
+    refusal. A credential valid longer than the replay window is not
+    remembered."""
+    store = _replay_store_for(replay_store, default_replay_store)
+    if store is None:
+        return None
+    replay = _ask(
+        "replay_identity",
+        {
+            "credential": credential,
+            "now": _micro(moment),
+            "clockSkewSeconds": clock_skew_seconds,
+            "maxReplayWindowSeconds": max_replay_window,
+        },
+    )
+    if isinstance(replay, str):
+        return replay
+    if not replay.get("singleUse"):
+        return None
+    return _mark_used(store, replay, moment)
+
+
+_RULE_KEYS = ("action", "target", "resource")
 
 
 def _policy_options(
@@ -2663,13 +3125,14 @@ def _policy_options(
     trusted_roots: Optional[Any],
     replay_store: Optional[Any],
     slhdsa128_public_key: Any = None,
+    grant: bool = False,
 ) -> Union[str, Dict[str, Any]]:
     """What a policy adds to one ``vouch.verify`` call: the refusal (a
     string) when the credential breaks one of its rules, else the options.
 
-    The rules are read from the credential before any signature is checked;
-    verification then proves what they read, so nothing is marked used for a
-    credential the policy refuses.
+    The sections below other than ``rules`` are read from the credential
+    before any signature is checked; verification then proves what they
+    read, so nothing is marked used for a credential the policy refuses.
 
     - ``trust``: the issuer must be in ``issuers`` or ``keys``, be a root, or
       (with ``acceptDelegates``, on by default with roots) carry a chain,
@@ -2685,13 +3148,25 @@ def _policy_options(
       credential without a chain), ``revocation`` (status checks).
     - ``network``: ``didResolution``, ``fetchHosts``, ``fetchBudget``,
       ``replayStore``.
+    - ``rules``: when the policy has rules (a rules section, rules made in
+      code, or rules that did not load and so allow nothing), the
+      credential's action, target and resource must be allowed for its
+      issuer, as a guard reading the same policy checks a call. They are
+      returned as ``options["rules"]``, with ``options["freshness"]``, for
+      ``vouch.verify`` to apply once the credential has verified. A rule
+      whose freshness tier needs a live session, a fresh intent seal or a
+      written authority check refuses, as only a guard can check those. A
+      grant is held to :func:`_grant_refusal` instead.
+    - ``target``: returned as ``options["target"]``. When the policy has
+      rules, a credential that has verified must name it (a grant may name
+      no target), as in a guard: see :func:`_refusal_under`.
     """
     from vouch.policy import replay_store_for, resolve_policy
     from vouch.policy._revoked import RevokedList
 
     policy = resolve_policy(policy)
     revoked = RevokedList.of(policy)
-    cred = _within_policy(policy, credential)
+    cred = _within_policy(policy, credential, grant)
     if isinstance(cred, str):
         return cred
     chain = _chain_of(cred)
@@ -2761,6 +3236,9 @@ def _policy_options(
         # The policy names this issuer (or accepts any issuer), which pins
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
+        "rules": policy.rules if policy.rules.present else None,
+        "freshness": policy.freshness,
+        "target": policy.target,
     }
 
 
