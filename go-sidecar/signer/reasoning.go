@@ -15,6 +15,7 @@
 package signer
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
 	"time"
@@ -48,6 +49,8 @@ const (
 	ReasonSealAfterExecution          = "seal_after_execution"
 	ReasonSealInFuture                = "seal_in_future"
 	ReasonMalformedTime               = "malformed_time"
+	// The justification names another action than the one it is given for.
+	ReasonJustificationIntentMismatch = "justification_intent_mismatch"
 )
 
 // reasoningRules runs one reasoned-action rule of the core and decodes its
@@ -177,6 +180,10 @@ type SignReasonedActionOptions struct {
 	SealedAt string
 }
 
+// SignReasonedAction issues a ReasonedActionCredential: the action bound to
+// its justification. The justification's "intent" must be intent; a
+// justification for another action gives an error that starts with
+// ReasonJustificationIntentMismatch.
 func SignReasonedAction(key ed25519.PrivateKey, issuerDID, verificationMethod string, intent, justification map[string]any, validFrom, credentialID string, opts SignReasonedActionOptions) (map[string]any, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return nil, errors.New("the key is not an Ed25519 private key")
@@ -240,6 +247,11 @@ func VerifyReasonedAction(credential map[string]any, publicKey, escrowPublicKey 
 	return true, subject
 }
 
+// VerifyJustification checks a revealed justification against the subject of a
+// credential VerifyReasonedAction accepted. It gives "" when the justification
+// recomputes to the committed digest, names the action in the credential (the
+// same intent, down to the last member), and every anchor resolves to a record
+// with the recorded hash. Otherwise it gives the reason, checked in that order.
 func VerifyJustification(presentedJustification, credentialSubject map[string]any, resolver func(ref string) any) string {
 	jblock, _ := credentialSubject["justification"].(map[string]any)
 	commitment, _ := jblock["commitment"].(map[string]any)
@@ -250,6 +262,9 @@ func VerifyJustification(presentedJustification, credentialSubject map[string]an
 	digest, err := JustificationDigest(presentedJustification)
 	if err != nil || digest != committed {
 		return ReasonJustificationDigestMismatch
+	}
+	if !sameAction(credentialSubject["intent"], presentedJustification["intent"]) {
+		return ReasonJustificationIntentMismatch
 	}
 	anchors, _ := presentedJustification["evidenceAnchors"].([]any)
 	if len(anchors) == 0 {
@@ -276,6 +291,19 @@ func VerifyJustification(presentedJustification, credentialSubject map[string]an
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
+
+// sameAction reports whether both values are JSON objects with the same
+// canonical JSON, the way the core's is_for_action compares them.
+func sameAction(taken, named any) bool {
+	a, okTaken := taken.(map[string]any)
+	b, okNamed := named.(map[string]any)
+	if !okTaken || !okNamed || a == nil || b == nil {
+		return false
+	}
+	canonTaken, errTaken := Canonicalize(a)
+	canonNamed, errNamed := Canonicalize(b)
+	return errTaken == nil && errNamed == nil && bytes.Equal(canonTaken, canonNamed)
+}
 
 // attachProof signs credential in place with key (an eddsa-jcs-2022 proof
 // created at created).

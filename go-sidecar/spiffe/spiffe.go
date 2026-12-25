@@ -40,6 +40,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/proofrule"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -548,7 +549,7 @@ func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Tim
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	proof, _ := b["proof"].(map[string]any)
-	if proof == nil || proof["proofPurpose"] != "assertionMethod" || !signer.ProofNamesIssuer(proof, issuer) {
+	if proof == nil || !proofrule.BoundToIssuer(proof, issuer) {
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	return issuer, id.String(), from, until, ""

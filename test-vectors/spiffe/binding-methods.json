@@ -1,0 +1,439 @@
+{
+  "description": "Which verificationMethod speaks for a binding's agent. Every binding is signed by the agent's own key; verify each at `now` with publicKey, and the answer is `valid` and `reason`. A did:key agent names its key by value or as #key-1; any other agent names a method of its own DID.",
+  "now": "2026-12-01T12:00:00Z",
+  "publicKey": "z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+  "cases": [
+    {
+      "name": "a did:key by its key value",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zQwof7aWCCzizy6HZ4N1ATcuRhuyjecKvRQcVyUnUs6V5nPU2wz3KK7RGHcnNYRSsHs3DAuwZCDRAtNnBX1bjW4K"
+        }
+      },
+      "valid": true,
+      "reason": null
+    },
+    {
+      "name": "a did:key by #key-1",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3YKwsZA4osWbH3XyyQ8Mry8HrNBmsUTKPr9jBTmB8jK98bEJUpyhm7TDdjNXDEAhmYREGzoeNnmubJBY7pwYXh2N"
+        }
+      },
+      "valid": true,
+      "reason": null
+    },
+    {
+      "name": "a did:key with another fragment",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#key-2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z56px34wYVfbPnT6JKcBFV4rqzhexjL4sLuWCpq2vr3kPEmfCUcBSTpkKGZung3CuPtii9A416Y9A4RWQXePCPveK"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:key with no fragment",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2okiJJz8nVmPHrYuFt4BManYoCu6HjD3UXGDhfmQ34qjfuzaWXT73eabngYT44q39RH7cLwgGM4hwd41r8JSJwZQ"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:key with an empty fragment",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5MgCHYVUCHSYeqtXK1nSZiaNhuaXcpwpsG28a2nLdGjaHAkjiEzwb9qQXK1wNcsAmprevBLWXK3eWinmeWiSrPFd"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:key with another key's value",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2cHEmcisWdts6GizcPeqbw4ztbnJP2UM6JgkqDbyD25ARj8DXjZxUJqoRr76PHmVfMMBKuUSHUULZLtFueAPbakQ"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "another did:key",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zXbS5u86WFxQtfp7WYzoYAjHJ5R4LTA6q7vLY9NwEibW51T95psgWfcTvFMeZMGUvosdQ6M71awqibrDTCHbJsii"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:web by #key-1",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:web:agent.example.org",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:agent.example.org",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:web:agent.example.org#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z6RS8GCW1932Zf3twWE3aCvt1XU3R1dbm7EghRrbyRU6Sr4fZGV7Nhnuauayo4CWgMExHEvJ4cTNvHhe4SgRDn6P"
+        }
+      },
+      "valid": true,
+      "reason": null
+    },
+    {
+      "name": "a did:web by another name",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:web:agent.example.org",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:agent.example.org",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:web:agent.example.org#workload",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2qV5VV4jHaop8SsUUkouK7b9xRoMni9baq1CTW2ieCFL1qjmtzF4aHnWAcg1gAC6yxcz9rGdy18a1aQFgaFnkSR6"
+        }
+      },
+      "valid": true,
+      "reason": null
+    },
+    {
+      "name": "another did:web",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:web:agent.example.org",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:agent.example.org",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:web:other.example.org#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z27tSWfb1zaXmWxW7gLUcfFErJyqdgBBCTbBGcWwrXbGaBCoiNonczjawjz18cjs2VxPopdt2SXEYTH3eQkvzAGxa"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:web with a path",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:web:agent.example.org",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:agent.example.org",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:web:agent.example.org:users#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2nErvYwz2Wz4RFm3qwpb3uwmDqgaeGQjVuKSfamQh6Bj5cAr1GNejWU4LdxG9nT1VREXH1CQe41mB2seyMkFW7Nf"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    },
+    {
+      "name": "a did:web in other letters",
+      "binding": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "VouchSpiffeBinding"
+        ],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": "did:web:agent.example.org",
+        "validFrom": "2026-12-01T12:00:00Z",
+        "validUntil": "2026-12-02T12:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:agent.example.org",
+          "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+          "trustDomain": "example.org"
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-01T12:00:00Z",
+          "verificationMethod": "did:web:Agent.example.org#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zHY7UgEfbBex2y6639YQzXzYV2N7kLs8j56ZiFuTfpjwL2NaS7UDuzT3XLYf1dWFmREXJhs69ZgUowHhPNWQ2tkm"
+        }
+      },
+      "valid": false,
+      "reason": "binding_malformed"
+    }
+  ]
+}

@@ -31,7 +31,7 @@
 import * as crypto from 'crypto';
 import { randomUUID } from 'crypto';
 
-import { buildProof, ed25519RawPublicKey, verifyProof } from './data-integrity';
+import { buildProof, ed25519RawPublicKey, proofBoundToIssuer, verifyProof } from './data-integrity';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { canonicalize } from './jcs';
 import { pathAsFound, pathAsWritten } from './paths';
@@ -849,8 +849,7 @@ function bindingFields(binding: unknown): { did: string; spiffeId: string; valid
   if (!isProtocolTime(validFrom) || !isProtocolTime(validUntil)) throw new SpiffeError(REASON_BINDING_MALFORMED);
   const proof = b.proof;
   if (!proof || typeof proof !== 'object' || Array.isArray(proof)) throw new SpiffeError(REASON_BINDING_MALFORMED);
-  const vm = (proof as Obj).verificationMethod;
-  if ((proof as Obj).proofPurpose !== 'assertionMethod' || typeof vm !== 'string' || vm.split('#', 1)[0] !== issuer) {
+  if (!proofBoundToIssuer(proof, issuer)) {
     throw new SpiffeError(REASON_BINDING_MALFORMED);
   }
   return { did: issuer, spiffeId: idText(id), validFrom: validFrom as string, validUntil: validUntil as string };

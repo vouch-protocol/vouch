@@ -1164,12 +1164,7 @@ def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
     proof = binding.get("proof")
     if not isinstance(proof, dict):
         raise SpiffeError(REASON_BINDING_MALFORMED)
-    vm = proof.get("verificationMethod")
-    if (
-        proof.get("proofPurpose") != "assertionMethod"
-        or not isinstance(vm, str)
-        or vm.split("#", 1)[0] != issuer
-    ):
+    if not data_integrity._proof_bound_to_issuer(proof, issuer):
         raise SpiffeError(REASON_BINDING_MALFORMED)
     return issuer, str(spiffe_id), valid_from, valid_until, proof
 
