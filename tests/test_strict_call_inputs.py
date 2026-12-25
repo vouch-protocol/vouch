@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from vouch import Signer
+from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.keys import generate_identity
 from vouch.policy import Policy
@@ -1291,6 +1292,7 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
             "reason": "credential not readable",
             "tool": "charge",
             "detail": "not valid JSON",
+            "help": help_for("credential not readable", "not valid JSON"),
         }
         assert [r.getMessage()[:4] for r in caplog.records if r.name == "vouch.guard"] == ["DENY"]
     # One header is fine, and none is no credential, as before.
