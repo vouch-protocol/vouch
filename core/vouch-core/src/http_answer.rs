@@ -152,10 +152,29 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
     let said = said.trim_matches(crate::did_web::py_space);
     let reason = head.reason.trim_matches(crate::did_web::py_space);
     refused(match (said.is_empty(), reason.is_empty()) {
-        (false, _) => said.to_string(),
-        (true, false) => reason.to_string(),
+        (false, _) => sidecar_words(said),
+        (true, false) => sidecar_words(reason),
         (true, true) => "no reason given".to_string(),
     })
+}
+
+/// How many characters of the sidecar's own words a refusal repeats.
+pub(crate) const SIDECAR_WORDS: usize = 300;
+
+/// The sidecar's words as a refusal repeats them: each character that is not
+/// plain printable ASCII becomes `?`, and the text is cut to
+/// [`SIDECAR_WORDS`] characters, with `...` at the end when something was
+/// cut. So the words cannot move the cursor, turn text around, or fill a
+/// log.
+fn sidecar_words(said: &str) -> String {
+    let plain: String = said
+        .chars()
+        .map(|c| if (' '..='~').contains(&c) { c } else { '?' })
+        .collect();
+    if plain.len() <= SIDECAR_WORDS {
+        return plain;
+    }
+    format!("{}...", &plain[..SIDECAR_WORDS - 3])
 }
 
 /// The next line from `start`: where it ends and where the next one starts.

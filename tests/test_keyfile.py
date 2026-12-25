@@ -96,6 +96,30 @@ def test_bad_key_files_are_refused(text, reason):
         keyfile.loads(text)
 
 
+def test_a_long_or_odd_did_is_not_repeated_in_an_error():
+    odd = "did:web:a.example\x1b[2J\u202e" + "SECRET-PASTED-HERE" * 200
+
+    def rename(doc, methods, slot="key-2"):
+        doc["id"] = odd
+        for method in methods:
+            method["controller"] = odd
+        methods[0]["id"] = f"{odd}#{slot}"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(rename))
+    said = str(refused.value)
+    assert said.endswith("the Ed25519 key's id must be the key file's DID with #key-1 after it")
+    assert "SECRET" not in said and "\x1b" not in said
+
+    def controller(doc, methods):
+        rename(doc, methods, "key-1")
+        methods[0]["controller"] = "did:web:b.example"
+
+    with pytest.raises(keyfile.KeyFileError) as refused:
+        keyfile.loads(_doc(controller))
+    assert str(refused.value).endswith("its controller is not the key file's DID")
+
+
 def test_older_formats_are_refused_with_the_converter_named():
     pair = generate_identity("agent.example.com")
     identity = {"id": DID, "public_key": pair.public_key_jwk, "private_key": pair.private_key_jwk}

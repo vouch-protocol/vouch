@@ -765,10 +765,13 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
         &["fn", "url", "token", "method", "path", "body", "savedToken"],
     )?;
     let url = text_member(members, "url")?;
+    // Spaces around a token are not part of it, and a blank token is none,
+    // as the Python and TypeScript clients read it.
     let token = match members.get("token") {
         None | Some(Value::Null) => None,
-        Some(Value::String(token)) if token.is_empty() => None,
-        Some(Value::String(token)) => Some(token.as_str()),
+        Some(Value::String(token)) => {
+            Some(token.trim_matches(crate::did_web::py_space)).filter(|t| !t.is_empty())
+        }
         Some(_) => return Err(CoreError::Json("\"token\" must be a string or null".into())),
     };
     let method = match members.get("method").and_then(Value::as_str) {
@@ -831,22 +834,31 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
         Err(_) => return Err(crate::nesting::too_deep()),
     };
     let default_port = if at.tls { 443 } else { 80 };
-    let mut bytes = Zeroizing::new(format!(
+    let mut head = format!(
         "{method} {prefix}{path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\n",
         prefix = at.prefix,
         host = host_header(&at.host, at.port, default_port),
-    ));
+    );
     match (&data, method) {
-        (Some(data), _) => bytes.push_str(&format!("Content-Length: {}\r\n", data.len())),
-        (None, "POST") => bytes.push_str("Content-Length: 0\r\n"),
+        (Some(data), _) => head.push_str(&format!("Content-Length: {}\r\n", data.len())),
+        (None, "POST") => head.push_str("Content-Length: 0\r\n"),
         (None, _) => {}
     }
-    bytes.push_str("Accept: application/json\r\nConnection: close\r\n");
+    head.push_str("Accept: application/json\r\nConnection: close\r\n");
     if data.is_some() {
-        bytes.push_str("Content-Type: application/json\r\n");
+        head.push_str("Content-Type: application/json\r\n");
     }
+    const BEARER: &str = "Authorization: Bearer ";
+    // Made once at its full size: a buffer that grew after the token was in
+    // it would leave a copy of the token behind, unwiped.
+    let size = head.len()
+        + token.map_or(0, |t| BEARER.len() + t.len() + 2)
+        + 2
+        + data.as_ref().map_or(0, |d| d.len());
+    let mut bytes = Zeroizing::new(String::with_capacity(size));
+    bytes.push_str(&head);
     if let Some(token) = token {
-        bytes.push_str("Authorization: Bearer ");
+        bytes.push_str(BEARER);
         bytes.push_str(token);
         bytes.push_str("\r\n");
     }
@@ -854,6 +866,7 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     if let Some(data) = &data {
         bytes.push_str(data);
     }
+    debug_assert_eq!(bytes.len(), size);
     let addresses = if at.host == "localhost" {
         json!(["127.0.0.1", "::1"])
     } else if at.host.contains(':') || parse_v4(&at.host).is_some() {

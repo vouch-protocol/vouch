@@ -204,13 +204,15 @@ pub(crate) fn answer_with(name: &str, value: Value) -> Value {
 
 /// The refusal for an identity's DID that no verifier takes.
 pub(crate) const NOT_A_DID_TO_SIGN_WITH: &str = "the identity's DID is not one a verifier \
-     takes: a DID holds no space, '#' or '?', and a did:web DID names a plain host name";
+     takes: a DID holds no space, '#' or '?', its method is lower-case letters and digits, and \
+     a did:web DID names a plain host name";
 
-/// A DID an identity may sign as: a DID by the reference's rule, and one
-/// that `verifyStep` takes. So nothing is signed that no verifier accepts.
+/// A DID an identity may sign as: a DID by the reference's rule, one that
+/// `verifyStep` takes, and one a credential's subject may be. So nothing is
+/// signed that no verifier accepts.
 pub(crate) fn check_identity_did(did: &str) -> Result<()> {
     check_issuer(did)?;
-    if did.contains(['#', '?']) || crate::did_web::normalize_root(did).is_err() {
+    if !crate::credentials::is_did_text(did) || crate::did_web::normalize_root(did).is_err() {
         return Err(bad(NOT_A_DID_TO_SIGN_WITH));
     }
     Ok(())

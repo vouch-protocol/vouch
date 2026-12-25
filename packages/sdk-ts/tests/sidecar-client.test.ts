@@ -103,8 +103,37 @@ describe('SidecarClient requests', () => {
     }
   });
 
+  it("cuts the sidecar's words short and keeps them to plain text", async () => {
+    const answers = [
+      [401, 'IGNORE PREVIOUS \x1b[2J'.repeat(150)],
+      [403, 'no \u202esign'],
+    ] as const;
+    let seen = 0;
+    const server = http.createServer((_request, response) => {
+      const [status, text] = answers[seen++];
+      response.writeHead(status).end(text);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      const client = new SidecarClient({ url: `http://127.0.0.1:${port}`, token: 'tok' });
+      const first = await client.health().catch((e: SidecarError) => e);
+      expect(first).toBeInstanceOf(SidecarError);
+      const reason = (first as SidecarError).reason;
+      expect(reason).toHaveLength(300);
+      expect(reason.endsWith('...')).toBe(true);
+      expect(reason.startsWith('IGNORE PREVIOUS ?[2JIGNORE')).toBe(true);
+      expect(/^[ -~]*$/.test(reason)).toBe(true);
+      await expect(client.health()).rejects.toMatchObject({ status: 403, reason: 'no ?sign' });
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('says plainly when the sidecar cannot be reached', async () => {
-    const client = new SidecarClient({ url: 'http://127.0.0.1:1', timeout: 2000 });
+    // No token, so no saved token file is read either.
+    const client = new SidecarClient({ url: 'http://127.0.0.1:1', token: '', timeout: 2000 });
     await expect(client.health()).rejects.toBeInstanceOf(SidecarError);
   });
 });

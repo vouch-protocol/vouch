@@ -312,14 +312,16 @@ fn read_entry(listed: &Map<String, Value>, said: &Value) -> Result<Kind> {
 /// words of Python's `check_resource` with the tool's name left out.
 fn unclear_template(template: &str, names: &[String]) -> Option<String> {
     if let Some(problem) = template_problem(template) {
-        return Some(problem.replacen("the resource template ", "the template ", 1));
+        let problem = problem.replacen("the resource template ", "the template ", 1);
+        return Some(template_shown(problem, template));
     }
     let unknown = field_names(template)
         .into_iter()
         .find(|field| !names.iter().any(|name| name == field))?;
     Some(format!(
-        "the template {} names {{{unknown}}}, which is not one of its arguments",
-        py_repr_str(template)
+        "the template {} names {}, which is not one of its arguments",
+        published(template),
+        field_shown(unknown)
     ))
 }
 
@@ -526,8 +528,8 @@ fn strict_intent(
             let Some(value) = values.get(field).filter(|v| !v.is_null()) else {
                 return Err(format!(
                     "the server's resource template {} needs the argument {}; pass it",
-                    quote(template, false),
-                    py_repr_str(field)
+                    cut(quote(template, true)),
+                    cut(py_repr_str(field))
                 ));
             };
             let text = field_text(value, field)?;
@@ -535,24 +537,26 @@ fn strict_intent(
                 None => {}
                 Some(TextProblem::Unseen) => {
                     return Err(format!(
-                        "{{{field}}} holds a character that cannot be seen (a control \
-                         character, a line break or an invisible mark), so it may not be read \
-                         as it looks"
+                        "{} holds a character that cannot be seen (a control character, a line \
+                         break or an invisible mark), so it may not be read as it looks",
+                        field_shown(field)
                     ))
                 }
                 Some(TextProblem::TwoForms) => {
                     return Err(format!(
-                        "{{{field}}} holds a letter and its accent written as two characters \
-                         (such as e and a separate accent mark), which Unicode also writes as \
-                         one, so the same word could be two different texts. Write each \
-                         accented letter as one character (Unicode NFC)"
+                        "{} holds a letter and its accent written as two characters (such as \
+                         e and a separate accent mark), which Unicode also writes as one, so \
+                         the same word could be two different texts. Write each accented \
+                         letter as one character (Unicode NFC)",
+                        field_shown(field)
                     ))
                 }
                 Some(TextProblem::ReadAsAnother) => {
                     return Err(format!(
-                        "{{{field}}} holds a character that Unicode reads as another one (such \
-                         as a full-width / or . or a ligature), so it may be read as something \
-                         else. Write it with the usual characters"
+                        "{} holds a character that Unicode reads as another one (such as a \
+                         full-width / or . or a ligature), so it may be read as something else. \
+                         Write it with the usual characters",
+                        field_shown(field)
                     ))
                 }
             }
@@ -573,7 +577,9 @@ fn strict_intent(
         );
     }
     let resource = match &listed.resource {
-        Some(template) => fill_template(template, &values)?,
+        Some(template) => {
+            fill_template(template, &values).map_err(|why| template_shown(why, template))?
+        }
         None => jcs::canonicalize_to_string(&Value::Object(given.clone())),
     };
     // The argument that holds the amount, and the tool's default for it when
@@ -601,7 +607,8 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
         other => return Ok(jcs::canonicalize_to_string(other)),
     };
     Err(format!(
-        "{{{field}}} is {what}, and a template takes text, a number, or true or false"
+        "{} is {what}, and a template takes text, a number, or true or false",
+        field_shown(field)
     ))
 }
 
@@ -919,10 +926,43 @@ fn bad(text: &str) -> CoreError {
     CoreError::Json(text.into())
 }
 
-/// Names as Python lists them in a message: `'a', 'b'`.
+/// Names as Python lists them in a message, `'a', 'b'`, in ASCII and cut
+/// short: the server published them.
 fn names_shown(names: &[&String]) -> String {
-    let shown: Vec<String> = names.iter().map(|name| py_repr_str(name)).collect();
-    shown.join(", ")
+    let shown: Vec<String> = names
+        .iter()
+        .map(|name| ascii_only(&py_repr_str(name)))
+        .collect();
+    cut(shown.join(", "))
+}
+
+/// A text the server published, as a refusal repeats it: Python's
+/// `ascii()`, cut short.
+fn published(text: &str) -> String {
+    cut(ascii_only(&py_repr_str(text)))
+}
+
+/// A template's `{field}`, cut short. A field name is plain ASCII already,
+/// but may be long.
+fn field_shown(field: &str) -> String {
+    cut(format!("{{{field}}}"))
+}
+
+/// A refusal about the server's template, with the template and its fields
+/// put as [`published`] and [`field_shown`] show them. The words around them
+/// are the core's own.
+fn template_shown(why: String, template: &str) -> String {
+    let shown = published(template);
+    let mut why = why
+        .replace(&py_repr_str(template), &shown)
+        .replace(&format!("'{template}'"), &shown);
+    for field in field_names(template) {
+        let whole = format!("{{{field}}}");
+        if whole.len() > SHOWN_CHARS {
+            why = why.replace(&whole, &field_shown(field));
+        }
+    }
+    why
 }
 
 /// Python's `ascii()` of a value, cut to 60 characters: always printable.

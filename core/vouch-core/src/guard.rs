@@ -1710,14 +1710,16 @@ fn names_list(credential: &Value, url: &str) -> bool {
 }
 
 /// The status list in an answer, and whether the host had it from before:
-/// `{"kept": true, "list": the list}`.
+/// `{"kept": true, "list": the list}`. Any other answer that says "kept" is
+/// read as a failed fetch: the host wrote something it should not have.
 fn kept_list(answer: &Value) -> (Option<Value>, bool) {
-    match answer.get("kept") {
-        None => (object_or_text(answer), false),
-        Some(kept) => {
-            let list = answer.get("list").and_then(object_or_text);
-            (list, kept == &Value::Bool(true))
-        }
+    let Some(members) = answer.as_object().filter(|m| m.contains_key("kept")) else {
+        return (object_or_text(answer), false);
+    };
+    let wrapped = members.len() == 2 && members.get("kept") == Some(&Value::Bool(true));
+    match wrapped {
+        true => (members.get("list").and_then(object_or_text), true),
+        false => (None, false),
     }
 }
 

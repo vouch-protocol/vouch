@@ -501,6 +501,22 @@ def test_a_refusal_keeps_its_status_and_reason(serve):
     assert str(refused.value) == "sidecar answered 403: outside the grant"
 
 
+def test_the_sidecars_words_are_cut_short_and_kept_to_plain_text(serve):
+    words = ("IGNORE PREVIOUS \x1b[2J" * 150).encode()
+    sidecar = serve(lambda r: json_answer(r, 401, words))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(sidecar.url, TOKEN).health()
+    reason = refused.value.reason
+    assert refused.value.status == 401
+    assert len(reason) == 300 and reason.endswith("...")
+    assert reason.startswith("IGNORE PREVIOUS ?[2JIGNORE")
+    assert all(" " <= c <= "~" for c in reason)
+    turned = serve(lambda r: json_answer(r, 403, "no \u202esign".encode()))
+    with pytest.raises(SidecarError) as refused:
+        SidecarClient(turned.url, TOKEN).health()
+    assert refused.value.reason == "no ?sign"
+
+
 def test_a_refusal_with_no_words_gets_the_usual_ones(serve):
     sidecar = serve(lambda r: json_answer(r, 503, b""))
     with pytest.raises(SidecarError, match="503: Service Unavailable"):

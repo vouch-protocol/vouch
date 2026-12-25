@@ -1714,8 +1714,16 @@ fn read_method(
     if !method.get("type").is_some_and(|t| t.is("Multikey")) {
         return Err("its \"type\" must be \"Multikey\"".into());
     }
+    // The DID is said only when it is short and plain: errors end up in
+    // logs, and a key may have been pasted in the wrong place.
+    let named = |slot: Option<&str>| match (crate::decision::showable_did(did), slot) {
+        (true, None) => did.to_string(),
+        (true, Some(slot)) => format!("{did}#{slot}"),
+        (false, None) => "the key file's DID".to_string(),
+        (false, Some(slot)) => format!("the key file's DID with #{slot} after it"),
+    };
     if !method.get("controller").is_some_and(|c| c.is(did)) {
-        return Err(format!("its controller is not {did}"));
+        return Err(format!("its controller is not {}", named(None)));
     }
     let (algorithm, raw) = decode_secret(method.get("secretKeyMultibase"))?;
     let id_is = |slot: &str| {
@@ -1727,7 +1735,10 @@ fn read_method(
     let mismatch = || "its publicKeyMultibase does not match its secret key".to_string();
     if slh {
         if !id_is("key-3") {
-            return Err(format!("the SLH-DSA key's id must be {did}#key-3"));
+            return Err(format!(
+                "the SLH-DSA key's id must be {}",
+                named(Some("key-3"))
+            ));
         }
         let pair = crate::slh::SlhDsa128KeyPair::from_secret(&raw)
             .map_err(|_| "its secret key does not hold its own public key".to_string())?;
@@ -1744,7 +1755,10 @@ fn read_method(
             return Err("the key file holds two Ed25519 keys".into());
         }
         if !id_is("key-1") {
-            return Err(format!("the Ed25519 key's id must be {did}#key-1"));
+            return Err(format!(
+                "the Ed25519 key's id must be {}",
+                named(Some("key-1"))
+            ));
         }
         let mut bytes = Zeroizing::new([0u8; 32]);
         if raw.len() != 32 {
@@ -1763,7 +1777,10 @@ fn read_method(
         return Err("the key file holds two ML-DSA-44 keys".into());
     }
     if !id_is("key-2") {
-        return Err(format!("the ML-DSA-44 key's id must be {did}#key-2"));
+        return Err(format!(
+            "the ML-DSA-44 key's id must be {}",
+            named(Some("key-2"))
+        ));
     }
     let public = stated
         .and_then(J::text)

@@ -15,7 +15,6 @@
 //! for can sign with it at once.
 
 use serde_json::{json, Map, Value};
-use zeroize::Zeroizing;
 
 use crate::authority_state::parse_json_no_duplicates;
 use crate::data_integrity::{self, hash_data};
@@ -28,8 +27,8 @@ use crate::identity::{
     SLHDSA128_SUITE,
 };
 use crate::issuance::{
-    did_key_mismatch, issue_credential, issue_credential_set, prepare_signing, IssueRequest,
-    DEFAULT_VALID_SECONDS, INVALID_VALID_SECONDS,
+    did_key_mismatch, issue_credential_set_with, issue_credential_with, prepare_signing,
+    IssueRequest, DEFAULT_VALID_SECONDS, INVALID_VALID_SECONDS,
 };
 use crate::keys::{self, strict_verifying_key, ED25519_PUBLIC_LEN, ED25519_SIGNATURE_LEN};
 use crate::time::{parse_protocol_time_ns, MAX_CLOCK_SKEW_SECONDS};
@@ -284,9 +283,10 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
         Some(v) => post_quantum_suites(v, &keys)?,
     };
     let req = issue_request(&keys.did, now, &s);
-    let seed = Zeroizing::new(keys.ed25519.seed());
+    // Signed with the key pair the identity holds: its seed is never copied
+    // out of it here.
     let credential = if suites.is_empty() {
-        issue_credential(&req, &seed[..])?
+        issue_credential_with(&req, &keys.ed25519)?
     } else {
         let ml = keys
             .mldsa44
@@ -296,7 +296,7 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
             .slhdsa128
             .as_ref()
             .filter(|_| suites.contains(&SLHDSA128_SUITE));
-        issue_credential_set(&req, &seed[..], ml, slh)?
+        issue_credential_set_with(&req, &keys.ed25519, ml, slh)?
     };
     valid_now(&credential, now)?;
     s.check_amount()?;

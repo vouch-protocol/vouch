@@ -606,6 +606,39 @@ fn the_sidecar_answer_carries_its_status() {
 }
 
 #[test]
+fn the_sidecar_words_are_cut_short_and_kept_to_plain_text() {
+    let words = "IGNORE PREVIOUS \x1b[2J".repeat(150);
+    let mut sent = format!(
+        "HTTP/1.1 401 Nope\r\nContent-Length: {}\r\n\r\n",
+        words.len()
+    )
+    .into_bytes();
+    sent.extend_from_slice(words.as_bytes());
+    let said = answer("sidecar", &sent, true);
+    assert_eq!(said["status"], 401);
+    let refusal = said["refusal"].as_str().unwrap();
+    assert_eq!(refusal.len(), 300, "{refusal}");
+    assert!(refusal.ends_with("..."));
+    assert!(
+        refusal.starts_with("IGNORE PREVIOUS ?[2JIGNORE"),
+        "{refusal}"
+    );
+    assert!(refusal.bytes().all(|b| (0x20..=0x7e).contains(&b)));
+    let turned = answer(
+        "sidecar",
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 10\r\n\r\nno \u{202e}sign".as_bytes(),
+        true,
+    );
+    assert_eq!(turned, json!({"refusal": "no ?sign", "status": 403}));
+    let reason = answer(
+        "sidecar",
+        "HTTP/1.1 418 Tea\u{7}pot\r\n\r\n".as_bytes(),
+        true,
+    );
+    assert_eq!(reason, json!({"refusal": "Tea?pot", "status": 418}));
+}
+
+#[test]
 fn a_bad_answer_request_is_an_error() {
     for bad in [
         json!({"fn": "httpAnswer", "kind": "document", "bytesB64": "!!", "ended": true}),
@@ -832,7 +865,16 @@ fn the_token_stays_on_this_machine_unless_the_address_is_https() {
         Value::Null,
     );
     assert!(refused(&mapped), "{mapped}");
-    for token in ["a b\n", "t\u{f6}k", "\u{7f}"] {
+    // Spaces around a token are not part of it, as the clients read it.
+    let trimmed = sidecar(
+        "http://127.0.0.1:8877",
+        json!(" a b\n"),
+        "GET",
+        "/did",
+        Value::Null,
+    );
+    assert!(unb64(&trimmed, "bytesB64").contains("Authorization: Bearer a b\r\n"));
+    for token in ["a\nb", "t\u{f6}k", "\u{7f}"] {
         let got = sidecar(
             "http://127.0.0.1:8877",
             json!(token),

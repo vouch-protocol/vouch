@@ -40,6 +40,20 @@ export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
  */
 export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
+/** How many characters of the sidecar's own words an error repeats. */
+const SAID_CHARS = 300;
+
+/**
+ * The sidecar's words as an error repeats them: each character that is not
+ * plain printable ASCII becomes `?`, and the text is cut to 300 characters,
+ * with `...` at the end when something was cut. So the words cannot move the
+ * cursor, turn text around, or fill a log.
+ */
+function said(text: string): string {
+  const plain = Array.from(text, (c) => (c >= ' ' && c <= '~' ? c : '?')).join('');
+  return plain.length <= SAID_CHARS ? plain : `${plain.slice(0, SAID_CHARS - 3)}...`;
+}
+
 export interface SidecarClientConfig {
   /** The sidecar's address (default: VOUCH_SIDECAR_URL, else http://127.0.0.1:8877). */
   url?: string;
@@ -459,7 +473,7 @@ export class SidecarClient {
       );
     }
     if (answer.status < 200 || answer.status >= 300) {
-      let reason = text.trim() || answer.statusText;
+      let reason = said(text.trim() || answer.statusText.trim()) || 'no reason given';
       if (answer.status === 401 && this.token && !token) {
         reason +=
           ` (the token in ${TOKEN_FILE} is sent only to a sidecar on this machine: ` +

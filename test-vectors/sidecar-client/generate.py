@@ -141,6 +141,13 @@ def cases() -> List[Dict[str, Any]]:
     add("health, with no token")
     add("health, with a token", token="t0k3n")
     add("the DID", path="/did", token="t0k3n")
+    add("a token of spaces is no token", token="  ")
+    add("spaces around a token are not sent", token=" t0k3n\t")
+    add(
+        "a token of spaces is no token, to another host",
+        url="https://partner.example",
+        token=" \n ",
+    )
     add("the public keys", path="/pubkey")
     add("sign an intent", token="t0k3n", method="POST", path="/sign", body={"intent": intent})
     add(

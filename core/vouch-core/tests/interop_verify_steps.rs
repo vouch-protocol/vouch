@@ -468,3 +468,92 @@ fn an_answer_nobody_asked_for_is_a_host_fault_on_a_no_too() {
     assert_eq!(reply["outcome"]["reason"], "the credential did not verify");
     assert_eq!(reply["outcome"]["keep"], json!([]));
 }
+
+fn shared_case(name: &str) -> Value {
+    shared("vector.json")["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no case {name}"))
+        .clone()
+}
+
+#[test]
+fn a_trusted_name_is_a_did_as_written() {
+    let case = shared_case("its own credential");
+    let key = case["own"]["ed25519PublicKey"].clone();
+    for name in ["root.example", "root.example:8443", "localhost"] {
+        let mut request = shared_request(&case, &json!({}));
+        request["trusted"] = json!({ name: {"ed25519": key} });
+        let error = call(&request).unwrap_err();
+        assert!(
+            error.contains("trusted names something that is not a DID"),
+            "{name}: {error}"
+        );
+    }
+    let mut request = shared_request(&case, &json!({}));
+    request["trusted"] = json!({"did:web:root.example": {"ed25519": key}});
+    assert!(call(&request).is_ok());
+}
+
+#[test]
+fn its_own_credential_takes_a_document_of_another_did_as_one_not_fetched() {
+    let case = shared_case("post-quantum: it holds nothing, its credential carries nothing");
+    let did = "did:web:agent.example";
+    let given = case["answers"]["documents"][did].clone();
+    let mut wrong = Vec::new();
+    for id in [json!([did]), json!("did:web:evil.example"), Value::Null] {
+        let mut document = given.clone();
+        match &id {
+            Value::Null => {
+                document.as_object_mut().unwrap().remove("id");
+            }
+            id => document["id"] = id.clone(),
+        }
+        for answer in [document.clone(), json!(document.to_string()), Value::Null] {
+            let host = json!({"documents": { did: answer }});
+            let (outcome, _) = run(shared_request(&case, &json!({})), &host, "first");
+            if outcome != case["expect"] {
+                wrong.push(format!("id {id}, answer {answer}: {}", outcome["reason"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_kept_list_is_only_one_that_says_kept_true() {
+    let case = shared_case("a status list that says active");
+    let url = "https://agent.example/status/1";
+    let list = case["answers"]["statusLists"][url].clone();
+    let with = |answer: Value| {
+        let mut host = case["answers"].clone();
+        host["statusLists"][url] = answer;
+        run(shared_request(&case, &json!({})), &host, "first").0
+    };
+    assert_eq!(with(list.clone()), case["expect"]);
+    assert_eq!(with(json!({"kept": true, "list": list}))["valid"], true);
+    assert_eq!(
+        with(json!({"kept": true, "list": list.to_string()}))["valid"],
+        true
+    );
+    let failed = with(Value::Null);
+    assert_eq!(failed["valid"], false);
+    let mut odd_list = list.clone();
+    odd_list["kept"] = json!(true);
+    for answer in [
+        json!({"kept": "yes", "list": list}),
+        json!({"kept": false, "list": list}),
+        json!({"kept": 1, "list": list}),
+        json!({"kept": null, "list": list}),
+        json!({"kept": true, "list": list, "more": 1}),
+        json!({"kept": true, "lists": list}),
+        json!({"kept": true}),
+        odd_list,
+    ] {
+        let outcome = with(answer.clone());
+        assert_eq!(outcome["valid"], false, "{answer}");
+        assert_eq!(outcome["reason"], failed["reason"], "{answer}");
+    }
+}

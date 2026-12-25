@@ -218,6 +218,26 @@
    }
   },
   {
+   "name": "a DID no verifier takes: a method in capitals",
+   "request": {
+    "keys": {
+     "did": "did:Example:abc",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    },
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    },
+    "postQuantum": false
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
    "name": "a lifetime",
    "request": {
     "keys": {
@@ -4887,6 +4907,22 @@
    "expect": {
     "refused": true
    }
+  },
+  {
+   "name": "a DID no verifier takes: a method in capitals",
+   "request": {
+    "did": "did:Example:abc",
+    "publicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw=",
+    "now": "2026-05-01T12:00:00Z",
+    "sign": {
+     "action": "read",
+     "target": "did:web:files.example",
+     "resource": "https://files.example/q3"
+    }
+   },
+   "expect": {
+    "refused": true
+   }
   }
  ],
  "attach": [
@@ -7180,6 +7216,19 @@
    "request": {
     "keys": {
      "did": "did:example:agent#x",
+     "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
+     "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
+    }
+   },
+   "expect": {
+    "refused": true
+   }
+  },
+  {
+   "name": "a DID no verifier takes: a method in capitals",
+   "request": {
+    "keys": {
+     "did": "did:Example:abc",
      "ed25519Seed": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
      "ed25519PublicKey": "ypOsFwUYcHHWe4PH/w7+gQjo7EUwV113JoeTM9vavnw="
     }

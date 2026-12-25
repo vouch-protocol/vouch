@@ -411,6 +411,35 @@ fn key_files_that_do_not_hold_together_are_refused() {
         reason(read(&f)),
         "key 2 of the key file: its controller is not did:web:a.example"
     );
+    // A long or odd DID is not repeated: a key may have been pasted there.
+    let odd = format!(
+        "did:web:a.example\u{1b}[2J\u{202e}{}",
+        "SECRET-PASTED-HERE".repeat(200)
+    );
+    let mut f = file.clone();
+    f["id"] = json!(odd);
+    for (i, method) in f["verificationMethod"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        method["controller"] = json!(odd);
+        method["id"] = json!(format!("{odd}#key-{}", i + 1));
+    }
+    f["verificationMethod"][0]["id"] = json!(format!("{odd}#key-2"));
+    let said = reason(read(&f));
+    assert_eq!(
+        said,
+        "key 1 of the key file: the Ed25519 key's id must be the key file's DID with #key-1 \
+         after it"
+    );
+    f["verificationMethod"][0]["id"] = json!(format!("{odd}#key-1"));
+    f["verificationMethod"][1]["controller"] = json!("did:web:b.example");
+    assert_eq!(
+        reason(read(&f)),
+        "key 2 of the key file: its controller is not the key file's DID"
+    );
     let mut f = file.clone();
     let first = f["verificationMethod"][0].clone();
     f["verificationMethod"].as_array_mut().unwrap().push(first);

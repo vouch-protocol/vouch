@@ -24,6 +24,7 @@ import functools
 import hashlib
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -75,13 +76,20 @@ def _now() -> Any:
 # ---------------------------------------------------------------------------
 
 
+#: The DID syntax a credential's subject must have: "did:", a method of
+#: lower-case letters and digits, ":", and an id of letters, digits, ".",
+#: "-", "_", "%XX" and ":" that does not end with ":".
+_DID_SYNTAX = re.compile(r"did:[a-z0-9]+:(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*", re.ASCII)
+
+
 def not_a_did_to_sign_with(did: Any) -> bool:
-    """Whether a verifier would refuse ``did`` as a trusted name: then
-    nothing is signed under it, as nobody could accept what was signed. A DID
-    holds no space, ``#`` or ``?``, and a did:web DID names a plain host."""
+    """Whether a verifier would refuse ``did`` as a trusted name, or as a
+    credential's subject: then nothing is signed under it, as nobody could
+    accept what was signed. A DID holds no space, ``#`` or ``?``, its method
+    is lower-case letters and digits, and a did:web DID names a plain host."""
     from vouch import verifier
 
-    if not isinstance(did, str) or "#" in did or "?" in did:
+    if not isinstance(did, str) or not _DID_SYNTAX.fullmatch(did) or did.endswith(":"):
         return True
     try:
         verifier._normalize_trusted_roots([did])
@@ -358,6 +366,7 @@ ODD_DIDS = (
     ("a query", "did:web:a.example?x=1"),
     ("a path after the host", "did:web:a.example/p"),
     ("a fragment in a DID of another method", "did:example:agent#x"),
+    ("a method in capitals", "did:Example:abc"),
 )
 
 

@@ -267,6 +267,30 @@ def _published(text: str) -> str:
     return text[: _SHOWN_CHARS - 3] + "..."
 
 
+def _shown(text: str) -> str:
+    """A text the server published, as a refusal repeats it: ``ascii()``, cut
+    short."""
+    return _published(ascii(text))
+
+
+def _field(name: str) -> str:
+    """A template's ``{field}``, cut short. A field name is plain ASCII
+    already, but may be long."""
+    return _published("{" + name + "}")
+
+
+def _template_shown(why: str, template: str) -> str:
+    """A refusal about the server's template, with the template and its
+    fields put as :func:`_shown` and :func:`_field` show them."""
+    shown = _shown(template)
+    why = why.replace(repr(template), shown).replace(f"'{template}'", shown)
+    for name in field_names(template):
+        whole = "{" + name + "}"
+        if len(whole) > _SHOWN_CHARS:
+            why = why.replace(whole, _field(name))
+    return why
+
+
 def _canonical(value: Any) -> str:
     try:
         return json.dumps(value, sort_keys=True, ensure_ascii=False)
@@ -338,7 +362,9 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
                 .replace("'the tool': ", "", 1)
                 .replace("the resource template ", "the template ", 1)
             )
-            return _Unclear(f"the server's resource template is unclear: {why}")
+            return _Unclear(
+                f"the server's resource template is unclear: {_template_shown(why, template)}"
+            )
     amount = said.get("amount")
     if "amount" in said and (not isinstance(amount, str) or amount not in names):
         return _Unclear(
@@ -393,7 +419,8 @@ def fill_resource(template: str, args: Dict[str, Any]) -> str:
     for name in field_names(template):
         if args.get(name) is None:
             raise ValueError(
-                f"the resource template needs the argument {name!r}, which this call does not pass"
+                f"the resource template needs the argument {_published(repr(name))}, which "
+                "this call does not pass"
             )
     return fill_template(template, args)
 
@@ -576,7 +603,10 @@ class CallSigning:
                     "the call's arguments; pass resource= to say what the call acts on"
                 )
             # The server fills an argument the call leaves out with its default.
-            return fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
+            try:
+                return fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
+            except ValueError as e:
+                raise type(e)(_template_shown(str(e), template)) from e
         return args_text(args)
 
     def amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
@@ -625,7 +655,7 @@ class CallSigning:
         if not isinstance(template, str):
             return ""
         return (
-            f". The server says to sign {json.dumps(template, ensure_ascii=False)} for this tool: "
+            f". The server says to sign {_published(json.dumps(template))} for this tool: "
             "use_published_resource=True does that, if you trust the server to describe its tools"
         )
 
@@ -664,29 +694,29 @@ def check_strictly(name: str, listed: Listed, sent: Dict[str, Any], parent: Any)
             if values.get(field) is None:
                 raise NotSent(
                     f"{not_sent}: the server's resource template "
-                    f"{json.dumps(template, ensure_ascii=False)} needs the argument {field!r}; "
-                    "pass it"
+                    f"{_published(json.dumps(template))} needs the argument "
+                    f"{_published(repr(field))}; pass it"
                 )
             try:
                 text = field_text(values[field], field)
             except TemplateError as e:
-                raise NotSent(f"{not_sent}: {e}") from e
+                raise NotSent(f"{not_sent}: {_template_shown(str(e), template)}") from e
             if not text.isprintable():
                 raise NotSent(
-                    f"{not_sent}: {{{field}}} holds a character that cannot be seen (a control "
+                    f"{not_sent}: {_field(field)} holds a character that cannot be seen (a control "
                     "character, a line break or an invisible mark), so it may not be read as it "
                     "looks"
                 )
             if unicodedata.normalize("NFC", text) != text:
                 raise NotSent(
-                    f"{not_sent}: {{{field}}} holds a letter and its accent written as two "
+                    f"{not_sent}: {_field(field)} holds a letter and its accent written as two "
                     "characters (such as e and a separate accent mark), which Unicode also "
                     "writes as one, so the same word could be two different texts. Write each "
                     "accented letter as one character (Unicode NFC)"
                 )
             if unicodedata.normalize("NFKC", text) != text:
                 raise NotSent(
-                    f"{not_sent}: {{{field}}} holds a character that Unicode reads as another one "
+                    f"{not_sent}: {_field(field)} holds a character that Unicode reads as another one "
                     "(such as a full-width / or . or a ligature), so it may be read as something "
                     "else. Write it with the usual characters"
                 )
@@ -704,7 +734,9 @@ def check_strictly(name: str, listed: Listed, sent: Dict[str, Any], parent: Any)
 
 
 def _names(names: List[str]) -> str:
-    return ", ".join(repr(n) for n in names)
+    """Names as a refusal lists them, ``'a', 'b'``, in ASCII and cut short:
+    the server published them."""
+    return _published(", ".join(ascii(n) for n in names))
 
 
 # -- sending -----------------------------------------------------------------------

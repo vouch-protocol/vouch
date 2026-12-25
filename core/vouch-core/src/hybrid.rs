@@ -281,6 +281,27 @@ pub fn build_proof_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    let ed25519 = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    build_proof_set_with(
+        credential,
+        &ed25519,
+        ed25519_verification_method,
+        mldsa,
+        slhdsa,
+        created,
+    )
+}
+
+/// [`build_proof_set`] with the Ed25519 key pair already made, so its seed
+/// is not copied out of it again.
+pub(crate) fn build_proof_set_with(
+    credential: &Value,
+    ed25519: &crate::keys::Ed25519KeyPair,
+    ed25519_verification_method: &str,
+    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
+    created: &str,
+) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if mldsa.is_none() && slhdsa.is_none() {
         return Err(CoreError::Crypto(
@@ -288,9 +309,9 @@ pub fn build_proof_set(
         ));
     }
     let base = strip_proof(credential)?;
-    let mut proofs = vec![data_integrity::build_proof(
+    let mut proofs = vec![data_integrity::build_proof_with(
         &base,
-        ed25519_seed,
+        ed25519,
         &BuildProofOptions::new(ed25519_verification_method, created),
     )?];
     // The Quantum-Resistant Cryptosuites specification encodes proofValue as a
@@ -329,10 +350,30 @@ pub fn sign_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let proof = build_proof_set(
+    let ed25519 = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    sign_set_with(
         credential,
-        ed25519_seed,
+        &ed25519,
+        ed25519_verification_method,
+        mldsa,
+        slhdsa,
+        created,
+    )
+}
+
+/// [`sign_set`] with the Ed25519 key pair already made.
+pub(crate) fn sign_set_with(
+    credential: &Value,
+    ed25519: &crate::keys::Ed25519KeyPair,
+    ed25519_verification_method: &str,
+    mldsa: Option<PqSigner<'_, MlDsa44KeyPair>>,
+    slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
+    created: &str,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    let proof = build_proof_set_with(
+        credential,
+        ed25519,
         ed25519_verification_method,
         mldsa,
         slhdsa,

@@ -45,6 +45,48 @@
    }
   },
   {
+   "name": "a token of spaces is no token",
+   "url": "http://127.0.0.1:8877",
+   "token": "  ",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQoNCg=="
+   }
+  },
+  {
+   "name": "spaces around a token are not sent",
+   "url": "http://127.0.0.1:8877",
+   "token": " t0k3n\t",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "127.0.0.1",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEyNy4wLjAuMTo4ODc3DQpBY2NlcHQtRW5jb2Rpbmc6IGlkZW50aXR5DQpBY2NlcHQ6IGFwcGxpY2F0aW9uL2pzb24NCkNvbm5lY3Rpb246IGNsb3NlDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgdDBrM24NCg0K"
+   }
+  },
+  {
+   "name": "a token of spaces is no token, to another host",
+   "url": "https://partner.example",
+   "token": " \n ",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "partner.example",
+    "port": 443,
+    "tls": true,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHBhcnRuZXIuZXhhbXBsZQ0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
+   }
+  },
+  {
    "name": "the public keys",
    "url": "http://127.0.0.1:8877",
    "token": null,

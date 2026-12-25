@@ -80,15 +80,19 @@ struct Trusted {
 }
 
 /// `trusted`: `{did: {"ed25519", "mldsa44"?, "slhdsa128"?}}`, the keys in
-/// standard base64. A bare domain stands for its did:web DID.
+/// standard base64. Each name is a DID, taken as it is written, as the
+/// reference takes it. A bare domain is not a DID here.
 fn read_trusted(value: &Value) -> Result<BTreeMap<String, Trusted>> {
     let entries = value
         .as_object()
         .ok_or_else(|| bad("trusted must be an object: {did: keys}"))?;
     let mut out = BTreeMap::new();
     for (name, keys) in entries {
-        let did =
-            normalize_root(name).map_err(|_| bad("trusted names something that is not a DID"))?;
+        let not_a_did = || bad("trusted names something that is not a DID");
+        if !name.starts_with("did:") {
+            return Err(not_a_did());
+        }
+        let did = normalize_root(name).map_err(|_| not_a_did())?;
         let what = "trusted";
         let m = fields(keys, what, &["ed25519", "mldsa44", "slhdsa128"])?;
         let ed25519 = bytes_member(m, what, "ed25519", ED25519_PUBLIC_LEN)?
@@ -510,7 +514,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         })
         .collect::<Result<_>>()?;
     let answers_value = needed(m, "answers")?;
-    let answers = Answers::read(answers_value)?;
+    // Read once here so a bad shape is an error before anything else.
+    Answers::read(answers_value)?;
 
     // 1. Read the credential.
     let credential = match needed(m, "credential")? {
@@ -525,6 +530,18 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     }
     let claimed = decision::issuer_did(&credential).map(String::from);
     let chained = !chain_of(&credential).is_empty();
+    // This identity's own credential is checked with the keys it holds. A
+    // DID document that names another DID is then no use, so it counts as
+    // one that could not be fetched, as for any other issuer.
+    let own_issued = own
+        .as_ref()
+        .is_some_and(|o| claimed.as_deref() == Some(o.did.as_str()));
+    let corrected = match &claimed {
+        Some(did) if own_issued => without_document_of_another(answers_value, did),
+        _ => None,
+    };
+    let answers_value = corrected.as_ref().unwrap_or(answers_value);
+    let answers = Answers::read(answers_value)?;
     // Who may sign a status list this check reads: the issuer, and the
     // issuers of its grants.
     let signers: Vec<String> = claimed
@@ -736,6 +753,26 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         "ifFailed": refused(REASON_STORE_FAILED, keep.clone()),
         "seen": host.seen,
     }))
+}
+
+/// `answers` with the DID document of `did` put as null, when the host
+/// answered with a document whose `id` is not `did`. None when nothing
+/// changes.
+fn without_document_of_another(answers: &Value, did: &str) -> Option<Value> {
+    let given = answers.get("documents")?.get(did)?;
+    let names_did = match given {
+        Value::Null => return None,
+        Value::String(text) => parse_json_no_duplicates(text)
+            .ok()
+            .is_some_and(|doc| doc.get("id").and_then(Value::as_str) == Some(did)),
+        doc => doc.get("id").and_then(Value::as_str) == Some(did),
+    };
+    if names_did {
+        return None;
+    }
+    let mut corrected = answers.clone();
+    corrected["documents"][did] = Value::Null;
+    Some(corrected)
 }
 
 fn done(outcome: Value, seen: Map<String, Value>) -> Value {

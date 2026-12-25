@@ -153,8 +153,18 @@ pub fn build_proof(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
+    build_proof_with(credential, &kp, opts)
+}
+
+/// [`build_proof`] with a key pair already made, so the seed is not copied
+/// out of it again.
+pub(crate) fn build_proof_with(
+    credential: &Value,
+    kp: &Ed25519KeyPair,
+    opts: &BuildProofOptions,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let mut proof = unsigned_proof(opts);
     add_document_context(&unsecured_document(credential)?, &mut proof);
     let signing_input = hash_data(credential, &proof)?;
@@ -171,8 +181,18 @@ pub fn sign(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
+    let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
+    sign_with(credential, &kp, opts)
+}
+
+/// [`sign`] with a key pair already made.
+pub(crate) fn sign_with(
+    credential: &Value,
+    kp: &Ed25519KeyPair,
+    opts: &BuildProofOptions,
+) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let proof = build_proof(credential, raw_private_seed, opts)?;
+    let proof = build_proof_with(credential, kp, opts)?;
     let mut signed = credential.clone();
     signed
         .as_object_mut()
