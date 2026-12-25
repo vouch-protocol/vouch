@@ -491,7 +491,10 @@ SHOULD transmit credentials in the HTTP request body (§5.6).</p>
 grant chain, and <code>key_resolver</code> and <code>documents</code> check its signatures,
 exactly as for <code><a href="#Signer.sign">sign()</a></code>.</p>
 
-<p>Lazily generates the agent's ML-DSA-44 keypair on first call.
+<p>A signer built on its own with no ML-DSA-44 key makes one on the first
+call, which lasts for this process: hand it to whoever verifies
+(<code><a href="#Signer.public_key_mldsa44">public_key_mldsa44()</a></code>). The signer of a <code>~<a href="../vouch.html#Agent">vouch.agent.Agent</a></code>
+signs with the key its identity holds.
 Requires the <code>pqcrypto</code> package to be installed.</p>
 </div>
 
