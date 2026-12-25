@@ -213,7 +213,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3.
 
 ## vouch attribute record
 

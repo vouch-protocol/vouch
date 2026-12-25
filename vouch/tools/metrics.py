@@ -7,7 +7,8 @@ performance, cache efficiency, and error rates.
 
 import time
 import logging
-from typing import Optional, Dict, Any
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional
 from dataclasses import dataclass, field
 from contextlib import contextmanager
 import threading
@@ -16,11 +17,21 @@ logger = logging.getLogger(__name__)
 
 # Try to import prometheus_client, but don't fail if not installed
 try:
-    from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, generate_latest
+    from prometheus_client import (
+        CollectorRegistry,
+        Counter,
+        Gauge,
+        Histogram,
+        generate_latest,
+    )
 
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     PROMETHEUS_AVAILABLE = False
+
+#: How many of the latest timings of each kind are kept for ``get_stats``.
+#: The count and the average are of every timing.
+_MAX_TIMINGS = 10_000
 
 
 @dataclass
@@ -67,23 +78,29 @@ class VouchMetrics:
         Args:
             namespace: Metric name prefix.
             enable_prometheus: Whether to register Prometheus metrics.
-            registry: Optional Prometheus registry (uses default if None).
+            registry: The Prometheus registry to register the metrics in.
+                None gives this collector one of its own, so two collectors
+                can live side by side.
         """
         self._namespace = namespace
         self._lock = threading.Lock()
 
         # Simple in-memory stats
         self._counters: Dict[str, float] = {}
-        self._histograms: Dict[str, list] = {}
+        self._histograms: Dict[str, Deque[float]] = {}
+        # Count and sum of every timing of each kind, kept ones or not.
+        self._timing_totals: Dict[str, List[float]] = {}
 
         # Prometheus metrics (if available)
         self._prom_metrics = {}
+        self._registry: Optional[Any] = None
         if PROMETHEUS_AVAILABLE and enable_prometheus:
             self._setup_prometheus_metrics(registry)
 
     def _setup_prometheus_metrics(self, registry: Optional[Any] = None):
         """Setup Prometheus metrics."""
-        reg = registry or CollectorRegistry()
+        reg = CollectorRegistry() if registry is None else registry
+        self._registry = reg
 
         self._prom_metrics["signatures_total"] = Counter(
             f"{self._namespace}_signatures_total", "Total number of signatures issued", registry=reg
@@ -148,9 +165,7 @@ class VouchMetrics:
     def record_verification_duration(self, duration_seconds: float) -> None:
         """Record verification latency."""
         with self._lock:
-            if "verification_durations" not in self._histograms:
-                self._histograms["verification_durations"] = []
-            self._histograms["verification_durations"].append(duration_seconds)
+            self._add_timing("verification_durations", duration_seconds)
 
         if "verification_duration" in self._prom_metrics:
             self._prom_metrics["verification_duration"].observe(duration_seconds)
@@ -159,12 +174,20 @@ class VouchMetrics:
         """Record DID resolution latency."""
         with self._lock:
             self._counters["did_resolutions"] = self._counters.get("did_resolutions", 0) + 1
-            if "did_resolution_durations" not in self._histograms:
-                self._histograms["did_resolution_durations"] = []
-            self._histograms["did_resolution_durations"].append(duration_seconds)
+            self._add_timing("did_resolution_durations", duration_seconds)
 
         if "did_resolution_duration" in self._prom_metrics:
             self._prom_metrics["did_resolution_duration"].observe(duration_seconds)
+
+    def _add_timing(self, name: str, duration_seconds: float) -> None:
+        """Keep a timing. Call with the lock held."""
+        if name not in self._histograms:
+            self._histograms[name] = deque(maxlen=_MAX_TIMINGS)
+            self._timing_totals[name] = [0, 0.0]
+        self._histograms[name].append(duration_seconds)
+        totals = self._timing_totals[name]
+        totals[0] += 1
+        totals[1] += duration_seconds
 
     def record_replay_blocked(self) -> None:
         """Record a blocked replay attack."""
@@ -212,11 +235,13 @@ class VouchMetrics:
         with self._lock:
             stats = dict(self._counters)
 
-            # Calculate averages for histograms
+            # The count and the average are of every timing; p99 is of the
+            # latest _MAX_TIMINGS.
             for name, values in self._histograms.items():
                 if values:
-                    stats[f"{name}_avg"] = sum(values) / len(values)
-                    stats[f"{name}_count"] = len(values)
+                    count, total = self._timing_totals[name]
+                    stats[f"{name}_avg"] = total / count
+                    stats[f"{name}_count"] = int(count)
                     stats[f"{name}_p99"] = (
                         sorted(values)[int(len(values) * 0.99)]
                         if len(values) > 100
@@ -231,10 +256,11 @@ class VouchMetrics:
             return stats
 
     def get_prometheus_metrics(self) -> Optional[bytes]:
-        """Get metrics in Prometheus text format."""
-        if PROMETHEUS_AVAILABLE and self._prom_metrics:
-            return generate_latest()
-        return None
+        """Get metrics in Prometheus text format: the text of the registry
+        this collector's metrics are in."""
+        if not (PROMETHEUS_AVAILABLE and self._prom_metrics):
+            return None
+        return generate_latest(self._registry)
 
 
 # Global metrics instance

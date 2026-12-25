@@ -33,6 +33,12 @@ CARD_RULE = {
 }
 
 
+async def _no_body() -> Dict[str, Any]:
+    """An ASGI receive with an empty body: the web guard reads a bodyless
+    request's body to check that none was sent."""
+    return {"type": "http.request", "body": b"", "more_body": False}
+
+
 def _signer(domain: Optional[str] = None, did: Optional[str] = None) -> Signer:
     keys = generate_identity(domain) if domain else generate_identity()
     return Signer(private_key=keys.private_key_jwk, did=did or keys.did)
@@ -1353,7 +1359,7 @@ def test_a_route_with_its_own_header_name_takes_it_once() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        return asyncio.run(route_guard.check_request(Request(scope), action="items"))
+        return asyncio.run(route_guard.check_request(Request(scope, _no_body), action="items"))
 
     def signed() -> str:
         resource = "GET http://testserver/items"
@@ -1417,7 +1423,7 @@ def test_two_session_voucher_headers_count_as_none() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        asyncio.run(RouteGuard(guard).check_request(Request(scope), action="items"))
+        asyncio.run(RouteGuard(guard).check_request(Request(scope, _no_body), action="items"))
     assert seen == [None, {"n": 1}, None]
 
 

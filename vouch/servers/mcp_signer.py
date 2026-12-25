@@ -783,7 +783,10 @@ def _operator_grant(signer: Any) -> Under:
 
 def _check_grant_at_startup() -> None:
     """Tell the operator now what every request would be told: that the grant
-    ``VOUCH_GRANT`` names cannot be used. It is read again for each request."""
+    ``VOUCH_GRANT`` names cannot be used. It is read again for each request.
+    A key pasted into the setting by mistake is not repeated."""
+    from vouch.tools.scan.finders import hide_secrets
+
     source = os.environ.get(GRANT_ENV)
     if source is None:
         return
@@ -792,10 +795,12 @@ def _check_grant_at_startup() -> None:
         path = grant_at_start(source, None if signer is None else signer.get_did())
     except OperatorGrantError as exc:
         logger.warning(
-            "%s: %s. Until then, this server signs nothing.", exc, exc.path or "(no file)"
+            "%s: %s. Until then, this server signs nothing.",
+            exc,
+            hide_secrets(exc.path) if exc.path else "(no file)",
         )
     else:
-        logger.info("Signing under the grant %s names: %s", GRANT_ENV, path)
+        logger.info("Signing under the grant %s names: %s", GRANT_ENV, hide_secrets(path))
 
 
 def _which_grant(under: Under) -> str:
@@ -2172,36 +2177,39 @@ def verify_disconnected_edge(
 
 
 @mcp.tool()
-def scan(text: str) -> str:
+def scan(text: JsonText) -> str:
     """Scan text for leaked Vouch private keys and other key material.
 
     Run this over anything about to leave a trust boundary -- a diff, a log
     line, a chat message, a file the agent is about to paste or commit -- to
-    catch an Ed25519 private JWK, a private multibase key, a hybrid
-    post-quantum secret, a seed env var, or a DID document that embeds a
-    private key, before it is exposed.
+    catch an Ed25519 private JWK, a private Multikey, an identity or key file,
+    a PEM signing key, a post-quantum private key, a recovery share, a seed
+    env var, or a DID document that embeds a private key, before it is
+    exposed. The answer never repeats any part of a key.
 
     Args:
         text: The text to scan (source, config, log output, message body).
 
     Returns:
         'CLEAN' when nothing sensitive is found, or a list of findings with
-        their kind, severity, line, and remediation.
+        their kind, severity, line, short hash, and remediation. The hash is
+        left out when guesses could be checked against it.
     """
     from vouch.tools.scan import scan_text
 
     try:
         findings = scan_text(text)
     except Exception as e:
-        return f"Error scanning: {e}"
+        return f"Error scanning: {type(e).__name__}"
 
     if not findings:
         return "CLEAN: no leaked key material detected."
 
     lines = [f"LEAK RISK: {len(findings)} finding(s)."]
     for f in findings:
+        known_as = f" ({f.matched_hash})" if f.matched_hash else ""
         lines.append(
-            f"  [{f.severity.name}] {f.kind.name} at line {f.line}: "
+            f"  [{f.severity.name}] {f.kind.name} at line {f.line}{known_as}: "
             f"{f.description} -- {f.remediation}"
         )
     return "\n".join(lines)
@@ -3705,22 +3713,129 @@ def _warn_if_http_exposed(host: str, port: int) -> bool:
     return True
 
 
+def _keep_arguments_out_of_errors() -> None:
+    """An argument a tool cannot read is named in the error, and its value is
+    left out: it can hold a key."""
+    for tool in mcp._tool_manager.list_tools():
+        model = getattr(getattr(tool, "fn_metadata", None), "arg_model", None)
+        if model is not None and not model.model_config.get("hide_input_in_errors"):
+            model.model_config["hide_input_in_errors"] = True
+            model.model_rebuild(force=True)
+
+
+_keep_arguments_out_of_errors()
+
+
+def _signed(answer: str) -> bool:
+    """True for an answer that is a signed document, such as a credential, or
+    a list of them, such as a grant chain: it carries what the caller asked
+    to sign, and changing it would break it."""
+    if not answer.startswith(("{", "[")):
+        return False
+    try:
+        document = json.loads(answer)
+    except (ValueError, RecursionError):
+        return False
+    if isinstance(document, list):
+        return bool(document) and all(
+            isinstance(item, dict) and "proof" in item for item in document
+        )
+    return isinstance(document, dict) and "proof" in document
+
+
+def _hiding_keys(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn``, with every private key in its answer or its error shown as
+    ``[hidden]``: a key in any form the scan knows, and any bare key in an
+    argument, on its own or inside it, as in a path or a web address. A
+    signed document is returned as it is."""
+    from vouch.tools.scan.finders import bare_keys_in
+    from vouch.tools.scan.finders import hide_keys as hide
+
+    def bare_keys(args: Any, kwargs: Dict[str, Any]) -> List[str]:
+        return bare_keys_in(list(args) + list(kwargs.values()))
+
+    def hidden_error(error: Exception, bare: List[str]) -> Optional[Exception]:
+        shown = hide(str(error), bare)
+        if shown == str(error):
+            return None
+        try:
+            return type(error)(shown)
+        except Exception:
+            return ValueError(shown)
+
+    def shown(answer: Any, bare: List[str]) -> Any:
+        if isinstance(answer, str) and not _signed(answer):
+            return hide(answer, bare)
+        return answer
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def run_async(*args: Any, **kwargs: Any) -> Any:
+            bare = bare_keys(args, kwargs)
+            try:
+                answer = await fn(*args, **kwargs)
+            except Exception as error:
+                hidden = hidden_error(error, bare)
+                if hidden is None:
+                    raise
+                raise hidden from None
+            return shown(answer, bare)
+
+        return run_async
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        bare = bare_keys(args, kwargs)
+        try:
+            answer = fn(*args, **kwargs)
+        except Exception as error:
+            hidden = hidden_error(error, bare)
+            if hidden is None:
+                raise
+            raise hidden from None
+        return shown(answer, bare)
+
+    return run
+
+
+def _keep_keys_out_of_answers() -> None:
+    """A key a caller pasted into an argument is not repeated in an answer:
+    every tool's answer is shown with its keys hidden. The ``scan`` tool's
+    answer holds no key to begin with."""
+    for tool in mcp._tool_manager.list_tools():
+        if not getattr(tool.fn, "_hides_keys", False):
+            tool.fn = _hiding_keys(tool.fn)
+            tool.fn._hides_keys = True  # type: ignore[attr-defined]
+
+
+_keep_keys_out_of_answers()
+
+#: The settings whose values a message may repeat, such as a path.
+_TYPED_SETTINGS = ("VOUCH_DID", "VOUCH_KEY", "VOUCH_GRANT", "VOUCH_POLICY", "VOUCH_DIR")
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     """Entry point of ``vouch-mcp-signer`` and ``vouch mcp-signer``; see
     :func:`_main`. A configuration error ends the process with one line per
     problem on stderr (``--traceback`` shows the traceback)."""
     from vouch.exceptions import PolicyError
+    from vouch.tools.scan.finders import keys_hidden_on_stderr
 
     args = list(sys.argv[1:] if argv is None else argv)
-    try:
-        _main(args)
-    except PolicyError as exc:
-        if "--traceback" in args:
-            raise
-        print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
-        if exc.help and sys.stderr is not None:
-            print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
-        raise SystemExit(2) from None
+    # A key pasted into a setting by mistake is not repeated in a message or
+    # a log line: MCP clients keep the server's error stream in their logs.
+    typed = args + [os.environ.get(name, "") for name in _TYPED_SETTINGS]
+    with keys_hidden_on_stderr(typed):
+        try:
+            _main(args)
+        except PolicyError as exc:
+            if "--traceback" in args:
+                raise
+            print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
+            if exc.help and sys.stderr is not None:
+                print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
+            raise SystemExit(2) from None
 
 
 def _main(argv: Optional[List[str]] = None) -> None:

@@ -218,6 +218,10 @@ What to know:
 
 - **One process.** `MemoryRateLimiter` uses a sliding window: at most
   `max_requests` in any `window_seconds`. It serves one process.
+- **At most 100,000 keys.** `MemoryRateLimiter` counts at most 100,000 keys at
+  once. While it is full, a key it already counts goes on as before, and a new
+  key is refused with the reason `too_many_keys` until the window of an older
+  one ends.
 - **Many instances.** `RedisRateLimiter(client)` serves many instances. Trim,
   count and add run in one Lua script, so callers at the same moment can't all
   slip through the same gap.
@@ -232,7 +236,7 @@ What to know:
 - **Several limits at once.** `CompositeRateLimiter(base)` applies several named
   limits together, for example one per DID and one per address. `check_all`
   takes a key for every named limit, and a missing key is a denial. A request
-  is counted only when every limit has room.
+  is counted only when every limit has room: under every key, or under none.
 
 ## Audit trails
 

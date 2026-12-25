@@ -30,6 +30,7 @@ import {
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
+import { parseKeyJson } from './key-json';
 import { grantFor } from './operator-grant';
 import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
@@ -171,7 +172,7 @@ export class Signer {
 
     const jwk =
       typeof config.privateKey === 'string'
-        ? (JSON.parse(config.privateKey) as JWKKey)
+        ? (parseKeyJson(config.privateKey) as JWKKey)
         : (config.privateKey as JWKKey);
 
     if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') {
@@ -791,7 +792,7 @@ function normalizePublicKey(publicKey: string): { jwk: string; multikey: string 
     });
     return { jwk, multikey: publicKey };
   }
-  const parsed = JSON.parse(publicKey) as JWKKey;
+  const parsed = parseKeyJson(publicKey) as JWKKey;
   if (parsed.kty !== 'OKP' || parsed.crv !== 'Ed25519' || !parsed.x) {
     throw new Error('Public key JWK must be an Ed25519 key (OKP, crv Ed25519)');
   }
