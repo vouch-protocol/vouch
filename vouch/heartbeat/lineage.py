@@ -860,9 +860,8 @@ def _checked_link(link: Any, did: str, key: str) -> Optional[Tuple[str, str, Opt
         return None
     if request.subject_did != did or request.predecessor is None:
         return None
-    signature = signed.get("proof")
-    method = signature.get("verificationMethod") if isinstance(signature, dict) else None
-    if not isinstance(method, str) or method.split("#", 1)[0] != did:
+    # The validator's own rule: a proof for assertionMethod naming the agent.
+    if not data_integrity._proof_bound_to_issuer(signed.get("proof"), did):
         return None
     try:
         from vouch.crypto.ed25519_check import public_key_from_bytes

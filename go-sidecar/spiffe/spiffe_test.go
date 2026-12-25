@@ -306,6 +306,39 @@ func TestTheBindingIsByteForByteThePythonOne(t *testing.T) {
 	}
 }
 
+// The method a binding names is one of its agent's
+// (test-vectors/spiffe/binding-methods.json, which every SDK reads).
+func TestTheMethodABindingNames(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "spiffe", "binding-methods.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Now       string `json:"now"`
+		PublicKey string `json:"publicKey"`
+		Cases     []struct {
+			Name    string         `json:"name"`
+			Binding map[string]any `json:"binding"`
+			Valid   bool           `json:"valid"`
+			Reason  string         `json:"reason"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := signer.MultikeyDecode(v.PublicKey)
+	if err != nil || len(v.Cases) < 12 {
+		t.Fatalf("the vector is not the full one: %d cases, %v", len(v.Cases), err)
+	}
+	at, _ := time.Parse(time.RFC3339, v.Now)
+	for _, c := range v.Cases {
+		check := spiffe.VerifyBinding(c.Binding, spiffe.VerifyOptions{PublicKey: ed25519.PublicKey(key), Now: at})
+		if check.Valid != c.Valid || check.Reason != c.Reason {
+			t.Errorf("%s: valid=%v reason=%q, want %v %q", c.Name, check.Valid, check.Reason, c.Valid, c.Reason)
+		}
+	}
+}
+
 func roundTrip(m map[string]any) map[string]any {
 	raw, _ := json.Marshal(m)
 	var out map[string]any

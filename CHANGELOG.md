@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: the guard counts a session voucher only when somebody other than the agent signed it.
 - Go: the guard keeps to `network.fetchBudget` (20 seconds when the policy sets none). Once that time is spent in a check, the guard asks for no more DID documents or status lists in that check. Give your fetch function its own time limit too. `policy.Network` and `signer.GuardPolicy` carry it as `FetchBudget`.
 - The policy reference says what a pinned key in `trust.keys` does: the Ed25519 signature is checked with it, and the DID document is still read when lookups are on, so a post-quantum key listed there is asked for too. A Go guard reads it only when it is given a DID document fetcher.
+- The two checks for a set of proofs now follow the full check's rule: the credential's issuer is a DID, and each proof names it. They are `verify_proof_set` and `verify_dual` in Python, `verifyProofSet` and `verifyDualProof` in TypeScript, and `VerifyProofSet` and `VerifyDualProof` in Go. The robot check for post-quantum credentials, `verify_pq`, follows the same rule in Python. So every language gives the same answer. `vouch.verify`, the guards and the sidecars work as before.
+- Does someone other than the issuer sign your document, such as an endorsement or a second signature? The two set checks now say no to that document. Check the signer's Ed25519 proof on its own with `verify_proof` and the signer's key, as before.
+- The MCP server's tools that check a post-quantum proof set with the keys your policy pins follow the same rule: every proof in the set names the issuer.
+- A SPIFFE binding for a `did:key` agent names the agent's key by its value or as `#key-1`, the two names the full check takes. Python, TypeScript and Go give the same answer. A binding whose proof holds text that is not valid Unicode does not count, and the other bindings in the file go on counting. The bindings the SDKs make already do this.
+- Python: a heartbeat, a conformance receipt, an answer to an integration challenge, a record in an agent's history, a governor record and a reasoning caveat need the proof the full check needs. It is made for `assertionMethod`, and it names the signer's key. A `did:key` signer names its key by its value or as `#key-1`. The ones the SDK makes already do this.
+- TypeScript: `proofNamesIssuer` answers false for a proof or an issuer whose text is not valid Unicode, as Python and Go do.
+- The Go sidecar's log and trace name the proofs each credential carries: one for `/sign`, two for `/sign/hybrid`, or three when the key file holds an SLH-DSA key too.
+- Rust: `root_of_trust::verify_identity_chain` runs the full credential check on the action credential you pass, as the other SDKs do. If that credential carries a delegation chain, the chain starts at the pinned root.
 
 ## [4.4.1] - 2026-12-24
 
