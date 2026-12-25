@@ -4272,6 +4272,8 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 #### What every guard does
 
+- Each call made under a grant is held to the policy's rules, one call at a time. A grant is never the credential for a call: to check one on its own with `vouch.verify`, pass `as_grant=True`.
+- A credential that ends while it is being checked is refused.
 - A credential may last one hour at most by default (`credential.maxLifetime`, never more than 12 hours).
 - The credential is bound to the exact call: the action, the target and the resource are always compared exactly.
 - Each accepted credential is remembered and works once. It's marked used only after every other check passed, so a refused call doesn't use it up.
@@ -7842,8 +7844,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want to sign as one of them, for example the agent identity and not your personal one.
 - `--valid-for DURATION`: Use it when the default five minutes is wrong for the job. Ask for 30s on a single API call, or 2h for a batch that runs a while. A shorter credential is worth less to anyone who steals it.
-- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under --parent, which outputs a list.
+- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list.
 - `--parent FILE`: Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on.
+- `--no-parent`: Use it when VOUCH_GRANT is set and this one signature is not under that grant, such as a statement you make for yourself.
 
 ### vouch delegate
 
@@ -7852,6 +7855,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--resource RESOURCE`: Use it to limit where the grant applies. reports covers reports and anything under reports/, such as reports/q3. It is a plain prefix, so reports does not cover reports-archive.
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
+- `--no-parent`: Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given.
 - `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
@@ -8014,7 +8018,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file the scan could not open fails it too, with status 3.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3.
 
 ### vouch attribute record
 
@@ -8403,6 +8407,28 @@ If this is unexpected:
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
 - For long-running agents, use SessionVoucher with shorter intent credentials
+
+**It ran out during the check.** A check can take a few seconds, for example when
+it looks up a key or a status list on the web. A credential that ends while it is
+being checked is refused, and so is one whose grant, proof or status list ends in
+that time. This holds in Python, TypeScript and Go. Sign a new credential with
+enough time for the check.
+
+#### A policy path goes through a link
+
+A path means what it means to your system. Say `current` is a link to
+`/srv/app/release`. Then `VOUCH_POLICY=current/../vouch-policy.json` is
+`/srv/app/vouch-policy.json`, and the list `vouch revoke` keeps is the one next
+to it. The same goes for `checks.revokedList`, `VOUCH_DIR` and `VOUCH_GRANT`.
+If your policy names a list this way, run `vouch revoke` to see which list it shows.
+
+#### "proof_not_by_issuer" or "proof_not_by_signer"
+
+A signed record belongs to the party it names (`issuer`, `signedBy` or
+`exportedBy`), so its proof has to name a key of that party. This covers outcome
+records, human-oversight attestations, tree heads and trail exports. A
+`did:key` party has one key. For any other party, check the record with that
+party's own key.
 
 #### "this credential was already used"
 

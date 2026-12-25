@@ -627,6 +627,30 @@ Verification MUST fail if any of the following conditions are met:
 - `credentialStatus` is present and indicates revocation or suspension, or the status cannot be established (Section 11.2), unless the relying party turned status checking off.
 - A delegation chain fails Section 9.3, or carries no trusted starting point.
 - The credential was already accepted (Section 12.2), unless the relying party turned replay protection off.
+- The credential, a grant above it, a proof or a status list the check depends on has ended by the time the check finishes.
+
+A check can take time, for example while a key or a status list is fetched. A verifier MUST refuse a credential that ends while it is being checked.
+
+### 8.5 Refusal Codes and Help (Informative)
+
+A refusal gives a short fixed `reason`. When a chain of grants is the problem, or a credential was already used, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.
+
+| Code | When |
+|---|---|
+| `link_signature_invalid` | A grant in the chain is not signed, its signature does not check out, or its key was not found |
+| `delegation_parent_mismatch` | A grant does not point to the grant above it, or the grants above it were left out |
+| `subject_issuer_mismatch` | A grant was used or passed on by someone other than the one it was given to |
+| `delegation_cycle` | The chain comes back to someone already in it |
+| `untrusted_principal` | The chain does not start with someone the verifier trusts |
+| `scope_exceeds_parent` | A grant, or the call, asks for more than the grant above it gives |
+| `outside_validity_window` | A grant in the chain has expired, or is not valid yet |
+| `delegation_revoked` | A grant in the chain was revoked |
+| `verifier_budget_exceeded` | The chain passes a limit on its size, its steps or its total time |
+| `malformed_delegation` | The chain, or a grant in it, has the wrong shape |
+| `delegation_chain_required` | A chain of grants was needed and none came |
+| `nonce_replay` | The credential was already accepted once |
+
+A refusal can also carry `help`: one or two plain sentences on what to do next. The help is fixed text. It MUST NOT repeat what the caller sent. A code or a help sentence never changes the decision.
 
 ---
 

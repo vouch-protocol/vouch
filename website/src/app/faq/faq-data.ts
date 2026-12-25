@@ -445,7 +445,7 @@ The tool server doesn't care what the model was told. It asks for a credential t
         q: 'Can someone replay a credential they copied?',
         a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used", and the code \`nonce_replay\`.
 
-That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`.
+That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`. Servers that share a store agree, even when each allows a different clock difference.
 
 So sign a fresh credential for every call. Long-lived credentials (over 12 hours), such as a contributor badge, are meant to be shown many times, so they aren't remembered.`,
         helpLinks: [{ label: 'A protected web endpoint', href: '/help/#protect-an-endpoint' }],
@@ -470,6 +470,41 @@ Now a call is refused when any grant in its chain lasts longer than 30 days, or 
 
 The limit can be from \`1m\` to \`400d\`. Leave it out and a grant lasts as long as whoever gave it chose. A sidecar or MCP signer with this setting also refuses to make a longer grant.`,
         helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'What if a credential runs out while it is being checked?',
+        a: `The answer is no. A check can take a few seconds, for example when it looks up a key or a list on the web. If the credential's time runs out in those seconds, it is refused.
+
+The same goes for anything the check depends on, such as a grant above it or a status list. This works the same in Python, TypeScript and Go. Sign a new credential, with enough time for the check.`,
+        helpLinks: [{ label: 'When a credential runs out', href: '/help/#late-credential' }],
+      },
+      {
+        q: 'Do my rules apply to calls made under a grant?',
+        a: `Yes. Each call an agent makes under a grant is held to your policy's rules, one call at a time. A grant lets the agent act, and your rules still say what it may do.
+
+A grant is never the credential for a call. To check a grant on its own with a policy, say so: \`vouch.verify(grant, policy=policy, as_grant=True)\`.`,
+        helpLinks: [{ label: 'Use a policy in code', href: '/help/#policy-file' }],
+      },
+      {
+        q: 'Is the report from vouch scan safe to share?',
+        a: `Yes. It names the kind of key, the file, the line and a short hash. The key itself shows as \`[hidden]\`, also with \`--json\`. A key that looks typed, or a seed in a setting, gets no hash at all.
+
+\`vouch scan\` also finds post-quantum keys and recovery shares, and looks in folders such as \`.github\`. If it can't open a file, it names it and exits with status 3, so a build stops there.`,
+        helpLinks: [{ label: 'vouch scan', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Whose key checks a signed record, such as a trail export?',
+        a: `The key of the party the record names. A trail export names who exported it, and an outcome commitment names its issuer. The signature has to come from that party. A record that names someone else is refused.
+
+A \`did:key\` party holds one key, so only that key can sign for it. For any other party, such as a \`did:web\`, pass that party's own key when you check.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
+      },
+      {
+        q: 'What if the reputation store cannot answer?',
+        a: `You get an error, not a score. For example, when Redis is down, a read raises \`ReputationStoreError\`. Catch it and treat the agent as one you don't know. An unknown score is never shown as a neutral one.
+
+A signed reputation proof also counts only between its \`validFrom\` and \`validUntil\` dates.`,
+        helpLinks: [{ label: 'Reputation', href: '/help/#reputation' }],
       },
       {
         q: 'How do I stop an agent at my server right now?',
@@ -1289,6 +1324,13 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 4. **Already used**: the verifier accepted this credential before. Sign a fresh one per call.
 5. **Revoked, or status unavailable**: the status bit is set, or the status list couldn't be fetched and checked.
 6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. If you are the caller, get a chain that starts with someone the server trusts. If you own the server, you decide on purpose whether to trust that start.`,
+      },
+      {
+        q: 'My policy path goes through a link. Which file is read?',
+        a: `The one your system would read. Say \`current\` is a link to \`/srv/app/release\`. Then \`current/../vouch-policy.json\` is \`/srv/app/vouch-policy.json\`.
+
+The same goes for your revoked list, your identity folder (\`VOUCH_DIR\`) and a grant (\`VOUCH_GRANT\`). If your policy names a list this way, run \`vouch revoke\` to see that it shows the list you mean.`,
+        helpLinks: [{ label: 'Paths through a link', href: '/help/#linked-paths' }],
       },
       {
         q: 'What does the help field on a refusal mean?',

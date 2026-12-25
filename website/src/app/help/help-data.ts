@@ -2088,13 +2088,19 @@ from vouch import Guard
 guard = Guard()                     # the search order above, or Guard("my-policy.json")
 \`\`\`
 
-\`vouch.verify(credential, policy=guard.policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\`, \`network\` and \`rules\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer". When the policy has rules, a call they don't allow comes back not valid too, with a reason such as "no matching rule". When the policy has rules, the credential must name the policy's \`target\` (when it names one), and the resource must be one name, with no \`*\` in it (a tool that signs all its arguments may have \`*\` in a value, as a guard takes it). A call whose rule names a freshness tier that needs a live session, a fresh intent seal or an authority check is refused too, because only a guard sees those. A status list older than the \`statusMaxAge\` of the rule's tier isn't used. \`vouch verify --policy FILE\` gives the same answer. With a policy, check a delegation grant with \`as_grant=True\`: a grant is never the credential for a call. When the policy has rules and names its \`target\`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. \`vouch verify --policy FILE\` checks each grant of a grant chain the same way.
+\`vouch.verify(credential, policy=guard.policy)\` applies the policy's \`trust\`, \`credential\`, \`checks\`, \`network\` and \`rules\` sections to a plain check. A credential from an issuer the policy doesn't trust comes back not valid, with the reason "the policy does not trust this issuer". When the policy has rules, a call they don't allow comes back not valid too, with a reason such as "no matching rule". When the policy has rules, the credential must name the policy's \`target\` (when it names one), and the resource must be one name, with no \`*\` in it (a tool that signs all its arguments may have \`*\` in a value, as a guard takes it). A call whose rule names a freshness tier that needs a live session, a fresh intent seal or an authority check is refused too, because only a guard sees those. A status list older than the \`statusMaxAge\` of the rule's tier isn't used. \`vouch verify --policy FILE\` gives the same answer. With a policy, check a delegation grant with \`as_grant=True\`: a grant is never the credential for a call. When the policy has rules and names its \`target\`, the grant must name that same target, or no target. Rules that allow nothing refuse every grant. \`vouch verify --policy FILE\` checks each grant of a grant chain the same way. Each call made under a grant is still held to your rules, one call at a time.
 
 \`\`\`ts
 import { Guard } from '@vouch-protocol-official/sdk';
 
 const guard = new Guard();
 \`\`\`
+
+## Paths that go through a link {#linked-paths}
+
+A path that goes through a link means what it means to your system. Say \`current\` is a link to \`/srv/app/release\`. Then \`VOUCH_POLICY=current/../vouch-policy.json\` is \`/srv/app/vouch-policy.json\`, and the list \`vouch revoke\` keeps is the one next to it.
+
+The same goes for a list your policy names (\`checks.revokedList\`), your identity folder (\`VOUCH_DIR\`), a grant (\`VOUCH_GRANT\`), \`vouch connect\`, \`vouch run\` and the sidecar. A path may start with \`~name/\`. TypeScript can look up only the user it runs as, so for anyone else give it the full path.
 
 ## Add or remove a trusted root
 
@@ -3561,6 +3567,12 @@ That memory belongs to one process. With several workers, give them one shared s
 The memory keeps each credential for two more minutes after it ends. So setting the server's clock back by two minutes or less changes nothing, unless the store is full. If the clock jumped further ahead and is then set back, the guard can't tell which credentials were used before. It then refuses calls with "the replay store could not answer", until the clock passes the end of every credential it no longer holds. In Python, a shared Redis store keeps each credential until a minute after it ends. Keep the clocks of the guards and of the Redis server within a minute of each other (NTP). In TypeScript and Go, pass a shared store in code.
 
 The caller signs a new credential for every request.
+
+## A credential that runs out during the check {#late-credential}
+
+A check can take a few seconds, for example when it looks up a key or a status list on the web. If the credential's time runs out in those seconds, it is refused. The same goes for anything the check depends on, such as a grant above it or a status list. This holds in Python, TypeScript and Go. The C++, .NET, JVM and Swift agents also refuse a credential that has ended by the time it is marked as used.
+
+So give a credential enough time for the check, and sign a new one if it ran out.
 
 ## Hasura
 
@@ -5955,7 +5967,7 @@ What to know:
 - **Safe writes.** New files are owner-only (mode 0600). Appends take a file lock, on Windows too, and each entry is flushed to disk. A program that reads the trail waits for a write to finish, so it only sees whole entries.
 - **What an entry holds.** The action, actor, resource, decision and timestamp are text. The metadata is a dict of JSON values, up to 124 levels deep. The trail keeps its own copy of it. Anything else is refused before it is written.
 - **Very large amounts.** Write a whole number past 64 bits, such as an amount in wei, as text: \`metadata={"wei": "100000000000000000001"}\`.
-- **Export.** \`signed_export\` covers the whole trail with one proof. \`verify_export\` returns \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\` or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object. It's the key of the party the export names.
+- **Export.** \`signed_export\` covers the whole trail with one proof. \`verify_export\` returns \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\` or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object. It's the key of the party the export names. The same holds for a tree head, an outcome record and a human-oversight attestation: the proof has to come from the party the record names, or you get a reason such as \`proof_not_by_issuer\`.
 - **Human review.** A human-oversight attestation (\`build_human_oversight_attestation\`) records that its signer named a reviewer and a decision. On its own, it doesn't show that the named person reviewed the action. Check one with \`verify_human_oversight_attestation(attestation, key)\`, with its issuer's key.
 `,
       },

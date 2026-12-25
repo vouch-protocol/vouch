@@ -84,7 +84,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xiv.',
     title: 'One Guard, One Policy File',
-    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do and how fresh its trust must be, and it is read by the guards, the MCP signer, the validator, the sidecar and the media server. vouch policy check validates it before anything runs.',
+    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do, which parts stay closed, how long a grant may last and how fresh its trust must be, and it is read by the guards, the MCP signer, the validator, the sidecar and the media server. vouch policy check validates it before anything runs. A refused call says why, and often what to do next.',
     spec: 'Guards & policy',
     href: '/faq/#shield',
   },

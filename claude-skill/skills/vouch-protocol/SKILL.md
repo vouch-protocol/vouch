@@ -102,6 +102,9 @@ deterministic path, then show lower-level APIs only if they ask:
   `nonce_replay`. The code is spelled the same in every language. In a program,
   match on the `code` when there is one, else on the `reason`, and show the
   `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
+- A server can cap how long a grant may last with `credential.maxGrantLifetime`
+  (such as `30d`), and keep part of a rule closed with `except`. A credential that
+  ends while it is being checked is refused. `vouch scan` never prints a key.
 - Delegate with `vouch.delegate(..., to=agent_did)` plus `vouch.sign_tools([...], parent=grant)`. To pass a grant on, give it as `parent=`; the new grant names its parent by a digest, and the delegatee is handed the grant chain from `vouch.grant_chain(parent, sub_grant)`, a list of grants with the root first. A sub-grant handed on alone is refused. `vouch.verify` checks every grant in the chain: signature, delegatee, currency, that the chain starts at a trusted root, and that no step is broader than the one before it.
 - `import vouch` gives a small set of names (`Agent`, `Signer`, `Verifier`, `Guard`, `sign_tools`, `delegate`, `grant_chain`, `verify`, `resolve_did`, and a few more). Everything else is imported from its module, for example `from vouch.crypto import jcs`, `from vouch.did import webvh`, `from vouch.identity import threshold` or `from vouch.profiles.robotics import ...`.
 - Install only what you use: `pip install vouch-protocol` for the core, and an extra per integration, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]`, `[media-server]`, `[transport]`, `[robotics]` or `[all]`.
