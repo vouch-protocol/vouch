@@ -5,7 +5,6 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use vouch_core::sdk::media::*;
 use vouch_core::sdk::tools::*;
@@ -50,12 +49,10 @@ fn every_vector_answers_as_the_reference_did() {
             } else {
                 let (answer, out) = answer.unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert_eq!(answer, case["expect"], "{name}");
-                if let Some(expected) = case["outSha256"].as_str() {
-                    let digest: String = Sha256::digest(out.unwrap())
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect();
-                    assert_eq!(digest, expected, "{name}");
+                if case["markFound"] == true {
+                    let ask = json!({"sampleRate": request["sampleRate"]});
+                    let found = detect_watermark(&out.unwrap(), ask).unwrap();
+                    assert_eq!(found["payloadHash"], answer["payloadHash"], "{name}");
                 }
             }
             count += 1;

@@ -18,6 +18,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = MemoryReplayStore.self
         _ = Policy.load(_:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
+        _ = TransportManager.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
@@ -33,6 +34,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.verifyDidWebvhLog(_:)
         _ = VouchCredentials.Credential.self
         _ = VouchFleet.DeviceRegistry.self
+        _ = VouchMedia.signImageNative(_:seed:members:)
         _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
         _ = encodeEd25519Multikey(publicKey:)
         _ = rootOfTrustRules(requestJson:)

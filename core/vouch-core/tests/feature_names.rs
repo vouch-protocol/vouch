@@ -38,6 +38,10 @@ use vouch_core::sdk::GuardOptions as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::TransportManager as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_image_native as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::status_list::encode_bitstring as _;

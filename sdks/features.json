@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 253,
+  "mayBeMissing": 239,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -1518,16 +1518,24 @@
       "what": "Sign pictures and sound, and check who made them.",
       "names": {
         "python": "vouch.profiles.media.native.sign_image_native",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "signImageNative",
+        "go": "media.SignImageNative",
+        "rust": "sdk::sign_image_native",
+        "cpp": "vouch::media::sign_image_native",
+        "dotnet": "VouchMedia.SignImageNative",
+        "java": "VouchMedia.signImageNative",
+        "swift": "VouchMedia.signImageNative(_:seed:members:)"
       },
       "also": [
-        "vouch.profiles.media.*", "vouch.profiles.media.audio.CovenantPolicy",
+        "media.CheckReplay", "VouchMedia.CheckReplay", "bindMediaIdentity", "blameAttribution",
+        "c2paStep", "checkCovenantCompliance", "checkReplay", "checkSignedMedia",
+        "computeFileDigest", "contextRoot", "covenant", "detectWatermark", "embedWatermark",
+        "finalizeAttribution", "finishImageNative", "generateVerifyShortlink", "manifestStore",
+        "mediaManifest", "observeAttribution", "outputDigest", "recordAttributionEdit",
+        "signInferenceProvenance", "suggestClaim", "verifyAttributionManifest",
+        "verifyImageNative", "verifyInferenceProvenance", "verifyMediaChain", "media.*",
+        "vouch::media::*", "VouchMedia", "VouchMedia.*", "vouch.profiles.media.*",
+        "vouch.profiles.media.audio.CovenantPolicy",
         "vouch.profiles.media.provenance.check_replay", "media_bytes", "media_rules",
         "media_rules::bytes_json", "media_rules::bytes_json_text", "media_rules::rules_json",
         "media_rules::rules_json_text"
@@ -1538,15 +1546,22 @@
       "what": "Send a message to an agent by its DID, whatever the route.",
       "names": {
         "python": "vouch.profiles.transport.manager.TransportManager",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "TransportManager",
+        "go": "transport.TransportManager",
+        "rust": "sdk::TransportManager",
+        "cpp": "vouch::transport::TransportManager",
+        "dotnet": "TransportManager",
+        "java": "VouchTransport.TransportManager",
+        "swift": "TransportManager"
       },
       "also": [
+        "TransportManager.close", "TransportManager.dispatch", "TransportManager.new",
+        "acceptRouteRecord", "announceRoute", "buildEnvelope", "buildRouteRecord",
+        "finishRouteRecord", "inboxUrl", "openEnvelope", "parseUdnaAddress", "routeFingerprint",
+        "routeFloor", "udnaAddress", "verifyRouteRecord", "analyzeTrifecta", "approveTool",
+        "checkTool", "scanText", "signTool", "toolDigest", "transport.*", "tools.*",
+        "vouch::transport::*", "vouch::tools::*", "VouchTransport", "VouchTransport.*",
+        "VouchTools", "VouchTools.*", "TransportManager.*", "TransportUnavailable",
         "vouch.profiles.transport.*", "signed_tool::*", "trifecta::*", "transport_rules",
         "transport_rules::rules_json", "transport_rules::rules_json_text",
         "trifecta::default_rules"

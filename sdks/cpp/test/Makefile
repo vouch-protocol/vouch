@@ -29,10 +29,10 @@ test_guard_memory: $(GUARD_DEPS)
 test_guard_threads: $(GUARD_DEPS)
 	$(GUARD) -O1 -g -fsanitize=thread -o $@ $(LDFLAGS) -ldl -pthread
 
-guard: test_guard test_guard_memory test_guard_threads
+guard: test_guard test_guard_memory test_guard_threads test_media
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_guard_memory
-	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads test_media
 
 test_names: test_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_names.cpp -o test_names $(LDFLAGS)
@@ -43,7 +43,10 @@ test_agent_verify: test_agent_verify.cpp ../include/vouch.hpp
 test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
 
-run: test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard
+test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_media.cpp -o test_media $(LDFLAGS)
+
+run: test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_media
 	LD_LIBRARY_PATH=../lib ./test_agent
 	LD_LIBRARY_PATH=../lib ./test_help
 	LD_LIBRARY_PATH=../lib ./test_names
@@ -51,8 +54,9 @@ run: test_agent test_agent_verify test_robotics test_help test_names test_roboti
 	LD_LIBRARY_PATH=../lib ./test_robotics
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_robotics_names
+	LD_LIBRARY_PATH=../lib ./test_media
 
 clean:
-	rm -f test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads
+	rm -f test_agent test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media
 
 .PHONY: run guard clean

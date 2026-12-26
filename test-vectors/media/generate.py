@@ -10,7 +10,9 @@ and is kept only after the Python reference gives the same verdict.
 Each case is one rule: {"name", "rules", "request", "expect"}. A case with
 "error": true must be an error. "rules" is "media", "transport" or "tool"
 (JSON in, JSON out) or "bytes" (a request and the bytes beside it, given as
-"dataB64" or as "sound": the number of samples of `test_sound`).
+"dataB64" or as "sound": the number of samples of `test_sound`). With
+"markFound", the bytes the rule gives back must hold the mark: watermarkDetect
+on them gives the same "payloadHash".
 """
 
 from __future__ import annotations
@@ -311,7 +313,9 @@ def add_bytes(name, request, data=None, sound=None, error=False, keep=None):
     answer, out = result if isinstance(result, tuple) else (result, None)
     case["expect"] = json.loads(answer)
     if out is not None:
-        case["outSha256"] = hashlib.sha256(out).hexdigest()
+        # The marked samples can differ in the last bit between platforms, so
+        # the vector asks that the mark be found in them, not for their bytes.
+        case["markFound"] = True
     files["media"].append(case)
     return case
 

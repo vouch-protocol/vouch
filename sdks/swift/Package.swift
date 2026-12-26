@@ -57,6 +57,8 @@ let package = Package(
                 .process("Resources/exact-numbers.json"),
                 .process("Resources/names.json"),
                 .process("Resources/agent-verify.json"),
+                .process("Resources/mt-vec1.json"),
+                .process("Resources/mt-vec2.json"),
             ]
         ),
     ]

@@ -1096,3 +1096,8 @@ export type { ReplicaOptions, ReplicaParent } from './replica';
 // Policy rules written in code, and one signed call to a guarded MCP server.
 export { Rules, type RuleOptions, type RulesOptions } from './policy/builder';
 export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
+
+// Media, transport and tool checks (also at ./media, ./transport and ./tools).
+export * from './media';
+export * from './transport';
+export * from './tools';
