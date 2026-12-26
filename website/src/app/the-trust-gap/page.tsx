@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ATI_SUMMARY } from '../agent-trust-index/ati-data';
-import ShareButtons from '../agent-trust-index/ShareButtons';
+import ShareBlock from '@/components/ShareBlock';
 
 const TOTAL = ATI_SUMMARY.total.toLocaleString('en-US');
 const VERIFIABLE = ATI_SUMMARY.verifiable.toLocaleString('en-US');
@@ -125,9 +125,7 @@ export default function TrustGapPage() {
             </section>
 
             {/* SHARE */}
-            <section className="container-wide py-12">
-                <ShareButtons text={SHARE_TEXT} url={PAGE_URL} image="/assets/ati-card.png" />
-            </section>
+            <ShareBlock title="The AI trust gap" text={SHARE_TEXT} path="/the-trust-gap/" image="/assets/ati-card.png" />
         </main>
     );
 }

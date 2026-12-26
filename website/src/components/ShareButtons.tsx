@@ -50,13 +50,18 @@ function IconLink() {
 }
 
 export default function ShareButtons({
-    text,
+    title,
     url,
+    text = title,
     image,
+    label = 'Share this',
 }: {
-    text: string;
+    title: string;
     url: string;
+    /** Words that go with the link. Defaults to the title. */
+    text?: string;
     image?: string;
+    label?: string;
 }) {
     const [copied, setCopied] = useState(false);
     const enc = encodeURIComponent;
@@ -78,7 +83,7 @@ export default function ShareButtons({
     async function nativeShare() {
         if (typeof navigator !== 'undefined' && navigator.share) {
             try {
-                await navigator.share({ title: 'The Agent Trust Index', text, url });
+                await navigator.share({ title, text, url });
                 return;
             } catch {
                 // User dismissed or share failed; fall through to copy.
@@ -92,8 +97,8 @@ export default function ShareButtons({
 
     return (
         <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono uppercase text-[0.62rem] tracking-[0.14em] text-ink-faint mr-1">
-                Share this
+            <span className="font-mono uppercase text-[0.62rem] tracking-[0.14em] text-ink-faint mr-1 w-full sm:w-auto">
+                {label}
             </span>
             <button type="button" onClick={nativeShare} className={srx} title="Share" aria-label="Share">
                 <IconShare />

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import ShareBlock from '@/components/ShareBlock';
 import ConceptBody from '../ConceptBody';
+import ConceptMap from '../ConceptMap';
 import FlowDiagram from '../FlowDiagram';
 import JobCardView from '../JobCardView';
 import { CONCEPTS, getConcept } from '../concepts-data';
@@ -40,6 +42,12 @@ export default function ConceptPage({ params }: { params: { concept: string } })
             {concept.question}
           </h1>
           <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{concept.intro}</p>
+        </div>
+      </section>
+
+      <section className="border-b border-rule">
+        <div className="container-wide py-10 md:py-12">
+          <ConceptMap highlight={concept.id} />
         </div>
       </section>
 
@@ -132,6 +140,8 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           </nav>
         </div>
       </section>
+
+      <ShareBlock title={concept.question} path={`/concepts/${concept.id}/`} />
     </>
   );
 }
