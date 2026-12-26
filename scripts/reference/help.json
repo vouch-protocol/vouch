@@ -1398,6 +1398,11 @@
       "area": "signing",
       "code": "outside_validity_window"
     },
+    "Delegation refused: the parent grant has expired. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": {
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "area": "signing",
+      "code": "outside_validity_window"
+    },
     "Delegation refused: a grant cannot name its own issuer as the delegatee (<DID>)": {
       "help": "A grant cannot be given to the identity that signs it. Name another identity as its holder.",
       "area": "signing",

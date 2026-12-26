@@ -442,7 +442,12 @@ fn utc_minute(ns: i128) -> String {
 
 /// Fit a child's window inside its parent grant's: start no earlier than the
 /// grant, end no later. Returns (start ns, seconds).
-fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result<(i128, i64)> {
+fn clamp_to_parent(
+    parent: &Value,
+    now_ns: i128,
+    start_ns: i128,
+    valid_seconds: i64,
+) -> Result<(i128, i64)> {
     let bound = |k: &str| {
         parent
             .get(k)
@@ -459,11 +464,17 @@ fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result
     let remaining = (until - start) / NS_PER_SECOND;
     if remaining <= 0 {
         // The first sentence stays as it is: programs match on it.
+        // Name the end only once it has passed: a grant that starts after it
+        // ends is refused here while its end is still to come.
+        let ended = if until <= now_ns {
+            format!(" This permission ended at {}.", utc_minute(until))
+        } else {
+            String::new()
+        };
         return Err(refused(format!(
-            "Delegation refused: the parent grant has expired. This permission ended at {}. \
-             Ask whoever gave it for a new one. To make the next one last longer, give \
-             valid_seconds (on the command line, --valid-for).",
-            utc_minute(until)
+            "Delegation refused: the parent grant has expired.{ended} Ask whoever gave it \
+             for a new one. To make the next one last longer, give valid_seconds (on the \
+             command line, --valid-for)."
         )));
     }
     let remaining = i64::try_from(remaining).unwrap_or(i64::MAX);
@@ -499,7 +510,7 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
             &req.known_keys,
         )?;
         let direct = &links[links.len() - 1]["parentCredential"];
-        (start, valid_seconds) = clamp_to_parent(direct, start, valid_seconds)?;
+        (start, valid_seconds) = clamp_to_parent(direct, now, start, valid_seconds)?;
         if grant_chain::is_grant_intent(&req.intent) {
             parent_digest = Some(
                 grant_chain::grant_digest(direct).map_err(|_| refused(PARENT_NOT_PLAIN_JSON))?,
@@ -1002,13 +1013,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_end_time_still_to_come_is_not_named() {
+        let parent = json!({
+            "validFrom": "2030-01-02T00:00:00Z",
+            "validUntil": "2030-01-01T00:00:00Z",
+        });
+        let now = parse_protocol_time_ns("2026-05-01T12:00:00Z").unwrap();
+        let said = format!("{}", clamp_to_parent(&parent, now, now, 300).unwrap_err());
+        assert!(said.ends_with(
+            "Delegation refused: the parent grant has expired. Ask whoever gave it for a new \
+             one. To make the next one last longer, give valid_seconds (on the command line, \
+             --valid-for)."
+        ));
+    }
+
+    #[test]
     fn an_expired_parent_says_when_it_ended_and_what_to_do() {
         let parent = json!({
             "validFrom": "2026-05-01T10:00:00Z",
             "validUntil": "2026-05-01T10:10:59Z",
         });
         let now = parse_protocol_time_ns("2026-05-01T12:00:00Z").unwrap();
-        let said = format!("{}", clamp_to_parent(&parent, now, 300).unwrap_err());
+        let said = format!("{}", clamp_to_parent(&parent, now, now, 300).unwrap_err());
         assert!(said.ends_with(
             "Delegation refused: the parent grant has expired. This permission ended at \
              2026-05-01 10:10 UTC. Ask whoever gave it for a new one. To make the next one \

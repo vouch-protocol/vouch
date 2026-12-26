@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Agent, codeFor } from '../src';
 
 const FIRST = 'Delegation refused: the parent grant has expired';
@@ -11,16 +11,17 @@ describe('an expired grant', () => {
     const helper = await Agent.create(undefined, { persist: false });
     const other = await Agent.create(undefined, { persist: false });
     const scope = { action: 'read', target: 'files', resource: 'reports' };
-    const grant = await owner.delegate({ ...scope, to: helper.did, validSeconds: 1 });
-    const [one] = [grant].flat();
-    await new Promise((done) => setTimeout(done, 1100));
+    // The grant is made at a fixed time long past, so it has ended.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-01T10:00:00Z'));
+    const grant = await owner.delegate({ ...scope, to: helper.did, validSeconds: 300 });
+    vi.useRealTimers();
 
     const said = await helper
       .delegate({ ...scope, to: other.did, parentCredential: grant })
       .then(() => '', (error: Error) => error.message);
 
-    const ended = (one.validUntil as string).slice(0, 16).replace('T', ' ');
-    expect(said).toContain(`${FIRST}. This permission ended at ${ended} UTC. ${ADVICE}`);
+    expect(said).toContain(`${FIRST}. This permission ended at 2026-05-01 10:05 UTC. ${ADVICE}`);
     expect(codeFor(said)).toBe('outside_validity_window');
   });
 });

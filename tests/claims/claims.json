@@ -12744,6 +12744,8 @@
         "core/vouch-core/src/issuance.rs::an_expired_parent_says_when_it_ended_and_what_to_do",
         "packages/sdk-ts/tests/grant-expired-words.test.ts::says when it ended and what to do",
         "go-sidecar/signer::TestDelegateUnderAnExpiredGrantSaysWhenItEnded",
+        "core/vouch-core/src/issuance.rs::an_end_time_still_to_come_is_not_named",
+        "sdks/swift/Tests/VouchCoreTests/VouchHelpTests.swift::testAnExpiredGrantSaysWhenItEndedAndWhatToDo",
         "sdks/cpp/test/test_help.cpp::an expired grant says when it ended and what to do",
         "sdks/dotnet/VouchCore.Tests/VouchHelpTests.cs::AnExpiredGrantSaysWhenItEndedAndWhatToDo",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/VouchHelpTest.java::anExpiredGrantSaysWhenItEndedAndWhatToDo"
@@ -12755,7 +12757,8 @@
         "go",
         "cpp",
         "dotnet",
-        "jvm"
+        "jvm",
+        "swift"
       ]
     }
   ]

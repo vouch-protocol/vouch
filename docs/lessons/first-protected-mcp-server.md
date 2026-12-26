@@ -112,7 +112,7 @@ Wrote vouch-policy.json
    vouch delegate --to AGENT_DID --action read_customer --target customers --resource customers --out grant.json
 ```
 
-You do not need the last line for this lesson. Step 6 shares a permission from Python instead. To choose how long that grant works, add an option such as `--valid-for 8h` to the command. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`.
+You do not need the last line for this lesson. Step 6 shares a permission from Python instead. To choose how long the grant this command makes works, add an option such as `--valid-for 8h` to the command. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`.
 
 Open `vouch-policy.json` to see what it wrote:
 
