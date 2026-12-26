@@ -69,6 +69,10 @@ def row(listed, name):
     return next(r for r in listed["features"] if r["id"] == name)
 
 
+# A row whose Go name is still to come, for the tests that change such a cell.
+GO_MISSING = next(r["id"] for r in LISTED["features"] if "missing" in r["names"]["go"])
+
+
 def only(found, *words):
     """There is one problem, and its message has all these words."""
     assert len(found) == 1, found
@@ -285,7 +289,7 @@ def test_a_reason_must_be_a_real_one(listed, reason):
 
 @pytest.mark.parametrize("word", ["", "planned for March", "wave 3", None])
 def test_missing_takes_two_words_and_no_date(listed, word):
-    row(listed, "fetch")["names"]["go"] = {"missing": word}
+    row(listed, GO_MISSING)["names"]["go"] = {"missing": word}
     only(problems(listed), '"planned" or "being built" for Go', "no date")
 
 
@@ -296,7 +300,7 @@ def test_an_empty_answer_is_no_answer(listed, cell):
 
 
 def test_a_cell_says_one_thing(listed):
-    row(listed, "fetch")["names"]["go"] = {
+    row(listed, GO_MISSING)["names"]["go"] = {
         "missing": "planned",
         "cannot": "A real reason, for now.",
     }
@@ -378,7 +382,7 @@ def test_the_number_on_main_is_read_from_git(tmp_path, monkeypatch):
 
 
 def test_one_less_missing_lowers_the_number(listed):
-    row(listed, "fetch")["names"]["go"] = {"cannot": "This is a real reason, for this test."}
+    row(listed, GO_MISSING)["names"]["go"] = {"cannot": "This is a real reason, for this test."}
     only(problems(listed), "--write")
     check.tidy(listed, FOUND, UNIFFI)
     assert listed["mayBeMissing"] == LISTED["mayBeMissing"] - 1

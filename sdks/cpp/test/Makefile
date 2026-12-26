@@ -52,7 +52,11 @@ test_audit: test_audit.cpp ../include/vouch_audit.hpp ../include/vouch.hpp
 test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_media.cpp -o test_media $(LDFLAGS)
 
-run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media
+test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_calls.cpp -o test_calls $(LDFLAGS)
+
+run: test_calls test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media
+	LD_LIBRARY_PATH=../lib ./test_calls
 	LD_LIBRARY_PATH=../lib ./test_audit
 	LD_LIBRARY_PATH=../lib ./test_trust
 	LD_LIBRARY_PATH=../lib ./test_agent
@@ -66,7 +70,7 @@ run: test_audit test_agent test_identity test_agent_verify test_robotics test_he
 	LD_LIBRARY_PATH=../lib ./test_media
 
 clean:
-	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media
+	rm -f test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media
 
 .PHONY: run guard clean
 

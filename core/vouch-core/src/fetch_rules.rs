@@ -867,6 +867,9 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
             at.host
         )));
     }
+    if !(at.host.contains(':') || parse_v4(&at.host).is_some() || is_plain_name(&at.host, true)) {
+        return Ok(refusal(not_a_sidecar(url)));
+    }
     if token.is_some_and(|t| !t.bytes().all(|b| (0x20..=0x7e).contains(&b))) {
         return Ok(refusal(
             "the sidecar token holds a character that cannot be sent, such as a line break",
@@ -937,6 +940,53 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     Ok(Value::Object(answer))
 }
 
+/// `{"ips": [address], "host": name}` to `{"ips": [address]}`: the addresses a
+/// one-word name stands for that a token may reach over plain http, which is
+/// this machine and private or link-local addresses. `{"refusal": why}` when
+/// none is left. Used when [`sidecar_request_json`] answers `privateOnly`.
+pub(crate) fn nearby_addresses_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let members = object(request, &["fn", "ips", "host"])?;
+    let not_a_list = || CoreError::Json("\"ips\" must be a list of addresses".into());
+    let host = text_member(members, "host")?;
+    let ips: Vec<&str> = members
+        .get("ips")
+        .and_then(Value::as_array)
+        .ok_or_else(not_a_list)?
+        .iter()
+        .map(|ip| ip.as_str().ok_or_else(not_a_list))
+        .collect::<Result<_>>()?;
+    let nearby: Vec<&str> = ips
+        .into_iter()
+        .filter(|ip| is_private_address(ip))
+        .collect();
+    if nearby.is_empty() {
+        return Ok(refusal(format!(
+            "the token is not sent to {host} over plain http: the name stands for no address \
+             on this machine or a private network. Give the sidecar an https address, or \
+             leave the token out when it needs none"
+        )));
+    }
+    Ok(json!({ "ips": nearby }))
+}
+
+/// Whether an address a name lookup gave is this machine or on a private
+/// network. A zone (`%eth0`) is not part of the address.
+fn is_private_address(text: &str) -> bool {
+    let text = text.split('%').next().unwrap_or_default();
+    if let Some([a, b, _, _]) = parse_v4(text) {
+        return a == 127
+            || a == 10
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 169 && b == 254);
+    }
+    match parse_v6(text) {
+        Some(v6) => v6 == 1 || v6 >> 121 == 0xfc >> 1 || v6 >> 118 == 0xfe80 >> 6,
+        None => false,
+    }
+}
+
 /// A sidecar's address, taken apart.
 struct SidecarAt {
     tls: bool,
@@ -952,16 +1002,13 @@ struct SidecarAt {
 /// digits, hyphens, underscores and dots, an IPv4 address, or an IPv6
 /// address in brackets), an optional port from 1 to 65535, and an optional
 /// path. One with a user name or a password is refused without being shown.
+/// The host itself is checked by the caller, after the token rule, so a token
+/// that may not go there is refused in the token rule's words.
 fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
     const USER_INFO: &str = "the sidecar's address holds a user name or a password, so it is \
                              not used: leave them out, and pass the token as token or \
                              VOUCH_SIDECAR_TOKEN";
-    let not_one = || {
-        format!(
-            "this is not the address of a sidecar: it is http:// or https:// with a host, such \
-             as {DEFAULT_SIDECAR}"
-        )
-    };
+    let not_one = || not_a_sidecar(url);
     let base = url.trim_end_matches('/');
     let parts = base.split_once("://").and_then(|(scheme, rest)| {
         let tls = match scheme.to_ascii_lowercase().as_str() {
@@ -982,11 +1029,10 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
     // Python takes an empty port ("host:") for the scheme's own.
     let authority = authority.strip_suffix(':').unwrap_or(authority);
     let (host, port) = split_authority(authority).ok_or_else(not_one)?;
-    let host_ok = host.contains(':') || parse_v4(&host).is_some() || is_plain_name(&host, true);
     let prefix_ok = prefix
         .bytes()
         .all(|b| (0x21..=0x7e).contains(&b) && b != b'?' && b != b'#');
-    if !host_ok || !prefix_ok {
+    if !prefix_ok {
         return Err(not_one());
     }
     Ok(SidecarAt {
@@ -995,6 +1041,14 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
         port: port.unwrap_or(if tls { 443 } else { 80 }),
         prefix: prefix.to_string(),
     })
+}
+
+fn not_a_sidecar(url: &str) -> String {
+    format!(
+        "{} is not the address of a sidecar: it is http:// or https:// with a host, such as \
+         {DEFAULT_SIDECAR}",
+        crate::grant_chain::py_repr_str(url)
+    )
 }
 
 /// The deepest a sidecar request's body may nest. Python's `json.dumps`

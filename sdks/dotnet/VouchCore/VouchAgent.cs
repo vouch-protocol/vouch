@@ -75,7 +75,7 @@ public sealed class AgentVerifyOptions
 /// <see cref="AgentIdentity"/> is the clearer name for this class. It is a
 /// VouchAgent, so it works everywhere a VouchAgent is taken.
 /// </summary>
-public class VouchAgent
+public partial class VouchAgent
 {
     private protected const int DefaultExpirySeconds = 300;
 

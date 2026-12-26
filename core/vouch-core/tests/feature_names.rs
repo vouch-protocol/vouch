@@ -29,7 +29,11 @@ use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::safe_fetch_json as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::sign_image_native as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_tools as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::verify_capability as _;
 #[cfg(feature = "sdk")]
@@ -57,6 +61,8 @@ use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::RevocationRegistry as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::SidecarClient as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::SpiffeBindings as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::StatusList as _;
@@ -70,6 +76,8 @@ use vouch_core::time::parse_protocol_time_ns as _;
 #[test]
 fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::rules::RuleSet::check;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
     #[cfg(feature = "sdk")]

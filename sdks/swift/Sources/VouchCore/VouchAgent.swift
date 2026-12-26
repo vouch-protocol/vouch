@@ -441,7 +441,7 @@ public struct VouchAgent {
 
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
-    private func made(
+    func made(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
         parentCredential: String?, postQuantum: Bool
     ) throws -> String {
@@ -509,6 +509,15 @@ public struct VouchAgent {
             }
         }
         return try VouchAgent.jsonValue(credential)
+    }
+
+    /// Call `tool` on a guarded MCP server: sign exactly what the server
+    /// publishes for it, then send it. `arguments` is a JSON object. Returns the
+    /// result of tools/call; a refusal by the server comes back the same way.
+    /// A call that is not sent throws ``CallNotSent``.
+    public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
+                     target: String? = nil, parentCredential: String? = nil) throws -> String {
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential)
     }
 
     /// Verify with whom you trust named: a chain of grants must start at

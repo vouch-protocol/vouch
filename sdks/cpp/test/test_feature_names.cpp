@@ -3,6 +3,7 @@
 
 #include "vouch.hpp"
 #include "vouch_audit.hpp"
+#include "vouch_call.hpp"
 #include "vouch_guard.hpp"
 #include "vouch_json.hpp"
 #include "vouch_media.hpp"
@@ -10,54 +11,56 @@
 #include "vouch_trust.hpp"
 
 namespace name0 { using vouch::AgentIdentity; }
-struct Name1 : vouch::AgentIdentity { using vouch::AgentIdentity::delegate; };
-struct Name2 : vouch::AgentIdentity { using vouch::AgentIdentity::from_backend; };
-struct Name3 : vouch::AgentIdentity { using vouch::AgentIdentity::load; };
-struct Name4 : vouch::AgentIdentity { using vouch::AgentIdentity::save; };
-struct Name5 : vouch::AgentIdentity { using vouch::AgentIdentity::sign; };
-struct Name6 : vouch::AgentIdentity { using vouch::AgentIdentity::verify; };
-namespace name7 { using vouch::AuditTrail; }
-namespace name8 { using vouch::AuthorityEpochs; }
-namespace name9 { using vouch::Credential; }
-namespace name10 { using vouch::Guard; }
-struct Name11 : vouch::Guard { using vouch::Guard::check; };
-struct Name12 : vouch::Guard { using vouch::Guard::check_agent_card; };
-struct Name13 : vouch::Guard { using vouch::Guard::check_openai_tool_call; };
-struct Name14 : vouch::Guard { using vouch::Guard::check_tool_call; };
-namespace name15 { using vouch::GuardOptions; }
-namespace name16 { using vouch::HasuraWebhook; }
-namespace name17 { using vouch::MemoryReplayStore; }
-struct Name18 : vouch::Policy { using vouch::Policy::check; };
-struct Name19 : vouch::Policy { using vouch::Policy::load; };
-namespace name20 { using vouch::RevocationRegistry; }
-struct Name21 : vouch::Rules { using vouch::Rules::allow; };
-namespace name22 { using vouch::SpiffeBindings; }
-namespace name23 { using vouch::StatusList; }
-namespace name24 { using vouch::VouchFleet; }
-namespace name25 { using vouch::attenuation::validate_chain; }
-namespace name26 { using vouch::build_proof; }
-namespace name27 { using vouch::canonicalize; }
-namespace name28 { using vouch::check_credential_status; }
-namespace name29 { using vouch::check_structure_only; }
-namespace name30 { using vouch::commit_intent; }
-namespace name31 { using vouch::commit_outcome; }
-namespace name32 { using vouch::did_key_from_ed25519_public; }
-namespace name33 { using vouch::help_for; }
-namespace name34 { using vouch::media::sign_image_native; }
-namespace name35 { using vouch::multikey::encode_ed25519_public; }
-namespace name36 { using vouch::parse_protocol_time; }
-namespace name37 { using vouch::recovery_split_identity; }
-namespace name38 { using vouch::robotics::mint_identity; }
-namespace name39 { using vouch::root_of_trust::verify_identity_chain; }
-namespace name40 { using vouch::sign_dual; }
-namespace name41 { using vouch::sign_reasoned_action; }
-namespace name42 { using vouch::slhdsa128_sign; }
-namespace name43 { using vouch::threshold_sign_share; }
-namespace name44 { using vouch::transport::TransportManager; }
-namespace name45 { using vouch::verify_authority_state_bound; }
-namespace name46 { using vouch::verify_capability; }
-namespace name47 { using vouch::verify_did_webvh_log; }
-namespace name48 { using vouch::verify_equivocation_proof; }
-namespace name49 { using vouch::verify_session_voucher; }
+struct Name1 : vouch::AgentIdentity { using vouch::AgentIdentity::call; };
+struct Name2 : vouch::AgentIdentity { using vouch::AgentIdentity::delegate; };
+struct Name3 : vouch::AgentIdentity { using vouch::AgentIdentity::from_backend; };
+struct Name4 : vouch::AgentIdentity { using vouch::AgentIdentity::load; };
+struct Name5 : vouch::AgentIdentity { using vouch::AgentIdentity::save; };
+struct Name6 : vouch::AgentIdentity { using vouch::AgentIdentity::sign; };
+struct Name7 : vouch::AgentIdentity { using vouch::AgentIdentity::verify; };
+namespace name8 { using vouch::AuditTrail; }
+namespace name9 { using vouch::AuthorityEpochs; }
+namespace name10 { using vouch::Credential; }
+namespace name11 { using vouch::Guard; }
+struct Name12 : vouch::Guard { using vouch::Guard::check; };
+struct Name13 : vouch::Guard { using vouch::Guard::check_agent_card; };
+struct Name14 : vouch::Guard { using vouch::Guard::check_openai_tool_call; };
+struct Name15 : vouch::Guard { using vouch::Guard::check_tool_call; };
+namespace name16 { using vouch::GuardOptions; }
+namespace name17 { using vouch::HasuraWebhook; }
+namespace name18 { using vouch::MemoryReplayStore; }
+struct Name19 : vouch::Policy { using vouch::Policy::check; };
+struct Name20 : vouch::Policy { using vouch::Policy::load; };
+namespace name21 { using vouch::RevocationRegistry; }
+struct Name22 : vouch::Rules { using vouch::Rules::allow; };
+namespace name23 { using vouch::SpiffeBindings; }
+namespace name24 { using vouch::StatusList; }
+namespace name25 { using vouch::VouchFleet; }
+namespace name26 { using vouch::attenuation::validate_chain; }
+namespace name27 { using vouch::build_proof; }
+namespace name28 { using vouch::canonicalize; }
+namespace name29 { using vouch::check_credential_status; }
+namespace name30 { using vouch::check_structure_only; }
+namespace name31 { using vouch::commit_intent; }
+namespace name32 { using vouch::commit_outcome; }
+namespace name33 { using vouch::did_key_from_ed25519_public; }
+namespace name34 { using vouch::help_for; }
+namespace name35 { using vouch::media::sign_image_native; }
+namespace name36 { using vouch::multikey::encode_ed25519_public; }
+namespace name37 { using vouch::parse_protocol_time; }
+namespace name38 { using vouch::recovery_split_identity; }
+namespace name39 { using vouch::robotics::mint_identity; }
+namespace name40 { using vouch::root_of_trust::verify_identity_chain; }
+namespace name41 { using vouch::sign_dual; }
+namespace name42 { using vouch::sign_reasoned_action; }
+namespace name43 { using vouch::sign_tools; }
+namespace name44 { using vouch::slhdsa128_sign; }
+namespace name45 { using vouch::threshold_sign_share; }
+namespace name46 { using vouch::transport::TransportManager; }
+namespace name47 { using vouch::verify_authority_state_bound; }
+namespace name48 { using vouch::verify_capability; }
+namespace name49 { using vouch::verify_did_webvh_log; }
+namespace name50 { using vouch::verify_equivocation_proof; }
+namespace name51 { using vouch::verify_session_voucher; }
 
 int main() { return 0; }

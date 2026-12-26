@@ -46,6 +46,7 @@ use crate::nesting::Nested;
 use crate::py_json_line::{self, Style};
 use crate::py_printable::is_printable;
 use crate::rule_request::object;
+use crate::rule_text::py_str;
 use crate::text_form::{text_problem, TextProblem};
 
 /// Where a listed tool says what to sign for a call to it.
@@ -656,11 +657,14 @@ fn field_text(value: &Value, field: &str) -> core::result::Result<String, String
 /// "validSeconds"?}, "arguments": {...}}` or `{"refusal": text}`.
 ///
 /// - The target is `target` filled from the arguments, else the grant's
-///   target, else `agent:tool-call`.
-/// - The resource is `resource` filled from the arguments, else the canonical
-///   JSON (JCS) of all the arguments, which is what a guard checks by default.
+///   target, else the first of the arguments `target`, `url`, `endpoint`,
+///   `to`, `host` and `service` that is text, else `agent:tool-call`.
+/// - The resource is `resource` filled from the arguments, else the first of
+///   the arguments `resource`, `path`, `id`, `invoice_id`, `query` and `table`
+///   that is not null, as Python's `str()` writes it, else `name`. These are
+///   the defaults of Python's `sign_tools`.
 /// - `defaults` are the function's own defaults: a template or the amount may
-///   read them. The resource of all the arguments does not.
+///   read them. The derived target and resource do not.
 /// - `grantFromEnvironment` says the grant is the one `VOUCH_GRANT` names, for
 ///   the words of a refusal.
 pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
@@ -730,7 +734,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
             "its arguments nest more than {MAX_NESTING} levels deep"
         ))
     } else {
-        function_intent(&filled, &given, target, resource, amount, parent)
+        function_intent(name, &filled, &given, target, resource, amount, parent)
     };
     match worked_out {
         Err(why) => {
@@ -761,6 +765,7 @@ pub(crate) fn function_call_json(request: &Value) -> Result<Value> {
 /// The target, resource and amount of one function call, or why it cannot be
 /// signed.
 fn function_intent(
+    name: &str,
     filled: &Map<String, Value>,
     given: &Map<String, Value>,
     target: Option<&str>,
@@ -772,12 +777,12 @@ fn function_intent(
         Some(text) if !text.is_empty() => Value::String(text),
         _ => match granted_intent(parent).and_then(|intent| intent.get("target")) {
             Some(granted) if truthy(Some(granted)) => granted.clone(),
-            _ => Value::String(DEFAULT_TARGET.into()),
+            _ => Value::String(derived_target(given)),
         },
     };
     let resource = match resource.map(|r| fill_template(r, filled)).transpose()? {
         Some(text) if !text.is_empty() => text,
-        _ => jcs::canonicalize_to_string(&Value::Object(given.clone())),
+        _ => derived_resource(given, name),
     };
     let spend = call_amount(amount, filled, parent, false)?;
     if !scope_value(&target) {
@@ -786,7 +791,30 @@ fn function_intent(
             shown(&target)
         ));
     }
+    if resource.is_empty() {
+        return Err("its resource must be a non-empty string, not ''".into());
+    }
     Ok((target, resource, spend))
+}
+
+/// The target a call's own arguments name, else `agent:tool-call`. Mirrors
+/// `_derive_target` in vouch/autosign.py.
+fn derived_target(arguments: &Map<String, Value>) -> String {
+    ["target", "url", "endpoint", "to", "host", "service"]
+        .iter()
+        .find_map(|key| arguments.get(*key).and_then(Value::as_str))
+        .filter(|text| !text.is_empty())
+        .unwrap_or(DEFAULT_TARGET)
+        .into()
+}
+
+/// The resource a call's own arguments name, else the function's name. Mirrors
+/// `_derive_resource` in vouch/autosign.py.
+fn derived_resource(arguments: &Map<String, Value>, name: &str) -> String {
+    ["resource", "path", "id", "invoice_id", "query", "table"]
+        .iter()
+        .find_map(|key| arguments.get(*key).filter(|value| !value.is_null()))
+        .map_or_else(|| name.into(), |value| py_str(Some(value)))
 }
 
 /// A non-empty string, or a non-empty list of non-empty strings: what a target

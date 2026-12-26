@@ -303,7 +303,9 @@ fn body(view: &[u8], head: &Head, max: usize, ended: bool) -> Step<Vec<u8>> {
     }
     match ended {
         true => Step::Ready(view[head.end..].to_vec()),
-        false => Step::More(None),
+        // Only the end, or one byte past the limit, settles this answer, so a
+        // caller need not ask again before then.
+        false => Step::More(Some(head.end + max + 1 - view.len())),
     }
 }
 
