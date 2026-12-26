@@ -122,7 +122,9 @@ them, verification:
 Without them, it checks the settler's proof, and checks that the revealed claim
 matches the digest the attestation cites. Pass `committer_public_key` to check
 the signature on the commitment. For a `did:key` committer, the key in its DID
-is used when you pass none.
+is used when you pass none. For any other committer, such as a `did:web`,
+`commitment=` with no key is never a yes: the reason is
+`committer_public_key_required` once everything else holds.
 
 The proof on each record must name a key of the party in its `issuer`. Check
 each record with the key of the party it names.

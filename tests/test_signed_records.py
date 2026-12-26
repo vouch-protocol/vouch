@@ -840,8 +840,10 @@ def test_a_tree_head_with_no_signature_is_never_accepted(owner):
             old = tl.sign_tree_head(signer, log, log_id="log")
     new = tl.sign_tree_head(signer, log, log_id="log")
     proof, steps = log.inclusion_proof(1), log.consistency_proof(3)
-    assert tl.check_inclusion({"i": 1}, 1, new, proof) is None
-    assert tl.check_consistency(old, new, steps) is None
+    # With no key only a did:key log is checked: any other says to pass it.
+    unkeyed = None if signer.did.startswith("did:key:") else tl.REASON_LOG_KEY_REQUIRED
+    assert tl.check_inclusion({"i": 1}, 1, new, proof) == unkeyed
+    assert tl.check_consistency(old, new, steps) == unkeyed
     for bad in (
         {k: v for k, v in new.items() if k != "proof"},
         dict(new, proof={}),
@@ -874,7 +876,8 @@ def test_two_heads_are_consistent_only_when_they_are_of_one_log(owner, other):
     test = tl.sign_tree_head(signer, log, log_id="test")
     key = keys.public_key_jwk
     assert tl.check_consistency(prod, same, steps, log_public_key=key) is None
-    assert tl.check_consistency(prod, same, steps) is None
+    unkeyed = None if signer.did.startswith("did:key:") else tl.REASON_LOG_KEY_REQUIRED
+    assert tl.check_consistency(prod, same, steps) == unkeyed
     # One key signs heads for another log too: its head extends prod's
     # entries, and is still no later head of prod.
     assert tl.check_consistency(prod, test, steps, log_public_key=key) == tl.REASON_STH_MISMATCH
@@ -918,7 +921,8 @@ def test_a_commitment_with_no_signature_is_never_accepted(owner):
             attestation, keys.public_key_jwk, commitment=given, **more
         )[2]
 
-    assert reasons(commitment) == []
+    unkeyed = [] if signer.did.startswith("did:key:") else [oc.REASON_COMMITTER_KEY_REQUIRED]
+    assert reasons(commitment) == unkeyed
     assert reasons(commitment, committer_public_key=keys.public_key_jwk) == []
     unsigned = {k: v for k, v in commitment.items() if k != "proof"}
     for bad in (unsigned, dict(commitment, proof={}), dict(commitment, type=["X"])):
@@ -938,8 +942,10 @@ def test_with_no_key_a_proof_made_for_another_context_is_refused(owner):
             old = tl.sign_tree_head(signer, log, log_id="log")
     new = tl.sign_tree_head(signer, log, log_id="log")
     proof, steps = log.inclusion_proof(1), log.consistency_proof(2)
-    assert tl.check_inclusion({"i": 1}, 1, new, proof) is None
-    assert tl.check_consistency(old, new, steps) is None
+    did_key = signer.did.startswith("did:key:")
+    unkeyed = None if did_key else tl.REASON_LOG_KEY_REQUIRED
+    assert tl.check_inclusion({"i": 1}, 1, new, proof) == unkeyed
+    assert tl.check_consistency(old, new, steps) == unkeyed
     moved = copy.deepcopy(new)
     moved["proof"]["@context"] = ["https://example.org/other"]
     assert tl.check_inclusion({"i": 1}, 1, moved, proof) == tl.REASON_INVALID_STH
@@ -949,10 +955,9 @@ def test_with_no_key_a_proof_made_for_another_context_is_refused(owner):
     attestation = oc.attest_outcome(
         signer, commitment=commitment, outcome={"result": "up"}, secret=secret
     )
-    assert (
-        oc.verify_attestation_reasons(attestation, keys.public_key_jwk, commitment=commitment)[2]
-        == []
-    )
+    assert oc.verify_attestation_reasons(attestation, keys.public_key_jwk, commitment=commitment)[
+        2
+    ] == ([] if did_key else [oc.REASON_COMMITTER_KEY_REQUIRED])
     other = copy.deepcopy(commitment)
     other["proof"]["@context"] = ["https://example.org/other"]
     refused = oc.verify_attestation_reasons(attestation, keys.public_key_jwk, commitment=other)[2]
@@ -1551,6 +1556,8 @@ def test_signed_records_of_4_4_1_still_verify(made):
     assert at.verify_human_oversight_attestation(made["oversight"], key) is True
     assert oc.verify_commitment(made["commitment"], key)[0]
     assert oc.verify_commitment(made["privateCommitment"], key)[0]
+    # With no key only a did:key party is checked: any other says to pass it.
+    did_key = made["did"].startswith("did:key:")
     for name, commitment in (
         ("attestation", "commitment"),
         ("privateAttestation", "privateCommitment"),
@@ -1559,15 +1566,19 @@ def test_signed_records_of_4_4_1_still_verify(made):
             ok, _, reasons = oc.verify_attestation_reasons(
                 made[name], key, commitment=made[commitment], **more
             )
-            assert ok and reasons == []
+            if more or did_key:
+                assert ok and reasons == []
+            else:
+                assert not ok and reasons == [oc.REASON_COMMITTER_KEY_REQUIRED]
     for more in ({}, {"log_public_key": key}):
+        expected = None if more or did_key else tl.REASON_LOG_KEY_REQUIRED
         old, new = made["oldTreeHead"], made["newTreeHead"]
-        assert tl.check_consistency(old, new, made["consistency"], **more) is None
+        assert tl.check_consistency(old, new, made["consistency"], **more) == expected
         for receipt in made["receipts"]:
             got = tl.check_inclusion(
                 receipt["entry"], receipt["index"], receipt["sth"], receipt["proof"], **more
             )
-            assert got is None
+            assert got == expected
     from vouch.verifier import _coerce_ed25519_public_key
 
     assert data_integrity.verify_proof(made["document"], _coerce_ed25519_public_key(key)) is True

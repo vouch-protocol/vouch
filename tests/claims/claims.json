@@ -12256,6 +12256,22 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-187-with-no-key-a-party-that-is-not-a-did-key-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 75,
+      "text": "For any other party, such as a `did:web`, the answer with no key is now a refusal, never a yes: `log_public_key_required` or `committer_public_key_required`, once everything else holds.",
+      "tests": [
+        "tests/test_record_keys.py::test_a_did_web_log_with_no_key_is_refused_and_says_to_pass_the_key",
+        "tests/test_record_keys.py::test_a_forged_did_web_head_is_never_a_yes",
+        "tests/test_record_keys.py::test_a_did_web_commitment_with_no_key_is_refused_and_says_to_pass_the_key",
+        "tests/test_record_keys.py::test_a_forged_did_web_commitment_is_never_a_yes",
+        "tests/test_record_keys.py::test_the_vector_never_says_yes_without_a_checked_signature"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

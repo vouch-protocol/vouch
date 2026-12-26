@@ -7027,11 +7027,13 @@ reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amo
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
-`invalid_signed_tree_head`, `sth_mismatch`.
+`invalid_signed_tree_head`, `sth_mismatch`, `log_public_key_required`.
 
 Always pass `log_public_key`, the log's key as you know it. It is what says that
 this log signed the tree head. For a `did:key` log, the key in its DID is used
-when you pass none. `check_consistency` answers `sth_mismatch` when the two heads
+when you pass none. For any other log, such as a `did:web`, a check with no key
+is never a yes: it answers `log_public_key_required` once everything else
+holds. `check_consistency` answers `sth_mismatch` when the two heads
 name another issuer or another `logId`. Write a whole number past 64 bits in a
 log entry as text.
 
@@ -7261,7 +7263,9 @@ them, verification:
 Without them, it checks the settler's proof, and checks that the revealed claim
 matches the digest the attestation cites. Pass `committer_public_key` to check
 the signature on the commitment. For a `did:key` committer, the key in its DID
-is used when you pass none.
+is used when you pass none. For any other committer, such as a `did:web`,
+`commitment=` with no key is never a yes: the reason is
+`committer_public_key_required` once everything else holds.
 
 The proof on each record must name a key of the party in its `issuer`. Check
 each record with the key of the party it names.
