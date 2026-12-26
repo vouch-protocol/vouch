@@ -240,7 +240,9 @@ func main() {
 		}
 	}
 
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	handler := newHandler(s, serverConfig{
+		listen:              addr,
 		did:                 id.did,
 		sensitive:           *sensitive,
 		hybrid:              settings.hybrid,
@@ -260,7 +262,6 @@ func main() {
 		grantSet:            grantSet,
 	})
 
-	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv := newHTTPServer(addr, handler)
 
 	publicKey, _ := s.PublicKeyMultikey()
@@ -271,6 +272,7 @@ func main() {
 		"default_validity", policy.HumanDuration(int64(defaultSeconds)),
 		"max_validity", policy.HumanDuration(int64(maxSeconds)),
 	)
+	logger.Info("reading the policy " + settings.policy.Source + " (" + policyFoundBy(*policyPath, os.Getenv) + ")")
 	if tokenFile != "" {
 		logger.Info("browser callers use the token saved in " + tokenFile)
 	}

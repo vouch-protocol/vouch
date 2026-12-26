@@ -259,6 +259,8 @@ vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it 
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
 
+The MCP signer reads the policy `--policy` names, else `VOUCH_POLICY`, else your own `~/.vouch/policy.json`. It never reads a `vouch-policy.json` only because it is in the folder it starts in, since that folder can be someone else's project. At start it prints which file it read; when it sees a `vouch-policy.json` it did not read, it names it with the `--policy` line that uses it.
+
 For the Antigravity CLI, install the same folder as a plugin:
 
 1. `agy plugin install <path to gemini-extension>`

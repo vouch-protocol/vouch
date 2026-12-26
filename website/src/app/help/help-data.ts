@@ -3207,7 +3207,7 @@ tools = sign_tools([charge, refund], signer=agent, parent=grant,
                 target="api.bank", resource="invoices/{invoice_id}")
 \`\`\`
 
-A call outside the grant doesn't run. It raises \`SigningRefusedError\`.
+A call outside the grant doesn't run. It raises \`SigningRefusedError\`. The message says what the call asked for and what the grant covers, for example \`You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'\`, after the rule's own sentence.
 
 Without \`resource=\`, the call's resource is its first argument, which doesn't sit under the grant, so that raises too.
 
@@ -3539,7 +3539,7 @@ A client that can't set \`_meta\` can pass the credential as the optional \`cred
 
 ## What you see per call
 
-The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. An allowed line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written:
+The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. A FastMCP server sets up logging at INFO when it starts, so both kinds of line show with no setup of your own. If your server shows only warnings, add \`logging.basicConfig(level=logging.INFO)\` to see allowed calls too. An allowed line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written:
 
 \`\`\`
 ALLOW  did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415
@@ -4068,6 +4068,8 @@ Its flags are \`--policy\`, \`--host\`, \`--port\`, \`--did\`, \`--key\`, \`--ot
 - To sign every credential under one grant, start the sidecar with \`VOUCH_GRANT=grant.json\` and leave \`parentCredential\` out. A request that brings a grant of its own is then refused. When the intent names a \`delegatee\`, the answer is the whole grant chain, ready to hand on
 - \`POST /sign/hybrid\`: the same with the post-quantum proof set
 - \`POST /sign/content\`: sign content for the browser extension. It exists only with \`signing.consent\` on
+
+Every \`POST\` needs the header \`Content-Type: application/json\`. Without it the answer is 415, which keeps a web page's form posts out, and the answer's lines after the reason show a \`curl\` example with the header.
 
 Turning \`signing.hybrid\` on doesn't add a post-quantum key to an older identity. Run \`vouch init --did <did> --add-post-quantum-key\` first, then set \`signing.hybrid\`.
 
@@ -4802,6 +4804,7 @@ Then put the file it names on your web server again. Every server that checks th
 
 ## Good to know
 
+- **The first \`vouch revoke\` makes the list.** It prints the file it made and where it is. If you had a revoked list before, keep using it with \`vouch revoke --list OLD-LIST.json\`, where \`OLD-LIST.json\` is that list. The new entry moves into it.
 - **The list at your server** is a small file next to the policy, \`vouch-revoked.json\`. The guards in Python, TypeScript and Go read it at each call, and so do the sidecar and the MCP signer.
 - **If that file goes missing or is damaged**, your server refuses every call until it is back. That way nobody gets in again by accident.
 - **Several servers, one list:** in the folder of the first server's policy, run \`vouch revoke --list /srv/vouch/vouch-revoked.json --new-list\`. That makes the file. For each other server, run it in that server's folder, without \`--new-list\`. Then start each of these servers again, once, the first one too. The command takes over whoever is stopped now, and writes the file's path in the policy, as \`checks.revokedList\`. Whoever is stopped at one of the servers is then stopped at all of them. The servers must run as one user, or root must own the list and every policy.
@@ -6979,7 +6982,7 @@ The sidecar is the Go \`vouch-sidecar\` binary. \`vouch sidecar\` finds the bina
 
 It needs a policy file. With no flags, it signs as the identity \`vouch init\` saved, asking for the passphrase if it has one.
 
-- \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`). Its \`rules\` say what the sidecar signs, and its \`signing\` section sets the validity window (\`defaultValidity\`, \`maxValidity\`), the post-quantum proof set (\`hybrid\`) and consent (\`consent\`)
+- \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\` in the folder it starts in; it never reads \`~/.vouch/policy.json\` unless named). At start it logs which file it read and how it found it. Its \`rules\` say what the sidecar signs, and its \`signing\` section sets the validity window (\`defaultValidity\`, \`maxValidity\`), the post-quantum proof set (\`hybrid\`) and consent (\`consent\`)
 - \`--did <DID>\` which identity to sign as, when the keystore holds more than one
 - \`--key <FILE>\` where the key is, in place of the keystore: a key file, \`keyring:<did>\`, \`kms:aws:<key>\`, \`kms:gcp:<key version>\` (an Ed25519 key in AWS KMS or Google Cloud KMS, which cannot be combined with \`signing.hybrid\`), or \`ephemeral\` for a throwaway key for local testing (the same forms as \`VOUCH_KEY\`)
 - \`--host <ADDRESS>\` and \`--port <PORT>\` where to listen (default 127.0.0.1:8877). Listening beyond this machine needs \`VOUCH_SIDECAR_TOKEN\`
@@ -7038,7 +7041,7 @@ Every request except the health checks sends the bearer token in \`VOUCH_MEDIA_T
 
 Run the MCP signer server (needs \`pip install "vouch-protocol[mcp-signer]"\`, or \`pip install vouch-mcp-signer\`, which also installs the \`vouch-mcp-signer\` command). It signs only what the policy file's rules allow for its own DID. With \`VOUCH_GRANT=grant.json\` in its environment, it signs nothing that grant doesn't cover.
 
-- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`~/.vouch/policy.json\`, your own one). It never reads a policy only because it is in the folder it was started in
+- \`--policy <PATH>\` the policy file (or \`VOUCH_POLICY\`, or \`~/.vouch/policy.json\`, your own one). It never reads a policy only because it is in the folder it was started in. At start it prints which file it read and how it found it, and names a \`vouch-policy.json\` in its folder that it did not read, with the \`--policy\` line that uses it. The sidecar looks at \`--policy\` and \`VOUCH_POLICY\` too, but then at \`./vouch-policy.json\`. To have both read one file, name it with \`VOUCH_POLICY\`
 - \`--aat-chain <PATH>\`, \`--aat-holder-key <PATH>\`, \`--aat-root-key <PATH>\` take the rules from an AAT delegation chain's leaf, with the holder's key and the root key the chain must start at
 - \`--allow-caller-time\` let a tool caller's \`now_iso\` stand even when it is far from this server's clock
 - \`--traceback\` show the full traceback when the server cannot start
