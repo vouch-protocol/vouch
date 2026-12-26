@@ -27,10 +27,69 @@ on:
 # on main and on tags are never cancelled or dropped.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.changed.outputs.native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changed
+        run: |
+          bash .github/scripts/changed.sh \
+            native='^(core/|vouch/|tests/|test-vectors/|scripts/|pyproject\.toml|MANIFEST\.in|requirements\.txt|\.github/(workflows/test\.yml|actions/|scripts/))'
+
+  # The Rust core is built once: the wheel (with the vouch._core extension) and
+  # the Go sidecar, which the test and MCP jobs below download. Built on the
+  # oldest runner they use, so the binaries load on all of them.
+  build:
+    name: Build the Rust core once
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.9'
+        cache: pip
+        cache-dependency-path: pyproject.toml
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go-sidecar/go.mod
+        cache-dependency-path: go-sidecar/go.sum
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: ./.github/actions/cargo-cache
+      with:
+        name: py-go
+        path: |
+          core/python/target
+          core/uniffi/target
+    - name: Build the wheel and the Go sidecar
+      env:
+        CGO_ENABLED: "1"
+      run: |
+        python -m pip install --upgrade pip "maturin>=1.9,<2"
+        maturin build --release --out built/dist
+        cd go-sidecar
+        bash build-native.sh
+        go build -o ../built/vouch-sidecar ./cmd/vouch-sidecar
+        cp -r lib ../built/lib
+    - uses: actions/upload-artifact@v7
+      with:
+        name: built-core
+        path: built
+        retention-days: 1
+
+  # One job per Python version. pytest-xdist spreads the tests over all the
+  # runner's cores, which takes fewer runners than splitting the files into
+  # several jobs.
   test:
+    name: test (${{ matrix.python-version }})
+    needs: build
     # Python 3.9 has no prebuilt release for the ubuntu-26.04 image.
     runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
@@ -40,54 +99,56 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
-    
+
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
-    
-    # The package carries the Rust protocol core as the vouch._core
-    # extension: pip builds it from core/python with maturin, so the Rust
-    # toolchain comes first.
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
+
+    # A few tests run cargo and go themselves.
     - uses: dtolnay/rust-toolchain@stable
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go-sidecar/go.mod
+        cache-dependency-path: go-sidecar/go.sum
 
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
+        wheel=$(ls "$RUNNER_TEMP"/built/dist/*.whl)
         # The validator and fastapi extras (FastAPI, uvicorn) let the validator
         # and API suites run instead of skipping; tests/test_cli_without_server_extra.py
         # still checks the CLI with them hidden. The MCP SDK needs Python 3.10:
         # 3.10 gets mcp 1.x, and 3.11 and later get mcp 2.x. The tracing extra
         # (OpenTelemetry, also Python 3.10 and later) lets the trace tests run.
-        pip install -e ".[dev,validator,fastapi]"
+        pip install "$wheel[dev,validator,fastapi]"
         if python -c "import sys; sys.exit(sys.version_info < (3, 10))"; then
-          pip install -e ".[mcp,mcp-signer,tracing]"
+          pip install "$wheel[mcp,mcp-signer,tracing]"
         fi
-    
-    # The sidecar tests run the Go sidecar binary (vouch sidecar launches it).
-    # It links the Rust core through cgo, so the core is built first.
-    - uses: actions/setup-go@v7
-      with:
-        go-version-file: go-sidecar/go.mod
-    - name: Build the Go sidecar
-      working-directory: go-sidecar
-      env:
-        CGO_ENABLED: "1"
-      run: |
-        bash build-native.sh
-        go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
+        bash .github/scripts/use-built-core.sh "$RUNNER_TEMP/built"
 
-    - name: Run tests with coverage
+    # Coverage is measured on 3.12 only, the one report that is uploaded; it
+    # slows the tests down and nothing reads it on the other versions.
+    - name: Run tests
       env:
-        VOUCH_SIDECAR_BIN: ${{ runner.temp }}/vouch-sidecar
+        VOUCH_SIDECAR_BIN: ${{ runner.temp }}/built/vouch-sidecar
+        COVERAGE_CORE: sysmon
       run: |
-        # The media server suites need a C2PA signing setup this job does not
-        # have, so they stay out of this run.
-        pytest tests/ -v --tb=short --cov=vouch --cov-report=xml --cov-report=term-missing \
-          --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
-    
+        # The two media server suites need a C2PA signing setup CI does not
+        # have. worksteal lets an idle worker take tests from a busy one.
+        python -m pytest tests -n auto --dist worksteal -v --tb=short --durations=50 \
+          --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py \
+          ${{ matrix.python-version == '3.12' && '--cov=vouch --cov-report=xml --cov-report=term-missing' || '' }}
+
     - name: Upload coverage to Codecov
-      if: matrix.python-version == '3.11'
+      if: matrix.python-version == '3.12'
       uses: codecov/codecov-action@v7
       with:
         files: ./coverage.xml
@@ -96,8 +157,9 @@ jobs:
         fail_ci_if_error: false
         verbose: true
         # Tokenless upload for public repos
-    
+
     - name: Run security tests
+      if: ${{ !cancelled() }}
       run: |
         python tests/red_team.py
 
@@ -106,17 +168,27 @@ jobs:
     # wheel per platform). Build it on each operating system, install it on
     # the oldest supported Python, and run the shared test vectors through it.
     name: Wheel on ${{ matrix.os }}
+    needs: changes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # macOS and Windows join on a pull request when what the wheel is built
+        # from or tested with changes, and always on main.
+        os: ${{ fromJSON(needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7
       with:
         python-version: '3.9'
+        cache: pip
+        cache-dependency-path: pyproject.toml
     - uses: dtolnay/rust-toolchain@stable
+    - uses: ./.github/actions/cargo-cache
+      with:
+        name: py
+        path: |
+          core/python/target
     - name: Build the wheel
       shell: bash
       run: |
@@ -150,6 +222,8 @@ jobs:
     # do on a Pi, and the shared test vectors run through the installed wheel.
     # On musl the wheel is installed on its own and its core is called.
     name: Wheel on armv7 (${{ matrix.libc }})
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -159,6 +233,11 @@ jobs:
           - { libc: musl, manylinux: musllinux_1_2, image: "python:3.11-alpine" }
     steps:
     - uses: actions/checkout@v7
+    - uses: ./.github/actions/cargo-cache
+      with:
+        name: armv7-${{ matrix.libc }}
+        path: |
+          core/python/target
     - name: Cross-build the armv7 wheel
       uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
       with:
@@ -209,6 +288,7 @@ jobs:
     # Frameworks pin one line or the other, so both have to keep working, and
     # so does the oldest release the package allows.
     name: MCP tests (Python 3.12, ${{ matrix.sdk }})
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -221,42 +301,26 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: '3.12'
+        cache: pip
+        cache-dependency-path: pyproject.toml
 
-    # pip builds the vouch._core extension (the Rust core) from source.
-    - uses: dtolnay/rust-toolchain@stable
+    - uses: actions/download-artifact@v8
+      with:
+        name: built-core
+        path: ${{ runner.temp }}/built
 
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         # The MCP guard adapter (mcp) and the MCP signer server (mcp-signer),
         # with the framework integration tests that moved in from packages/.
-        pip install -e ".[dev,validator,fastapi,mcp,mcp-signer]" "${{ matrix.sdk }}"
+        wheel=$(ls "$RUNNER_TEMP"/built/dist/*.whl)
+        pip install "$wheel[dev,validator,fastapi,mcp,mcp-signer]" "${{ matrix.sdk }}"
+        bash .github/scripts/use-built-core.sh "$RUNNER_TEMP/built"
         python -c "import importlib.metadata as m; print('mcp', m.version('mcp'))"
 
     - name: Run the MCP tests
       run: |
-        pytest tests/test_mcp_*.py tests/test_integration_mcp_*.py tests/test_guard_mcp*.py tests/test_grant_chain_rules.py \
+        python -m pytest --durations=50 tests/test_mcp_*.py tests/test_integration_mcp_*.py tests/test_guard_mcp*.py tests/test_grant_chain_rules.py \
           tests/test_connect.py tests/test_workspace_certificate_servers.py tests/test_wave3_mcp_server.py \
           -v --tb=short --ignore=tests/test_bridge.py --ignore=tests/test_audio_bridge.py
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v7
-    
-    - name: Set up Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: '3.11'
-    
-    - name: Install linters
-      run: |
-        pip install ruff==0.15.17 black mypy
-    
-    - name: Check formatting with black
-      run: |
-        black --check vouch/ tests/ || echo "Formatting issues found"
-    
-    - name: Lint with ruff
-      run: |
-        ruff check vouch/ || echo "Linting issues found"
