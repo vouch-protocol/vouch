@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Python: a missing MCP package now ends with the fix.** If you install `vouch-protocol` without `[mcp]` and start an MCP server, the error is now a few lines long, and its last line is the command to run: `pip install "vouch-protocol[mcp]"`. Before, it repeated `No module named 'mcp'` three times. The MCP signer server does the same with `[mcp-signer]`. If MCP is installed and still fails to load, that error is shown, with a line to install a version that works.
 - The SQLite example now finds rows by column and value, signs every argument of each call, and shows an agent that can read the public tables but not change them.
 - **C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass. In .NET and Java, text that holds half of a character pair is refused the same way.
 - **Java: text goes to the core as UTF-8 on every computer,** whatever the JVM's own encoding. So `café` reads the same on Windows as on Linux.

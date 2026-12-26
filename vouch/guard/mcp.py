@@ -114,10 +114,9 @@ except ImportError:
     try:
         from mcp.server.fastmcp import FastMCP as _BaseServer  # type: ignore[no-redef]  # mcp 1.x
     except ImportError as exc:  # pragma: no cover
-        raise ImportError(
-            'vouch.guard.mcp needs the MCP SDK: pip install "vouch-protocol[mcp]"'
-            f" (import error: {exc})"
-        ) from exc
+        from vouch._extras import missing
+
+        raise missing("mcp", "vouch.guard.mcp", "mcp", exc)
 
 __all__ = ["FastMCP", "MCPServer", "guard_server", "request_meta_credential"]
 

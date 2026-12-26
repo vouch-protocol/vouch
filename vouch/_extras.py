@@ -5,6 +5,7 @@ A subpackage whose extra is missing raises ImportError with the exact
 """
 
 import importlib
+import importlib.util
 
 
 def install_line(extra: str) -> str:
@@ -27,3 +28,35 @@ def require(extra: str, what: str, *modules: str) -> None:
                 f"{what} needs {name}: {install_line(extra)} (import error: {exc})",
                 name=exc.name or name,
             ) from exc
+
+
+def missing(extra: str, what: str, package: str, exc: ImportError) -> ImportError:
+    """The error to raise when ``package``, part of ``extra``, did not import.
+
+    When the package is not installed at all, the message ends with the one
+    command that installs it, and the "No module named" errors that led here
+    are left out, so the last line a person sees is the fix. When the package
+    is installed and still fails to import, that error stays attached: it is
+    the one to read.
+
+    Raise what comes back inside the ``except`` block that caught ``exc``.
+    """
+    try:
+        installed = importlib.util.find_spec(package) is not None
+    except (ImportError, ValueError):
+        installed = False
+    if not installed:
+        error: ImportError = ModuleNotFoundError(
+            f"{what} needs the {package} package, which is not installed. "
+            f"Install it with: {install_line(extra)}",
+            name=package,
+        )
+        error.__suppress_context__ = True
+        return error
+    error = ImportError(
+        f"{what} could not import {package}: {exc}. "
+        f'To install a version that works: pip install -U "vouch-protocol[{extra}]"',
+        name=exc.name or package,
+    )
+    error.__cause__ = exc
+    return error
