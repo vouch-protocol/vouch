@@ -25,7 +25,7 @@ vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --re
 
 The resource is a plain prefix, not a pattern. `--resource orders` covers `orders` and anything under it at a `/`, such as `orders/HC-001`, but not `ordersX`. Write `orders`, not `orders/**`.
 
-A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
+In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. For example, `--valid-for 8h` fits a work day and `--valid-for 30d` a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
 A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 4.5.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
 
