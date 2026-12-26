@@ -198,6 +198,8 @@ except Refused as exc:
 
 # To guard a whole MCP server, change one import:
 #     from vouch.guard.mcp import FastMCP
+# That needs the MCP part of the package: pip install "vouch-protocol[mcp]".
+# docs/lessons/first-protected-mcp-server.md builds one, step by step.
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

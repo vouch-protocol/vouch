@@ -63,6 +63,8 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
+Protecting an MCP server? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds one in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb).
+
 ---
 
 ## What Vouch Protocol is

@@ -640,7 +640,9 @@ def read_file(path: str) -> str:
     ...
 \`\`\`
 
-The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.`,
+The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.
+
+The rules are an allow-list for every caller, your own company included, and a grant can only make a permission smaller. The server reads them when it starts, so restart it after a change. [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected server in about ten minutes.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {

@@ -144,6 +144,17 @@ credential binds. Both servers read the same file:
 }
 ```
 
+To write rules like these for your own agent, one command does it:
+
+```bash
+vouch policy init --root did:key:z6Mk... --target files --action read_file,list_dir --resource reports
+```
+
+`--root` names whose signature counts (`vouch whoami` prints your DID). The
+rules are an allow-list for every caller, roots included, and a grant can only
+make a permission smaller. The server reads the file when it starts, so restart
+it after a change.
+
 A **segment** is the text between `/` separators. `*` matches exactly one
 segment and never crosses a `/`; `**` matches any number, including zero. So
 `reports/**` covers `reports/q3.txt` and `reports/2026/q3.txt`, but not
