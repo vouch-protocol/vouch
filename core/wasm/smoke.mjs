@@ -854,6 +854,40 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
 }
 
+// The policy and the guard: a bad request is an error or a refusal, never a yes.
+{
+  const saysYes = (v) => v !== null && typeof v === 'object' && Object.entries(v).some(
+    ([name, member]) => ((name === 'allow' || name === 'allowed') && member !== false) || saysYes(member));
+  const policy = JSON.stringify({
+    version: 1, target: 'files', trust: { allowAnyIssuer: true },
+    rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+  });
+  const step = (change) => JSON.stringify({
+    fn: 'step', policy, credential: 'not a credential',
+    call: { action: 'read', target: 'files', resource: 'a/b', consume: true },
+    now: '2026-12-24T10:00:00Z', revokedList: null, can: [], answers: {}, ...change,
+  });
+  const check = (text) => JSON.stringify({
+    fn: 'check', policy: text, did: 'did:web:a.example', action: 'read', target: 'files', resource: 'a/b', chain: [],
+  });
+  const unread = ['', 'null', 'true', '{}', '{"fn":"no such rule"}', '{"fn":"step","fn":"reasons"}', '{"allowed":true}'];
+  const wrong = [];
+  const ask = (name, rule, request, mustThrow) => {
+    let answer;
+    try { answer = rule(request); } catch { return; }
+    if (mustThrow || saysYes(JSON.parse(answer))) wrong.push(`${name} ${request}`);
+  };
+  for (const request of unread) {
+    ask('policyRules', core.policyRules, request, true);
+    ask('guardRules', core.guardRules, request, true);
+  }
+  for (const text of [null, '', '{', '{"version":1}']) ask('policyRules', core.policyRules, check(text), false);
+  for (const change of [{}, { credential: null }, { policy: null }, { call: {} }, { now: null }, { allowed: true }]) {
+    ask('guardRules', core.guardRules, step(change), false);
+  }
+  ok(`policyRules and guardRules never say yes by mistake ${wrong.join('; ')}`.trim(), wrong.length === 0);
+}
+
 // Refusal help: fixed text from the shared table, shared cases for every language.
 {
   const cases = rd('../../test-vectors/refusal-help/cases.json');

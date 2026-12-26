@@ -15,6 +15,7 @@ and .NET SDKs. Apache-2.0.
 - BitstringStatusList revocation checks
 - `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did:publicKey:)`; a did:key is accepted only once named, and a short-lived credential is accepted once
 - `AgentIdentity` holds an identity and signs with it. It is the same type as `VouchAgent` (a `typealias`), so code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `Guard` decides whether a call may run, from `vouch-policy.json` or from rules written in Swift
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks. The black-box head, perception segment and robot credential checks take `nowIso` (nil for the host clock)
 
@@ -63,6 +64,32 @@ let result = try Vouch.verify(signed, publicKey: kp.publicKey, now: isoNow)
 Binary values are `Data`; credentials and proofs are JSON `String`s. The lower
 level UniFFI functions (`canonicalize(json:)`, `generateEd25519()`, ...) are also
 exported directly if you prefer them over the `Vouch` namespace.
+
+## Guard a function
+
+A guard runs your function only when the caller's credential is genuine, is for this very call, is allowed by your policy, and was not used before.
+
+```swift
+import VouchCore
+
+// `guard` is a word of the Swift language, so call it `gate`.
+let gate = try Guard(
+    Rules(target: "crm", trustedRoot: boss.did)          // your service, and whose grants count
+        .allow("read_customer", resource: "customers/**"))
+
+let row = try gate.run(credential, Call("read_customer", "customers/7")) {
+    try readCustomer(7)                                  // runs only on a yes
+}
+```
+
+A refusal throws a `RefusedError`. Its `help` says what the caller can do next. The same call works with an `async` function: write `try await gate.run(...)`.
+
+- To keep the rules in a file, write `Guard(Policy.load())`. It reads the file `VOUCH_POLICY` names, or `vouch-policy.json` in the working directory, as JSON. It refuses a file that other users can change. An app that carries its policy in its bundle reads the file itself and calls `Policy.parse(text)`.
+- `gate.check(credential, call)` gives a `Decision` and never throws: `allowed`, `reason`, `help`.
+- For an MCP server, `gate.checkToolCall(params, resource: "customers/{id}")` takes the `params` of a `tools/call` as JSON. Give it the tool's `inputSchema:` too, so that it knows the tool's arguments and defaults. Run your tool with `decision.arguments`, which are the arguments that were checked.
+- Each credential works once. Every guard in one process shares one memory of used credentials. More than one server needs a store they share: write a `ReplayStore` and pass it as `replayStore:`.
+- The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
+- Each decision is one line on standard error. Pass `log:` to send it to your own log.
 
 ## Names shared with the other SDKs
 

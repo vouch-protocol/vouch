@@ -31,8 +31,14 @@ type PhysicalAction struct {
 	ForceN     *float64
 	SpeedMps   *float64
 	NearHumans bool
-	Zone       string // "" = not specified
-	TimeHm     string // "HH:MM" local; "" = not specified
+	Zone       string // "" = not specified, unless ZoneGiven
+	TimeHm     string // "HH:MM" local; "" = not specified, unless TimeHmGiven
+	// ZoneGiven and TimeHmGiven say that Zone or TimeHm was given even when
+	// it is "". An empty zone given this way is not in any allowedZones list,
+	// and an empty time is not a time, so the check refuses them, as Python
+	// does for zone="" and time_hm="".
+	ZoneGiven   bool
+	TimeHmGiven bool
 }
 
 // CheckResult is the outcome of CheckPhysicalAction.
@@ -177,6 +183,61 @@ func CheckPhysicalAction(scope map[string]any, action PhysicalAction) CheckResul
 	return out
 }
 
+// ReasonScopeNotVerified is the one reason when the scope credential is
+// refused. These are the core's own words, so every Vouch Protocol SDK gives
+// the same text.
+const ReasonScopeNotVerified = "scope credential does not verify"
+
+// CheckSignedPhysicalAction checks a proposed physical action against a
+// signed scope credential.
+//
+// Use it at a border, where the scope comes from someone else. It checks the
+// signature first. Only a scope whose credential verifies is used. It answers
+// what VerifyPhysicalScopeCredential and then CheckPhysicalAction give
+// together, with the credential read once.
+//
+// CheckPhysicalAction is different: it takes a plain scope and checks no
+// signature. Every Vouch Protocol SDK has this function under the same name.
+//
+// keys is the key of the credential's issuer. When subjectDID is not "", the
+// credential must be about that robot. now is the verifier's clock (zero =
+// host clock). An action value that cannot be read gives the same reasons as
+// CheckPhysicalAction. A credential that does not verify gives OK false and
+// the one reason ReasonScopeNotVerified.
+func CheckSignedPhysicalAction(cred map[string]any, action PhysicalAction, keys Keys, subjectDID string, now time.Time) CheckResult {
+	if own := CheckPhysicalAction(map[string]any{}, action); !own.OK {
+		return own
+	}
+	refused := CheckResult{OK: false, Reasons: []string{ReasonScopeNotVerified}}
+	a, problems := actionJSON(action)
+	if len(problems) > 0 {
+		return refused
+	}
+	req, ok := singleKey(cred, keys, "publicKey")
+	if !ok || cred == nil {
+		return refused
+	}
+	if subjectDID != "" {
+		req["robotDid"] = subjectDID
+	}
+	res, err := rcallObject("check_physical_action", with(req,
+		"scopeCredential", cred, "action", a, "now", nowArg(now)))
+	if err != nil || res == nil {
+		return refused
+	}
+	if _, isList := res["reasons"].([]any); !isList {
+		return refused
+	}
+	if res["ok"] == true {
+		return CheckResult{OK: true}
+	}
+	reasons := toStrSlice(res["reasons"])
+	if len(reasons) == 0 {
+		return refused
+	}
+	return CheckResult{OK: false, Reasons: reasons}
+}
+
 // actionJSON is action as the core reads it. A force or speed that is NaN or
 // infinite has no JSON form, so it is reported here, with the core's words.
 func actionJSON(action PhysicalAction) (map[string]any, []string) {
@@ -195,10 +256,10 @@ func actionJSON(action PhysicalAction) (map[string]any, []string) {
 		}
 		a[f.key] = *f.v
 	}
-	if action.Zone != "" {
+	if action.Zone != "" || action.ZoneGiven {
 		a["zone"] = action.Zone
 	}
-	if action.TimeHm != "" {
+	if action.TimeHm != "" || action.TimeHmGiven {
 		a["timeHm"] = action.TimeHm
 	}
 	return a, reasons

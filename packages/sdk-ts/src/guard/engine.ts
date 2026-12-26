@@ -469,6 +469,10 @@ export const STAR_FROM_FUNCTION = DETAIL_STAR_FROM_FUNCTION;
  * as `reports/{path}`, filled from the arguments, or a function of them. Either
  * way the result names one thing, so it never holds `*`.
  *
+ * @throws WholeNumberError an argument holds a whole number outside 64 bits,
+ *   which two calls could share; TemplateError the arguments do not fit the
+ *   template.
+ *
  * @example
  * ```ts
  * import { callResource } from '@vouch-protocol-official/sdk';

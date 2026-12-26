@@ -21,6 +21,7 @@ Two entry points over the same native core:
 - BitstringStatusList revocation checks
 - `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
 - `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
@@ -50,6 +51,22 @@ String result = Vouch.verify(signed, publicB64, nowIso, 30);  // JSON {proofVali
 ```
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
+
+## Guard a call (Java)
+
+Your server hands the guard the credential that came with a call. The guard checks who signed it, that it is for exactly this call, that the rules allow it, and that it was not used before.
+
+```java
+Guard gate = new Guard(Policy.load());    // reads vouch-policy.json
+// or, with the rules in code:
+// Guard gate = new Guard(new Rules().target("crm").trustedRoot(boss.did()).allow("read_customer", "customers/**"));
+
+String row = gate.run(credential, new Call("read_customer", "customers/7"), () -> readCustomer(7));
+```
+
+`run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
+
+A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
 ## Check a credential with your agent
 

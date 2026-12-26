@@ -137,8 +137,11 @@ class NativeTextTest {
         }
         // NativeText.java loads the C ABI with the checks on text. The
         // generated Kotlin bindings (vouch_core.kt) send text with its length,
-        // so a zero character in it reaches the core whole.
-        assertEquals(Arrays.asList("NativeText.java", "vouch_core.kt"), loaders);
+        // so a zero character in it reaches the core whole. GuardNative.java
+        // sends the guard's JSON as UTF-8 bytes it checks itself (no zero byte,
+        // no half character; see guardTextIsCheckedToo). PolicyFile.java loads
+        // the C library, to open the policy file, and sends the core nothing.
+        assertEquals(Arrays.asList("GuardNative.java", "NativeText.java", "PolicyFile.java", "vouch_core.kt"), loaders);
     }
 
     /**
@@ -164,6 +167,11 @@ class NativeTextTest {
             // length; everyLibraryLoadsThroughOnePlace keeps them apart.
             if (!name.startsWith("uniffi.")) {
                 Class<?> c = Class.forName(name, false, Vouch.class.getClassLoader());
+                // GuardNative.Lib takes checked bytes, and PolicyFile.C is the C
+                // library: everyLibraryLoadsThroughOnePlace names both.
+                if (c == GuardNative.Lib.class || c == PolicyFile.C.class) {
+                    continue;
+                }
                 if (c.isInterface() && Library.class.isAssignableFrom(c)) {
                     libs.add(c);
                 }
@@ -182,6 +190,14 @@ class NativeTextTest {
         }
         Collections.sort(other);
         assertEquals(Collections.emptyList(), other);
+    }
+
+    @Test
+    void guardTextIsCheckedToo() {
+        assertThrows(IllegalArgumentException.class, () -> GuardNative.utf8("{\"a\":\"x" + TAIL));
+        assertThrows(IllegalArgumentException.class, () -> GuardNative.utf8("\ud800"));
+        byte[] whole = GuardNative.utf8("{\"a\":\"\u00e9\"}");
+        assertEquals(0, whole[whole.length - 1]);
     }
 
     @Test

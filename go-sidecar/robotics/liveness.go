@@ -70,7 +70,7 @@ type MotionRecord struct {
 // Record records a single observed motion sample. The core checks it now and
 // counts it into the digest.
 func (c *MotionCollector) Record(r MotionRecord) error {
-	sample, bad := actionJSON(PhysicalAction(r))
+	sample, bad := actionJSON(PhysicalAction{ForceN: r.ForceN, SpeedMps: r.SpeedMps, NearHumans: r.NearHumans, Zone: r.Zone, TimeHm: r.TimeHm})
 	if len(bad) > 0 {
 		if strings.Contains(bad[0], "force_n") {
 			return &MotionError{"force_n must be a finite non-negative number"}

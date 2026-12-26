@@ -21,7 +21,7 @@ pytest.importorskip("pqcrypto")
 INTENT = {"action": "read", "target": "files", "resource": "r/1"}
 ML = "mldsa44-jcs-2024"
 SLH = "slhdsa128-jcs-2024"
-HOW = "vouch init --did .* --add-post-quantum-key"
+HOW = r"Add one with agent\.add_post_quantum_key\(\)"
 NONE = "holds no post-quantum key, so it cannot sign with one"
 NEW = r"A new identity made with Agent\(\) holds one from the start"
 
@@ -208,52 +208,56 @@ def test_without_a_key_it_says_how_to_get_one(tmp_path, which):
             ask()
         said = str(refused.value)
         assert agent.did in said and re.search(NEW, said) and re.search(HOW, said)
-        # Each way it names keeps the DID. The command works on key files, so
-        # an identity kept anywhere else is saved to one first.
-        assert ("To keep this DID, save it to a key file with agent.save()" in said) == (
-            which != "from_store"
-        )
+        # An identity saved nowhere is told to save it, so the next run has
+        # the same key.
+        assert ("then save the identity with agent.save()" in said) == (which != "from_store")
     assert not signer.has_saved_mldsa44_key()
     # Plain signing goes on as before.
     assert agent.verify(agent.sign(INTENT))[0]
 
 
-def test_the_command_it_names_adds_the_key(tmp_path, monkeypatch, capsys):
-    """What the message says to run gives the identity a key it then signs with."""
-    from vouch import cli
-    from vouch.keys import KeyManager
-
+def test_the_call_it_names_adds_the_key(tmp_path):
+    """What the message says to do gives the saved identity a key it then
+    signs with, the next run too."""
     folder = str(tmp_path / "keys")
-    real = KeyManager.__init__
-    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
     agent = _from_store(tmp_path)
-    with pytest.raises(ValueError, match=HOW) as refused:
+    with pytest.raises(ValueError, match=HOW):
         agent.signer.sign_hybrid(INTENT)
-    command = str(refused.value).split("`")[1].split()
-    assert command[0] == "vouch"
-    assert cli.main(command[1:]) == 0, capsys.readouterr()
+    with pytest.raises(ValueError, match=HOW):
+        agent.sign_post_quantum(INTENT)
+    agent.add_post_quantum_key()
+    assert agent.verify(agent.signer.sign_hybrid(INTENT))[0]
     again = Agent.from_store(agent.did, EncryptedFileKeyStore(folder))
     assert again.verify(again.signer.sign_hybrid(INTENT))[0]
+    assert again.signer.public_key_mldsa44() == agent.signer.public_key_mldsa44()
 
 
-def test_a_loaded_identity_keeps_its_did_the_way_the_message_says(tmp_path, monkeypatch, capsys):
-    """Agent.load holds no post-quantum key. Saving it, running the command and
-    opening it again gives the same DID a key it signs with."""
-    from vouch import cli
-    from vouch.keys import KeyManager
-
+def test_a_loaded_identity_keeps_its_did_the_way_the_message_says(tmp_path):
+    """Agent.load holds no post-quantum key. Adding one and saving the
+    identity, as the message says, gives the same DID a key it signs with."""
     folder = str(tmp_path / "keys")
-    real = KeyManager.__init__
-    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
     agent = _loaded()
-    with pytest.raises(ValueError, match="agent.save()") as refused:
+    with pytest.raises(ValueError, match="agent.save()"):
         agent.signer.sign_hybrid(INTENT)
-    agent.save()
-    command = str(refused.value).split("`")[1].split()
-    assert cli.main(command[1:]) == 0, capsys.readouterr()
+    agent.add_post_quantum_key()
+    agent.save(EncryptedFileKeyStore(folder))
     again = Agent.from_store(agent.did, EncryptedFileKeyStore(folder))
     assert again.did == agent.did
     assert again.verify(again.signer.sign_hybrid(INTENT))[0]
+    assert again.signer.public_key_mldsa44() == agent.signer.public_key_mldsa44()
+
+
+def test_both_ways_to_sign_post_quantum_give_the_same_answer():
+    """signer.sign_hybrid and sign_post_quantum refuse with the same words,
+    and neither makes a key up that the other then uses."""
+    agent = _loaded()
+    said = []
+    for ask in (lambda: agent.signer.sign_hybrid(INTENT), lambda: agent.sign_post_quantum(INTENT)):
+        with pytest.raises(vouch.keys.IdentityError) as refused:
+            ask()
+        said.append(str(refused.value))
+    assert said[0] == said[1]
+    assert agent.keypair.additional_keys == []
 
 
 def test_an_identity_with_an_slh_dsa_key_alone_signs_with_it():
@@ -422,6 +426,29 @@ def test_a_new_identity_is_kept_when_the_keyring_has_no_room_for_its_key(windows
     assert not agent.signer.has_saved_mldsa44_key()
     with pytest.raises(vouch.keys.IdentityError, match="VOUCH_KEY_PASSPHRASE is set"):
         agent.signer.sign_hybrid(INTENT)
+
+
+def test_the_keyring_refusal_names_a_way_that_works(windows_keyring, tmp_path, monkeypatch):
+    """Following the words of the refusal gives an identity that signs
+    post-quantum, the next run too."""
+    from vouch.keys import KeyManager
+    from vouch.keys.store import EncryptedFileKeyStore as Files
+
+    folder = str(tmp_path / "keys")
+    real = KeyManager.__init__
+    monkeypatch.setattr(KeyManager, "__init__", lambda self, key_dir=folder: real(self, folder))
+    agent = Agent()
+    with pytest.raises(vouch.keys.IdentityError) as refused:
+        agent.sign_post_quantum(INTENT)
+    said = str(refused.value)
+    assert "add_post_quantum_key(): it is saved" not in said
+    assert "agent.save(password=...)" in said and "Agent.from_store" in said
+    agent.save(password="correct horse")
+    agent.add_post_quantum_key()
+    signed = agent.sign_post_quantum(INTENT)
+    again = Agent.from_store(agent.did, Files(password="correct horse"))
+    assert again.verify(signed).valid
+    assert again.verify(again.sign_post_quantum(dict(INTENT, resource="r/2"))).valid
 
 
 def test_with_a_passphrase_the_key_file_keeps_the_post_quantum_key(
