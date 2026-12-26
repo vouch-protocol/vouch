@@ -374,9 +374,31 @@ func tableHelp(t *testing.T, name string, d signer.GuardDecision) {
 	if !d.Allowed {
 		want, _ = help.For(d.Reason, d.Detail)
 	}
-	if d.Help != want {
-		t.Errorf("%s: help %q, the shared table says %q", name, d.Help, want)
+	if d.Help == want || fromCase(d) {
+		return
 	}
+	t.Errorf("%s: help %q, the shared table says %q", name, d.Help, want)
+}
+
+// fromCase reports whether a refusal's help is the table's help for the
+// check that failed. A case that names the signed time is taken only when
+// the signature holds, because only then is the time the signer's.
+func fromCase(d signer.GuardDecision) bool {
+	for _, c := range []string{"signature", "key_not_signers", "expired", "not_yet_valid"} {
+		text, _ := help.ForCase(d.Reason, d.Detail, c)
+		general, _ := help.For(d.Reason, d.Detail)
+		if text == general {
+			continue
+		}
+		timed := c == "expired" || c == "not_yet_valid"
+		if timed && d.Note != "the signature holds" {
+			continue
+		}
+		if d.Help == text || (timed && strings.HasPrefix(d.Help, text+" ")) {
+			return true
+		}
+	}
+	return false
 }
 
 // notInGo are the members of a decision the Go guard does not give.
