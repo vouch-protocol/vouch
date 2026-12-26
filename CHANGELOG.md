@@ -39,6 +39,8 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **Open the identity `vouch init` saved, from Go, Rust, C++, .NET, Java and Swift.** One call, such as `AgentIdentity.load()`, finds the same identity Python finds. It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several are saved. These SDKs do not read a key kept in the OS keyring.
+- **More of `AgentIdentity` in those languages.** Save an identity, sign with a key held in a key service, state what an action spends, give another agent a permission, check a credential against the root you trust, and check only the shape of a credential.
 - **Open your saved identity in one line.** `agent = AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the same one `sign_tools` signs as. Before, you needed a key store and the DID kept somewhere by hand. With several identities saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. A locked one opens with `VOUCH_KEY_PASSPHRASE`. `AgentIdentity.load(private_key_jwk, did)` works as before.
 - **Check a reputation proof at another moment.** `verify_reputation_proof` and `verify_reputation_credential` take `at=`, and `clock_skew_seconds=` from 0 to 120.
 - **Keep Pacing Profile state over a restart.** Pass the saved `tally` and `admitted` to `AdmissionController`, the saved `remaining` and `consumed` to `NonceLedger`, and the saved `last_seen` to `LivenessChain`.

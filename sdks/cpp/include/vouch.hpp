@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
@@ -33,6 +34,7 @@
 #include <vector>
 
 #include "vouch_core.h"
+#include "vouch_json.hpp"
 
 namespace vouch {
 
@@ -587,8 +589,58 @@ inline VerifyOutcome accept_answer(const std::string& answer, ReplayMemory& seen
 
 }  // namespace detail
 
+// Why an identity could not be opened, saved or used.
+class IdentityError : public VouchError {
+ public:
+  explicit IdentityError(const std::string& message) : VouchError(message) {}
+};
+
+// A number that may be left out.
+struct Amount {
+  Amount() = default;
+  Amount(double number) : value(number), given(true) {}  // NOLINT: `options.amount = 50`
+  double value = 0;
+  bool given = false;
+};
+
+// What Agent::sign can also say.
+struct SignOptions {
+  Amount amount;                  // What the action spends.
+  int64_t valid_seconds = 0;      // 0: the identity's own lifetime.
+  Amount reputation_score;        // 0 to 100.
+  std::string parent_credential;  // The grant or grant chain you sign under, as JSON.
+                                  // Empty: the one VOUCH_GRANT names, if any.
+  bool post_quantum = false;      // A proof for each post-quantum key held.
+};
+
+// What Agent::delegate can also say.
+struct DelegateOptions {
+  Amount max_spend;  // The most one action under the grant may spend.
+  int64_t valid_seconds = 0;
+  Amount reputation_score;
+  std::string parent_credential;  // The grant you hold, to pass on part of it.
+  bool post_quantum = false;
+};
+
+// How Agent::verify judges a credential when you name whom you trust.
+struct AgentVerifyOptions {
+  // The DIDs that may start a chain of grants. Empty: this identity and the
+  // issuers it trusts.
+  std::vector<std::string> trusted_root;
+  bool require_post_quantum = false;
+  std::vector<std::string> require_suites;
+  std::string expected_resource;
+  // What you fetched: DID to DID document, and URL to status list, as JSON text.
+  // verify fetches nothing; what a credential names and you did not give
+  // counts as a failed fetch.
+  std::map<std::string, std::string> documents;
+  std::map<std::string, std::string> status_lists;
+};
+
 // An identity bundled with its signer.
 class Agent {
+  using Json = detail::Json;
+
  public:
   static Agent create(const std::string& domain = "", int64_t default_expiry_seconds = 300) {
     char* err = nullptr;
@@ -598,6 +650,166 @@ class Agent {
     std::string did = domain.empty() ? detail::json_string(kp, "did_key")
                                      : ("did:web:" + domain);
     return Agent(did, seed, pub, default_expiry_seconds);
+  }
+
+  // The identity this computer saved, the one `vouch init` made: the key
+  // VOUCH_KEY names, else the identity `did` (or VOUCH_DID) names in the
+  // keystore, else the only one saved there. A locked identity opens with
+  // VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws IdentityError.
+  static Agent load(const std::string& did = "") {
+    Json request = Json::object();
+    request.set("fn", Json::text("load"));
+    if (!did.empty()) request.set("did", Json::text(did));
+    const Json answer = store(request);
+    const Json& keys = answer.at("keys");
+    Agent agent(keys.at("did").as_text(), keys.at("ed25519Seed").as_text(),
+                keys.at("ed25519PublicKey").as_text(), 300);
+    Json extra = Json::object();
+    for (const char* name : {"mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey",
+                             "slhdsa128PublicKey", "other"}) {
+      if (const Json* value = keys.find(name)) extra.set(name, *value);
+    }
+    agent.extra_ = std::make_shared<Json>(std::move(extra));
+    return agent;
+  }
+
+  // A function that signs for a key that never enters this program: it gets the
+  // 64 bytes to sign and gives back the 64-byte Ed25519 signature, both base64.
+  using SignFunction = std::function<std::string(const std::string&)>;
+
+  // An identity whose Ed25519 key is held elsewhere (a cloud key service, a
+  // hardware key). public_key is a Multikey, a JWK or PEM text. Every
+  // credential is checked against it before it is handed out. It signs,
+  // delegates and verifies; it cannot sign post-quantum or be saved.
+  static Agent from_backend(const std::string& did, const std::string& public_key,
+                            SignFunction sign) {
+    Json read = Json::object();
+    read.set("fn", Json::text("publicKey"));
+    read.set("text", Json::text(public_key));
+    const std::string raw = rules(read).at("publicKey").as_text();
+    if (!sign) throw IdentityError("from_backend needs a function that signs");
+    Agent agent(did, "", raw, 300);
+    agent.backend_ = std::move(sign);
+    // The core judges the DID and the key as it will when it signs.
+    agent.prepare(agent.intent("check", "self", "self"));
+    return agent;
+  }
+
+  // Save this identity in the keystore (~/.vouch/keys) or in key_dir, locked
+  // with passphrase when it is not empty. With no passphrase the private key is
+  // written in the clear. Returns where.
+  std::string save(const std::string& passphrase = "", const std::string& key_dir = "") const {
+    if (backend_) {
+      throw IdentityError("the key of " + did_ + " is held elsewhere, so there is nothing here to save");
+    }
+    Json request = Json::object();
+    request.set("fn", Json::text("save"));
+    request.set("keys", keys());
+    if (!passphrase.empty()) request.set("passphrase", Json::text(passphrase));
+    if (!key_dir.empty()) request.set("keyDir", Json::text(key_dir));
+    return store(request).at("location").as_text();
+  }
+
+  // sign with an amount, under a grant, or with post-quantum proofs.
+  std::string sign(const std::string& action, const std::string& target, const std::string& resource,
+                   const SignOptions& options) const {
+    Json what = intent(action, target, resource);
+    if (options.amount.given) what.set("amount", Json::number(options.amount.value));
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
+                options.post_quantum);
+  }
+
+  // Give another agent (`to`, its DID) a permission: this action, at this
+  // service, on this and what is under it. Returns the grant, or under
+  // VOUCH_GRANT the whole chain, ready to hand on.
+  std::string delegate(const std::string& to, const std::string& action, const std::string& target,
+                       const std::string& resource, const DelegateOptions& options = DelegateOptions()) const {
+    Json what = intent(action, target, resource);
+    what.set("delegatee", Json::text(to));
+    if (options.max_spend.given) what.set("maxSpend", Json::number(options.max_spend.value));
+    return made(what, options.valid_seconds, options.reputation_score, options.parent_credential,
+                options.post_quantum);
+  }
+
+  // Verify with whom you trust named: a chain of grants must start at
+  // options.trusted_root. One use, as verify() is.
+  VerifyOutcome verify(const std::string& credential_json, const AgentVerifyOptions& options) const {
+    const VerifyOutcome refused(false, "the credential did not verify");
+    try {
+      Json request = Json::object();
+      request.set("fn", Json::text("verifyStep"));
+      request.set("credential", Json::text(credential_json));
+      request.set("now", Json::text(detail::iso_now()));
+      Json own = Json::object();
+      own.set("did", Json::text(did_));
+      own.set("ed25519PublicKey", Json::text(public_b64_));
+      for (const char* name : {"mldsa44PublicKey", "slhdsa128PublicKey"}) {
+        if (const Json* value = extra_->find(name)) own.set(name, *value);
+      }
+      request.set("own", own);
+      Json trusted = Json::object();
+      {
+        std::lock_guard<std::mutex> lock(*mutex_);
+        for (const auto& entry : *trusted_) {
+          if (entry.first == did_) continue;
+          Json key = Json::object();
+          key.set("ed25519", Json::text(entry.second));
+          trusted.set(entry.first, key);
+        }
+      }
+      request.set("trusted", trusted);
+      request.set("checkStatus", Json::boolean(true));
+      request.set("requirePostQuantum", Json::boolean(options.require_post_quantum));
+      if (!options.trusted_root.empty()) request.set("trustedRoot", list(options.trusted_root));
+      if (!options.require_suites.empty()) request.set("requireSuites", list(options.require_suites));
+      if (!options.expected_resource.empty()) {
+        request.set("expectedResource", Json::text(options.expected_resource));
+      }
+      Json can = Json::array();
+      can.push(Json::text("documents"));
+      can.push(Json::text("statusLists"));
+      request.set("can", can);
+      Json answers = Json::object();
+      answers.set("documents", Json::object());
+      answers.set("statusLists", Json::object());
+      for (int round = 0; round < 32; round++) {
+        request.set("answers", answers);
+        const Json reply = rules(request);
+        const std::string next = reply.at("next").as_text();
+        if (next == "done") return outcome(reply.at("outcome"));
+        if (next == "mark") {
+          const Json& replay = reply.at("replay");
+          const double until = replay.at("expiresAt").as_number();
+          const double now = detail::mark_clock()();
+          if (until < now) return refused;
+          std::lock_guard<std::mutex> lock(*mutex_);
+          const bool first = seen_->remember(replay.at("key").as_text(), until, now);
+          return outcome(reply.at(first ? "ifFirst" : "ifUsed"));
+        }
+        if (next != "fetch") return refused;
+        const Json& wanted = reply.at("fetch");
+        for (const std::string& kind : wanted.names()) {
+          const std::map<std::string, std::string>* given =
+              kind == "documents" ? &options.documents
+                                  : kind == "statusLists" ? &options.status_lists : nullptr;
+          Json found = answers.find(kind) ? answers.at(kind) : Json::object();
+          for (const Json& name : wanted.at(kind).as_list()) {
+            Json value;
+            if (given != nullptr) {
+              const auto it = given->find(name.as_text());
+              if (it != given->end()) value = Json::text(it->second);
+            }
+            found.set(name.as_text(), value);
+          }
+          answers.set(kind, found);
+        }
+      }
+      return refused;
+    } catch (const VouchError& e) {
+      return {false, e.what()};
+    } catch (const JsonError&) {
+      return refused;
+    }
   }
 
   // Bring back a saved identity. The public key must be the seed's, and a
@@ -613,7 +825,7 @@ class Agent {
       // core does not take as a trusted name (a did:web on an IP address, say):
       // for those the one-key check shows the public key is the seed's.
       if (detail::is_key_text(public_b64)) {
-        const std::string signed_check = agent.sign("check", "self", "self");
+        const std::string signed_check = agent.sign_plain("check", "self", "self", 300);
         own = agent.verify(signed_check, StatusCheck::by_caller()).valid ||
               (did.rfind("did:key:", 0) != 0 && verify_with(signed_check, public_b64));
       }
@@ -633,6 +845,19 @@ class Agent {
 
   std::string sign(const std::string& action, const std::string& target,
                    const std::string& resource, int64_t valid_seconds) const {
+    // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
+    if (backend_ || std::getenv("VOUCH_GRANT") != nullptr) {
+      SignOptions options;
+      options.valid_seconds = valid_seconds;
+      return sign(action, target, resource, options);
+    }
+    return sign_plain(action, target, resource, valid_seconds);
+  }
+
+ private:
+  // Signs with no grant: also how load checks that the keys belong together.
+  std::string sign_plain(const std::string& action, const std::string& target,
+                         const std::string& resource, int64_t valid_seconds) const {
     std::string valid_from = detail::iso_now();
     std::string valid_until = detail::iso_now(valid_seconds);
     std::string credential_id = "urn:uuid:" + new_uuid();
@@ -645,6 +870,8 @@ class Agent {
                               detail::cstr(valid_from), &err),
         err);
   }
+
+ public:
 
   // Trust another issuer: its DID and its Ed25519 public key (base64). Only
   // this agent's own DID and the issuers named here are accepted; a did:key
@@ -729,6 +956,132 @@ class Agent {
         public_b64_(std::move(public_b64)),
         default_expiry_(default_expiry) {}
 
+  // One call of the core's identity rules; a refusal is thrown.
+  static Json rules(const Json& request) {
+    Json answer = call(vouch_identity_rules, request);
+    if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
+    return answer;
+  }
+  static Json store(const Json& request) {
+    Json answer = call(vouch_identity_store, request);
+    if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
+    return answer;
+  }
+  static Json call(char* (*fn)(const char*, char**), const Json& request) {
+    char* err = nullptr;
+    const std::string out = detail::take(fn(detail::cstr(request.dump()), &err), err);
+    try {
+      return Json::parse(out);
+    } catch (const JsonError&) {
+      throw IdentityError("the core gave an answer that cannot be read");
+    }
+  }
+
+  static Json list(const std::vector<std::string>& items) {
+    Json out = Json::array();
+    for (const std::string& item : items) out.push(Json::text(item));
+    return out;
+  }
+
+  static VerifyOutcome outcome(const Json& value) {
+    const Json* valid = value.find("valid");
+    if (valid != nullptr && valid->dump() == "true") return {true, ""};
+    const Json* reason = value.find("reason");
+    return {false, reason != nullptr && reason->is_text() ? reason->as_text()
+                                                        : "the credential did not verify"};
+  }
+
+  static Json intent(const std::string& action, const std::string& target, const std::string& resource) {
+    Json out = Json::object();
+    out.set("action", Json::text(action));
+    out.set("target", Json::text(target));
+    out.set("resource", Json::text(resource));
+    return out;
+  }
+
+  // The identity's keys, as the core takes them.
+  Json keys() const {
+    Json out = *extra_;
+    out.set("did", Json::text(did_));
+    out.set("ed25519Seed", Json::text(seed_b64_));
+    out.set("ed25519PublicKey", Json::text(public_b64_));
+    return out;
+  }
+
+  Json prepare(Json sign) const {
+    Json request = Json::object();
+    request.set("fn", Json::text("prepare"));
+    request.set("did", Json::text(did_));
+    request.set("publicKey", Json::text(public_b64_));
+    request.set("now", Json::text(detail::iso_now()));
+    if (!sign.find("defaultValidSeconds")) sign.set("defaultValidSeconds", Json::integer(default_expiry_));
+    request.set("sign", std::move(sign));
+    return rules(request);
+  }
+
+  // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
+  // names, with this identity's key or with the function that holds it.
+  std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
+                   const std::string& parent_credential, bool post_quantum) const {
+    try {
+      sign.set("defaultValidSeconds", Json::integer(default_expiry_));
+      if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
+      if (reputation_score.given) sign.set("reputationScore", Json::number(reputation_score.value));
+      const bool grant = sign.find("delegatee") != nullptr;
+      const bool given = !parent_credential.empty();
+      if (given) {
+        sign.set("parentCredential", Json::parse(parent_credential));
+      } else {
+        Json request = Json::object();
+        request.set("fn", Json::text("grant"));
+        request.set("did", Json::text(did_));
+        const Json answer = store(request);
+        if (!answer.at("parentCredential").is_null()) {
+          sign.set("parentCredential", answer.at("parentCredential"));
+        }
+      }
+      Json credential;
+      if (backend_) {
+        if (post_quantum) {
+          throw IdentityError("the key of " + did_ +
+                              " is held elsewhere, so this identity signs with the Ed25519 key alone: "
+                              "a post-quantum proof set needs every key in this process");
+        }
+        const Json prepared = prepare(sign);
+        Json attach = Json::object();
+        attach.set("fn", Json::text("attach"));
+        attach.set("prepared", prepared.at("prepared"));
+        attach.set("publicKey", Json::text(public_b64_));
+        attach.set("signature", Json::text(backend_(prepared.at("signingInput").as_text())));
+        credential = rules(attach).at("credential");
+        // prepare gives the grant alone; a grant under a grant goes on as the chain.
+        const Json* parent = sign.find("parentCredential");
+        if (grant && parent != nullptr && !given) {
+          Json chain = Json::object();
+          chain.set("fn", Json::text("grantChain"));
+          chain.set("parent", *parent);
+          chain.set("grant", credential);
+          const Json answer = call(vouch_grant_chain_rules, chain);
+          if (const Json* error = answer.find("error")) throw IdentityError(error->as_text());
+          return answer.at("ok").dump();
+        }
+      } else {
+        Json request = Json::object();
+        request.set("fn", Json::text("sign"));
+        request.set("keys", keys());
+        request.set("now", Json::text(detail::iso_now()));
+        request.set("sign", sign);
+        request.set("postQuantum", Json::boolean(post_quantum));
+        credential = rules(request).at("credential");
+        // With the grant you named, the grant itself comes back, not the chain.
+        if (grant && given && !credential.as_list().empty()) return credential.as_list().back().dump();
+      }
+      return credential.dump();
+    } catch (const JsonError&) {
+      throw IdentityError("parent_credential is not valid JSON");
+    }
+  }
+
   static std::string new_uuid() {
     // A unique-enough credential id; the core does not require RFC 4122.
     char* err = nullptr;
@@ -746,6 +1099,9 @@ class Agent {
       std::make_shared<std::map<std::string, std::string>>();
   std::shared_ptr<detail::ReplayMemory> seen_ = std::make_shared<detail::ReplayMemory>();
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
+  // The post-quantum keys of a saved identity, and the signer of a key held elsewhere.
+  std::shared_ptr<Json> extra_ = std::make_shared<Json>(Json::object());
+  SignFunction backend_;
 };
 
 // Another name for Agent, and the clearer one: it holds an identity and signs

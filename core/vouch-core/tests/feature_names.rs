@@ -9,7 +9,6 @@ use vouch_core::authority_state::verify as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
-use vouch_core::decision::decide_json as _;
 use vouch_core::decision::passport as _;
 use vouch_core::decision::structure_only_json as _;
 use vouch_core::did_webvh::verify_log as _;
@@ -17,7 +16,6 @@ use vouch_core::fleet::verify_delegated_chain as _;
 use vouch_core::help::help_for as _;
 use vouch_core::hybrid::sign_dual as _;
 use vouch_core::issuance::issue_credential as _;
-use vouch_core::issuance::prepare_signing as _;
 use vouch_core::jcs::canonicalize as _;
 use vouch_core::keys::ed25519_to_did_key as _;
 use vouch_core::lineage::verify_equivocation_proof as _;
@@ -26,6 +24,8 @@ use vouch_core::reasoning::sign_reasoned_action as _;
 use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
@@ -48,7 +48,13 @@ use vouch_core::time::parse_protocol_time_ns as _;
 fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::rules::RuleSet::check;
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::load_saved;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::save;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::verify_with;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]

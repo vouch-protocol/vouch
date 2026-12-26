@@ -149,6 +149,8 @@ pub mod hybrid;
 pub mod identity;
 #[cfg(feature = "std")]
 pub mod identity_file;
+#[cfg(feature = "identity-store")]
+pub mod identity_store;
 #[cfg(feature = "std")]
 pub mod integration_proof;
 pub mod issuance;
@@ -285,8 +287,6 @@ pub mod time_json;
 pub mod tool_listing;
 #[cfg(feature = "std")]
 pub mod tool_rules;
-#[cfg(feature = "identity-store")]
-pub mod identity_store;
 #[cfg(feature = "trail-file")]
 pub mod trail_file;
 #[cfg(feature = "std")]

@@ -43,6 +43,8 @@ strings are heap allocated and must be freed with `vouch_string_free`. On error 
 function returns NULL and writes a message to the `err_out` argument (also freed
 with `vouch_string_free`).
 
+`AgentIdentity::load()` opens the identity `vouch init` saved. `from_backend` signs with a key held in a key service.
+
 ## Quickstart
 
 ```c

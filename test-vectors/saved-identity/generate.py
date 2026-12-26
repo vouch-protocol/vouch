@@ -113,7 +113,10 @@ def scenarios(bases: dict) -> list:
         [{"path": other_name, "link": "../../elsewhere.json"}]
         + [{"path": "elsewhere.json", "text": b["text"], "mode": 0o600}],
     )
-    add("a link to nothing beside a good one", saved("alpha") + [{"path": other_name, "link": "gone"}])
+    add(
+        "a link to nothing beside a good one",
+        saved("alpha") + [{"path": other_name, "link": "gone"}],
+    )
     add(
         "VOUCH_DIR names another folder",
         [{"path": "elsewhere/keys/" + a["name"], "text": a["text"], "mode": 0o600}],
@@ -130,13 +133,25 @@ def scenarios(bases: dict) -> list:
         saved("locked"),
         {"VOUCH_KEY": lock["multikey"], "VOUCH_KEY_PASSPHRASE": PASSPHRASE},
     )
-    add("VOUCH_KEY is a saved locked identity, without it", saved("locked"), {"VOUCH_KEY": lock["multikey"]})
+    add(
+        "VOUCH_KEY is a saved locked identity, without it",
+        saved("locked"),
+        {"VOUCH_KEY": lock["multikey"]},
+    )
     add("VOUCH_KEY is a private JWK", env={"VOUCH_KEY": a["privateJwk"]})
     add("VOUCH_KEY names a key file", key_file(a["keyFile"]), {"VOUCH_KEY": "~/key.json"})
-    add("the key file names a did:web", key_file(bases["web"]["keyFile"]), {"VOUCH_KEY": "~/key.json"})
+    add(
+        "the key file names a did:web",
+        key_file(bases["web"]["keyFile"]),
+        {"VOUCH_KEY": "~/key.json"},
+    )
     add("the key file others can read", key_file(a["keyFile"], 0o644), {"VOUCH_KEY": "~/key.json"})
-    add("the key file others can change", key_file(a["keyFile"], 0o622), {"VOUCH_KEY": "~/key.json"})
-    add("the key file holds a Multikey", key_file(a["multikey"] + "\n"), {"VOUCH_KEY": "~/key.json"})
+    add(
+        "the key file others can change", key_file(a["keyFile"], 0o622), {"VOUCH_KEY": "~/key.json"}
+    )
+    add(
+        "the key file holds a Multikey", key_file(a["multikey"] + "\n"), {"VOUCH_KEY": "~/key.json"}
+    )
     add("the key file holds no key", key_file("hello"), {"VOUCH_KEY": "~/key.json"})
     add("the key file is not there", env={"VOUCH_KEY": "~/gone.json"})
     add(
@@ -147,13 +162,23 @@ def scenarios(bases: dict) -> list:
         "VOUCH_KEY signs as a did:web of VOUCH_DID",
         env={"VOUCH_KEY": a["multikey"], "VOUCH_DID": "did:web:agent.example"},
     )
-    add("did names another saved identity than VOUCH_KEY", saved("beta"), {"VOUCH_KEY": a["multikey"]}, b["did"])
+    add(
+        "did names another saved identity than VOUCH_KEY",
+        saved("beta"),
+        {"VOUCH_KEY": a["multikey"]},
+        b["did"],
+    )
     add("VOUCH_KEY is a hex seed", env={"VOUCH_KEY": "ab" * 32})
     add("VOUCH_KEY is a broken Multikey", env={"VOUCH_KEY": "zNotAKey"})
     add("VOUCH_KEY is a broken JWK", env={"VOUCH_KEY": '{"kty": "OKP"'})
     add("VOUCH_KEY is a public JWK", env={"VOUCH_KEY": '{"kty":"OKP","x":"AA"}'})
     add("VOUCH_KEY is ephemeral", saved("alpha"), {"VOUCH_KEY": "ephemeral"})
-    add("VOUCH_KEY is ephemeral and did chooses", saved("alpha"), {"VOUCH_KEY": "ephemeral"}, a["did"])
+    add(
+        "VOUCH_KEY is ephemeral and did chooses",
+        saved("alpha"),
+        {"VOUCH_KEY": "ephemeral"},
+        a["did"],
+    )
     add("VOUCH_KEY is a cloud key", saved("alpha"), {"VOUCH_KEY": "kms:aws:arn:aws:kms:x"})
     add("VOUCH_KEY is a cloud key with no name", env={"VOUCH_KEY": "kms:aws:"})
     add("VOUCH_KEY is keyring with no DID", env={"VOUCH_KEY": "keyring:x"})
@@ -199,9 +224,7 @@ def run(scenario: dict) -> dict:
             return {
                 "did": agent.did,
                 "publicKeyJwk": agent.public_key_jwk,
-                "mldsa44": bool(
-                    agent.keypair.mldsa44_keypair() or signer.has_saved_mldsa44_key()
-                ),
+                "mldsa44": bool(agent.keypair.mldsa44_keypair() or signer.has_saved_mldsa44_key()),
             }
         finally:
             vouch.keys.KEYS_DIR, KeyManager.__init__.__defaults__ = keys_dir, defaults

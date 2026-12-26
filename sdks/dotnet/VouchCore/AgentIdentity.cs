@@ -9,8 +9,8 @@ namespace VouchProtocol.Core;
 /// </summary>
 public sealed class AgentIdentity : VouchAgent
 {
-    private AgentIdentity(string did, string seedB64, string publicB64, int defaultExpiry)
-        : base(did, seedB64, publicB64, defaultExpiry)
+    private AgentIdentity(string did, string seedB64, string publicB64, int defaultExpiry, bool freshKeys = false)
+        : base(did, seedB64, publicB64, defaultExpiry, freshKeys)
     {
     }
 
@@ -19,6 +19,25 @@ public sealed class AgentIdentity : VouchAgent
     {
         VouchAgent fresh = VouchAgent.Create(domain, defaultExpirySeconds);
         return new AgentIdentity(fresh.Did, fresh.SeedB64, fresh.PublicKeyB64, defaultExpirySeconds);
+    }
+
+    /// <summary>The identity this computer saved (see <see cref="VouchAgent.Load(string?)"/>).</summary>
+    public static new AgentIdentity Load(string? did = null)
+    {
+        System.Text.Json.Nodes.JsonObject keys = SavedKeys(did);
+        var agent = new AgentIdentity(Text(keys, "did"), Text(keys, "ed25519Seed"), Text(keys, "ed25519PublicKey"),
+            DefaultExpirySeconds, freshKeys: true);
+        agent.Adopt(PostQuantumKeys(keys), null);
+        return agent;
+    }
+
+    /// <summary>An identity whose key is held elsewhere (see <see cref="VouchAgent.FromBackend"/>).</summary>
+    public static new AgentIdentity FromBackend(string did, string publicKey, System.Func<byte[], byte[]> sign)
+    {
+        var agent = new AgentIdentity(did, "", PublicKeyOfBackend(did, publicKey, sign), DefaultExpirySeconds, freshKeys: true);
+        agent.Adopt(new System.Text.Json.Nodes.JsonObject(), sign);
+        agent.CheckBackend();
+        return agent;
     }
 
     /// <summary>Rehydrate an identity from stored key material (no new identity is minted).</summary>

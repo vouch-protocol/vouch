@@ -1462,6 +1462,7 @@ fn sealed_box(nonce: &[u8; NONCE_LEN], sealed: &[u8]) -> J {
     ])
 }
 
+#[cfg(feature = "identity-store")]
 /// The text of an identity file with no passphrase, as the reference writes
 /// it: the private keys are in the clear.
 pub(crate) fn plain_text(keys: &Keys) -> Result<Zeroizing<String>> {
@@ -1484,7 +1485,10 @@ pub(crate) fn plain_text(keys: &Keys) -> Result<Zeroizing<String>> {
             ("alg", plain(alg)),
             ("public_key", plain(&public_key)),
             ("private_key", plain(&STANDARD.encode(&secret[..]))),
-            ("private_key_sha256", plain(&hex(&Sha256::digest(&secret[..])))),
+            (
+                "private_key_sha256",
+                plain(&hex(&Sha256::digest(&secret[..]))),
+            ),
         ]));
     }
     list.extend(keys.other.iter().map(from_value));
@@ -1504,6 +1508,7 @@ pub(crate) fn plain_text(keys: &Keys) -> Result<Zeroizing<String>> {
     Ok(text)
 }
 
+#[cfg(feature = "identity-store")]
 /// [`seal_keys`], for the host module that writes the file.
 pub(crate) fn sealed_text(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     seal_keys(keys, passphrase)

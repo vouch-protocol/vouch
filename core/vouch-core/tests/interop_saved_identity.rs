@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use vouch_core::identity_store::rules_json_text;
 
 fn vector() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-vectors/saved-identity/vector.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/saved-identity/vector.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -76,8 +76,7 @@ fn every_saved_identity_scenario_answers_as_python_does() {
         if !ok {
             wrong.push(format!(
                 "{}: expected {expect}, got {}",
-                s["name"],
-                got["refusal"]
+                s["name"], got["refusal"]
             ));
         }
     }
@@ -101,7 +100,10 @@ fn what_is_saved_is_opened_again_and_keeps_its_keys() {
         let dir = home.0.join(".vouch/keys");
         let files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
         assert_eq!(files.len(), 1, "no temporary file stays");
-        assert_eq!(files[0].metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            files[0].metadata().unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(
             std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
             0o700
@@ -122,13 +124,21 @@ fn a_save_never_goes_through_a_link() {
     let first = home.call(json!({"fn": "save", "keys": keys}), &json!({}));
     assert!(first["location"].is_string());
     let dir = home.0.join(".vouch/keys");
-    let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    let file = std::fs::read_dir(&dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     let target = home.0.join("victim");
     std::fs::write(&target, "keep me").unwrap();
     std::fs::remove_file(&file).unwrap();
     symlink(&target, &file).unwrap();
     let again = home.call(json!({"fn": "save", "keys": keys}), &json!({}));
-    assert!(again["refusal"].as_str().unwrap().contains("is a link"), "{again}");
+    assert!(
+        again["refusal"].as_str().unwrap().contains("is a link"),
+        "{again}"
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep me");
 }
 

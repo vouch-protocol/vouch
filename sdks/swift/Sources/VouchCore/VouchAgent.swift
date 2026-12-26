@@ -28,6 +28,10 @@ public struct VouchAgent {
     // Set when the keys given to load do not belong together. Nothing is then
     // signed or verified.
     private var refusal: CoreError?
+    // The post-quantum keys of a saved identity, and the function that signs
+    // for a key held elsewhere.
+    private var extra: [String: Any] = [:]
+    private var backend: ((Data) throws -> Data)?
 
     /// The clock the replay mark reads, for tests in this module.
     var markClock: () -> Double {
@@ -79,7 +83,7 @@ public struct VouchAgent {
         // another key's, and a public key that is not the seed's. Some DIDs the
         // core does not take as a trusted name (a did:web on an IP address, say):
         // for those the one-key check shows the public key is the seed's.
-        let signed = try? agent.sign(action: "check", target: "self", resource: "self")
+        let signed = try? agent.signPlain(action: "check", target: "self", resource: "self", validSeconds: nil)
         let own = signed.map { credential in
             (try? agent.verify(credential, status: .byCaller))?.valid == true
                 || (!did.hasPrefix("did:key:")
@@ -97,6 +101,19 @@ public struct VouchAgent {
         target: String,
         resource: String,
         validSeconds: Int64? = nil
+    ) throws -> String {
+        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
+        if backend != nil || getenv("VOUCH_GRANT") != nil {
+            return try sign(
+                action: action, target: target, resource: resource,
+                options: SignOptions(validSeconds: validSeconds))
+        }
+        return try signPlain(action: action, target: target, resource: resource, validSeconds: validSeconds)
+    }
+
+    // Signs with no grant: also how load checks that the keys belong together.
+    private func signPlain(
+        action: String, target: String, resource: String, validSeconds: Int64?
     ) throws -> String {
         let now = Date()
         let validFrom = VouchAgent.iso(now)
@@ -278,6 +295,382 @@ public struct VouchAgent {
         f.timeZone = TimeZone(identifier: "UTC")
         f.formatOptions = [.withInternetDateTime]
         return f.string(from: date)
+    }
+
+    // One call of the core. A refusal is thrown.
+    private static func call(
+        _ run: (String) throws -> String, _ request: [String: Any]
+    ) throws -> [String: Any] {
+        let answer = try run(try jsonText(request))
+        guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else {
+            throw CoreError.Core(message: "the core gave no answer")
+        }
+        if let refused = object["refusal"] as? String { throw CoreError.Core(message: refused) }
+        return object
+    }
+
+    private static func rules(_ request: [String: Any]) throws -> [String: Any] {
+        try call({ try identityRules(requestJson: $0) }, request)
+    }
+
+    // The keystore, VOUCH_KEY and VOUCH_GRANT. The core reads the environment.
+    private static func store(_ request: [String: Any]) throws -> [String: Any] {
+        try call({ try identityStore(requestJson: $0) }, request)
+    }
+
+    /// The identity this computer saved, the one `vouch init` made: the key
+    /// VOUCH_KEY names, else the identity `did` (or VOUCH_DID) names in the
+    /// keystore, else the only one saved there. A locked identity opens with
+    /// VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws.
+    public static func load(did: String? = nil) throws -> VouchAgent {
+        var request: [String: Any] = ["fn": "load"]
+        if let did = did { request["did"] = did }
+        guard var keys = try store(request)["keys"] as? [String: Any],
+              let identity = keys["did"] as? String,
+              let seed = (keys["ed25519Seed"] as? String).flatMap({ Data(base64Encoded: $0) }),
+              let publicKey = (keys["ed25519PublicKey"] as? String).flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "the saved identity cannot be read") }
+        for name in ["did", "ed25519Seed", "ed25519PublicKey"] { keys[name] = nil }
+        var agent = VouchAgent(did: identity, seed: seed, publicKey: publicKey, defaultExpirySeconds: 300)
+        agent.extra = keys
+        return agent
+    }
+
+    /// An identity whose Ed25519 key is held elsewhere (the Secure Enclave, a
+    /// cloud key service) and never comes here. `publicKey` is a Multikey, a JWK
+    /// or PEM text. `sign` gets the 64 bytes to sign and returns the 64-byte
+    /// signature, which is checked before the credential is handed out. It
+    /// signs, delegates and verifies; it cannot sign post-quantum or be saved.
+    public static func fromBackend(
+        did: String, publicKey: String, sign: @escaping (Data) throws -> Data
+    ) throws -> VouchAgent {
+        guard let key = (try rules(["fn": "publicKey", "text": publicKey])["publicKey"] as? String)
+            .flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "that is not an Ed25519 public key") }
+        var agent = VouchAgent(did: did, seed: Data(), publicKey: key, defaultExpirySeconds: 300)
+        agent.backend = sign
+        // The core judges the DID and the key as it will when it signs.
+        _ = try agent.prepare(["action": "check", "target": "self", "resource": "self"])
+        return agent
+    }
+
+    /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
+    /// with `passphrase`. With none the private key is written in the clear.
+    /// Returns where.
+    @discardableResult
+    public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String {
+        if let refusal = refusal { throw refusal }
+        if backend != nil {
+            throw CoreError.Core(message: "the key of \(did) is held elsewhere, so there is nothing here to save")
+        }
+        var request: [String: Any] = ["fn": "save", "keys": try keys()]
+        if let passphrase = passphrase { request["passphrase"] = passphrase }
+        if let keyDir = keyDir { request["keyDir"] = keyDir }
+        guard let location = try VouchAgent.store(request)["location"] as? String else {
+            throw CoreError.Core(message: "the identity was not saved")
+        }
+        return location
+    }
+
+    private func keys() throws -> [String: Any] {
+        var keys = extra
+        keys["did"] = did
+        keys["ed25519Seed"] = try seedData.base64EncodedString()
+        keys["ed25519PublicKey"] = publicKey.base64EncodedString()
+        return keys
+    }
+
+    /// Sign with an amount, under a grant, or with post-quantum proofs.
+    public func sign(
+        action: String, target: String, resource: String, options: SignOptions
+    ) throws -> String {
+        var what: [String: Any] = ["action": action, "target": target, "resource": resource]
+        if let amount = options.amount { what["amount"] = try VouchAgent.number(amount) }
+        return try made(
+            what, validSeconds: options.validSeconds, reputationScore: options.reputationScore,
+            parentCredential: options.parentCredential, postQuantum: options.postQuantum)
+    }
+
+    /// Give another agent (`to`, its DID) a permission: this action, at this
+    /// service, on this and what is under it. Returns the grant, or under
+    /// VOUCH_GRANT the whole chain, ready to hand on.
+    public func delegate(
+        to: String, action: String, target: String, resource: String,
+        options: DelegateOptions = DelegateOptions()
+    ) throws -> String {
+        var what: [String: Any] = ["action": action, "target": target, "resource": resource, "delegatee": to]
+        if let most = options.maxSpend { what["maxSpend"] = try VouchAgent.number(most) }
+        return try made(
+            what, validSeconds: options.validSeconds, reputationScore: options.reputationScore,
+            parentCredential: options.parentCredential, postQuantum: options.postQuantum)
+    }
+
+    // A whole number as a whole number, so the credential reads the same in every language.
+    private static func number(_ value: Double) throws -> Any {
+        guard value.isFinite else { throw CoreError.Core(message: "an amount must be a finite number") }
+        if value == value.rounded() && abs(value) <= 9007199254740991 { return Int64(value) }
+        return value
+    }
+
+    private func prepare(_ sign: [String: Any]) throws -> [String: Any] {
+        var what = sign
+        if what["defaultValidSeconds"] == nil { what["defaultValidSeconds"] = defaultExpirySeconds }
+        return try VouchAgent.rules([
+            "fn": "prepare", "did": did, "publicKey": publicKey.base64EncodedString(),
+            "now": VouchAgent.iso(Date()), "sign": what,
+        ])
+    }
+
+    private static func jsonValue(_ value: Any) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+    }
+
+    // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
+    // names, with this identity's key or with the function that holds it.
+    private func made(
+        _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
+        parentCredential: String?, postQuantum: Bool
+    ) throws -> String {
+        if let refusal = refusal { throw refusal }
+        var sign = what
+        sign["defaultValidSeconds"] = defaultExpirySeconds
+        if let validSeconds = validSeconds { sign["validSeconds"] = validSeconds }
+        if let reputationScore = reputationScore { sign["reputationScore"] = reputationScore }
+        let grant = sign["delegatee"] != nil
+        let given = !(parentCredential ?? "").isEmpty
+        var parent: Any?
+        if given {
+            guard let read = try? JSONSerialization.jsonObject(with: Data(parentCredential!.utf8)) else {
+                throw CoreError.Core(message: "parent_credential is not valid JSON")
+            }
+            parent = read
+        } else {
+            let found = try VouchAgent.store(["fn": "grant", "did": did])["parentCredential"]
+            if let found = found, !(found is NSNull) { parent = found }
+        }
+        if let parent = parent { sign["parentCredential"] = parent }
+        let credential: Any
+        if let backend = backend {
+            if postQuantum {
+                throw CoreError.Core(message: "the key of \(did) is held elsewhere, so this identity signs with "
+                    + "the Ed25519 key alone: a post-quantum proof set needs every key in this process")
+            }
+            let prepared = try prepare(sign)
+            guard let body = prepared["prepared"],
+                  let input = (prepared["signingInput"] as? String).flatMap({ Data(base64Encoded: $0) })
+            else { throw CoreError.Core(message: "the core gave nothing to sign") }
+            let signature: Data
+            do {
+                signature = try backend(input)
+            } catch {
+                throw CoreError.Core(message: "the signing backend did not sign")
+            }
+            let attached = try VouchAgent.rules([
+                "fn": "attach", "prepared": body, "publicKey": publicKey.base64EncodedString(),
+                "signature": signature.base64EncodedString(),
+            ])
+            guard let made = attached["credential"] else {
+                throw CoreError.Core(message: "the signing backend did not sign")
+            }
+            credential = made
+            // prepare gives the grant alone; a grant under VOUCH_GRANT goes on as the chain.
+            if grant, !given, let parent = parent {
+                let chain = try VouchAgent.call(
+                    { try grantChainRules(requestJson: $0) },
+                    ["fn": "grantChain", "parent": parent, "grant": made])
+                if let error = chain["error"] as? String { throw CoreError.Core(message: error) }
+                guard let whole = chain["ok"] else { throw CoreError.Core(message: "the chain was not made") }
+                return try VouchAgent.jsonValue(whole)
+            }
+        } else {
+            let answer = try VouchAgent.rules([
+                "fn": "sign", "keys": try keys(), "now": VouchAgent.iso(Date()), "sign": sign,
+                "postQuantum": postQuantum,
+            ])
+            guard let made = answer["credential"] else { throw CoreError.Core(message: "nothing was signed") }
+            credential = made
+            // With the grant you named, the grant itself comes back, not the chain.
+            if grant, given, let links = made as? [Any], let last = links.last {
+                return try VouchAgent.jsonValue(last)
+            }
+        }
+        return try VouchAgent.jsonValue(credential)
+    }
+
+    /// Verify with whom you trust named: a chain of grants must start at
+    /// ``AgentVerifyOptions/trustedRoot``. One use, as ``verify(_:)`` is.
+    public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome {
+        if let refusal = refusal { throw refusal }
+        state.lock.lock()
+        let pinned = state.trusted
+        let trustRefusal = state.refusal
+        state.lock.unlock()
+        if let trustRefusal = trustRefusal { throw trustRefusal }
+        do {
+            return try judge(credentialJson, options, pinned)
+        } catch CoreError.Core(let message) {
+            return .refused(message)
+        } catch {
+            return .refused()
+        }
+    }
+
+    private func judge(
+        _ credentialJson: String, _ options: AgentVerifyOptions, _ pinned: [String: Data]
+    ) throws -> VerifyOutcome {
+        var own: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
+        for name in ["mldsa44PublicKey", "slhdsa128PublicKey"] {
+            if let value = extra[name] { own[name] = value }
+        }
+        var trusted: [String: Any] = [:]
+        for (issuerDid, key) in pinned where issuerDid != did {
+            trusted[issuerDid] = ["ed25519": key.base64EncodedString()]
+        }
+        var request: [String: Any] = [
+            "fn": "verifyStep", "credential": credentialJson, "now": VouchAgent.iso(Date()), "own": own,
+            "trusted": trusted, "checkStatus": true, "requirePostQuantum": options.requirePostQuantum,
+            "can": ["documents", "statusLists"],
+        ]
+        if !options.trustedRoot.isEmpty { request["trustedRoot"] = options.trustedRoot }
+        if !options.requireSuites.isEmpty { request["requireSuites"] = options.requireSuites }
+        if let resource = options.expectedResource { request["expectedResource"] = resource }
+        var answers: [String: [String: Any]] = ["documents": [:], "statusLists": [:]]
+        for _ in 0..<32 {
+            request["answers"] = answers
+            let reply = try VouchAgent.rules(request)
+            switch reply["next"] as? String {
+            case "done":
+                return VouchAgent.outcome(reply["outcome"])
+            case "mark":
+                guard let replay = reply["replay"] as? [String: Any],
+                      let key = replay["key"] as? String,
+                      let until = (replay["expiresAt"] as? NSNumber)?.doubleValue
+                else { return .refused() }
+                state.lock.lock()
+                let now = state.markClock()
+                let first = until >= now && state.seen.remember(key, expires: until, now: now)
+                state.lock.unlock()
+                if until < now { return .refused() }
+                return VouchAgent.outcome(reply[first ? "ifFirst" : "ifUsed"])
+            case "fetch":
+                guard let wanted = reply["fetch"] as? [String: [String]] else { return .refused() }
+                for (kind, names) in wanted {
+                    let given = kind == "documents" ? options.documents
+                        : kind == "statusLists" ? options.statusLists : [:]
+                    var found = answers[kind] ?? [:]
+                    for name in names { found[name] = given[name] ?? NSNull() }
+                    answers[kind] = found
+                }
+            default:
+                return .refused()
+            }
+        }
+        return .refused()
+    }
+
+    private static func outcome(_ value: Any?) -> VerifyOutcome {
+        let outcome = value as? [String: Any]
+        if let number = outcome?["valid"] as? NSNumber, number.boolValue { return .good }
+        return .refused(outcome?["reason"] as? String ?? "the credential did not verify")
+    }
+
+    /// Check a credential's shape and dates WITHOUT checking any signature. It
+    /// never says who made the credential: anyone can write one that passes. Use
+    /// it to reject junk early, never to trust one.
+    public static func checkStructureOnly(
+        _ credentialJson: String, expectedResource: String? = nil, clockSkewSeconds: Int = 30
+    ) -> VerifyOutcome {
+        guard isOneJsonObject(credentialJson) else { return .refused("the credential is not a JSON object") }
+        var rest: [String: Any] = ["now": iso(Date()), "clockSkewSeconds": clockSkewSeconds]
+        if let resource = expectedResource { rest["expectedResource"] = resource }
+        do {
+            // The credential goes in as the text the caller gave.
+            let request = try jsonText(rest)
+            let answer = try VouchCore.checkStructureOnly(
+                requestJson: "\(request.dropLast()),\"credential\":\(credentialJson)}")
+            guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
+                  let problem = object["problem"]
+            else { return .refused("the credential is malformed") }
+            if let said = problem as? String { return .refused(said) }
+            return .good
+        } catch {
+            return .refused("the credential is malformed")
+        }
+    }
+}
+
+/// What ``VouchAgent/sign(action:target:resource:options:)`` can also say.
+public struct SignOptions {
+    /// What the action spends. Needed under a grant that caps spending.
+    public var amount: Double?
+    /// How long the credential lasts, in place of the identity's own default.
+    public var validSeconds: Int64?
+    /// This agent's own score, from 0 to 100.
+    public var reputationScore: Int?
+    /// The grant or grant chain you sign under, as JSON. Left out, it is the one
+    /// VOUCH_GRANT names, if any.
+    public var parentCredential: String?
+    /// A proof for each post-quantum key the identity holds. It never makes one up.
+    public var postQuantum: Bool
+
+    public init(
+        amount: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
+        parentCredential: String? = nil, postQuantum: Bool = false
+    ) {
+        self.amount = amount
+        self.validSeconds = validSeconds
+        self.reputationScore = reputationScore
+        self.parentCredential = parentCredential
+        self.postQuantum = postQuantum
+    }
+}
+
+/// What ``VouchAgent/delegate(to:action:target:resource:options:)`` can also say.
+public struct DelegateOptions {
+    /// The most one action under the grant may spend.
+    public var maxSpend: Double?
+    public var validSeconds: Int64?
+    public var reputationScore: Int?
+    /// The grant you hold, to pass on part of it.
+    public var parentCredential: String?
+    public var postQuantum: Bool
+
+    public init(
+        maxSpend: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
+        parentCredential: String? = nil, postQuantum: Bool = false
+    ) {
+        self.maxSpend = maxSpend
+        self.validSeconds = validSeconds
+        self.reputationScore = reputationScore
+        self.parentCredential = parentCredential
+        self.postQuantum = postQuantum
+    }
+}
+
+/// How ``VouchAgent/verify(_:options:)`` judges a credential.
+public struct AgentVerifyOptions {
+    /// The DIDs that may start a chain of grants. Empty: this identity and the
+    /// issuers it trusts.
+    public var trustedRoot: [String]
+    public var requirePostQuantum: Bool
+    public var requireSuites: [String]
+    public var expectedResource: String?
+    /// DID documents you fetched: DID to JSON text. Nothing is fetched for you.
+    public var documents: [String: String]
+    /// Status lists you fetched: URL to JSON text. A list not given counts as a
+    /// failed fetch.
+    public var statusLists: [String: String]
+
+    public init(
+        trustedRoot: [String] = [], requirePostQuantum: Bool = false, requireSuites: [String] = [],
+        expectedResource: String? = nil, documents: [String: String] = [:], statusLists: [String: String] = [:]
+    ) {
+        self.trustedRoot = trustedRoot
+        self.requirePostQuantum = requirePostQuantum
+        self.requireSuites = requireSuites
+        self.expectedResource = expectedResource
+        self.documents = documents
+        self.statusLists = statusLists
     }
 }
 

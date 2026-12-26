@@ -40,12 +40,27 @@ const RAW_KEY: &str = "VOUCH_KEY looks like raw key material, which it does not 
      key file path, keyring:<did>, kms:aws:<key-arn>, kms:gcp:<resource>, a private Multikey \
      (z...), a private JWK ({...}), or ephemeral";
 const REMOVED: [(&str, &str); 8] = [
-    ("VOUCH_PRIVATE_KEY", "VOUCH_KEY (the key inline, or a file path)"),
-    ("VOUCH_ED25519_SEED", "VOUCH_KEY (a private Multikey inline, or a file path)"),
-    ("VOUCH_PRIVATE_SEED", "VOUCH_KEY (a private Multikey inline, or a file path)"),
+    (
+        "VOUCH_PRIVATE_KEY",
+        "VOUCH_KEY (the key inline, or a file path)",
+    ),
+    (
+        "VOUCH_ED25519_SEED",
+        "VOUCH_KEY (a private Multikey inline, or a file path)",
+    ),
+    (
+        "VOUCH_PRIVATE_SEED",
+        "VOUCH_KEY (a private Multikey inline, or a file path)",
+    ),
     ("VOUCH_KEYSTORE", "VOUCH_KEY=keyring:<did> or a file path"),
-    ("VOUCH_SIDECAR_KMS", "VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>"),
-    ("VOUCH_AUTO_IDENTITY", "VOUCH_KEY=ephemeral or ephemeral:<domain>"),
+    (
+        "VOUCH_SIDECAR_KMS",
+        "VOUCH_KEY=kms:aws:<key-arn> or kms:gcp:<resource>",
+    ),
+    (
+        "VOUCH_AUTO_IDENTITY",
+        "VOUCH_KEY=ephemeral or ephemeral:<domain>",
+    ),
     ("VOUCH_AUTO_IDENTITY_DOMAIN", "VOUCH_KEY=ephemeral:<domain>"),
     ("VOUCH_KEY_PASSWORD", "VOUCH_KEY_PASSPHRASE"),
 ];
@@ -90,7 +105,11 @@ impl Env {
     fn keys_dir(&self) -> String {
         let folder = self.get("VOUCH_DIR").unwrap_or_default();
         let folder = folder.trim();
-        let folder = self.expand(if folder.is_empty() { "~/.vouch" } else { folder });
+        let folder = self.expand(if folder.is_empty() {
+            "~/.vouch"
+        } else {
+            folder
+        });
         join(&folder, "keys")
     }
 }
@@ -124,8 +143,7 @@ fn words(e: &std::io::Error) -> String {
 }
 
 fn file_name(did: &str) -> Option<String> {
-    rules_json(&json!({"fn": "fileName", "did": did}))
-        .ok()?["name"]
+    rules_json(&json!({"fn": "fileName", "did": did})).ok()?["name"]
         .as_str()
         .map(String::from)
 }
@@ -170,28 +188,36 @@ fn owner_rule(meta: &std::fs::Metadata) -> Said<()> {
     let mode = meta.mode();
     if meta.uid() == 0 {
         if mode & 0o037 != 0 {
-            return Err("the key file belongs to root and its permissions are too open, so it is \
+            return Err(
+                "the key file belongs to root and its permissions are too open, so it is \
                         not used; give it to the user that runs this program (chown) and run \
                         chmod 600 on it, or in Kubernetes set defaultMode: 0440 on the Secret and \
                         fsGroup on the pod"
-                .into());
+                    .into(),
+            );
         }
         return Ok(());
     }
     if meta.uid() != me {
-        return Err("the key file belongs to another user, so it is not used; it must belong to \
+        return Err(
+            "the key file belongs to another user, so it is not used; it must belong to \
                     you"
-        .into());
+            .into(),
+        );
     }
     if mode & 0o022 != 0 {
-        return Err("the key file can be changed by other users, so it is not used; make it \
+        return Err(
+            "the key file can be changed by other users, so it is not used; make it \
                     private with chmod 600"
-            .into());
+                .into(),
+        );
     }
     if mode & 0o077 != 0 {
-        return Err("the key file can be read by other users, so it is not used; make it private \
+        return Err(
+            "the key file can be read by other users, so it is not used; make it private \
                     with chmod 600"
-            .into());
+                .into(),
+        );
     }
     Ok(())
 }
@@ -218,9 +244,11 @@ fn link_owner(path: &str) -> Said<()> {
         }
         // SAFETY: as above.
         if meta.uid() != 0 && meta.uid() != unsafe { geteuid() } {
-            return Err("the key file is reached through a link that belongs to another user, so \
+            return Err(
+                "the key file is reached through a link that belongs to another user, so \
                         it is not used"
-                .into());
+                    .into(),
+            );
         }
         let Ok(target) = std::fs::read_link(&path) else {
             return Ok(());
@@ -259,7 +287,10 @@ enum Unread {
 /// Read an identity file: a regular file of at most 1 MiB, holding UTF-8 JSON
 /// text that is an object. With `owner_only` the opened file must be this
 /// user's alone. A link is never followed in the keystore.
-fn read_identity(path: &str, owner_only: bool) -> core::result::Result<(Zeroizing<Vec<u8>>, Value), Unread> {
+fn read_identity(
+    path: &str,
+    owner_only: bool,
+) -> core::result::Result<(Zeroizing<Vec<u8>>, Value), Unread> {
     let damaged = |what: &str| Unread::Damaged(damaged_words(what));
     let file = match open_nonblocking(path, false) {
         Ok(file) => file,
@@ -319,9 +350,14 @@ fn holds_a_private_key(data: &Value) -> bool {
         seen += 1;
         match item {
             Value::Object(members) => {
-                if ["private_key", "cipher", "secretKeyMultibase", "privateKeyJwk"]
-                    .iter()
-                    .any(|n| members.contains_key(*n))
+                if [
+                    "private_key",
+                    "cipher",
+                    "secretKeyMultibase",
+                    "privateKeyJwk",
+                ]
+                .iter()
+                .any(|n| members.contains_key(*n))
                     || (members.contains_key("kty") && members.contains_key("d"))
                 {
                     return true;
@@ -345,7 +381,9 @@ fn link_is_harmless(path: &str) -> bool {
     }
     if let (Ok(target), Some(folder)) = (
         std::fs::canonicalize(path),
-        Path::new(path).parent().and_then(|p| std::fs::canonicalize(p).ok()),
+        Path::new(path)
+            .parent()
+            .and_then(|p| std::fs::canonicalize(p).ok()),
     ) {
         let name = target.file_name().map(|n| n.to_string_lossy().into_owned());
         if target.parent() == Some(folder.as_path())
@@ -382,7 +420,11 @@ fn file_problem(path: &str, named: bool) -> Option<String> {
         if !named && link_is_harmless(path) {
             return None;
         }
-        let what = if readable(path) { IS_A_LINK } else { LEADS_NOWHERE };
+        let what = if readable(path) {
+            IS_A_LINK
+        } else {
+            LEADS_NOWHERE
+        };
         return Some(format!("the identity file {path} {what}"));
     }
     if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
@@ -467,7 +509,11 @@ impl Keystore {
             .path(did)
             .ok_or_else(|| format!("DID does not yield a safe filename: '{did}'"))?;
         if is_link(&path) {
-            let what = if readable(&path) { IS_A_LINK } else { LEADS_NOWHERE };
+            let what = if readable(&path) {
+                IS_A_LINK
+            } else {
+                LEADS_NOWHERE
+            };
             return Err(format!("the identity file {path} {what}"));
         }
         Ok(path)
@@ -642,9 +688,7 @@ enum Spec {
 fn multikey_seed(text: &str) -> Said<Zeroizing<[u8; 32]>> {
     let bad = || "VOUCH_KEY is not a private Ed25519 Multikey".to_string();
     let body = text.trim().strip_prefix('z').ok_or_else(bad)?;
-    let raw = Zeroizing::new(
-        crate::multikey::decode_base58_bounded(body).map_err(|_| bad())?,
-    );
+    let raw = Zeroizing::new(crate::multikey::decode_base58_bounded(body).map_err(|_| bad())?);
     // The ed25519-priv multicodec, 0x1300, as a varint.
     if raw.len() != 34 || raw[..2] != [0x80, 0x26] {
         return Err(bad());
@@ -695,9 +739,7 @@ fn key_spec(env: &Env) -> Said<Option<Spec>> {
     } else if let Some(rest) = text.strip_prefix("kms:") {
         match rest.split_once(':') {
             Some(("aws" | "gcp", r)) if !r.is_empty() => Spec::Kms,
-            _ => {
-                return Err("VOUCH_KEY=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>".into())
-            }
+            _ => return Err("VOUCH_KEY=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>".into()),
         }
     } else if text.starts_with('{') {
         let data: Value = serde_json::from_str(text)
@@ -747,8 +789,8 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
             did: None,
         });
     }
-    let data: Value = serde_json::from_str(stripped)
-        .map_err(|_| format!("VOUCH_KEY: {where_} holds no key"))?;
+    let data: Value =
+        serde_json::from_str(stripped).map_err(|_| format!("VOUCH_KEY: {where_} holds no key"))?;
     if data["kty"] == "OKP" && data.get("d").is_some_and(|d| d != "" && !d.is_null()) {
         let broken = |half: &str, kind: &str| {
             format!(
@@ -790,9 +832,11 @@ fn from_key_text(text: &str, where_: &str, place: &str) -> Said<EnvKey> {
 fn load_env_key(spec: &Spec) -> Said<EnvKey> {
     match spec {
         Spec::Inline(value) => from_key_text(value, "the inline value", "VOUCH_KEY"),
-        Spec::Keyring => Err("VOUCH_KEY: the OS keyring entry cannot be read (this SDK does not \
+        Spec::Keyring => Err(
+            "VOUCH_KEY: the OS keyring entry cannot be read (this SDK does not \
                               read the OS keyring)"
-            .into()),
+                .into(),
+        ),
         Spec::File(path) => {
             link_owner(path).map_err(|e| format!("VOUCH_KEY: {e}"))?;
             let cannot = |e: std::io::Error| {
@@ -866,15 +910,19 @@ fn load(env: &Env, did: Option<&str>) -> Said<Value> {
     let spec = key_spec(env)?;
     match &spec {
         Some(Spec::Ephemeral) if did.is_none() => {
-            return Err("VOUCH_KEY is 'ephemeral', which makes a new key on every run, so there \
+            return Err(
+                "VOUCH_KEY is 'ephemeral', which makes a new key on every run, so there \
                         is no saved identity to load. Unset VOUCH_KEY to load the one `vouch \
                         init` saved, or use AgentIdentity(persist=False) for a throwaway one"
-                .into())
+                    .into(),
+            )
         }
         Some(Spec::Kms) if did.is_none() => {
-            return Err("VOUCH_KEY names a cloud key (kms:), which only `vouch sidecar` signs \
+            return Err(
+                "VOUCH_KEY names a cloud key (kms:), which only `vouch sidecar` signs \
                         with, so it cannot be loaded here. Sign through the sidecar"
-                .into())
+                    .into(),
+            )
         }
         Some(Spec::Ephemeral | Spec::Kms) | None => {}
         Some(spec) => {
@@ -968,12 +1016,20 @@ fn save(env: &Env, keys: &Value, passphrase: Option<&str>, key_dir: Option<&str>
     };
     if let Err(e) = write() {
         let _ = std::fs::remove_file(&temporary);
-        return Err(format!("cannot save the identity in {}: {}", store.dir, words(&e)));
+        return Err(format!(
+            "cannot save the identity in {}: {}",
+            store.dir,
+            words(&e)
+        ));
     }
     Ok(format!(
         "{} ({})",
         store.dir,
-        if passphrase.is_some() { "encrypted" } else { "plaintext" }
+        if passphrase.is_some() {
+            "encrypted"
+        } else {
+            "plaintext"
+        }
     ))
 }
 

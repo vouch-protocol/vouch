@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+using Xunit;
+
+namespace VouchProtocol.Core.Tests;
+
+/// <summary>AgentIdentity: the saved identity, a key held elsewhere, spending, delegating
+/// and checking from a trusted root.</summary>
+public class AgentIdentityParityTests
+{
+    [DllImport("vouch_core_uniffi")] private static extern IntPtr vouch_ed25519_sign(string seedB64, string messageB64, out IntPtr err);
+
+    // A stand-in for the key service: the signature of the seed, made by the core.
+    private static byte[] SignWith(string seed, byte[] input)
+        => Convert.FromBase64String(Marshal.PtrToStringAnsi(vouch_ed25519_sign(seed, Convert.ToBase64String(input), out _))!);
+
+    private static string Swapped(string text, string from, string to) => text.Replace(from, to, StringComparison.Ordinal);
+
+    [Fact]
+    public void TheSavedIdentityOpensAgain()
+    {
+        string folder = Directory.CreateTempSubdirectory("vouch-dotnet-").FullName;
+        var names = new[] { "VOUCH_DIR", "VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_KEY_PASSPHRASE" };
+        var before = new Dictionary<string, string?>();
+        foreach (string name in names)
+        {
+            before[name] = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, null);
+        }
+        try
+        {
+            Environment.SetEnvironmentVariable("VOUCH_DIR", folder);
+            Assert.Throws<VouchException>(() => AgentIdentity.Load());
+            AgentIdentity me = AgentIdentity.Create();
+            me.Save("pass");
+            Assert.Throws<VouchException>(() => AgentIdentity.Load());
+            Environment.SetEnvironmentVariable("VOUCH_KEY_PASSPHRASE", "wrong");
+            Assert.Throws<VouchException>(() => AgentIdentity.Load());
+            Environment.SetEnvironmentVariable("VOUCH_KEY_PASSPHRASE", "pass");
+            AgentIdentity again = AgentIdentity.Load();
+            Assert.Equal(me.Did, again.Did);
+            Assert.Equal(me.PublicKeyB64, again.PublicKeyB64);
+            Assert.True(me.VerifyWithOptions(again.Sign("read", "files", "a"), new AgentVerifyOptions()).Valid);
+            Assert.Equal(me.Did, VouchAgent.Load().Did);
+            Assert.Throws<VouchException>(() => AgentIdentity.Load("did:web:other.example"));
+            AgentIdentity.Create().Save("pass");
+            Assert.Throws<VouchException>(() => AgentIdentity.Load());
+            Assert.Equal(me.Did, AgentIdentity.Load(me.Did).Did);
+        }
+        finally
+        {
+            foreach (var entry in before) Environment.SetEnvironmentVariable(entry.Key, entry.Value);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AKeyHeldElsewhereSignsAndAWrongOneIsRefused()
+    {
+        var pair = JsonNode.Parse(Vouch.GenerateEd25519())!;
+        string seed = pair["seed_b64"]!.GetValue<string>();
+        string did = pair["did_key"]!.GetValue<string>();
+        string multikey = did.Substring(8);
+        Func<byte[], byte[]> sign = input => SignWith(seed, input);
+
+        AgentIdentity held = AgentIdentity.FromBackend(did, multikey, sign);
+        string credential = held.Sign("read", "files", "a");
+        Assert.True(held.Verify(credential));
+        Assert.Throws<VouchException>(() => held.Save());
+        Assert.Throws<VouchException>(() => held.Sign("read", "files", "a", new SignOptions { PostQuantum = true }));
+        Assert.NotEmpty(held.Delegate(AgentIdentity.Create().Did, "read", "files", "reports"));
+
+        string other = AgentIdentity.Create().Did.Substring(8);
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend("did:web:a.example", other, sign).Sign("read", "files", "a"));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => throw new IOException("down")).Sign("read", "files", "a"));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, "nonsense", sign));
+        Assert.Throws<VouchException>(() => AgentIdentity.FromBackend(did, multikey, _ => new byte[64]).Sign("read", "files", "a"));
+    }
+
+    [Fact]
+    public void TheShapeIsCheckedWithNoSignature()
+    {
+        string signed = AgentIdentity.Create().Sign("read", "files", "a");
+        Assert.True(AgentIdentity.CheckStructureOnly(signed, "a").Valid);
+        Assert.False(AgentIdentity.CheckStructureOnly(signed, "b").Valid);
+        foreach (string bad in new[] { "not json", "[]", "{}", "{\"a\":1,\"a\":2}", signed + "{}" })
+            Assert.False(AgentIdentity.CheckStructureOnly(bad).Valid, bad);
+    }
+
+    [Fact]
+    public void AChainIsCheckedFromTheRootYouName()
+    {
+        AgentIdentity boss = AgentIdentity.Create(), helper = AgentIdentity.Create(), checker = AgentIdentity.Create();
+        string grant = boss.Delegate(helper.Did, "pay", "bank", "accounts/7", new DelegateOptions { MaxSpend = 50 });
+        Assert.Throws<VouchException>(() => helper.Sign("pay", "bank", "accounts/7", new SignOptions { ParentCredential = grant, Amount = 80 }));
+        var pay = new SignOptions { ParentCredential = grant, Amount = 20 };
+        string credential = helper.Sign("pay", "bank", "accounts/7", pay);
+        Assert.Throws<VouchException>(() => helper.Sign("pay", "bank", "accounts/8", pay));
+        Assert.Throws<VouchException>(() => helper.Sign("pay", "bank", "accounts/7", new SignOptions { ParentCredential = "not json", Amount = 1 }));
+
+        var stranger = new AgentVerifyOptions { TrustedRoot = new[] { checker.Did } };
+        Assert.False(checker.VerifyWithOptions(credential, stranger).Valid);
+        var from = new AgentVerifyOptions { TrustedRoot = new[] { boss.Did } };
+        Assert.False(checker.VerifyWithOptions(Swapped(credential, "accounts/7", "accounts/8"), from).Valid);
+        Assert.True(checker.VerifyWithOptions(credential, from).Valid);
+        Assert.Equal("this credential was already used", checker.VerifyWithOptions(credential, from).Reason);
+        var quantum = new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, RequirePostQuantum = true };
+        Assert.False(checker.VerifyWithOptions(helper.Sign("pay", "bank", "accounts/7", pay), quantum).Valid);
+        Assert.False(checker.VerifyWithOptions("not json", from).Valid);
+    }
+}

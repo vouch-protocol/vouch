@@ -19,6 +19,34 @@ public final class AgentIdentity extends VouchAgent {
         super(did, seedB64, publicB64, defaultExpirySeconds);
     }
 
+    private AgentIdentity(String did, String seedB64, String publicB64, int defaultExpirySeconds, boolean freshKeys) {
+        super(did, seedB64, publicB64, defaultExpirySeconds, freshKeys);
+    }
+
+    /** The identity this computer saved (see {@link VouchAgent#load()}). */
+    public static AgentIdentity load() {
+        return load((String) null);
+    }
+
+    /** The saved identity of {@code did}. */
+    public static AgentIdentity load(String did) {
+        java.util.Map<String, Object> keys = savedKeys(did);
+        AgentIdentity agent = new AgentIdentity((String) keys.get("did"), (String) keys.get("ed25519Seed"),
+                (String) keys.get("ed25519PublicKey"), DEFAULT_EXPIRY_SECONDS, true);
+        agent.adopt(postQuantumKeys(keys), null);
+        return agent;
+    }
+
+    /** An identity whose key is held elsewhere (see {@link VouchAgent#fromBackend}). */
+    public static AgentIdentity fromBackend(String did, String publicKey,
+            java.util.function.Function<byte[], byte[]> sign) {
+        AgentIdentity agent = new AgentIdentity(did, "", publicKeyOfBackend(publicKey, sign),
+                DEFAULT_EXPIRY_SECONDS, true);
+        agent.adopt(new java.util.LinkedHashMap<>(), sign);
+        agent.checkBackend();
+        return agent;
+    }
+
     /**
      * Mint a fresh identity. With a domain it is did:web, without one (null) did:key.
      *

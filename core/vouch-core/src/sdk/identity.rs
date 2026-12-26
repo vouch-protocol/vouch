@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use zeroize::Zeroizing;
 
 use super::replay::{default_replay_store, mark, Marked, ReplayStore};
 use super::{amount_json, protocol_time};
@@ -12,10 +13,11 @@ use crate::authority_state::parse_json_no_duplicates;
 use crate::delegation::KnownGrantKeys;
 use crate::error::{CoreError, Result};
 use crate::issuance::{
-    check_issuer, did_key_mismatch, issue_credential, IssueRequest, DEFAULT_VALID_SECONDS,
+    check_issuer, did_key_mismatch, issue_credential, prepare_signing, IssueRequest,
+    DEFAULT_VALID_SECONDS,
 };
 use crate::keys::{strict_verifying_key, Ed25519KeyPair};
-use crate::{decision, did_web, help, multikey};
+use crate::{decision, did_web, help, identity, identity_store, multikey};
 
 const NOT_VERIFIED: &str = "credential did not verify";
 const ALREADY_USED: &str = "this credential was already used";
@@ -42,11 +44,27 @@ fn refused(message: impl Into<String>) -> CoreError {
 /// ```
 pub struct AgentIdentity {
     did: String,
-    key: Ed25519KeyPair,
+    key: Key,
+    /// The post-quantum keys of a saved identity, as the core's `K` holds
+    /// them. Private.
+    post_quantum: Map<String, Value>,
     default_expiry_seconds: i64,
     /// Other issuers this one accepts, and their Ed25519 keys.
     trusted: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
+}
+
+/// A function that signs for a key that never enters this program: it gets
+/// the 64 bytes to sign and gives back the 64-byte Ed25519 signature.
+pub type SignFunction =
+    Arc<dyn Fn(&[u8]) -> std::result::Result<Vec<u8>, super::BoxError> + Send + Sync>;
+
+enum Key {
+    Here(Ed25519KeyPair),
+    Elsewhere {
+        public: [u8; 32],
+        sign: SignFunction,
+    },
 }
 
 /// What [`AgentIdentity::sign_with`] can also say.
@@ -57,7 +75,30 @@ pub struct SignOptions<'a> {
     /// How long the credential lasts, in place of the identity's own default.
     pub valid_seconds: Option<i64>,
     /// The grant you sign under: a grant, or a chain from [`grant_chain`].
+    /// Left out, it is the grant `VOUCH_GRANT` names, when there is one.
     pub parent_credential: Option<&'a str>,
+    /// Add a post-quantum proof for each post-quantum key the identity holds,
+    /// as a saved identity does. It never makes a key up.
+    pub post_quantum: bool,
+}
+
+/// How [`AgentIdentity::verify_with`] judges a credential.
+#[derive(Debug, Clone, Default)]
+pub struct VerifyOptions<'a> {
+    /// The DIDs that may start a chain of grants. Left empty, they are this
+    /// identity and the issuers it trusts.
+    pub trusted_root: Vec<&'a str>,
+    /// Refuse a credential, or a grant above it, without a post-quantum proof.
+    pub require_post_quantum: bool,
+    /// The proofs the credential must carry, by name.
+    pub require_suites: Vec<&'a str>,
+    /// The resource the credential must be for.
+    pub expected_resource: Option<&'a str>,
+    /// DID documents you fetched: DID to document.
+    pub documents: Option<&'a Value>,
+    /// Status lists you fetched: URL to list. A credential that names a list
+    /// you did not give is refused.
+    pub status_lists: Option<&'a Value>,
 }
 
 /// What [`AgentIdentity::delegate_with`] can also say.
@@ -69,6 +110,8 @@ pub struct DelegateOptions<'a> {
     pub valid_seconds: Option<i64>,
     /// The grant you hold, to pass on a part of it.
     pub parent_credential: Option<&'a str>,
+    /// Add a post-quantum proof for each post-quantum key held.
+    pub post_quantum: bool,
 }
 
 /// What [`AgentIdentity::verify`] found.
@@ -87,6 +130,19 @@ pub struct VerifyOutcome {
 }
 
 impl VerifyOutcome {
+    /// The outcome the core's steps give.
+    fn of(outcome: &Value) -> Self {
+        if outcome["valid"] == true {
+            return VerifyOutcome {
+                valid: true,
+                reason: None,
+                help: None,
+                passport: Some(outcome["passport"].clone()),
+            };
+        }
+        VerifyOutcome::refused(outcome["reason"].as_str().unwrap_or(NOT_VERIFIED))
+    }
+
     fn refused(reason: &str) -> Self {
         VerifyOutcome {
             valid: false,
@@ -122,7 +178,7 @@ impl AgentIdentity {
     ///
     /// # fn main() -> vouch_core::Result<()> {
     /// let agent = AgentIdentity::create()?;
-    /// let (did, seed) = (agent.did().to_string(), agent.seed());
+    /// let (did, seed) = (agent.did().to_string(), agent.seed()?);
     ///
     /// let same = AgentIdentity::load(&did, &seed)?;
     /// assert_eq!(same.public_key(), agent.public_key());
@@ -138,10 +194,120 @@ impl AgentIdentity {
         }
     }
 
+    /// The identity this computer saved, the one `vouch init` made: the key
+    /// `VOUCH_KEY` names, else the identity `did` (or `VOUCH_DID`) names in
+    /// the keystore, else the only one saved there. A locked identity opens
+    /// with `VOUCH_KEY_PASSPHRASE`. With several saved and none chosen, this
+    /// is an error that says so.
+    ///
+    /// ```no_run
+    /// use vouch_core::sdk::AgentIdentity;
+    ///
+    /// # fn main() -> vouch_core::Result<()> {
+    /// let agent = AgentIdentity::load_saved(None)?;
+    /// println!("{}", agent.did());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn load_saved(did: Option<&str>) -> Result<Self> {
+        let mut answer = store(json!({"fn": "load", "did": did}))?;
+        let keys = answer["keys"].take();
+        Self::from_keys(&keys)
+    }
+
+    /// From the core's `K`.
+    fn from_keys(keys: &Value) -> Result<Self> {
+        let text = |name: &str| keys[name].as_str().unwrap_or_default();
+        let seed = Zeroizing::new(identity::decode_b64(text("ed25519Seed"), "seed")?.to_vec());
+        let mut agent = Self::of(text("did").into(), Ed25519KeyPair::from_seed_slice(&seed)?);
+        for name in [
+            "mldsa44SecretKey",
+            "mldsa44PublicKey",
+            "slhdsa128SecretKey",
+            "slhdsa128PublicKey",
+            "other",
+        ] {
+            if let Some(value) = keys.get(name) {
+                agent.post_quantum.insert(name.into(), value.clone());
+            }
+        }
+        Ok(agent)
+    }
+
+    /// An identity whose Ed25519 key is held elsewhere and never comes here:
+    /// a cloud key service, a hardware key, another process. `public_key` is
+    /// a Multikey, a JWK or PEM text. `sign` gets the 64 bytes to sign and
+    /// gives back the 64-byte signature, which is checked against
+    /// `public_key` before the credential is handed out.
+    ///
+    /// Such an identity signs, delegates and verifies. It cannot sign
+    /// post-quantum or be saved.
+    pub fn from_backend(
+        did: &str,
+        public_key: &str,
+        sign: impl Fn(&[u8]) -> std::result::Result<Vec<u8>, super::BoxError> + Send + Sync + 'static,
+    ) -> Result<Self> {
+        identity::check_identity_did(did)?;
+        let answer = identity::rules_json(&json!({"fn": "publicKey", "text": public_key}))?;
+        let raw = identity::decode_b64(
+            answer["publicKey"].as_str().unwrap_or_default(),
+            "publicKey",
+        )?;
+        strict_verifying_key(&raw)?;
+        if let Some(problem) = did_key_mismatch(did, &raw) {
+            return Err(refused(problem));
+        }
+        let public: [u8; 32] = raw[..]
+            .try_into()
+            .map_err(|_| refused("publicKey must be 32 bytes"))?;
+        Ok(Self::with_key(
+            did.into(),
+            Key::Elsewhere {
+                public,
+                sign: Arc::new(sign),
+            },
+        ))
+    }
+
+    /// Save this identity, locked with `passphrase` when one is given, in
+    /// `key_dir` or the keystore (`~/.vouch/keys`). What comes back says where.
+    /// With no passphrase the private key is written in the clear.
+    pub fn save(&self, passphrase: Option<&str>, key_dir: Option<&str>) -> Result<String> {
+        let Key::Here(key) = &self.key else {
+            return Err(refused(format!(
+                "the key of {} is held elsewhere, so there is nothing here to save",
+                self.did
+            )));
+        };
+        let answer = store(json!({
+            "fn": "save",
+            "keys": self.keys_json(key),
+            "passphrase": passphrase,
+            "keyDir": key_dir,
+        }))?;
+        Ok(answer["location"].as_str().unwrap_or_default().into())
+    }
+
+    fn keys_json(&self, key: &Ed25519KeyPair) -> Value {
+        let mut keys = self.post_quantum.clone();
+        keys.insert("did".into(), self.did.clone().into());
+        keys.insert("ed25519Seed".into(), identity::b64(&key.seed()).into());
+        keys.insert(
+            "ed25519PublicKey".into(),
+            identity::b64(&key.public_key()).into(),
+        );
+        Value::Object(keys)
+    }
+
     fn of(did: String, key: Ed25519KeyPair) -> Self {
+        Self::with_key(did, Key::Here(key))
+    }
+
+    fn with_key(did: String, key: Key) -> Self {
         AgentIdentity {
             did,
             key,
+            post_quantum: Map::new(),
             default_expiry_seconds: DEFAULT_VALID_SECONDS,
             trusted: BTreeMap::new(),
             store: default_replay_store(),
@@ -168,12 +334,22 @@ impl AgentIdentity {
 
     /// The Ed25519 public key.
     pub fn public_key(&self) -> [u8; 32] {
-        self.key.public_key()
+        match &self.key {
+            Key::Here(key) => key.public_key(),
+            Key::Elsewhere { public, .. } => *public,
+        }
     }
 
     /// The private key. Keep it secret: whoever has it can sign as this agent.
-    pub fn seed(&self) -> [u8; 32] {
-        self.key.seed()
+    /// An identity whose key is held elsewhere has none to give.
+    pub fn seed(&self) -> Result<[u8; 32]> {
+        match &self.key {
+            Key::Here(key) => Ok(key.seed()),
+            Key::Elsewhere { .. } => Err(refused(format!(
+                "the private key of {} is held elsewhere and never comes here",
+                self.did
+            ))),
+        }
     }
 
     /// Sign one action: what is done, at which service, and on what. What comes
@@ -217,7 +393,17 @@ impl AgentIdentity {
         if let Some(amount) = options.amount {
             intent["amount"] = spend(amount, "amount")?;
         }
-        self.issue(intent, options.valid_seconds, options.parent_credential)
+        let parent = self.parent_of(options.parent_credential)?;
+        self.issue(intent, options.valid_seconds, parent, options.post_quantum)
+    }
+
+    /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
+    fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
+        if let Some(grant) = given {
+            return Ok(Some(read(grant, "parent_credential")?));
+        }
+        let mut answer = store(json!({"fn": "grant", "did": self.did}))?;
+        Ok(Some(answer["parentCredential"].take()).filter(|v| !v.is_null()))
     }
 
     /// Give another agent a permission: `to` may do this action, at this
@@ -257,30 +443,114 @@ impl AgentIdentity {
         if let Some(most) = options.max_spend {
             intent["policy"] = json!({"maxSpend": spend(most, "max_spend")?});
         }
-        self.issue(intent, options.valid_seconds, options.parent_credential)
+        let under_operator = options.parent_credential.is_none();
+        let parent = self.parent_of(options.parent_credential)?;
+        let made = self.issue(
+            intent,
+            options.valid_seconds,
+            parent.clone(),
+            options.post_quantum,
+        )?;
+        // Under VOUCH_GRANT the caller never held the grant above, so the
+        // whole chain comes back.
+        match parent.filter(|_| under_operator) {
+            Some(parent) => Ok(Value::Array(crate::grant_chain::grant_chain(
+                &parent,
+                &read(&made, "grant")?,
+            )?)
+            .to_string()),
+            None => Ok(made),
+        }
     }
 
     fn issue(
         &self,
         intent: Value,
         valid_seconds: Option<i64>,
-        parent_credential: Option<&str>,
+        parent_credential: Option<Value>,
+        post_quantum: bool,
     ) -> Result<String> {
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
             now: protocol_time(SystemTime::now()),
             valid_seconds: Some(valid_seconds.unwrap_or(self.default_expiry_seconds)),
-            parent_credential: parent_credential
-                .map(|grant| read(grant, "parent_credential"))
-                .transpose()?,
+            parent_credential,
             known_keys: KnownGrantKeys {
                 ed25519: self.keys(),
                 ..Default::default()
             },
             ..Default::default()
         };
-        Ok(issue_credential(&request, &self.key.seed())?.to_string())
+        match &self.key {
+            Key::Here(key) if !post_quantum => {
+                Ok(issue_credential(&request, &key.seed())?.to_string())
+            }
+            Key::Here(key) => self.issue_post_quantum(request, key),
+            Key::Elsewhere { public, sign } if !post_quantum => {
+                let mut prepared = prepare_signing(&request)?;
+                let input = identity::decode_b64(
+                    prepared["signingInput"].as_str().unwrap_or_default(),
+                    "signingInput",
+                )?;
+                let signature = super::guarded(|| sign(&input))
+                    .and_then(std::result::Result::ok)
+                    .ok_or_else(|| refused("the signing backend did not sign"))?;
+                let answer = identity::rules_json(&json!({
+                    "fn": "attach",
+                    "prepared": {
+                        "credential": prepared["credential"].take(),
+                        "proof": prepared["proof"].take(),
+                    },
+                    "publicKey": identity::b64(public),
+                    "signature": identity::b64(&signature),
+                }))?;
+                Ok(answer["credential"].to_string())
+            }
+            Key::Elsewhere { .. } => Err(refused(format!(
+                "the key of {} is held elsewhere, so this identity signs with the Ed25519 key \
+                 alone: a post-quantum proof set needs every key in this process",
+                self.did
+            ))),
+        }
+    }
+
+    fn issue_post_quantum(&self, request: IssueRequest, key: &Ed25519KeyPair) -> Result<String> {
+        let ml = self.post_quantum.contains_key("mldsa44SecretKey");
+        if !ml {
+            return Err(refused(format!(
+                "{} holds no post-quantum key, so it cannot sign with one",
+                self.did
+            )));
+        }
+        let mut sign = request.intent.clone();
+        sign["validSeconds"] = json!(request.valid_seconds);
+        if let Some(parent) = &request.parent_credential {
+            sign["parentCredential"] = parent.clone();
+        }
+        let delegatee = sign.get("delegatee").is_some();
+        if let Some(cap) = sign.get("policy").and_then(|p| p.get("maxSpend")).cloned() {
+            sign["maxSpend"] = cap;
+        }
+        if let Some(members) = sign.as_object_mut() {
+            members.remove("policy");
+        }
+        let mut answer = identity::rules_json(&json!({
+            "fn": "sign",
+            "keys": self.keys_json(key),
+            "now": request.now,
+            "sign": sign,
+            "postQuantum": true,
+        }))?;
+        let mut credential = answer["credential"].take();
+        // A grant under a grant comes back as the chain: the grant itself is
+        // the last of it.
+        if delegatee {
+            if let Value::Array(chain) = &mut credential {
+                credential = chain.pop().unwrap_or(Value::Null);
+            }
+        }
+        Ok(credential.to_string())
     }
 
     /// Accept what this DID signs, under this Ed25519 key.
@@ -309,6 +579,98 @@ impl AgentIdentity {
     /// was cancelled is refused: a [`Guard`](super::Guard) can look.
     pub fn verify(&self, credential: &str) -> VerifyOutcome {
         self.checked(credential, &SystemTime::now)
+    }
+
+    /// [`Self::verify`], with a chain of grants judged from the roots you
+    /// name, and the documents and status lists you fetched. It fetches
+    /// nothing itself: what a credential names and you did not give counts as
+    /// a fetch that failed.
+    pub fn verify_with(&self, credential: &str, options: &VerifyOptions) -> VerifyOutcome {
+        self.stepped(credential, options, &SystemTime::now)
+    }
+
+    fn stepped(
+        &self,
+        credential: &str,
+        options: &VerifyOptions,
+        clock: &dyn Fn() -> SystemTime,
+    ) -> VerifyOutcome {
+        let mut own = Map::new();
+        own.insert("did".into(), self.did.clone().into());
+        own.insert(
+            "ed25519PublicKey".into(),
+            identity::b64(&self.public_key()).into(),
+        );
+        for name in ["mldsa44PublicKey", "slhdsa128PublicKey"] {
+            if let Some(value) = self.post_quantum.get(name) {
+                own.insert(name.into(), value.clone());
+            }
+        }
+        let trusted: Map<String, Value> = self
+            .trusted
+            .iter()
+            .filter(|(did, _)| **did != self.did)
+            .map(|(did, key)| (did.clone(), json!({"ed25519": identity::b64(key)})))
+            .collect();
+        let mut request = json!({
+            "fn": "verifyStep",
+            "credential": credential,
+            "now": protocol_time(clock()),
+            "own": own,
+            "trusted": trusted,
+            "checkStatus": true,
+            "requirePostQuantum": options.require_post_quantum,
+            "can": ["documents", "statusLists"],
+        });
+        if !options.trusted_root.is_empty() {
+            request["trustedRoot"] = json!(options.trusted_root);
+        }
+        if !options.require_suites.is_empty() {
+            request["requireSuites"] = json!(options.require_suites);
+        }
+        if let Some(resource) = options.expected_resource {
+            request["expectedResource"] = resource.into();
+        }
+        let mut answers = json!({"documents": {}, "statusLists": {}});
+        for _ in 0..32 {
+            request["answers"] = answers.clone();
+            let Ok(reply) = identity::rules_json(&request) else {
+                return VerifyOutcome::refused(NOT_VERIFIED);
+            };
+            match reply["next"].as_str() {
+                Some("done") => return VerifyOutcome::of(&reply["outcome"]),
+                Some("mark") => {
+                    let key = reply["replay"]["key"].as_str().unwrap_or_default();
+                    let expires_at = reply["replay"]["expiresAt"].as_f64().unwrap_or(f64::NAN);
+                    let which = match mark(&*self.store, key, expires_at, clock) {
+                        Marked::First => "ifFirst",
+                        Marked::Used => "ifUsed",
+                        Marked::Failed => "ifFailed",
+                        Marked::Ended => return VerifyOutcome::refused(NOT_VERIFIED),
+                    };
+                    return VerifyOutcome::of(&reply[which]);
+                }
+                Some("fetch") => {
+                    let Some(wanted) = reply["fetch"].as_object() else {
+                        break;
+                    };
+                    for (kind, names) in wanted {
+                        let given = match kind.as_str() {
+                            "documents" => options.documents,
+                            "statusLists" => options.status_lists,
+                            _ => None,
+                        };
+                        for name in names.as_array().into_iter().flatten() {
+                            let Some(name) = name.as_str() else { continue };
+                            answers[kind][name] =
+                                given.and_then(|g| g.get(name)).cloned().unwrap_or_default();
+                        }
+                    }
+                }
+                _ => break,
+            }
+        }
+        VerifyOutcome::refused(NOT_VERIFIED)
     }
 
     fn checked(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
@@ -389,6 +751,15 @@ pub fn grant_chain(parent: &str, grant: &str) -> Result<String> {
     Ok(Value::Array(chain).to_string())
 }
 
+/// The host rules: the keystore, `VOUCH_KEY` and `VOUCH_GRANT`.
+fn store(request: Value) -> Result<Value> {
+    let answer = identity_store::rules_json_text(request.to_string())?;
+    match answer["refusal"].as_str() {
+        Some(said) => Err(refused(said)),
+        None => Ok(answer),
+    }
+}
+
 fn read(text: &str, name: &str) -> Result<Value> {
     parse_json_no_duplicates(text).map_err(|_| refused(format!("{name} is not valid JSON")))
 }
@@ -459,7 +830,7 @@ mod tests {
         // Nobody can put another key in place of its own.
         me.trust("shop.example.com", &fake.public_key()).unwrap();
         assert!(!shop.verify(&signed(&fake)).valid);
-        let own = AgentIdentity::load(shop.did(), &shop.seed()).unwrap();
+        let own = AgentIdentity::load(shop.did(), &shop.seed().unwrap()).unwrap();
         let mut own = own.replay_store(MemoryReplayStore::new());
         own.trust(shop.did(), &fake.public_key()).unwrap();
         assert!(!own.verify(&signed(&fake)).valid);
@@ -549,20 +920,22 @@ mod tests {
             })),
             ..Default::default()
         };
-        let credential = issue_credential(&request, &me.seed()).unwrap().to_string();
+        let credential = issue_credential(&request, &me.seed().unwrap())
+            .unwrap()
+            .to_string();
         assert_eq!(why(me.verify(&credential)), "status_unavailable");
     }
 
     #[test]
     fn a_saved_identity_is_the_same_one() {
         let me = alone();
-        let same = AgentIdentity::load(me.did(), &me.seed()).unwrap();
+        let same = AgentIdentity::load(me.did(), &me.seed().unwrap()).unwrap();
         assert_eq!(same.did(), me.did());
         assert!(me.verify(&signed(&same)).valid);
         assert!(AgentIdentity::load(me.did(), &[7; 32]).is_err());
         assert!(AgentIdentity::load(me.did(), &[7; 31]).is_err());
-        assert!(AgentIdentity::load("", &me.seed()).is_err());
-        assert!(AgentIdentity::load("shop.example.com", &me.seed()).is_err());
+        assert!(AgentIdentity::load("", &me.seed().unwrap()).is_err());
+        assert!(AgentIdentity::load("shop.example.com", &me.seed().unwrap()).is_err());
         for domain in [
             "",
             "did:web:a.example",

@@ -1,0 +1,123 @@
+package com.vouchprotocol.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.jna.Library;
+import com.sun.jna.Pointer;
+import com.sun.jna.ptr.PointerByReference;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Function;
+import org.junit.jupiter.api.Test;
+
+/** AgentIdentity: the saved identity, a key held elsewhere, spending, delegating and checking. */
+class AgentIdentityParityTest {
+    private interface Signing extends Library {
+        Pointer vouch_ed25519_sign(String seedB64, String messageB64, PointerByReference err);
+    }
+
+    private static void refused(org.junit.jupiter.api.function.Executable call) {
+        assertThrows(VouchAgent.VouchAgentException.class, call);
+    }
+
+    @Test
+    void theSavedIdentityOpensAgain() throws IOException {
+        Path folder = Files.createTempDirectory("vouch-jvm-");
+        Map<String, String> env = new HashMap<>();
+        env.put("VOUCH_DIR", folder.toString());
+        Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
+        VouchAgent.environmentSource = none -> env;
+        try {
+            refused(() -> AgentIdentity.load());
+            AgentIdentity me = AgentIdentity.create((String) null);
+            me.save("pass");
+            refused(() -> AgentIdentity.load());
+            env.put("VOUCH_KEY_PASSPHRASE", "wrong");
+            refused(() -> AgentIdentity.load());
+            env.put("VOUCH_KEY_PASSPHRASE", "pass");
+            AgentIdentity again = AgentIdentity.load();
+            assertEquals(me.did(), again.did());
+            assertEquals(me.publicKeyB64(), again.publicKeyB64());
+            assertTrue(me.verifyWithOptions(again.sign("read", "files", "a"),
+                    new VouchAgent.AgentVerifyOptions()).valid());
+            assertEquals(me.did(), VouchAgent.load().did());
+            refused(() -> AgentIdentity.load("did:web:other.example"));
+            AgentIdentity.create((String) null).save("pass");
+            refused(() -> AgentIdentity.load());
+            assertEquals(me.did(), AgentIdentity.load(me.did()).did());
+        } finally {
+            VouchAgent.environmentSource = before;
+            try (var files = Files.walk(folder)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
+    @Test
+    void aKeyHeldElsewhereSignsAndAWrongOneIsRefused() {
+        Map<String, Object> pair = JsonReader.object(Vouch.generateEd25519());
+        String seed = (String) pair.get("seed_b64");
+        String did = (String) pair.get("did_key");
+        String multikey = did.substring(8);
+        Signing core = NativeText.load(Signing.class);
+        Function<byte[], byte[]> sign = input -> Base64.getDecoder().decode(NativeText.read(
+                core.vouch_ed25519_sign(seed, Base64.getEncoder().encodeToString(input), new PointerByReference())));
+
+        AgentIdentity held = AgentIdentity.fromBackend(did, multikey, sign);
+        assertTrue(held.verify(held.sign("read", "files", "a")));
+        refused(() -> held.save(null));
+        refused(() -> held.sign("read", "files", "a", new VouchAgent.SignOptions().postQuantum(true)));
+        assertFalse(held.delegate(AgentIdentity.create((String) null).did(), "read", "files", "reports").isEmpty());
+
+        String other = AgentIdentity.create((String) null).did().substring(8);
+        refused(() -> AgentIdentity.fromBackend("did:web:a.example", other, sign).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> {
+            throw new IllegalStateException("down");
+        }).sign("read", "files", "a"));
+        refused(() -> AgentIdentity.fromBackend(did, "nonsense", sign));
+        refused(() -> AgentIdentity.fromBackend(did, multikey, input -> new byte[64]).sign("read", "files", "a"));
+    }
+
+    @Test
+    void theShapeIsCheckedWithNoSignature() {
+        String signed = AgentIdentity.create((String) null).sign("read", "files", "a");
+        assertTrue(AgentIdentity.checkStructureOnly(signed, "a").valid());
+        assertFalse(AgentIdentity.checkStructureOnly(signed, "b").valid());
+        for (String bad : new String[] {"not json", "[]", "{}", "{\"a\":1,\"a\":2}", signed + "{}"}) {
+            assertFalse(AgentIdentity.checkStructureOnly(bad).valid(), bad);
+        }
+    }
+
+    @Test
+    void aChainIsCheckedFromTheRootYouName() {
+        AgentIdentity boss = AgentIdentity.create((String) null);
+        AgentIdentity helper = AgentIdentity.create((String) null);
+        AgentIdentity checker = AgentIdentity.create((String) null);
+        String grant = boss.delegate(helper.did(), "pay", "bank", "accounts/7",
+                new VouchAgent.DelegateOptions().maxSpend(50));
+        refused(() -> helper.sign("pay", "bank", "accounts/7",
+                new VouchAgent.SignOptions().parentCredential(grant).amount(80)));
+        VouchAgent.SignOptions pay = new VouchAgent.SignOptions().parentCredential(grant).amount(20);
+        String credential = helper.sign("pay", "bank", "accounts/7", pay);
+        refused(() -> helper.sign("pay", "bank", "accounts/8", pay));
+        refused(() -> helper.sign("pay", "bank", "accounts/7",
+                new VouchAgent.SignOptions().parentCredential("not json").amount(1)));
+
+        assertFalse(checker.verifyWithOptions(credential,
+                new VouchAgent.AgentVerifyOptions().trustedRoot(checker.did())).valid());
+        VouchAgent.AgentVerifyOptions from = new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did());
+        assertFalse(checker.verifyWithOptions(credential.replace("accounts/7", "accounts/8"), from).valid());
+        assertTrue(checker.verifyWithOptions(credential, from).valid());
+        assertEquals("this credential was already used", checker.verifyWithOptions(credential, from).reason());
+        assertFalse(checker.verifyWithOptions(helper.sign("pay", "bank", "accounts/7", pay),
+                new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).requirePostQuantum(true)).valid());
+        assertFalse(checker.verifyWithOptions("not json", from).valid());
+    }
+}
