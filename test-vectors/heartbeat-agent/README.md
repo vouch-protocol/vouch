@@ -48,11 +48,8 @@ this one mapping.
 
 ## What the cases pin
 
-- A session's first heartbeat is at most 4096 bytes of signed JCS text. It
-  takes the first recorded actions that fit, and the rest wait
-  (`opening_fits_120_actions`).
-- A heartbeat carries at most 10,000 actions, the oldest first
-  (`opening_fits_12000_actions`).
+- A heartbeat carries at most 10,000 actions, the oldest first, the first
+  heartbeat too (`opening_fits_120_actions`, `opening_fits_12000_actions`).
 - When a new session starts before a validator took the last heartbeat, that
   heartbeat's actions and counts go into the new session's first heartbeat
   (`new_session_carries_waiting_heartbeat`). Once taken, they do not

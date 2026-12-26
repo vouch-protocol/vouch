@@ -663,6 +663,43 @@ fn is_this_machine(host: &str) -> bool {
     parse_v6(host) == Some(1)
 }
 
+/// Whether a token the caller gave may reach `host` over plain http: this
+/// machine, a private address (10/8, 172.16/12, 192.168/16, 169.254/16,
+/// fc00::/7, fe80::/10), or one word with no dot such as `vouch-sidecar`, as
+/// Docker Compose and Kubernetes name a service. An IPv4 address counts only
+/// when written as four plain numbers, an IPv4 address inside an IPv6 one
+/// (`::ffff:10.0.0.5`) is another host, and so is an IPv6 zone. The same rule
+/// as the Python and TypeScript clients (`_is_nearby`, `isNearby`).
+fn is_nearby(host: &str) -> bool {
+    if is_this_machine(host) || is_service_name(host) {
+        return true;
+    }
+    if let Some([a, b, _, _]) = parse_v4(host) {
+        return a == 10
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 169 && b == 254);
+    }
+    match parse_v6(host) {
+        Some(v6) => v6 >> 121 == 0xfc >> 1 || v6 >> 118 == 0xfe80 >> 6,
+        None => false,
+    }
+}
+
+/// One word with no dot that starts with a letter: letters, digits, `-` and
+/// `_`, at most 63. Starting with a letter, it is never read as a number such
+/// as 167772165 (10.0.0.5). A name that starts with `xn--` is the ASCII form
+/// of another name, so it does not count. `host` is in lower case.
+fn is_service_name(host: &str) -> bool {
+    let bytes = host.as_bytes();
+    !host.starts_with("xn--")
+        && (1..=63).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+}
+
 // =============================================================================
 // fetched
 // =============================================================================
@@ -750,8 +787,9 @@ fn too_many_values(body: &[u8], most: usize) -> bool {
 ///   `http://127.0.0.1:8877`), `path` one of its paths, `method` GET or POST,
 ///   and `body` the JSON object to send, or null.
 /// - This machine is `localhost`, 127.x.x.x as four plain numbers, or ::1.
-/// - A token the caller gave goes over https, or over plain http to this
-///   machine only. For any other plain http address it is refused.
+/// - A token the caller gave goes over https, or over plain http to a nearby
+///   sidecar: this machine, a private address, or one word with no dot (see
+///   `is_nearby`). For any other plain http address it is refused.
 /// - A token that came from `~/.vouch/sidecar-token` (`savedToken`) goes to
 ///   this machine only, over http or https. To any other host the call goes
 ///   without it, and `tokenSent` is false.
@@ -814,11 +852,12 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     let here = is_this_machine(&at.host);
     // The saved token is for the sidecar on this machine, whatever the scheme.
     let token = token.filter(|_| here || !saved);
-    if token.is_some() && !at.tls && !here {
+    if token.is_some() && !at.tls && !is_nearby(&at.host) {
         return Ok(refusal(format!(
             "the token is not sent to {} over plain http: that is for a sidecar on this \
-             machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or \
-             leave the token out when it needs none",
+             machine, at a private address such as 10.0.0.5, or named by one word with no \
+             dot such as vouch-sidecar. Give the sidecar an https address, or leave the \
+             token out when it needs none",
             at.host
         )));
     }

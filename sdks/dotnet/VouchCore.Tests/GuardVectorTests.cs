@@ -117,9 +117,13 @@ public class GuardVectorTests
     };
 
     /// <summary>What differs from the decision of the case, or null.</summary>
-    private static string? Difference(JsonObject one, Decision got, Host host)
+    private static string? Difference(JsonObject one, Decision got, Host host, bool coreHelp = true)
     {
         JsonObject written = Written(got), expected = one["expect"]!.DeepClone().AsObject();
+        // The help is not in the vector: it comes from the shared table.
+        string? table = got.Allowed || got.Reason is null ? null : Vouch.HelpFor(got.Reason, got.Detail);
+        if (coreHelp && got.Help != table) return $"help: {got.Help ?? "null"}, the shared table says {table ?? "null"}";
+        written.Remove("help");
         if (one["freeNote"]?.GetValue<bool>() == true)
             foreach (string free in new[] { "note", "log" }) { written.Remove(free); expected.Remove(free); }
         foreach (string member in expected.Select(m => m.Key).Union(written.Select(m => m.Key)))
@@ -347,7 +351,9 @@ public class GuardVectorTests
             });
             var host = new Host(one);
             Decision got = Ask(new Guard(FakeCore.PolicyOf(), host.Options(), core.Answer, host.Seen), one);
-            string? difference = Difference(one, got, host);
+            // The core's replies in steps.json leave out the help, which the
+            // core adds from the shared table: the whole cases check it.
+            string? difference = Difference(one, got, host, coreHelp: false);
             Assert.True(odd is null && difference is null, $"{name}: {odd} {difference}");
             Assert.Equal(rounds.Length, round);
             Assert.True(Same(host.Marked, one["replay"]), name);

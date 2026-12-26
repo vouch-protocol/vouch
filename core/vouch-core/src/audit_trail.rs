@@ -240,6 +240,46 @@ fn follows(line: &Line, state: &ChainState) -> bool {
         && content_hash(&line.content) == line.entry_hash
 }
 
+/// Why the first float in `value`, in document order, has no place in a new
+/// entry, or None. RFC 8785 writes a whole float below 1e21 with every digit:
+/// from 2^64 up (or below -2^63) that text reads back as a whole number
+/// outside the 64-bit range, and from 2^53 up its shortest digits may not be
+/// its exact value. From 1e21 up the exponent is kept, so it reads back as
+/// the double it is. Python's `check_whole_numbers(..., floats=True)`.
+fn first_wide_float(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            let f = n.as_f64()?;
+            if f.fract() != 0.0 || !f.is_finite() || f.abs() >= 1e21 {
+                return None;
+            }
+            let digits = crate::jcs::format_number(n);
+            if !(-(2f64.powi(63))..2f64.powi(64)).contains(&f) {
+                return Some(format!(
+                    "the whole number {} is outside the 64-bit range, so it has no exact JSON \
+                     reading",
+                    digits.chars().take(40).collect::<String>()
+                ));
+            }
+            let exact = if f < 0.0 {
+                (f as i64).to_string()
+            } else {
+                (f as u64).to_string()
+            };
+            (f.abs() >= 2f64.powi(53) && digits != exact).then(|| {
+                format!(
+                    "the float {} is written in JSON as {digits}, which is not its exact value: \
+                     write it as an int or as text",
+                    crate::grant_chain::py_repr_float(f)
+                )
+            })
+        }
+        Value::Array(items) => items.iter().find_map(first_wide_float),
+        Value::Object(members) => members.values().find_map(first_wide_float),
+        _ => None,
+    }
+}
+
 /// The line for a new entry, with no newline, and where the chain stands
 /// after it.
 ///
@@ -276,6 +316,12 @@ pub fn append(state: &ChainState, entry: NewEntry) -> Result<(String, ChainState
         return Err(refused(
             "entry_malformed: the metadata is nested too deeply",
         ));
+    }
+    // A new entry holds only what a signed export can carry: a float such as
+    // 1e20 is written with every digit there, so it is refused here, as it is
+    // when signed. Old entries still open. The same rule as the reference.
+    if let Some(why) = content.get("metadata").and_then(first_wide_float) {
+        return Err(refused(format!("entry_malformed: {why}")));
     }
     let entry_hash = content_hash(&content);
     let line = line_text(&content, &entry_hash);

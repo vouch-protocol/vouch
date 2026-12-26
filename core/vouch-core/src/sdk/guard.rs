@@ -1379,7 +1379,7 @@ mod tests {
             let policy = Policy::from_json(case["policy"].as_str().unwrap()).unwrap();
             let store = case["store"].as_str().unwrap();
             let guard = Case::new(case, policy, store, Box::new(core));
-            let mut got = guard.decide();
+            let mut got = table_help_checked(guard.decide());
             let mut want = case["expect"].clone();
             if case["freeNote"] == true {
                 for name in ["note", "log"] {
@@ -1443,6 +1443,22 @@ mod tests {
         }
     }
 
+    /// The decision without its help, once the help is checked against the
+    /// shared table: the shared vectors leave the help out.
+    fn table_help_checked(mut decision: Value) -> Value {
+        if let Some(help) = decision.as_object_mut().and_then(|d| d.remove("help")) {
+            let want = match decision["allowed"] == true {
+                true => None,
+                false => help_for(
+                    decision["reason"].as_str().unwrap_or(""),
+                    decision["detail"].as_str(),
+                ),
+            };
+            assert_eq!(help.as_str(), want, "the help of {decision}");
+        }
+        decision
+    }
+
     #[test]
     fn each_round_of_the_shared_vectors_is_asked_for() {
         let (steps, all) = (
@@ -1473,7 +1489,11 @@ mod tests {
                     Ok(round["reply"].clone())
                 };
                 let guard = Case::new(case, policy(), store, Box::new(core));
-                assert_eq!(guard.decide(), last[name], "{} {store}", steps["case"]);
+                // The core's replies in steps.json leave out the help, which
+                // the core adds from the shared table: the whole cases check it.
+                let mut decision = guard.decide();
+                decision.as_object_mut().unwrap().remove("help");
+                assert_eq!(decision, last[name], "{} {store}", steps["case"]);
             }
         }
     }

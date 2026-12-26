@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from vouch._corecall import _first_wide_int
 from vouch.accountability import audit_trail as at
 from vouch.accountability import flight_recorder as fr
 from vouch.accountability import transparency as tl
@@ -578,6 +579,11 @@ def test_random_entries_follow_the_line_rules():
         }
         if rng.random() < 0.5:
             given["actor"] = "".join(rng.choice(_CHARS) for _ in range(rng.randint(0, 8)))
+        if _first_wide_int(given["metadata"], floats=True) is not None:
+            # A float RFC 8785 writes as a whole number it is not, such as 1e20.
+            with pytest.raises(ValueError, match="^entry_malformed: the (whole number|float) "):
+                trail.append(**given)
+            continue
         made = trail.append(**given)
         line = at._serialise(made)
         assert line == _py_line(made.to_dict())

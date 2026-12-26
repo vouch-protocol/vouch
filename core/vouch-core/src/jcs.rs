@@ -113,7 +113,7 @@ fn escape_string(s: &str, out: &mut String) {
 
 /// Number formatting per RFC 8785 3.2.2.5 (ECMAScript ToString), matching
 /// jcs.ts `formatNumber`.
-fn format_number(n: &serde_json::Number) -> String {
+pub(crate) fn format_number(n: &serde_json::Number) -> String {
     if let Some(i) = n.as_i64() {
         return i.to_string();
     }

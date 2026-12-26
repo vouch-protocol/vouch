@@ -149,7 +149,7 @@ def detail_shown(detail: str) -> Optional[str]:
 
 def decision(allowed: bool, reason: Any = None, detail: Any = None, **more: Any) -> Dict[str, Any]:
     """A guard's decision, in the shape the core gives it."""
-    out = {name: None for name in ("help", "code", "note", "issuer", "ruleId", "tier", "passport")}
+    out = {name: None for name in ("code", "note", "issuer", "ruleId", "tier", "passport")}
     return {"allowed": allowed, "reason": reason, "detail": detail, **out, **more}
 
 

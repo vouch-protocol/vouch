@@ -832,10 +832,17 @@ class GuardTest {
     }
 
     static void same(Map<String, Object> expect, Decision d, boolean freeNote, String name) {
+        same(expect, d, freeNote, name, true);
+    }
+
+    static void same(Map<String, Object> expect, Decision d, boolean freeNote, String name, boolean coreHelp) {
         assertEquals(expect.get("allowed"), d.allowed(), name);
         assertEquals(expect.get("reason"), d.reason(), name);
         assertEquals(expect.get("detail"), d.detail(), name);
-        assertEquals(expect.get("help"), d.help(), name);
+        // The help is not in the vector: it comes from the shared table.
+        if (coreHelp) {
+            assertEquals(d.allowed() || d.reason() == null ? null : Vouch.helpFor(d.reason(), d.detail()), d.help(), name);
+        }
         assertEquals(expect.get("code"), d.code(), name);
         assertEquals(expect.get("issuer"), d.issuer(), name);
         assertEquals(expect.get("ruleId"), d.ruleId(), name);
@@ -866,7 +873,9 @@ class GuardTest {
             Guard.Options options = host(c, new LinkedHashMap<>(), new ArrayList<>());
             Guard gate = guard(core, options);
             Decision d = gate.checkJson((String) c.get("credential"), GuardNative.object(c.get("call")));
-            same(GuardNative.object(c.get("expect")), d, Boolean.TRUE.equals(c.get("freeNote")), name);
+            // The core's replies in steps.json leave out the help, which the
+            // core adds from the shared table: the whole cases check it.
+            same(GuardNative.object(c.get("expect")), d, Boolean.TRUE.equals(c.get("freeNote")), name, false);
             keptVersions(c, options);
             List<Map<String, Object>> asked = core.asked("step");
             assertEquals(rounds.size(), asked.size(), name);

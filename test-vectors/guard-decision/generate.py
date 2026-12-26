@@ -386,7 +386,6 @@ def run(case: Dict[str, Any], store: Optional[str] = None) -> Any:
         "allowed": decision.allowed,
         "reason": decision.reason,
         "detail": decision.detail,
-        "help": decision.help,
         "issuer": decision.issuer,
         "ruleId": decision.rule_id,
         "tier": tiers[-1] if tiers else None,

@@ -119,6 +119,13 @@ fn run(case: &Value) -> End {
 /// A decision without the words a language may choose itself.
 fn compared(decision: &Value, case: &Value) -> Value {
     let mut out = decision.clone();
+    // The help is not in the vector: it comes from the shared table.
+    if let Some(help) = out.as_object_mut().unwrap().remove("help") {
+        let table = decision["reason"]
+            .as_str()
+            .and_then(|reason| vouch_core::help::help_for(reason, decision["detail"].as_str()));
+        assert_eq!(help, json!(table), "{}: help", case["name"]);
+    }
     if case["freeNote"] == true || case["store"] == "error" {
         out["note"] = Value::Null;
         out["log"] = Value::Null;

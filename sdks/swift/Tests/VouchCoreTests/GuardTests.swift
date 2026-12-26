@@ -606,14 +606,17 @@ final class GuardTests: XCTestCase {
     }
 
     /// Every member of the decision against the vector's, letter for letter.
-    private func difference(_ got: Decision, _ line: String, _ want: Json, freeNote: Bool) throws -> [String] {
+    private func difference(_ got: Decision, _ line: String, _ want: Json, freeNote: Bool, coreHelp: Bool = true) throws -> [String] {
         var wrong: [String] = []
         guard case .bool(let allowed)? = want["allowed"] else { return ["the vector does not say"] }
         if got.allowed != allowed { wrong.append("allowed \(got.allowed)") }
         var members = [
-            ("reason", got.reason), ("detail", got.detail), ("help", got.help), ("issuer", got.issuer),
+            ("reason", got.reason), ("detail", got.detail), ("issuer", got.issuer),
             ("ruleId", got.ruleId), ("tier", got.tier), ("code", got.code),
         ]
+        // The help is not in the vector: it comes from the shared table.
+        let table = got.allowed ? nil : got.reason.flatMap { helpFor(reason: $0, detail: got.detail) }
+        if coreHelp && got.help != table { wrong.append("help: \(got.help ?? "nil"), the shared table says \(table ?? "nil")") }
         if !freeNote { members += [("note", got.note), ("log", line)] }
         for (name, value) in members where value != want[name]?.string {
             wrong.append("\(name): \(value ?? "nil"), not \(want[name]?.text ?? "nothing")")
@@ -638,7 +641,10 @@ final class GuardTests: XCTestCase {
             var line = ""
             let gate = try vectorGate(item, core: script.core) { line = $0 }
             let decision = gate.settled { try gate.decide(item["credential"]?.string, item["call"]!) }
-            XCTAssertEqual(try difference(decision, line, item["expect"]!, freeNote: item["freeNote"] != nil), [], name)
+            // The core's replies in steps.json leave out the help, which the
+            // core adds from the shared table: the whole cases check it.
+            XCTAssertEqual(
+                try difference(decision, line, item["expect"]!, freeNote: item["freeNote"] != nil, coreHelp: false), [], name)
             XCTAssertEqual(script.asked.count, rounds.count, name)
             for (asked, round) in zip(script.asked, rounds) {
                 // Kinds with nothing in them yet may be left out in the vector.

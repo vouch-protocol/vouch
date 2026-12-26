@@ -24,9 +24,6 @@ const SAFE_REFUSALS: &[&str] = &[
     "checks.reads/head_no_key",
     "signed.exportChecks/no_key",
     "signed.oversightChecks/no_key",
-    // An export entry without entry_hash: the core says entry_malformed:0,
-    // the reference chain_broken_at_seq:0.
-    "signed.exportChecks/entry_hash_missing_then_signed",
     // An event that is not one of the five words: the core refuses it, the
     // reference writes a line with an empty event.
     "fr.cases/empty_texts_kept",

@@ -143,14 +143,20 @@ export const KEYS_NEEDED =
  *
  * @example
  * ```ts
- * import { checkRobotCredentialStatus } from '@vouch-protocol-official/sdk';
+ * import { Signer, StatusList, attachCredentialStatus, buildPhysicalScopeCredential, buildStatusListCredential, checkRobotCredentialStatus, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
- * // statusList is the list the credential's status entry points to, and
- * // listIssuerKey is the public key of the list's issuer.
- * const revoked = checkRobotCredentialStatus(credential, statusList, {
- *   keys: { [statusList.issuer as string]: listIssuerKey },
+ * const fleet = await generateDidKeyIdentity();
+ * const owner = Signer.fromKeypair(fleet);
+ * const list = new StatusList({ statusListId: 'https://fleet.example/status/1' });
+ * const scope = await buildPhysicalScopeCredential(owner, { subjectDid: 'did:web:arm-7.fleet.example', maxForceN: 50 });
+ * const credential = await attachCredentialStatus(scope, owner, {
+ *   statusListCredential: list.statusListId,
+ *   statusListIndex: 0,
  * });
- * if (revoked) throw new Error('this robot credential is revoked');
+ * list.revoke(0);
+ * const published = await owner.attachProof(buildStatusListCredential({ issuerDid: fleet.did, statusList: list }));
+ * // The list's own signature is checked with the key of its issuer.
+ * console.log(checkRobotCredentialStatus(credential, published, { keys: fleet.publicKeyMultikey })); // true
  * ```
  */
 export function checkRobotCredentialStatus(

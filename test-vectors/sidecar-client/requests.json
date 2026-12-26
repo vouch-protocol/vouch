@@ -461,7 +461,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to ::ffff:127.0.0.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to ::ffff:127.0.0.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -487,7 +487,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to ::ffff:7f00:1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to ::ffff:7f00:1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -513,7 +513,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to ::127.0.0.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to ::127.0.0.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -539,7 +539,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to 127.1 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to 127.1 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -566,7 +566,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to 127.0.0.01 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to 127.0.0.01 over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -593,7 +593,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to 127.0.0.1. over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to 127.0.0.1. over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -620,7 +620,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to localhost. over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to localhost. over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -647,18 +647,50 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to sidecar.example over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to sidecar.example over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
-   "name": "a token over plain http to a private address is refused",
+   "name": "a token over plain http to a private address is sent",
    "url": "http://10.0.0.5:8877",
    "token": "t0k3n",
    "method": "GET",
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to 10.0.0.5 over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "host": "10.0.0.5",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEwLjAuMC41Ojg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCkF1dGhvcml6YXRpb246IEJlYXJlciB0MGszbg0KDQo="
+   }
+  },
+  {
+   "name": "a token over plain http to a one-word service name is sent",
+   "url": "http://vouch-sidecar:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "a saved token is left out over plain http to a private address",
+   "url": "http://10.0.0.5:8877",
+   "token": "from-the-file",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "tokenSaved": true,
+   "expect": {
+    "host": "10.0.0.5",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IDEwLjAuMC41Ojg4NzcNCkFjY2VwdC1FbmNvZGluZzogaWRlbnRpdHkNCkFjY2VwdDogYXBwbGljYXRpb24vanNvbg0KQ29ubmVjdGlvbjogY2xvc2UNCg0K"
    }
   },
   {
@@ -669,7 +701,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to localhost.evil.example over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to localhost.evil.example over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {
@@ -680,7 +712,7 @@
    "path": "/health",
    "body": null,
    "expect": {
-    "refusal": "the token is not sent to 127.0.0.1.nip.io over plain http: that is for a sidecar on this machine (127.0.0.1, ::1 or localhost). Give the sidecar an https address, or leave the token out when it needs none"
+    "refusal": "the token is not sent to 127.0.0.1.nip.io over plain http: that is for a sidecar on this machine, at a private address such as 10.0.0.5, or named by one word with no dot such as vouch-sidecar. Give the sidecar an https address, or leave the token out when it needs none"
    }
   },
   {

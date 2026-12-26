@@ -213,7 +213,7 @@ LINE_CASES = [
         entry(
             "f",
             18,
-            metadata={"a": 1e15, "b": 1e16, "c": 1e20, "d": 1e21, "e": 1e22, "f": 1.5e300},
+            metadata={"a": 1e15, "b": 1e16, "c": 1e18, "d": 1e21, "e": 1e22, "f": 1.5e300},
         ),
     ),
     (
@@ -370,6 +370,21 @@ REFUSED_CASES = [
         '{"timestamp": "t", "action": "x", "prev_hash": "%s"}' % GENESIS,
     ),
     ("not_an_object", "", "[1]"),
+    (
+        "float_1e20",
+        "RFC 8785 writes 1e20 with every digit, a whole number outside the 64-bit range.",
+        '{"timestamp": "t", "action": "x", "metadata": {"v": 1e20}}',
+    ),
+    (
+        "float_minus_2_64",
+        "",
+        '{"timestamp": "t", "action": "x", "metadata": {"v": [-1.8446744073709552e19]}}',
+    ),
+    (
+        "float_not_its_digits",
+        "From 2^53 up a whole float's shortest digits may not be its exact value.",
+        '{"timestamp": "t", "action": "x", "metadata": {"v": {"w": 1.2345678901234567e19}}}',
+    ),
 ]
 
 

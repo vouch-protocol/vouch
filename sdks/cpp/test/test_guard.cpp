@@ -1189,14 +1189,17 @@ static bool for_cpp(const Json& given) {
 }
 
 static void same_decision(const std::string& name, const Json& given, const vouch::Decision& d, const std::string& log,
-                          const CaseHost& host) {
+                          const CaseHost& host, bool core_help = true) {
   const Json& want = given.at("expect");
   const Json* free_note = given.find("freeNote");
   const bool words = free_note == nullptr || free_note->is_null() || !free_note->as_boolean();
   check(d.allowed() == want.at("allowed").as_boolean(), name + ": allowed");
   check(same_text(want.at("reason"), d.reason()) && same_text(want.at("detail"), d.detail()),
         name + ": reason and detail, got: " + d.reason() + " (" + d.detail() + ") " + d.note());
-  check(same_text(want.at("help"), d.help()), name + ": help");
+  // The help is not in the vector: it comes from the shared table.
+  if (core_help) {
+    check(d.help() == (d.allowed() ? std::string() : vouch::help_for(d.reason(), d.detail())), name + ": help");
+  }
   check(same_text(want.at("issuer"), d.issuer()) && same_text(want.at("ruleId"), d.rule_id()) &&
             same_text(want.at("tier"), d.tier()),
         name + ": issuer, rule and tier, got: " + d.issuer() + ", " + d.rule_id() + ", " + d.tier());
@@ -1316,7 +1319,9 @@ static void test_steps(const Json& vector, const Json& steps) {
     options.log = [&](const std::string& line) { log = line; };
     const vouch::Decision d = check_case(vouch::Guard(vouch::Policy::from_json("{}"), options), given);
     check(round == rounds.size(), name + ": every round is played");
-    same_decision(name, given, d, log, *host);
+    // The core's replies in steps.json leave out the help, which the core
+    // adds from the shared table: the whole cases check it.
+    same_decision(name, given, d, log, *host, false);
   }
   const Json good = case_named(vector, "a good credential");
   for (const Json& each : steps.at("badReplies").as_list()) {

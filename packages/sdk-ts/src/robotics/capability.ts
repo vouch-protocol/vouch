@@ -220,15 +220,17 @@ export interface CheckSignedPhysicalActionOptions {
  *
  * @example
  * ```ts
- * import { checkSignedPhysicalAction } from '@vouch-protocol-official/sdk';
+ * import { Signer, buildPhysicalScopeCredential, checkSignedPhysicalAction, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
- * // scope is the signed scope credential, and ownerKey is its issuer's key.
- * const answer = checkSignedPhysicalAction(
- *   scope,
- *   { forceN: 40, speedMps: 0.5, nearHumans: true, zone: 'bay-2' },
- *   { [scope.issuer as string]: ownerKey },
- * );
- * if (!answer.ok) console.log(answer.reasons);
+ * const fleet = await generateDidKeyIdentity();
+ * const owner = Signer.fromKeypair(fleet);
+ * const scope = await buildPhysicalScopeCredential(owner, {
+ *   subjectDid: 'did:web:arm-7.fleet.example',
+ *   maxForceN: 50,
+ *   allowedZones: ['bay-2'],
+ * });
+ * const answer = checkSignedPhysicalAction(scope, { forceN: 40, zone: 'bay-2' }, fleet.publicKeyMultikey);
+ * console.log(answer.ok); // true
  * ```
  */
 export function checkSignedPhysicalAction(

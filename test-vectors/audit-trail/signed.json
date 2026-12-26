@@ -244,7 +244,7 @@
       "expected": {
         "ok": false,
         "reasons": [
-          "chain_broken_at_seq:0"
+          "entry_malformed:0"
         ]
       }
     },

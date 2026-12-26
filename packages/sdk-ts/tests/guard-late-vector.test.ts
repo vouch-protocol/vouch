@@ -8,6 +8,7 @@ import * as path from 'path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { Guard, type Call, type Decision } from '../src/guard';
+import { helpFor } from '../src/help';
 import { parsePolicyText, policyFromObject } from '../src/policy';
 import { SpiffeBindings } from '../src/spiffe';
 
@@ -65,12 +66,13 @@ async function decide(given: Obj): Promise<Obj> {
   const { peerRead: _looked, ...call } = given.call;
   const guard = guardFor(given, asked, marked, (line) => lines.push(line));
   const got = await guard.check(given.credential, call as Call);
+  // The help is not in the vector: it comes from the shared table.
+  expect(got.help ?? null, `${given.name}: help`).toBe(got.allowed ? null : (helpFor(got.reason, got.detail) ?? null));
   return {
     decision: {
       allowed: got.allowed,
       reason: got.reason ?? null,
       detail: got.detail ?? null,
-      help: got.help ?? null,
       issuer: got.issuer ?? null,
       ruleId: got.ruleId ?? null,
       iss: (got.passport as Obj | undefined)?.iss ?? null,
@@ -89,10 +91,10 @@ describe('the last checks of a guard', () => {
       continue;
     }
     test(given.name, async () => {
-      const { allowed, reason, detail, help, issuer, ruleId, passport, note, log } = given.expect;
+      const { allowed, reason, detail, issuer, ruleId, passport, note, log } = given.expect;
       const words = given.freeNote ? {} : { note, log };
       expect(await decide(given)).toEqual({
-        decision: { allowed, reason, detail, help, issuer, ruleId, iss: passport?.iss ?? null, ...words },
+        decision: { allowed, reason, detail, issuer, ruleId, iss: passport?.iss ?? null, ...words },
         asked: given.asked,
         marked: given.replay ? [given.replay.key] : [],
       });

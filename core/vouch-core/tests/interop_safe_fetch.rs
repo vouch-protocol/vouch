@@ -813,12 +813,12 @@ fn a_sidecar_request_is_the_one_python_sends() {
 }
 
 #[test]
-fn the_token_stays_on_this_machine_unless_the_address_is_https() {
+fn the_token_stays_nearby_unless_the_address_is_https() {
     for url in [
-        "http://sidecar:8877",
-        "http://10.0.0.5:8877",
         "http://a.localhost:8877",
-        "http://[fe80::1]:8877",
+        "http://sidecar.example:8877",
+        "http://8.8.8.8:8877",
+        "http://[2001:db8::1]:8877",
         "http://example.com",
     ] {
         let got = sidecar(url, json!("s3cret"), "GET", "/did", Value::Null);
@@ -832,15 +832,36 @@ fn the_token_stays_on_this_machine_unless_the_address_is_https() {
         assert_eq!(saved["tokenSent"], false, "{url}: {saved}");
         assert!(!unb64(&saved, "bytesB64").contains("s3cret"));
     }
+    // Nearby: this machine, a private address, or one word with no dot, such
+    // as a Docker Compose service. The saved token still stays on this machine.
     for url in [
         "http://127.0.0.1:8877",
         "http://127.9.9.9",
         "http://[::1]:8877",
         "http://localhost",
         "https://sidecar.example",
+        "http://sidecar:8877",
+        "http://vouch-sidecar:8877",
+        "http://10.0.0.5:8877",
+        "http://172.20.0.3:8877",
+        "http://192.168.1.4:8877",
+        "http://169.254.1.1:8877",
+        "http://[fe80::1]:8877",
+        "http://[fd00::5]:8877",
     ] {
         let got = sidecar(url, json!("s3cret"), "GET", "/did", Value::Null);
         assert_eq!(got["tokenSent"], true, "{url}: {got}");
+    }
+    for url in [
+        "http://sidecar:8877",
+        "http://10.0.0.5:8877",
+        "http://[fe80::1]:8877",
+    ] {
+        let saved = call(
+            json!({"fn": "sidecarRequest", "url": url, "token": "s3cret", "savedToken": true,
+                                "method": "GET", "path": "/did", "body": null}),
+        );
+        assert_eq!(saved["tokenSent"], false, "{url}: {saved}");
     }
     // The saved token stays on this machine, over https too.
     for url in [
@@ -1297,6 +1318,7 @@ fn the_shared_sidecar_token_hosts() {
         .filter_map(|case| {
             let url = case["url"].as_str().unwrap();
             let here = case["thisMachine"].as_bool().unwrap();
+            let nearby = case["nearby"].as_bool().unwrap();
             let ask = |scheme_url: String, saved: bool| {
                 call(
                     json!({"fn": "sidecarRequest", "url": scheme_url, "token": "tok",
@@ -1304,12 +1326,16 @@ fn the_shared_sidecar_token_hosts() {
                 )
             };
             let https = url.replacen("http://", "https://", 1);
-            // A token given in code: over plain http only to this machine.
+            // A token given in code: over plain http only to a nearby
+            // sidecar, and over https to every address here that the core
+            // takes as an address at all (it refuses odd spellings such as
+            // 127.1 or 0x7f000001 outright, so nothing is sent to them).
             let given = ask(url.to_string(), false);
-            let given_ok = match here {
+            let over_https = ask(https.clone(), false);
+            let given_ok = match nearby {
                 true => given["tokenSent"] == true,
                 false => refused(&given),
-            };
+            } && (over_https["tokenSent"] == true || refused(&over_https));
             // The saved token: only to this machine, over http or https.
             let saved_ok = [url.to_string(), https].into_iter().all(|at| {
                 let saved = ask(at, true);

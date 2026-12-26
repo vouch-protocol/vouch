@@ -1812,7 +1812,7 @@
     "postQuantum": false
    },
    "expect": {
-    "error": "Delegation violates resource-narrowing rule: child resource 'https://other.example/x' is not a sub-resource of parent 'https://files.example/'"
+    "error": "Delegation violates resource-narrowing rule: child resource 'https://other.example/x' is not a sub-resource of parent 'https://files.example/'. You asked to sign for 'https://other.example/x', and the grant you sign under covers only 'https://files.example/'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one"
    }
   },
   {
@@ -1868,7 +1868,7 @@
     "postQuantum": false
    },
    "expect": {
-    "error": "Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'"
+    "error": "Delegation violates the non-expansion rule: the child is broader than the parent grant on 'action'. This asks for more than the grant you sign under allows, on 'action'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one"
    }
   },
   {
@@ -3483,7 +3483,7 @@
     "postQuantum": false
    },
    "expect": {
-    "error": "Delegation violates resource-narrowing rule: child resource 'https://other.example/' is not a sub-resource of parent 'https://files.example/'"
+    "error": "Delegation violates resource-narrowing rule: child resource 'https://other.example/' is not a sub-resource of parent 'https://files.example/'. You asked to sign for 'https://other.example/', and the grant you sign under covers only 'https://files.example/'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one"
    }
   },
   {
@@ -4794,7 +4794,7 @@
     }
    },
    "expect": {
-    "error": "Delegation violates resource-narrowing rule: child resource 'https://x.example/' is not a sub-resource of parent 'https://files.example/'"
+    "error": "Delegation violates resource-narrowing rule: child resource 'https://x.example/' is not a sub-resource of parent 'https://files.example/'. You asked to sign for 'https://x.example/', and the grant you sign under covers only 'https://files.example/'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one"
    }
   },
   {

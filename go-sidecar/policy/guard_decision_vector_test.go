@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 	"github.com/vouch-protocol/vouch/go-sidecar/spiffe"
 )
@@ -357,11 +358,25 @@ func decideCase(t *testing.T, given *guardCase) (map[string]any, *vectorHost) {
 		credential = *given.Credential
 	}
 	d := guard.Check(credential, vectorCall(t, given.Call))
+	tableHelp(t, given.Name, d)
 	return plainValue(t, map[string]any{
-		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail), "help": orNil(d.Help),
+		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail),
 		"issuer": orNil(d.Issuer), "ruleId": orNil(d.RuleID), "note": orNil(d.Note), "log": line,
 		"passport": passportValue(d.Passport),
 	}).(map[string]any), host
+}
+
+// tableHelp checks a decision's help against the shared table, which the
+// vectors do not hold.
+func tableHelp(t *testing.T, name string, d signer.GuardDecision) {
+	t.Helper()
+	want := ""
+	if !d.Allowed {
+		want, _ = help.For(d.Reason, d.Detail)
+	}
+	if d.Help != want {
+		t.Errorf("%s: help %q, the shared table says %q", name, d.Help, want)
+	}
 }
 
 // notInGo are the members of a decision the Go guard does not give.
@@ -426,7 +441,7 @@ var goWords = map[string]map[string]any{
 	},
 	"call: the call names an empty target, and so does the credential": {
 		"reason": "credential does not match request", "detail": "intent.target is '', this server is 'files'",
-		"help": something, "note": nil, "log": something,
+		"note": nil, "log": something,
 	},
 	"issuer: not trusted, with half of a letter in it": {
 		"detail": "did:web:\ufffd.example", "issuer": "did:web:\ufffd.example", "log": something,

@@ -1302,10 +1302,10 @@ def _lineage_scripts(
 
 
 def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[Script]:
-    """A store that is full while an agent's session is lapsed. With
-    lapseRequiresReset in enforce mode the lapse is never let go to make
-    room: the agent's next session is refused as predecessor_lapsed, and
-    newcomers are refused as too_many_sessions."""
+    """A store that is full while an agent's session is lapsed. The store
+    lets the oldest quiet session go to make room, with lapseRequiresReset
+    too, and a session it let go is forgotten. A store full of live sessions
+    refuses a newcomer as too_many_sessions."""
     out: List[Script] = []
     strangers = [key(f"stranger-{i}") for i in range(1, 6)]
     reset = {"sessionLineage": "enforce", "lapseRequiresReset": True}
@@ -1321,11 +1321,9 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             "Three others take the rest of the room. Once the agent's session is quiet "
             "past its lapse, a fourth newcomer comes, then the agent's own next session. "
             + (
-                "With lapseRequiresReset the quiet session is never let go: the newcomer "
-                "is refused, and the agent's next session too, also two days later. After "
-                "the operator resets the agent's lapse, its next session is still refused "
-                "as too_many_sessions: the three others went quiet too, and their lapses "
-                "fill the room."
+                "With lapseRequiresReset the store still lets the quiet session go to make "
+                "room, so its lapse is forgotten: the newcomer is taken, and so is the "
+                "agent's next session, also two days later and after the operator's reset."
                 if name == "enforce"
                 else "Without lapseRequiresReset the quiet session makes room."
             ),
@@ -1344,6 +1342,17 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             after = later + timedelta(seconds=2)
             s.heartbeat(after, edited(n0, a.signer, issued_at=iso(after)))
         out.append(s)
+
+    # A store full of live sessions has no quiet one to let go.
+    s = Script(
+        "full_store_of_live_sessions",
+        "maxSessions 3, an open validator. Three agents open sessions, and a fourth comes "
+        "while all three are still live: it is refused as too_many_sessions.",
+        {"did": val.did, "maxSessions": 3},
+    )
+    for i in range(4):
+        s.heartbeat(at(1 + i), firsts[i])
+    out.append(s)
 
     # Lapses of agents that are not listed fill their share of the room
     # (maxSessions 8: a share of 2). A listed agent is never refused.
@@ -1366,8 +1375,9 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             "listed lapse. Then a newcomer, the listed agent, and each lapsed agent's next "
             "session. "
             + (
-                "With lapseRequiresReset no lapse is let go: the newcomer is refused, the "
-                "listed agent is taken, and each next session is refused as "
+                "With lapseRequiresReset the oldest lapse makes room for the newcomer, so "
+                "that agent's lapse is forgotten and its next session is taken. The listed "
+                "agent is taken, and the other two next sessions are refused as "
                 "predecessor_lapsed."
                 if name == "enforce"
                 else "Without lapseRequiresReset the oldest lapse makes room, and every "
@@ -1393,9 +1403,9 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
 def _opening_scripts(
     val: Key, a: Key, base: Dict[str, Any], enforce: Dict[str, Any]
 ) -> List[Script]:
-    """What a validator that keeps a lineage takes as a session's first
-    heartbeat: one a proof can hold, and in enforce mode one short enough to
-    keep as text."""
+    """What a validator that keeps a lineage does with an odd first heartbeat:
+    it takes it, and in enforce mode a second opening after the same session
+    freezes the key."""
     out: List[Script] = []
 
     def opening(n: int, when: datetime, predecessor: Any = "genesis") -> Dict[str, Any]:
@@ -1403,15 +1413,14 @@ def _opening_scripts(
 
     follow = {"session": sid(1)}
     h0 = opening(1, at(0))
+    # A whole number outside the 64-bit range has no exact JSON reading, so
+    # the Python reference refuses to sign one: no case here can hold it.
     odd_ones: List[Tuple[str, str, Dict[str, Any], bool]] = [
         ("top_123_levels", "a member 123 lists deep", {"x": nested(123)}, False),
         ("top_124_levels", "a member 124 lists deep", {"x": nested(124)}, False),
         ("top_125_levels", "a member 125 lists deep", {"x": nested(125)}, False),
-        ("number_2_64", "the whole number 2^64", {"x": 2**64}, False),
-        ("number_below_64_bits", "the whole number -2^63 - 1", {"x": -(2**63) - 1}, False),
         ("number_2_64_minus_1", "the whole number 2^64 - 1", {"x": 2**64 - 1}, False),
         ("number_minus_2_63", "the whole number -2^63", {"x": -(2**63)}, False),
-        ("proof_2_64", "the whole number 2^64 in its proof", {"x": 2**64}, True),
         ("proof_124_levels", "a proof member 124 lists deep", {"x": nested(124)}, True),
         ("proof_125_levels", "a proof member 125 lists deep", {"x": nested(125)}, True),
     ]
@@ -1433,9 +1442,9 @@ def _opening_scripts(
         for mode, settings in (("report", base), ("enforce", enforce)):
             script = Script(
                 f"opening_{name}_{mode}",
-                f"A session's first heartbeat with {what}. A validator that keeps a lineage "
-                "takes it only when a proof made of it twice would hold, so a second opening "
-                "after the same session always gives a proof.",
+                f"A session's first heartbeat with {what}. The validator takes it. In "
+                "enforce mode a second opening after the same session freezes the key; "
+                "report mode refuses nothing.",
                 settings,
             )
             script.heartbeat(at(0), h0).heartbeat(at(10), odd)
@@ -1444,7 +1453,7 @@ def _opening_scripts(
                 script.heartbeat(at(30), opening(4, at(30), follow))
             out.append(script)
 
-    # The longest first heartbeat enforce mode keeps, and one byte more.
+    # A first heartbeat of 4096 bytes, and one byte more: both modes take both.
     def sized(n: int, size: int, when: datetime) -> Dict[str, Any]:
         """An opening padded to `size` bytes. The signature's text is 86 to 88
         letters long, so a few letters are tried until one fits."""
@@ -1464,15 +1473,14 @@ def _opening_scripts(
                 Script(
                     f"opening_{size}_bytes_{mode}",
                     f"A session's first heartbeat {size} bytes long as signed JCS text. "
-                    "Enforce mode takes one of at most 4096 bytes, so it can keep its text. "
-                    "Report mode takes it either way.",
+                    "Both modes take it.",
                     settings,
                 ).heartbeat(at(0), long)
             )
 
     # A journal that holds a successor of session 1 no proof can use: the
     # opening's text was not kept, or it names the key in a way the DID does
-    # not publish. A second opening after session 1 still freezes the key.
+    # not publish.
     successor = opening(2, at(10), follow)
     for name, text in (
         ("no_text", None),
@@ -1496,9 +1504,9 @@ def _opening_scripts(
         out.append(
             Script(
                 f"journal_successor_{name}",
-                "The journal already holds a successor of session 1 that no proof can use. "
-                "A second opening after session 1 still freezes the key, with no proof to "
-                "show, and both sessions are refused from then on.",
+                "The journal already holds a successor of session 1 that no proof can use: "
+                "its opening's text was not kept, or it names the key in a way the DID does "
+                "not publish. A new session that follows session 1 comes next.",
                 enforce,
                 journal=journal,
             )
@@ -3212,7 +3220,13 @@ def play_route(case: Dict[str, Any]) -> List[Dict[str, Any]]:
             kept = {h: answer.headers[h] for h in ("etag", "cache-control") if h in answer.headers}
             if kept:
                 expect["headers"] = kept
-            expect["body"] = answer.json() if answer.content else None
+            body_read = answer.json() if answer.content else None
+            if isinstance(body_read, dict) and isinstance(body_read.get("help"), str):
+                # The help sentence is not kept in a shared vector: only that
+                # the answer gives one.
+                del body_read["help"]
+                expect["helpGiven"] = True
+            expect["body"] = body_read
             answers.append(expect)
     return answers
 
@@ -4039,9 +4053,8 @@ def agent_cases() -> List[Dict[str, Any]]:
         out.append(
             agent_case(
                 f"opening_fits_{count}_actions",
-                f"{count} actions wait before a session's first heartbeat. It takes the "
-                "first ones that fit in 4096 bytes of signed JCS text. Each later heartbeat "
-                "takes at most 10,000, the oldest first, until none wait.",
+                f"{count} actions wait before a session's first heartbeat. Each heartbeat, "
+                "the first one too, takes at most 10,000, the oldest first, until none wait.",
                 [("record", [f"act:{i}" for i in range(count)], [call])]
                 + [("build", at(60 * i)) for i in range(builds)],
             )

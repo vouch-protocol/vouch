@@ -103,10 +103,15 @@ fn decide(
 
 /// What a decision says to a caller, against the part of it a case gives.
 fn same_decision(got: &Value, want: &Value) -> Result<(), String> {
-    for name in ["allowed", "reason", "detail", "help", "issuer", "ruleId"] {
+    for name in ["allowed", "reason", "detail", "issuer", "ruleId"] {
         if let Some(value) = want.get(name) {
             same(&got[name], value, name)?;
         }
+    }
+    // The help is not in the vector: it comes from the shared table.
+    if let (Some(help), Some(reason)) = (got.get("help"), got["reason"].as_str()) {
+        let table = vouch_core::help::help_for(reason, got["detail"].as_str());
+        same(help, &json!(table), "help")?;
     }
     Ok(())
 }
@@ -210,7 +215,6 @@ fn agent_cards_match_the_shared_vector() {
         let got = check_card(case);
         if got.get("help").is_none() {
             // Made here from the card's problem: the guard adds the help.
-            want.as_object_mut().unwrap().remove("help");
             want.as_object_mut().unwrap().remove("ruleId");
         }
         same_decision(&got, &want)

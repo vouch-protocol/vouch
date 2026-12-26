@@ -243,9 +243,20 @@ def cases() -> List[Dict[str, Any]]:
         token="t0k3n",
     )
     add(
-        "a token over plain http to a private address is refused",
+        "a token over plain http to a private address is sent",
         url="http://10.0.0.5:8877",
         token="t0k3n",
+    )
+    add(
+        "a token over plain http to a one-word service name is sent",
+        url="http://vouch-sidecar:8877",
+        token="t0k3n",
+    )
+    add(
+        "a saved token is left out over plain http to a private address",
+        url="http://10.0.0.5:8877",
+        token="from-the-file",
+        tokenSaved=True,
     )
     add(
         "a token over plain http to a name that starts like localhost is refused",

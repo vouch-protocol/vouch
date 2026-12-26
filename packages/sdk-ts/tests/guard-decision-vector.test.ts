@@ -33,6 +33,7 @@ import {
 } from '../src/policy';
 import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
 import * as spiffeModule from '../src/spiffe';
+import { helpFor } from '../src/help';
 import { resourceProblem } from '../src/template';
 
 type Obj = Record<string, any>;
@@ -170,12 +171,15 @@ async function decide(given: Obj): Promise<Obj> {
   const guard = guardFor(given, host, (line) => lines.push(line));
   const decision = await guard.check(given.credential ?? undefined, given.call as Call);
   put.mockRestore();
+  // The help is not in the vector: it comes from the shared table.
+  expect(decision.help ?? null, `${given.name}: help`).toBe(
+    decision.allowed ? null : (helpFor(decision.reason, decision.detail) ?? null),
+  );
   return {
     decision: {
       allowed: decision.allowed,
       reason: decision.reason ?? null,
       detail: decision.detail ?? null,
-      help: decision.help ?? null,
       issuer: decision.issuer ?? null,
       ruleId: decision.ruleId ?? null,
       note: decision.note ?? null,
@@ -243,7 +247,6 @@ const OWN_WORDS: Record<string, Obj> = {
   'seal: the last pulse could not be asked': {
     reason: 'intent not fresh',
     detail: null,
-    help: SOMETHING,
     issuer: SOMETHING,
     passport: SOMETHING,
   },

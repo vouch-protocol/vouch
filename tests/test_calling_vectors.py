@@ -242,10 +242,13 @@ def test_a_sidecar_request_is_made_as_the_vector_says(name):
     assert sidecar.python_request(_HERE, case) == case["expect"]
 
 
-def test_a_token_never_goes_over_plain_http_to_another_machine():
+def test_a_token_never_goes_over_plain_http_to_a_far_machine():
+    # Nearby is this machine, a private address, or one word with no dot.
+    from vouch.servers.sidecar.client import _is_nearby
+
     for case in REQUESTS["cases"]:
         said = case["expect"]
-        if "bytesB64" not in said or said["tls"] or said["host"] in _THIS_MACHINE:
+        if "bytesB64" not in said or said["tls"] or _is_nearby(said["host"]):
             continue
         sent = base64.b64decode(said["bytesB64"])
         assert b"\r\nAuthorization:" not in sent, case["name"]

@@ -93,28 +93,10 @@ def test_the_validator_answers_as_the_vector_says(path: str, name: str) -> None:
             assert got == want, f"{name}, step {number}"
 
 
-def test_a_first_heartbeat_no_proof_can_hold_has_cases() -> None:
-    """A session's first heartbeat must be one a proof can hold, and a second
-    opening after the same session freezes the key."""
-    reasons = set()
-    for case in DATA[VALIDATOR_FILES[0]]["cases"]:
-        if case["name"].startswith(("opening_", "journal_successor_")):
-            for step in case["steps"]:
-                reasons.update(step["expect"]["reasons"])
-    assert "schema_invalid:a session's first heartbeat must be one a proof can hold" in reasons
-    assert "schema_invalid:a session's first heartbeat is at most 4096 bytes long" in reasons
-    assert "agent_frozen" in reasons
-
-
-def test_a_lapse_kept_until_a_reset_has_cases() -> None:
-    """With lapseRequiresReset in enforce mode a full store keeps a lapsed
-    session: newcomers are refused, and the agent's next session too."""
+def test_a_full_store_of_live_sessions_refuses_a_newcomer() -> None:
     cases = _cases(VALIDATOR_FILES[0])
-    for name in ("full_store_quiet_session_enforce", "unlisted_lapses_fill_their_share_enforce"):
-        reasons = [r for s in cases[name]["steps"] for r in s["expect"].get("reasons", [])]
-        assert "too_many_sessions" in reasons, name
-        assert "predecessor_lapsed" in reasons, name
-        assert cases[name]["settings"]["maxSessions"] < 20_000, name
+    steps = cases["full_store_of_live_sessions"]["steps"]
+    assert [s["expect"]["reasons"] for s in steps][-1] == ["too_many_sessions"]
 
 
 # Every reason the Python validator gives, by the part before its first ":".

@@ -62,7 +62,6 @@ Each entry of `cases` stands alone.
 |---|---|
 | `allowed` | True or false. |
 | `reason`, `detail` | Fixed words, null when there are none. `detail` may show a short value from the credential. |
-| `help` | What the caller can do next. |
 | `issuer` | Who signed it, when that can be shown. |
 | `ruleId` | The rule that allowed it. |
 | `tier` | The freshness tier the call was held to, by the name it was given. Null when the answer came before step 8. The Python, TypeScript and Go decisions do not have this member. |
@@ -70,6 +69,10 @@ Each entry of `cases` stands alone.
 | `code` | The refusal code, null when there is none. |
 | `log` | The one line for the log, with no space at its end. |
 | `passport` | The verified credential, as the core gives it. Null when it was not verified. |
+
+A decision's `help` (what the caller can do next) is not in the vectors. It
+comes from the shared table (test-vectors/refusal-help): a test checks the
+help a guard gives against that table, for the decision's reason and detail.
 
 `start` has policies a guard is made with, or not: `error` is what the Python
 guard says, one line for each problem, and null when it is made.

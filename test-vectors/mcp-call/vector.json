@@ -7119,7 +7119,7 @@
       }
      },
      "expect": {
-      "refusal": "read was not sent: it cannot be signed under the grant (Delegation violates resource-narrowing rule: child resource 'payroll/1' is not a sub-resource of parent 'customers')",
+      "refusal": "read was not sent: it cannot be signed under the grant (Delegation violates resource-narrowing rule: child resource 'payroll/1' is not a sub-resource of parent 'customers'. You asked to sign for 'payroll/1', and the grant you sign under covers only 'customers'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one)",
       "listed": true,
       "sign": {
        "action": "read",
@@ -7201,7 +7201,7 @@
       }
      },
      "expect": {
-      "refusal": "read was not sent: it cannot be signed under the grant (Delegation violates the non-expansion rule: the child is broader than the parent grant on 'target')",
+      "refusal": "read was not sent: it cannot be signed under the grant (Delegation violates the non-expansion rule: the child is broader than the parent grant on 'target'. This asks for more than the grant you sign under allows, on 'target'. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one)",
       "listed": true,
       "sign": {
        "action": "read",

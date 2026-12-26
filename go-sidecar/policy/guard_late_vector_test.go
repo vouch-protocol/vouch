@@ -105,8 +105,9 @@ func decideLate(t *testing.T, given *lateCase) (map[string]any, *vectorHost) {
 	call.PeerRead = given.Call["peerRead"] == true
 	call.SpiffeBinding = given.Call["spiffeBinding"]
 	d := guard.Check(*given.Credential, call)
+	tableHelp(t, given.Name, d)
 	return plainValue(t, map[string]any{
-		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail), "help": orNil(d.Help),
+		"allowed": d.Allowed, "reason": orNil(d.Reason), "detail": orNil(d.Detail),
 		"issuer": orNil(d.Issuer), "ruleId": orNil(d.RuleID), "note": orNil(d.Note), "log": line,
 		"passport": passportValue(d.Passport),
 	}).(map[string]any), host
