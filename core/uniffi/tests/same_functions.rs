@@ -42,10 +42,6 @@ const UNIFFI_ONLY: &[(&str, &str)] = &[
         "a did:key is \"did:key:\" and the key from multikeyEncode",
     ),
     (
-        "ed25519_from_did_key",
-        "C reads the key in a did:key with vouch_proof_rules, multikeyDecode",
-    ),
-    (
         "ed25519_verify",
         "C checks a signature with vouch_proof_rules, ed25519Verify",
     ),

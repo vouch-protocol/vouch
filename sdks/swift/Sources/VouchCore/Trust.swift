@@ -594,7 +594,7 @@ public enum SessionVoucher {
 
 // MARK: - Root of trust
 
-/// Trust anchored in one pinned Vouch root: build the chain and walk it.
+/// Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.
 public enum RootOfTrust {
     public static let actionIssueAgentIdentity = "issueAgentIdentity"
 
@@ -723,7 +723,7 @@ public enum RootOfTrust {
         let singleUse: Bool
     }
 
-    /// Verify an agent identity against one pinned Vouch root: the root
+    /// Verify an agent identity against one pinned Vouch Protocol root: the root
     /// recognizes the issuer, the issuer names the agent, and the action (when
     /// given) is the agent's own.
     public static func verifyIdentityChain(

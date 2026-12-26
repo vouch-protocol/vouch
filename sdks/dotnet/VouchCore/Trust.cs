@@ -556,7 +556,7 @@ public static class SessionVoucher
     }
 }
 
-/// <summary>Trust anchored in one pinned Vouch root: build the chain and walk it.</summary>
+/// <summary>Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.</summary>
 public static class RootOfTrust
 {
     public const string ActionIssueAgentIdentity = "issueAgentIdentity";
@@ -649,7 +649,7 @@ public static class RootOfTrust
     }
 
     /// <summary>
-    /// Verify an agent identity against one pinned Vouch root: the root
+    /// Verify an agent identity against one pinned Vouch Protocol root: the root
     /// recognizes the issuer, the issuer names the agent, and the action (when
     /// given) is the agent's own.
     /// </summary>

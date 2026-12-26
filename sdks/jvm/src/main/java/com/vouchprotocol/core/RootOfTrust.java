@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-/** Trust anchored in one pinned Vouch root: build the chain and walk it. */
+/** Trust anchored in one pinned Vouch Protocol root: build the chain and walk it. */
 public final class RootOfTrust {
 
     public static final String ACTION_ISSUE_AGENT_IDENTITY = "issueAgentIdentity";
@@ -138,7 +138,7 @@ public final class RootOfTrust {
     }
 
     /**
-     * Verify an agent identity against one pinned Vouch root: the root
+     * Verify an agent identity against one pinned Vouch Protocol root: the root
      * recognizes the issuer, the issuer names the agent, and the action (when
      * given) is the agent's own.
      */

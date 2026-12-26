@@ -822,7 +822,7 @@ inline std::string ended(const std::vector<std::pair<const char*, const std::str
 
 }  // namespace detail_
 
-// Verify an agent identity against one pinned Vouch root: the root recognizes
+// Verify an agent identity against one pinned Vouch Protocol root: the root recognizes
 // the issuer, the issuer names the agent, and the action (when given) is the
 // agent's own.
 inline IdentityChainResult verify_identity_chain(const std::string& identity_credential,
