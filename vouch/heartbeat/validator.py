@@ -671,7 +671,17 @@ class HeartbeatValidator:
       session_lineage: "off", "report" (default) or "enforce": the session
         lineage rules of `vouch.heartbeat.lineage`.
       lapse_requires_reset: Refuse a new session that follows a lapsed one
-        until an operator resets the lapsed session.
+        until an operator resets the lapsed session (in enforce mode). A
+        session then lapses by the clock alone: once it has been quiet for
+        `max_missed_intervals` + 2 intervals, whether or not a late heartbeat
+        came, and a
+        heartbeat numbered past intervals that have not passed is refused
+        (`interval_index_ahead_of_clock`). A session this validator holds no
+        state for (forgotten, or lost in a restart) counts as lapsed once it
+        could have, and is cleared by `reset_session` too. The lineage keeps
+        every head it may still have to refuse a successor for; when they
+        fill its room, a new agent that is not listed is refused
+        (`too_many_sessions`) until an operator resets some or lists it.
       lineage: Where chain heads, freezes and authority records are kept (a
         `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
         data directory). Default: in memory.
@@ -720,6 +730,13 @@ class HeartbeatValidator:
         default_factory=OrderedDict, init=False, repr=False
     )
     _trusted: Dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+    # The lineage registry this validator last asked to keep its heads.
+    _kept_in: Any = field(default=None, init=False, repr=False)
+    # When this validator started: a session it holds nothing for is given a
+    # whole lapse time from then before it counts as lapsed.
+    _started: Optional[datetime] = field(default=None, init=False, repr=False)
+    # When the full-room warning was logged last.
+    _room_warned: Optional[datetime] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         from vouch.status.authority import trusted_authority_keys
@@ -751,6 +768,119 @@ class HeartbeatValidator:
         adopt_evict = getattr(self.store, "adopt_evict_seconds", None)
         if callable(adopt_evict):
             adopt_evict(self.session_evict_seconds())
+        self._started = timefmt.require_aware(self.clock(), "clock()")
+        self._fit_lineage()
+
+    def _keeps_lapses(self) -> bool:
+        """Whether a lapse holds until an operator's reset: then a session is
+        judged by the clock, and one this validator knows nothing of counts
+        as lapsed."""
+        return self.lapse_requires_reset and self.session_lineage == LINEAGE_ENFORCE
+
+    def _fit_lineage(self) -> None:
+        """With `lapse_requires_reset` in enforce mode, have the lineage
+        registry keep every head this validator could still have to refuse a
+        successor for. A registry asked once keeps that rule, whatever other
+        validators that share it ask. Run when the validator is made and
+        before each heartbeat, so a setting or registry changed later is
+        fitted too."""
+        lineage = self.lineage
+        if lineage is None or lineage is self._kept_in or not self._keeps_lapses():
+            return
+        self._kept_in = lineage
+        lineage.keep_heads_of(self._keeps_head)
+
+    def _keeps_head(self, did: str, head: Dict[str, Any]) -> bool:
+        """The rule this validator gives its lineage registry: keep a head
+        unless its session is still beating (or its chain broke, which never
+        holds a successor back)."""
+        return self._head_condition(did, head) not in (None, "broken")
+
+    def _lapse_seconds(self) -> float:
+        """How long a session may stay quiet before it lapses by the clock:
+        more than `max_missed_intervals` intervals missed."""
+        return (self.max_missed_intervals + 2) * float(self.interval_seconds)
+
+    def _overdue(self, since: Any, now: datetime) -> bool:
+        """Whether a session last seen at `since` (ISO text) has lapsed by
+        the clock; a time that cannot be read counts as lapsed."""
+        try:
+            seen = _parse_iso(since)
+        except (TypeError, ValueError):
+            return True
+        return (now - seen).total_seconds() >= self._lapse_seconds()
+
+    def _head_condition(self, did: str, head: Dict[str, Any]) -> Optional[str]:
+        """The condition of `did`'s chain head when lapses hold until a reset:
+        "lapsed", "broken", "superseded", or None for a session still beating.
+        A session quiet past `_lapse_seconds()` has lapsed, whether or not its
+        late heartbeat ever came. One this validator holds no state for (it
+        was forgotten, or the validator restarted) counts as lapsed, unless
+        it started too recently to have lapsed."""
+        now = timefmt.require_aware(self.clock(), "clock()")
+        session_id = head.get("session")
+        state = self._load_state(did, session_id) if isinstance(session_id, str) else None
+        if state:
+            if state.get("lapsed"):
+                return "lapsed"
+            if state.get("canary_broken"):
+                return "broken"
+            if state.get("superseded"):
+                return "superseded"
+            return "lapsed" if self._overdue(state.get("last_seen_at"), now) else None
+        # No state here: judge by when the lineage last saw it beating. One
+        # that was still beating when this validator started gets a whole
+        # lapse time from then; one that had lapsed by then stays lapsed.
+        last = head.get("seen") or head.get("at")
+        started = self._started or now
+        if last is None:
+            # Written before lapses were held, so no time was recorded: count
+            # it as seen when this validator started. Turning the setting on
+            # then does not stop agents that are still beating.
+            since = started
+        elif self._overdue(last, started):
+            return "lapsed"
+        else:
+            since = max(_parse_iso(last), started)
+        return "lapsed" if (now - since).total_seconds() >= self._lapse_seconds() else None
+
+    def _listed(self, did: str) -> bool:
+        """Whether `did` is one of the operator's listed agents (named to the
+        lineage registry or to the session store)."""
+        lineage = self.lineage
+        if lineage is not None and lineage.lists(did):
+            return True
+        return did in getattr(self.store, "_exempt", ())
+
+    def _touch_head(self, did: str, session_id: str, now: datetime) -> None:
+        """Keep the lineage's record of when the agent's head session last
+        beat no more than a third of a lapse time old, so a restart can tell
+        a session that was still beating from one that had lapsed."""
+        assert self.lineage is not None
+        head = self.lineage.head(did)
+        if head is None or head.get("session") != session_id:
+            return
+        last = head.get("seen") or head.get("at")
+        try:
+            age = (now - _parse_iso(last)).total_seconds()
+        except (TypeError, ValueError):
+            age = float("inf")
+        if age >= self._lapse_seconds() / 3:
+            self.lineage.touch_head(did, session_id, _iso(now))
+
+    def _room_full(self, now: datetime) -> HeartbeatValidationResult:
+        """Refuse a new unlisted agent while the lineage's room is full of
+        sessions waiting for a reset, and say so in the log now and then."""
+        last = self._room_warned
+        if last is None or (now - last).total_seconds() >= self._lapse_seconds():
+            self._room_warned = now
+            _log().warning(
+                "new agents that are not listed are turned away: the room for them is full of "
+                "lapsed sessions waiting for a reset. Reset them all with POST /reset "
+                '{"unlisted_lapsed": true}, or list the agents you trust in '
+                "heartbeat.validator.agents"
+            )
+        return HeartbeatValidationResult(ok=False, reasons=["too_many_sessions"])
 
     def session_idle_seconds(self) -> float:
         """How long a quiet session must be kept: past its lapse, past its
@@ -1016,6 +1146,8 @@ class HeartbeatValidator:
 
     def _validate_once(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
         try:
+            with self._lock:
+                self._fit_lineage()
             return self._validate(request)
         except SessionLimitError as exc:
             return HeartbeatValidationResult(ok=False, reasons=[str(exc)])
@@ -1117,6 +1249,26 @@ class HeartbeatValidator:
                 return HeartbeatValidationResult(ok=False, reasons=[authority_reason])
 
             decision = None
+            keeps = mode == LINEAGE_ENFORCE and self._keeps_lapses()
+            if keeps and loaded is None:
+                head = self.lineage.head(req.subject_did)
+                if head is None:
+                    if not self._listed(req.subject_did) and not self.lineage.room_for(
+                        req.subject_did,
+                        strip_sidecars(request) if req.predecessor is not None else None,
+                    ):
+                        # Every head kept may still have to refuse a
+                        # successor: no room for one more agent that is not
+                        # listed until an operator resets some. A listed
+                        # agent is never turned away here.
+                        return self._room_full(now)
+                elif head["session"] == req.session_id and (
+                    self._head_condition(req.subject_did, head) == "lapsed"
+                ):
+                    # This validator holds nothing for the agent's current
+                    # session (it was forgotten, or the validator restarted)
+                    # and it is old enough to have lapsed.
+                    return HeartbeatValidationResult(ok=False, reasons=["session_lapsed"])
             if mode != LINEAGE_OFF and loaded is None:
                 decision = self.lineage.decide(
                     did=req.subject_did,
@@ -1125,7 +1277,11 @@ class HeartbeatValidator:
                     opening=strip_sidecars(request) if req.predecessor is not None else None,
                     predecessor=req.predecessor,
                     links=req.lineage,
-                    head_state=lambda sid: self._session_condition(req.subject_did, sid),
+                    head_state=(
+                        (lambda sid: self._head_state_by_clock(req.subject_did, sid))
+                        if keeps
+                        else (lambda sid: self._session_condition(req.subject_did, sid))
+                    ),
                     lapse_requires_reset=self.lapse_requires_reset,
                 )
                 if decision.proof is not None:
@@ -1204,6 +1360,13 @@ class HeartbeatValidator:
 
             missed = self._missed_intervals(state, req.interval_index, now)
             if not reasons and missed > self.max_missed_intervals:
+                if keeps and not self._overdue(state.get("last_seen_at"), now):
+                    # A lapse holds until a reset, so it rests on the clock
+                    # alone: a heartbeat numbered past intervals that have
+                    # not passed yet is refused, and the session goes on.
+                    return HeartbeatValidationResult(
+                        ok=False, reasons=[f"interval_index_ahead_of_clock:{req.interval_index}"]
+                    )
                 state["lapsed"] = True
                 self.store.put(key, state)
                 return HeartbeatValidationResult(
@@ -1251,6 +1414,11 @@ class HeartbeatValidator:
                         # (the agent sends fewer earlier reveals than this
                         # validator's max_missed_intervals).
                         reasons.append("missed_heartbeats_unverifiable")
+                        if keeps:
+                            # A lapse that holds until a reset rests on the
+                            # clock alone: refuse this one, and keep the
+                            # session as it was.
+                            return HeartbeatValidationResult(ok=False, reasons=reasons)
                         state["lapsed"] = True
                         self.store.put(key, state)
                         return HeartbeatValidationResult(ok=False, reasons=reasons)
@@ -1288,7 +1456,11 @@ class HeartbeatValidator:
                 }
                 self.store.put(key, new_state)
                 if decision is not None:
-                    self._apply_lineage(req.subject_did, key_mk, decision)
+                    self._apply_lineage(
+                        req.subject_did, key_mk, decision, _iso(now) if keeps else None
+                    )
+                elif keeps:
+                    self._touch_head(req.subject_did, req.session_id, now)
             if authority is not None:
                 self.lineage.put_authority(
                     authority["issuer"], req.subject_did, _stored_record(authority)
@@ -1350,11 +1522,23 @@ class HeartbeatValidator:
             return "superseded"
         return None
 
-    def _apply_lineage(self, subject_did: str, key_mk: Optional[str], decision: Any) -> None:
-        """Record an accepted new session in the lineage (written before the
-        answer), and latch the session it superseded."""
+    def _head_state_by_clock(self, subject_did: str, session_id: str) -> Optional[str]:
+        """`_head_condition` for the session `decide` asks about (the chain
+        head's)."""
         assert self.lineage is not None
-        self.lineage.apply(subject_did, key_mk, decision)
+        head = self.lineage.head(subject_did) or {}
+        if head.get("session") != session_id:
+            head = {"session": session_id}
+        return self._head_condition(subject_did, head)
+
+    def _apply_lineage(
+        self, subject_did: str, key_mk: Optional[str], decision: Any, at: Optional[str] = None
+    ) -> None:
+        """Record an accepted new session in the lineage (written before the
+        answer), and latch the session it superseded. `at` is kept with a new
+        head as the time its session started."""
+        assert self.lineage is not None
+        self.lineage.apply(subject_did, key_mk, decision, at=at)
         if decision.superseded is not None:
             old_key = self._session_key(subject_did, decision.superseded)
             old = self.store.get(old_key)
@@ -1472,17 +1656,57 @@ class HeartbeatValidator:
         lapse or a broken chain (the store lets go of an unlisted agent's
         latch on its own after a while; a listed agent's latch waits for
         this). The agent's next heartbeat for it starts a fresh chain.
-        Returns True when the session was latched."""
-        key = self._session_key(subject_did, session_id)
-        legacy = self._legacy_key(subject_did, session_id)
+        With `lapse_requires_reset` in enforce mode it also clears the agent's
+        chain head when that is this session, so its next session (or this
+        one, once more) is taken as a first use. That is how a session this
+        validator no longer holds (after a restart, say) is cleared.
+
+        Returns True when the session was latched (or, then, had lapsed)."""
         with self._lock:
-            latched = is_latched(self.store.get(key))
-            self.store.delete(key)
-            if legacy is not None:
-                latched = is_latched(self.store.get(legacy)) or latched
-                self.store.delete(legacy)
+            latched = self._reset_locked(subject_did, session_id)
         self._forget_epochs()
         return latched
+
+    def _reset_locked(self, subject_did: str, session_id: str) -> bool:
+        key = self._session_key(subject_did, session_id)
+        legacy = self._legacy_key(subject_did, session_id)
+        latched = is_latched(self.store.get(key))
+        if self._keeps_lapses() and self.lineage is not None:
+            head = self.lineage.head(subject_did)
+            if head is not None and head.get("session") == session_id:
+                latched = self._head_condition(subject_did, head) == "lapsed" or latched
+                self.lineage.drop_head(subject_did, session_id)
+        self.store.delete(key)
+        if legacy is not None:
+            latched = is_latched(self.store.get(legacy)) or latched
+            self.store.delete(legacy)
+        return latched
+
+    def reset_unlisted_lapsed(self) -> List[Tuple[str, str]]:
+        """The operator's reset of every lapsed session of an agent that is
+        not listed (`POST /reset {"unlisted_lapsed": true}`), with
+        `lapse_requires_reset` in enforce mode: each agent's next session is
+        taken as a first use. Listed agents are left alone. Returns the
+        (did, session id) pairs reset."""
+        done: List[Tuple[str, str]] = []
+        if self.lineage is None or not self._keeps_lapses():
+            return done
+        with self._lock:
+            for did, head in self.lineage.unlisted_heads():
+                session_id = head.get("session")
+                if (
+                    isinstance(session_id, str)
+                    and not self._listed(did)
+                    and self._head_condition(did, head) == "lapsed"
+                ):
+                    self._reset_locked(did, session_id)
+                    done.append((did, session_id))
+        self._forget_epochs()
+        if done:
+            _log().warning(
+                "lapsed sessions of unlisted agents reset by the operator: %d", len(done)
+            )
+        return done
 
 
 def _held_valid_from(held: Dict[str, Any]) -> Optional[datetime]:

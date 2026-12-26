@@ -972,12 +972,12 @@
       "also": [
         "HeartbeatValidator.highest_authority_epoch", "HeartbeatValidator.known_sessions",
         "HeartbeatValidator.push_authority_state", "HeartbeatValidator.reset_authority",
-        "HeartbeatValidator.reset_session", "HeartbeatValidator.rotate_agent_key",
-        "HeartbeatValidator.session_evict_seconds", "HeartbeatValidator.session_idle_seconds",
-        "HeartbeatValidator.session_state", "HeartbeatValidator.validate",
-        "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
-        "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.validator.*", "behavioral::*",
-        "heartbeat_rules", "heartbeat::rules_json"
+        "HeartbeatValidator.reset_session", "HeartbeatValidator.reset_unlisted_lapsed",
+        "HeartbeatValidator.rotate_agent_key", "HeartbeatValidator.session_evict_seconds",
+        "HeartbeatValidator.session_idle_seconds", "HeartbeatValidator.session_state",
+        "HeartbeatValidator.validate", "vouch.heartbeat.conformance.*",
+        "vouch.heartbeat.quorum.*", "vouch.heartbeat.quorum.QuorumPolicy",
+        "vouch.heartbeat.validator.*", "behavioral::*", "heartbeat_rules", "heartbeat::rules_json"
       ]
     },
     {

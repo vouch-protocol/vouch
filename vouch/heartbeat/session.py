@@ -101,7 +101,9 @@ operator's list (`exempt`) for as long as it takes. The latches of other
 agents share a quarter of the store's room, oldest let go first, and each
 is let go a day after it latched. Each agent keeps at most its per-agent
 session cap of latches; past that, latching one more session lets go of that
-same agent's oldest one.
+same agent's oldest one. A validator with `lapse_requires_reset` in enforce
+mode does not depend on the store for this: a session quiet past its lapse
+time, or one it holds nothing for, counts as lapsed until a reset.
 
 Agent side: when a send fails or its answer is lost, resend the same
 heartbeat with `HeartbeatSession.retry_request()` at the next tick instead of

@@ -119,6 +119,24 @@
                                 <a class="function" href="#LineageRegistry.__init__">LineageRegistry</a>
                         </li>
                         <li>
+                                <a class="function" href="#LineageRegistry.keep_heads_of">keep_heads_of</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LineageRegistry.room_for">room_for</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LineageRegistry.touch_head">touch_head</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LineageRegistry.unlisted_heads">unlisted_heads</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LineageRegistry.lists">lists</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LineageRegistry.drop_head">drop_head</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#LineageRegistry.wait_for_compaction">wait_for_compaction</a>
                         </li>
                         <li>
@@ -637,7 +655,12 @@ of the records to a new file off the request path and swaps it in.</p>
 go; heads of other agents are kept in a least-recently-used set of at
 most <code>max_heads</code>, whose opening text takes at most <code>max_unlisted_bytes</code>
 in all, and letting one go is a lineage reset for that agent (its next
-session is a first use). For an agent that is not listed, only the
+session is a first use). A HeartbeatValidator with <code>lapse_requires_reset</code>
+in enforce mode keeps every head it could still have to refuse a
+successor for (<code><a href="#LineageRegistry.keep_heads_of">keep_heads_of</a></code>): only a head whose session is still
+beating is let go. When none can go, <code><a href="#LineageRegistry.room_for">room_for</a></code> says so, and that
+validator refuses a new agent that is not listed instead. For an agent
+that is not listed, only the
 opening of its last succession keeps its text. Freezes never run out: a
 freeze holds for each key proven to be held twice; those of agents not in
 <code>exempt</code> share at most <code>max_unlisted_freezes</code> places (the oldest goes
@@ -656,6 +679,102 @@ an operator's reset.</p>
     <a class="headerlink" href="#LineageRegistry.__init__"></a>
     
     
+
+                            </div>
+                            <div id="LineageRegistry.keep_heads_of" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">keep_heads_of</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">keep</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.keep_heads_of"></a>
+    
+            <div class="docstring"><p>Never let go of a head <code>keep(did, head)</code> is true for. Each call
+adds one more rule, and a rule is never taken away, so validators
+that share this registry keep every head any of them needs.</p>
+</div>
+
+
+                            </div>
+                            <div id="LineageRegistry.room_for" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">room_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">opening</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.room_for"></a>
+    
+            <div class="docstring"><p>Whether a head for <code>did</code> fits under the caps, letting go only of
+heads no rule keeps. Always true for a listed agent or one with a
+head already.</p>
+</div>
+
+
+                            </div>
+                            <div id="LineageRegistry.touch_head" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">touch_head</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">seen</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.touch_head"></a>
+    
+            <div class="docstring"><p>Record that <code>did</code>'s head session <code>session_id</code> was still beating at
+<code>seen</code> (ISO text), so a restart knows it was alive then.</p>
+</div>
+
+
+                            </div>
+                            <div id="LineageRegistry.unlisted_heads" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">unlisted_heads</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.unlisted_heads"></a>
+    
+            <div class="docstring"><p>The heads of agents not in <code>exempt</code>, as (did, head) pairs.</p>
+</div>
+
+
+                            </div>
+                            <div id="LineageRegistry.lists" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">lists</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.lists"></a>
+    
+            <div class="docstring"><p>Whether <code>did</code> is one of this registry's listed agents (<code>exempt</code>).</p>
+</div>
+
+
+                            </div>
+                            <div id="LineageRegistry.drop_head" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">drop_head</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LineageRegistry.drop_head"></a>
+    
+            <div class="docstring"><p>The operator's reset of <code>did</code>'s head when it is <code>session_id</code>: the
+agent's next session is then a first use. Returns True when it was.</p>
+</div>
+
 
                             </div>
                             <div id="LineageRegistry.wait_for_compaction" class="classattr">
@@ -765,13 +884,14 @@ holder is caught at its next succession.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">apply</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n"><a href="#LineageDecision">LineageDecision</a></span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">apply</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">decision</span><span class="p">:</span> <span class="n"><a href="#LineageDecision">LineageDecision</a></span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#LineageRegistry.apply"></a>
     
-            <div class="docstring"><p>Record an accepted decision (written before the answer).</p>
+            <div class="docstring"><p>Record an accepted decision (written before the answer). <code>at</code>, when
+given, is kept with a new head as the time its session started.</p>
 </div>
 
 
