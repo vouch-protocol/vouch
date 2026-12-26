@@ -379,7 +379,7 @@
         "VouchFetch.safeFetchDidDocument", "VouchFetch.safeFetchDidLog", "VouchNetwork",
         "SafeFetchDIDDocument", "SafeFetchDIDLog", "safe_fetch_did_document",
         "safe_fetch_did_log", "Network", "Network.connect", "Network.new", "Network.resolve",
-        "Network.tls", "SafeFetchJSON"
+        "Network.tls"
       ]
     },
     {
