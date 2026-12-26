@@ -37,7 +37,119 @@ export interface Concept {
   body: string;
   /** Help guides and FAQ entries that go with this concept */
   related: ConceptLink[];
+  /** The part's job card, shown at the top of its page */
+  card?: JobCard;
 }
+
+/**
+ * A job card: what one part of Vouch Protocol does, in under a minute.
+ * Every card has the same headings, in the same order.
+ */
+export interface JobCard {
+  /** Its job, in one sentence */
+  job: string;
+  /** Who runs it: the agent's side, the server's side, or the owner */
+  who: string;
+  /** The questions it asks, in the order it asks them, and what you see on a no */
+  questions: { ask: string; no: string[] }[];
+  /** Markdown-lite, shown under the questions */
+  questionsNote?: string;
+  /** What it does NOT do */
+  notDo: string[];
+  /** Markdown-lite: the shortest working example, with its real output */
+  example: string;
+}
+
+/** One line for each main part, for the overview on /concepts/. */
+export interface Part {
+  name: string;
+  job: string;
+  who: string;
+  href: string;
+}
+
+export const PARTS: Part[] = [
+  {
+    name: 'Identity (DID and private key)',
+    job: 'A name for the agent, and the one secret that signs for it.',
+    who: 'Agent\'s side',
+    href: '/concepts/identity/',
+  },
+  {
+    name: 'Signer',
+    job: 'Signs what the agent is about to do, with that secret.',
+    who: 'Agent\'s side',
+    href: '/concepts/signing/',
+  },
+  {
+    name: 'Credential',
+    job: 'The signed note for one call: who, what, on what, and until when.',
+    who: 'Agent\'s side makes it. Server\'s side checks it.',
+    href: '/concepts/signing/',
+  },
+  {
+    name: 'Permission (delegation)',
+    job: 'A signed slip that passes on part of what someone may do, and never more.',
+    who: 'Owner, or an agent passing on part of its own',
+    href: '/concepts/delegation/',
+  },
+  {
+    name: 'Policy',
+    job: 'One file that says whose signatures count and what each may do.',
+    who: 'Owner writes it. Server\'s side reads it.',
+    href: '/concepts/guards/#rules',
+  },
+  {
+    name: 'Guard',
+    job: 'Checks every call before the tool runs, and refuses with a reason.',
+    who: 'Server\'s side',
+    href: '/concepts/guards/',
+  },
+  {
+    name: 'MCP signer',
+    job: 'An MCP server that signs for an AI assistant, so the key stays out of the model\'s sight.',
+    who: 'Agent\'s side',
+    href: '/help/#integrations',
+  },
+  {
+    name: 'Sidecar',
+    job: 'A small program next to the agent that holds its key and signs on request, for agents in any language.',
+    who: 'Agent\'s side',
+    href: '/help/#sidecar-deployment',
+  },
+  {
+    name: 'Revocation',
+    job: 'Takes back a credential, a grant or a whole agent before it runs out.',
+    who: 'Owner takes it back. Server\'s side checks.',
+    href: '/concepts/revocation/',
+  },
+  {
+    name: 'Heartbeat',
+    job: 'Keeps trust live while an agent runs for hours, and catches a copied key.',
+    who: 'Agent\'s side sends them. Server\'s side checks them.',
+    href: '/concepts/heartbeats/',
+  },
+  {
+    name: 'Audit log',
+    job: 'A record of what happened that nobody can quietly edit.',
+    who: 'Server\'s side keeps it. Anyone can check it.',
+    href: '/concepts/audit/',
+  },
+];
+
+/** The picture on /concepts/: one request, from the agent, through the guard, to the tool. */
+export const REQUEST_PICTURE = `AGENT'S SIDE
+agent: signs this one call   <--  a grant from the owner, if needed
+  |
+  |  the call, with its credential
+  v
+SERVER'S SIDE
+guard: checks the call       <--  the policy, from the owner
+  |            |
+ yes           no  -->  refused with a reason, such as
+  |                     "untrusted issuer". The tool never runs.
+  v
+tool runs`;
 
 export const CONCEPTS: Concept[] = [
   // ===================================================================
@@ -550,22 +662,22 @@ Heartbeats aren't an add-on. They come with every install of Vouch Protocol, in 
 
 In the tool server, before the tool runs. The same guard sits behind MCP servers, web routes and plain functions, and they all read the same policy file. So a rule means the same thing everywhere.
 
-## What it checks, in order
+## Why this order
 
-1. Is the signer someone you trust? This comes first, before anything is fetched.
-2. Does the credential cover this exact call?
-3. Is it short-lived enough, and does any grant chain fit?
-4. Do your rules let this signer do this?
-5. Is the signature good, and is nothing revoked?
-6. Has it been used before?
+The guard asks the cheap questions first. Questions 2 to 4 read only what the credential says about itself, and need nothing from the network. So a stranger can't make your server fetch anything, or do slow work, just by calling.
 
-The credential is marked used only at the very end, so a refused call doesn't use it up.
+Then it checks the signature. When the rules say no, the guard still checks the signature before it answers. A fake credential always gets \`credential did not verify\`, so it learns nothing about your rules.
 
-If any check fails, the call is refused with a short reason, such as \`untrusted issuer\` or \`credential does not match request\`. The tool never runs.
+Once the signature checks out, the guard asks questions 3 and 4 again, on the checked copy.
 
-Two checks run only where the policy file asks for them:
+The credential is marked used only at the very end. So a refused call doesn't use it up.
+
+Question 3 also refuses a credential that lasts longer than the policy allows (one hour unless the policy says otherwise), and one without a grant when the policy needs one. Both read \`credential did not verify\`.
+
+A few more checks run only where the policy file asks for them:
 
 - **Where keys may be fetched from.** A guard fetches a did:web key only from the hosts the policy lists. Each entry is matched exactly, host and port.
+- **Live trust.** On a tier that asks for it, the agent's heartbeat session must be live and its trust high enough. These run after question 5, and refuse with \`no live session\` or \`trust below threshold\`.
 - **A fresh reason for the call.** On a tier where the policy sets \`intentSealMaxAge\`, the agent's sealed reason for the call must be recent. An old one is refused with \`intent not fresh\`.
 
 ## Rules
@@ -601,7 +713,7 @@ Give them one shared store for used credentials, such as Redis. Otherwise a cred
 
 ## One small correction
 
-A guard doesn't judge whether the action is a good idea. It checks that the caller holds a credential for this exact call, from someone you trust, that your rules allow.
+Being trusted doesn't lift the rules. A root, the owner who gives out grants, is held to the same allow-list as everyone else. If the rules don't allow deleting, the owner's own signed delete is refused with \`no matching rule\`, and so is any grant the owner hands out for it.
 `,
     related: [
       { label: 'Help: guards and policy rules', href: '/help/#guard-engine' },
@@ -609,6 +721,105 @@ A guard doesn't judge whether the action is a good idea. It checks that the call
       { label: 'Help: a protected MCP server', href: '/help/#protected-mcp-server' },
       { label: 'Help: accountable autonomy', href: '/help/#accountable-autonomy-overview' },
     ],
+    card: {
+      job: 'It checks every call before your tool runs, and lets it through only when it is signed, trusted and allowed.',
+      who: 'The server\'s side. You put it in front of your tools, in the same program. It reads the policy file the owner writes.',
+      questions: [
+        { ask: 'Is there a signature at all?', no: ['no credential'] },
+        { ask: 'Do we trust the signer, directly or by a grant?', no: ['untrusted issuer'] },
+        { ask: 'Does the call match what was signed?', no: ['credential does not match request'] },
+        { ask: 'Do the rules allow this action, on this thing?', no: ['no matching rule', 'resource outside scope'] },
+        {
+          ask: 'Is it real, unchanged, still in date, and not taken back?',
+          no: ['credential did not verify', 'credential revoked', 'grant revoked'],
+        },
+        { ask: 'Is this its first use?', no: ['credential already used'] },
+      ],
+      questionsNote: `
+The guard asks in this order, and the first no wins. The tool never runs. Why the signature comes fifth is under [Why this order](#why-this-order).
+
+Two rarer answers: a credential that isn't readable JSON gets \`credential not readable\`, and a trusted signer that no rule names gets \`unknown did\`.
+`,
+      notDo: [
+        'It does not read your SQL or your tool\'s code. It compares the tool\'s name and arguments with what was signed, and then your tool runs as written.',
+        'It does not protect a database that agents can reach directly. It guards the door of the tool. An agent that holds the database password can walk around it, so keep that password on the server\'s side.',
+        'It does not judge whether an allowed action is a good idea. If the rules allow deleting customers, a signed delete goes through.',
+        'It does not sign anything, and it never holds the agent\'s key. The agent signs on its own side.',
+        'It does not keep a record nobody can edit. It writes one log line per call. For that record, see [Audit trails](/concepts/audit/).',
+      ],
+      example: `
+Install Vouch Protocol, save this as \`guarded.py\`, and run \`python guarded.py\`. It was tested on release 4.4.1.
+
+\`\`\`bash
+pip install vouch-protocol
+\`\`\`
+
+\`\`\`python
+from vouch import Agent, Guard, Policy
+from vouch.exceptions import Refused
+from vouch.guard import require
+
+agent = Agent(persist=False)  # the agent: a DID and its private key
+
+guard = Guard(Policy.from_dict({  # the policy, written by the owner
+    "version": 1,
+    "target": "bank",  # the name callers sign for
+    "trust": {"issuers": [agent.did]},  # whose signatures count
+    "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
+}))
+
+
+@require(guard, resource="accounts/{account}")  # the guard stands in front of the tool
+def pay(account: str) -> str:
+    return f"paid from account {account}"
+
+
+@require(guard, resource="accounts/{account}")
+def close(account: str) -> str:
+    return f"closed account {account}"
+
+
+def attempt(label, tool, account, credential):
+    try:
+        print(label, "->", tool(account, credential=credential))
+    except Refused as no:
+        print(label, "-> refused:", no)
+
+
+ticket = agent.sign(action="pay", target="bank", resource="accounts/7")
+attempt("1. pay 7, signed", pay, "7", ticket)
+attempt("2. no signature", pay, "7", None)
+stranger = Agent(persist=False)
+attempt("3. a stranger signs", pay, "7", stranger.sign(action="pay", target="bank", resource="accounts/7"))
+attempt("4. signed for 7, sent for 8", pay, "8", agent.sign(action="pay", target="bank", resource="accounts/7"))
+attempt("5. close, not in the rules", close, "7", agent.sign(action="close", target="bank", resource="accounts/7"))
+attempt("6. pay 8, not in the rules", pay, "8", agent.sign(action="pay", target="bank", resource="accounts/8"))
+edited = agent.sign(action="pay", target="bank", resource="accounts/7")
+edited["credentialSubject"]["intent"]["resource"] = "accounts/8"  # changed after signing
+attempt("7. edited after signing", pay, "8", edited)
+attempt("8. the first ticket again", pay, "7", ticket)
+\`\`\`
+
+It prints this (your DIDs will be different):
+
+\`\`\`text
+1. pay 7, signed -> paid from account 7
+2. no signature -> refused: no credential
+3. a stranger signs -> refused: untrusted issuer (did:key:z6MkpJ7JHfyM4Yq8hXwvcaoA3g72bFPh4oaSmZVfbW3C6uut)
+4. signed for 7, sent for 8 -> refused: credential does not match request (intent.resource does not match these arguments)
+5. close, not in the rules -> refused: no matching rule
+6. pay 8, not in the rules -> refused: resource outside scope
+7. edited after signing -> refused: credential did not verify (signature, issuer binding, or validity window failed)
+8. the first ticket again -> refused: credential already used
+\`\`\`
+
+Lines 2 to 8 follow the questions above, in order. Look at line 7: the edited credential asks for account 8, which the rules refuse, and the answer is still \`credential did not verify\`. A fake never learns your rules.
+
+You also see a note that each agent lives in memory only, and the guard's own log line for each refused call. They're left out above.
+
+Next, put the same guard in front of an MCP server: [a protected MCP server](/help/#protected-mcp-server).
+`,
+    },
   },
 
   // ===================================================================

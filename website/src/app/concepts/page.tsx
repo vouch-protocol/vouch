@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { CONCEPTS } from './concepts-data';
+import CodeBlock from '@/components/CodeBlock';
+import { CONCEPTS, PARTS, REQUEST_PICTURE } from './concepts-data';
 
 export const metadata: Metadata = {
   title: 'Concepts explained',
@@ -26,6 +27,51 @@ export default function ConceptsPage() {
             <Link href="/help/" className="prose-link">Help guides</Link> go step by step, and the{' '}
             <Link href="/faq/" className="prose-link">FAQ</Link> has the short answers.
           </p>
+        </div>
+      </section>
+
+      <section className="border-b border-rule" aria-labelledby="the-parts">
+        <div className="container-wide py-14">
+          <h2
+            id="the-parts"
+            className="font-serif font-semibold text-ink text-[1.6rem] tracking-tight mb-3 scroll-mt-24"
+          >
+            The parts, at a glance
+          </h2>
+          <p className="text-ink-soft leading-relaxed max-w-prose mb-6">
+            Vouch Protocol has a few main parts. Some run on the agent&apos;s side, some on the server&apos;s side,
+            where the tools live. The owner decides who may do what.
+          </p>
+          <div className="overflow-x-auto max-w-[880px] mb-10">
+            <table className="w-full text-left text-[0.95rem] border-collapse">
+              <thead>
+                <tr className="border-b border-rule">
+                  <th className="py-2 pr-4 font-semibold text-ink">Part</th>
+                  <th className="py-2 pr-4 font-semibold text-ink">Its job</th>
+                  <th className="py-2 font-semibold text-ink">Who runs it</th>
+                </tr>
+              </thead>
+              <tbody>
+                {PARTS.map((part) => (
+                  <tr key={part.name} className="border-b border-rule-light align-top">
+                    <td className="py-2 pr-4">
+                      <Link href={part.href} className="prose-link">
+                        {part.name}
+                      </Link>
+                    </td>
+                    <td className="py-2 pr-4 text-ink-soft leading-relaxed">{part.job}</td>
+                    <td className="py-2 text-ink-soft leading-relaxed">{part.who}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3 className="font-serif font-semibold text-ink text-[1.2rem] tracking-tight mb-3">
+            One request, from the agent, through the guard, to the tool
+          </h3>
+          <div className="max-w-[880px]">
+            <CodeBlock code={REQUEST_PICTURE} />
+          </div>
         </div>
       </section>
 
