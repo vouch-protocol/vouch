@@ -19,9 +19,18 @@ export type { Answer, Params } from './records';
  *
  * @example
  * ```ts
- * import { verifyExport } from '@vouch-protocol-official/sdk';
- * const document = trail.signedExport(signer).document;
- * console.log(verifyExport({ document, publicKey }).ok);
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { generateIdentity, AuditTrail, verifyExport } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-'));
+ * const trail = new AuditTrail(path.join(folder, 'audit.jsonl'));
+ * trail.append({ action: 'read_file' });
+ * const { document } = trail.signedExport(signer);
+ * console.log(verifyExport({ document, publicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyExport(params: Params): Answer {
@@ -33,10 +42,11 @@ export function verifyExport(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { buildOversight } from '@vouch-protocol-official/sdk';
- * const { document } = buildOversight({
- *   signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved',
- * });
+ * import { generateIdentity, buildOversight } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document } = buildOversight({ signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved' });
  * ```
  */
 export function buildOversight(params: Params): Answer {
@@ -48,9 +58,12 @@ export function buildOversight(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { verifyOversight } from '@vouch-protocol-official/sdk';
- * const answer = verifyOversight({ document, publicKey });
- * console.log(answer.ok, answer.reasons);
+ * import { generateIdentity, buildOversight, verifyOversight } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document } = buildOversight({ signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved' });
+ * console.log(verifyOversight({ document, publicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyOversight(params: Params): Answer {
@@ -64,6 +77,7 @@ export function verifyOversight(params: Params): Answer {
  * ```ts
  * import { entryDigest } from '@vouch-protocol-official/sdk';
  * const { digest } = entryDigest({ entryText: 'first entry' });
+ * console.log(digest);
  * ```
  */
 export function entryDigest(params: Params): Answer {
@@ -75,8 +89,10 @@ export function entryDigest(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { logRoot } from '@vouch-protocol-official/sdk';
+ * import { entryDigest, logRoot } from '@vouch-protocol-official/sdk';
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const { rootHash, treeSize } = logRoot({ digests });
+ * console.log(rootHash, treeSize); // treeSize is 2
  * ```
  */
 export function logRoot(params: Params): Answer {
@@ -88,8 +104,9 @@ export function logRoot(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { inclusionProof } from '@vouch-protocol-official/sdk';
- * const { proof, treeSize } = inclusionProof({ digests, index: 0 });
+ * import { entryDigest, inclusionProof } from '@vouch-protocol-official/sdk';
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
+ * console.log(inclusionProof({ digests, index: 0 }).proof);
  * ```
  */
 export function inclusionProof(params: Params): Answer {
@@ -101,8 +118,9 @@ export function inclusionProof(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { consistencyProof } from '@vouch-protocol-official/sdk';
- * const { proof } = consistencyProof({ digests, oldSize: 1 });
+ * import { entryDigest, consistencyProof } from '@vouch-protocol-official/sdk';
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
+ * console.log(consistencyProof({ digests, oldSize: 1 }).proof);
  * ```
  */
 export function consistencyProof(params: Params): Answer {
@@ -114,7 +132,11 @@ export function consistencyProof(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { signTreeHead } from '@vouch-protocol-official/sdk';
+ * import { generateIdentity, entryDigest, signTreeHead } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
  * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
  * ```
  */
@@ -127,9 +149,13 @@ export function signTreeHead(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { verifyTreeHead } from '@vouch-protocol-official/sdk';
- * const answer = verifyTreeHead({ treeHead, logPublicKey: publicKey });
- * console.log(answer.ok, answer.treeSize);
+ * import { generateIdentity, entryDigest, signTreeHead, verifyTreeHead } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
+ * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
+ * console.log(verifyTreeHead({ treeHead, logPublicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyTreeHead(params: Params): Answer {
@@ -141,11 +167,14 @@ export function verifyTreeHead(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { checkInclusion } from '@vouch-protocol-official/sdk';
- * const answer = checkInclusion({
- *   entryText: 'first entry', index: 0, treeHead, proof, logPublicKey: publicKey,
- * });
- * console.log(answer.ok, answer.reason);
+ * import { generateIdentity, entryDigest, signTreeHead, inclusionProof, checkInclusion } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
+ * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
+ * const { proof } = inclusionProof({ digests, index: 0 });
+ * console.log(checkInclusion({ entryText: 'first', index: 0, treeHead, proof, logPublicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function checkInclusion(params: Params): Answer {
@@ -157,9 +186,15 @@ export function checkInclusion(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { checkConsistency } from '@vouch-protocol-official/sdk';
- * const answer = checkConsistency({ oldHead, newHead, proof, logPublicKey: publicKey });
- * console.log(answer.ok, answer.reason);
+ * import { generateIdentity, entryDigest, signTreeHead, consistencyProof, checkConsistency } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const digests = ['first', 'second'].map((entryText) => entryDigest({ entryText }).digest);
+ * const oldHead = signTreeHead({ digests: digests.slice(0, 1), logId: 'my-log', signer }).document;
+ * const newHead = signTreeHead({ digests, logId: 'my-log', signer }).document;
+ * const { proof } = consistencyProof({ digests, oldSize: 1 });
+ * console.log(checkConsistency({ oldHead, newHead, proof, logPublicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function checkConsistency(params: Params): Answer {
@@ -171,10 +206,11 @@ export function checkConsistency(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { commitOutcome } from '@vouch-protocol-official/sdk';
- * const commit = commitOutcome({
- *   signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' },
- * });
+ * import { generateIdentity, commitOutcome } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
  * ```
  */
 export function commitOutcome(params: Params): Answer {
@@ -186,9 +222,12 @@ export function commitOutcome(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { verifyCommitment } from '@vouch-protocol-official/sdk';
- * const answer = verifyCommitment({ commitment: commit.document, publicKey });
- * console.log(answer.ok);
+ * import { generateIdentity, commitOutcome, verifyCommitment } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
+ * console.log(verifyCommitment({ commitment: commit.document, publicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyCommitment(params: Params): Answer {
@@ -200,10 +239,12 @@ export function verifyCommitment(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { attestOutcome } from '@vouch-protocol-official/sdk';
- * const attestation = attestOutcome({
- *   signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret,
- * });
+ * import { generateIdentity, commitOutcome, attestOutcome } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
+ * const attestation = attestOutcome({ signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret });
  * ```
  */
 export function attestOutcome(params: Params): Answer {
@@ -215,9 +256,13 @@ export function attestOutcome(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { verifyAttestation } from '@vouch-protocol-official/sdk';
- * const answer = verifyAttestation({ attestation: attestation.document, publicKey });
- * console.log(answer.ok);
+ * import { generateIdentity, commitOutcome, attestOutcome, verifyAttestation } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const commit = commitOutcome({ signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' } });
+ * const { document: attestation } = attestOutcome({ signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret });
+ * console.log(verifyAttestation({ attestation, publicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyAttestation(params: Params): Answer {
@@ -231,6 +276,7 @@ export function verifyAttestation(params: Params): Answer {
  * ```ts
  * import { timestampAnchor } from '@vouch-protocol-official/sdk';
  * const { anchor } = timestampAnchor({ method: 'rfc3161', reference: 'receipt-123' });
+ * console.log(anchor);
  * ```
  */
 export function timestampAnchor(params: Params): Answer {
@@ -244,6 +290,7 @@ export function timestampAnchor(params: Params): Answer {
  * ```ts
  * import { accountabilityPointer } from '@vouch-protocol-official/sdk';
  * const { pointer } = accountabilityPointer({ ledger: 'https://ledger.example' });
+ * console.log(pointer);
  * ```
  */
 export function accountabilityPointer(params: Params): Answer {
@@ -256,8 +303,7 @@ export function accountabilityPointer(params: Params): Answer {
  * @example
  * ```ts
  * import { renderTable } from '@vouch-protocol-official/sdk';
- * const history = buildHistory({ did: 'did:web:agent.example', auditTrails: ['audit.jsonl'] });
- * console.log(renderTable({ did: history.did, records: history.records }).table);
+ * console.log(renderTable({ did: 'did:web:agent.example', records: [] }).table);
  * ```
  */
 export function renderTable(params: Params): Answer {
@@ -346,8 +392,14 @@ const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'log
  *
  * @example
  * ```ts
- * import { buildHistory } from '@vouch-protocol-official/sdk';
- * const history = buildHistory({ did: 'did:web:agent.example', auditTrails: ['audit.jsonl'] });
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
+ * import { AuditTrail, buildHistory } from '@vouch-protocol-official/sdk';
+ * const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-'));
+ * const file = path.join(folder, 'audit.jsonl');
+ * new AuditTrail(file).append({ action: 'read_file', actor: 'did:web:agent.example' });
+ * const history = buildHistory({ did: 'did:web:agent.example', auditTrails: [file] });
  * console.log(history.counts);
  * ```
  */
@@ -501,8 +553,12 @@ function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS): () => 
  *
  * @example
  * ```ts
+ * import * as fs from 'node:fs';
+ * import * as os from 'node:os';
+ * import * as path from 'node:path';
  * import { AuditTrail } from '@vouch-protocol-official/sdk';
- * const trail = new AuditTrail('audit.jsonl');
+ * const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-'));
+ * const trail = new AuditTrail(path.join(folder, 'audit.jsonl'));
  * trail.append({ action: 'read_file', actor: 'did:web:agent.example' });
  * console.log(trail.verify().ok); // true
  * ```

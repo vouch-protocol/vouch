@@ -15,11 +15,12 @@ import { plain, strict, type Answer, type Params } from './records';
  *
  * @example
  * ```ts
- * import { signReasonedAction } from '@vouch-protocol-official/sdk';
- * const credential = signReasonedAction({
- *   seed: signer.seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod,
- *   intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
- * });
+ * import { generateIdentity, signReasonedAction } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [], commitmentLevel: 1 };
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
  * ```
  */
 export function signReasonedAction(params: Params): Answer {
@@ -32,9 +33,14 @@ export function signReasonedAction(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { checkReasonedAction } from '@vouch-protocol-official/sdk';
- * const reason = checkReasonedAction({ credential, publicKey });
- * console.log(reason ?? 'holds up');
+ * import { generateIdentity, signReasonedAction, checkReasonedAction } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [], commitmentLevel: 1 };
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
+ * const publicKey = Buffer.from(JSON.parse(keys.publicKeyJwk).x, 'base64url').toString('base64');
+ * console.log(checkReasonedAction({ credential, publicKey })); // null: it holds up
  * ```
  */
 export function checkReasonedAction(params: Params): string | null {
@@ -49,10 +55,18 @@ export function checkReasonedAction(params: Params): string | null {
  *
  * @example
  * ```ts
- * import { verifyJustification } from '@vouch-protocol-official/sdk';
- * const resolve = (ref: string) => (ref in records ? { text: records[ref] } : null);
- * const answer = await verifyJustification({ justification, credential, publicKey }, resolve);
- * console.log(answer.reason);
+ * import { createHash } from 'node:crypto';
+ * import { generateIdentity, signReasonedAction, verifyJustification } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const evidence = 'please pay the invoice';
+ * const evidenceHash = 'u' + createHash('sha256').update(evidence).digest('base64url');
+ * const justification = { intent: { action: 'pay', target: 'account:9911' }, evidenceAnchors: [{ type: 'record', claim: 'the owner asked', ref: 'urn:msg:42', evidenceHash }], commitmentLevel: 2 };
+ * const credential = signReasonedAction({ seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod, intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1' });
+ * const publicKey = Buffer.from(JSON.parse(keys.publicKeyJwk).x, 'base64url').toString('base64');
+ * const answer = await verifyJustification({ justification, credential, publicKey }, () => ({ text: evidence }));
+ * console.log(answer.reason); // null: it holds up
  * ```
  */
 export async function verifyJustification(
@@ -87,12 +101,13 @@ export async function verifyJustification(
  *
  * @example
  * ```ts
- * import { verifyCapability } from '@vouch-protocol-official/sdk';
- * const answer = await verifyCapability(
- *   { chain: [link], context: { action: 'pay', amount: 50 }, rootIssuer: 'did:web:agent.example', now: '2026-01-01T00:10:00Z' },
- *   () => multikey,
- * );
- * console.log(answer.ok);
+ * import { generateIdentity, buildCapability, verifyCapability } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
+ * const request = { chain: [link], context: { action: 'pay' }, rootIssuer: signer.did, now: '2026-01-01T00:10:00Z' };
+ * console.log((await verifyCapability(request, () => keys.publicKeyMultikey)).ok); // true
  * ```
  */
 export async function verifyCapability(
@@ -132,11 +147,11 @@ export async function verifyCapability(
  *
  * @example
  * ```ts
- * import { buildCapability } from '@vouch-protocol-official/sdk';
- * const { document: link } = buildCapability({
- *   signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] },
- *   validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z',
- * });
+ * import { generateIdentity, buildCapability } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
  * ```
  */
 export function buildCapability(params: Params): Answer {
@@ -162,8 +177,12 @@ export function evaluateCaveat(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { chainCaveats } from '@vouch-protocol-official/sdk';
- * const { caveats } = chainCaveats({ chain: [link] });
+ * import { generateIdentity, buildCapability, chainCaveats } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: link } = buildCapability({ signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] }, validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z' });
+ * console.log(chainCaveats({ chain: [link] }).caveats);
  * ```
  */
 export function chainCaveats(params: Params): Answer {
@@ -175,11 +194,11 @@ export function chainCaveats(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { commitIntent } from '@vouch-protocol-official/sdk';
- * const { document: intentCredential } = commitIntent({
- *   signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' },
- *   reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z',
- * });
+ * import { generateIdentity, commitIntent } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
  * ```
  */
 export function commitIntent(params: Params): Answer {
@@ -191,9 +210,12 @@ export function commitIntent(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { verifyIntent } from '@vouch-protocol-official/sdk';
- * const answer = verifyIntent({ credential: intentCredential, publicKey });
- * console.log(answer.ok);
+ * import { generateIdentity, commitIntent, verifyIntent } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
+ * console.log(verifyIntent({ credential: intentCredential, publicKey: keys.publicKeyMultikey }).ok); // true
  * ```
  */
 export function verifyIntent(params: Params): Answer {
@@ -205,10 +227,12 @@ export function verifyIntent(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { vetoIntent } from '@vouch-protocol-official/sdk';
- * const { document: veto } = vetoIntent({
- *   signer: reviewer, intentCredential, validFrom: '2026-01-01T00:10:00Z',
- * });
+ * import { generateIdentity, commitIntent, vetoIntent } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
+ * const veto = vetoIntent({ signer, intentCredential, reason: 'wrong account', validFrom: '2026-01-01T00:10:00Z' });
  * ```
  */
 export function vetoIntent(params: Params): Answer {
@@ -220,10 +244,12 @@ export function vetoIntent(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { execute } from '@vouch-protocol-official/sdk';
- * const { document: executeCredential } = execute({
- *   signer, intentCredential, closedAt: '2026-01-01T01:00:00Z',
- * });
+ * import { generateIdentity, commitIntent, execute } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
+ * const executed = execute({ signer, intentCredential, closedAt: '2026-01-01T01:00:00Z' });
  * ```
  */
 export function execute(params: Params): Answer {
@@ -235,11 +261,14 @@ export function execute(params: Params): Answer {
  *
  * @example
  * ```ts
- * import { checkExecution } from '@vouch-protocol-official/sdk';
- * const answer = checkExecution({
- *   executeCredential, intentCredential, executorPublicKey: publicKey, seenAt: '2026-01-01T00:00:00Z', now: '2026-01-01T01:00:00Z',
- * });
- * console.log(answer.ok, answer.reason);
+ * import { generateIdentity, commitIntent, execute, checkExecution } from '@vouch-protocol-official/sdk';
+ * const keys = await generateIdentity('agent.example');
+ * const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+ * const signer = { did: 'did:web:agent.example', verificationMethod: 'did:web:agent.example#key-1', created: '2026-01-01T00:00:00Z', seed };
+ * const { document: intentCredential } = commitIntent({ signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' }, reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z' });
+ * const { document: executeCredential } = execute({ signer, intentCredential, closedAt: '2026-01-01T01:00:00Z' });
+ * const answer = checkExecution({ executeCredential, intentCredential, executorPublicKey: keys.publicKeyMultikey, seenAt: '2026-01-01T00:00:00Z', now: '2026-01-01T01:00:00Z' });
+ * console.log(answer.ok); // true
  * ```
  */
 export function checkExecution(params: Params): Answer {
