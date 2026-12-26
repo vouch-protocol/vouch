@@ -32,6 +32,7 @@ const RULES: &[(&str, Rule)] = &[
     ("append", append_json),
     ("read", read_json),
     ("truncateTornTail", truncate_torn_tail_json),
+    ("history", crate::history_files::history_files_json),
 ];
 
 /// The form of the `"file"` text. Any other number is refused.
