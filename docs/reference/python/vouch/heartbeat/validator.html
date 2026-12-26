@@ -145,6 +145,9 @@
                         <li>
                                 <a class="function" href="#HeartbeatValidator.reset_session">reset_session</a>
                         </li>
+                        <li>
+                                <a class="function" href="#HeartbeatValidator.reset_unlisted_lapsed">reset_unlisted_lapsed</a>
+                        </li>
                 </ul>
 
             </li>
@@ -386,7 +389,17 @@ that authority said earlier does not count. It may raise
 <li><strong>session_lineage:</strong>  "off", "report" (default) or "enforce": the session
 lineage rules of <code><a href="lineage.html">vouch.heartbeat.lineage</a></code>.</li>
 <li><strong>lapse_requires_reset:</strong>  Refuse a new session that follows a lapsed one
-until an operator resets the lapsed session.</li>
+until an operator resets the lapsed session (in enforce mode). A
+session then lapses by the clock alone: once it has been quiet for
+<code><a href="#HeartbeatValidator.max_missed_intervals">max_missed_intervals</a></code> + 2 intervals, whether or not a late heartbeat
+came, and a
+heartbeat numbered past intervals that have not passed is refused
+(<code>interval_index_ahead_of_clock</code>). A session this validator holds no
+state for (forgotten, or lost in a restart) counts as lapsed once it
+could have, and is cleared by <code><a href="#HeartbeatValidator.reset_session">reset_session</a></code> too. The lineage keeps
+every head it may still have to refuse a successor for; when they
+fill its room, a new agent that is not listed is refused
+(<code>too_many_sessions</code>) until an operator resets some or lists it.</li>
 <li><strong>lineage:</strong>  Where chain heads, freezes and authority records are kept (a
 <code><a href="lineage.html#LineageRegistry">vouch.heartbeat.lineage.LineageRegistry</a></code>; <code>vouch validator</code> keeps it in its
 data directory). Default: in memory.</li>
@@ -886,7 +899,31 @@ when one happened.</p>
 lapse or a broken chain (the store lets go of an unlisted agent's
 latch on its own after a while; a listed agent's latch waits for
 this). The agent's next heartbeat for it starts a fresh chain.
-Returns True when the session was latched.</p>
+With <code><a href="#HeartbeatValidator.lapse_requires_reset">lapse_requires_reset</a></code> in enforce mode it also clears the agent's
+chain head when that is this session, so its next session (or this
+one, once more) is taken as a first use. That is how a session this
+validator no longer holds (after a restart, say) is cleared.</p>
+
+<p>Returns True when the session was latched (or, then, had lapsed).</p>
+</div>
+
+
+                            </div>
+                            <div id="HeartbeatValidator.reset_unlisted_lapsed" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">reset_unlisted_lapsed</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatValidator.reset_unlisted_lapsed"></a>
+    
+            <div class="docstring"><p>The operator's reset of every lapsed session of an agent that is
+not listed (<code>POST /reset {"unlisted_lapsed": true}</code>), with
+<code><a href="#HeartbeatValidator.lapse_requires_reset">lapse_requires_reset</a></code> in enforce mode: each agent's next session is
+taken as a first use. Listed agents are left alone. Returns the
+(did, session id) pairs reset.</p>
 </div>
 
 
