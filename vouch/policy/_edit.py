@@ -385,14 +385,38 @@ def _folder_locked(folder: str, until: float) -> Iterator[None]:
         os.close(fd)
 
 
+#: A lock file younger than this, in seconds, is never taken away, even when
+#: its program has ended: the number may already belong to a new program.
+LOCK_MIN_AGE_SECONDS = 2.0
+
+
+def lock_text() -> str:
+    """What this program writes in a lock file: ``pid@host/namespace``, the
+    namespace being the inode of ``/proc/self/ns/pid`` (empty where there is
+    none). A program id means something only in its own namespace."""
+    import socket
+
+    try:
+        space = str(os.stat("/proc/self/ns/pid").st_ino)
+    except OSError:
+        space = ""
+    return f"{os.getpid()}@{socket.gethostname()}/{space}\n"
+
+
 @contextlib.contextmanager
 def _lock_file(folder: str, until: float) -> Iterator[None]:
     """The lock file in ``folder``, made only when it is not there, holding
-    ``pid@host``. Taken away afterwards, when it is still ours."""
-    import socket
+    :func:`lock_text`. Taken away afterwards, when it is still ours.
+
+    It goes on with no lock file only when the folder is not there, or (with
+    ``flock`` held) when this user may not write it, so can change nothing in
+    it: what follows says so. Access denied otherwise, or a busy file system,
+    is waited out like a lock that is held: on Windows a lock file being let
+    go refuses access for a moment. Anything else refuses."""
+    import errno
 
     lock = os.path.join(folder, LOCK_NAME)
-    ours = f"{os.getpid()}@{socket.gethostname()}\n"
+    ours = lock_text()
     while True:
         try:
             fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -401,10 +425,20 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
                 raise _busy(folder) from None
             time.sleep(0.05)
             continue
-        except OSError:
-            # A folder this user may not write, or none: the change says so.
-            yield
+        except (FileNotFoundError, NotADirectoryError):
+            yield  # no such folder: what follows says so
             return
+        except OSError as e:
+            denied = e.errno in (errno.EACCES, errno.EPERM)
+            if denied and os.name == "posix" and not os.access(folder, os.W_OK):
+                yield  # a folder this user may not write
+                return
+            if not denied and e.errno != errno.EBUSY:
+                raise OSError(e.errno, e.strerror, folder) from None
+            if time.monotonic() >= until:
+                raise _busy(folder) from None
+            time.sleep(0.05)
+            continue
         break
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as made:
@@ -412,52 +446,100 @@ def _lock_file(folder: str, until: float) -> Iterator[None]:
         yield
     finally:
         with contextlib.suppress(OSError):
-            with open(lock, encoding="utf-8") as held:
-                mine = held.read() == ours
             # Only our own: one taken over as left behind is another's now.
-            if mine:
+            if _read_lock(lock) == ours:
                 os.unlink(lock)
+
+
+def _read_lock(lock: str) -> str:
+    """The lock file's text. On Windows it is opened so that others may still
+    delete it, as the lock's owner does when it lets go."""
+    if os.name == "nt":  # pragma: no cover - Windows only
+        return _read_shared(lock)
+    with open(lock, encoding="utf-8", errors="replace") as held:
+        return held.read()
+
+
+def _read_shared(lock: str) -> str:  # pragma: no cover - Windows only
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    generic_read, share_all, open_existing = 0x80000000, 0x7, 3
+    for _attempt in range(3):
+        handle = kernel.CreateFileW(lock, generic_read, share_all, None, open_existing, 0, None)
+        if handle not in (None, wintypes.HANDLE(-1).value):
+            import msvcrt
+
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+            with os.fdopen(fd, encoding="utf-8", errors="replace") as held:
+                return held.read()
+        if ctypes.get_last_error() in (2, 3):  # not found
+            raise FileNotFoundError(lock)
+        time.sleep(0.02)
+    with open(lock, encoding="utf-8", errors="replace") as held:
+        return held.read()
 
 
 def _clear_if_left_behind(lock: str) -> bool:
     """Take away a lock file whose change ended without letting go: its
-    program, on this computer, is gone, or it is older than
-    :data:`LOCK_STALE_SECONDS`. It is renamed first, and put back when what
-    was renamed is not what was judged, so a lock another change has just
-    taken stays. Whether it was taken away."""
+    program, on this computer and in this program namespace, is gone, or it
+    is older than :data:`LOCK_STALE_SECONDS`. Never one younger than
+    :data:`LOCK_MIN_AGE_SECONDS`. It is renamed first; when what was renamed
+    is not what was judged, it is put back and this waits. Whether the lock
+    may be tried again at once."""
     try:
         age = time.time() - os.lstat(lock).st_mtime
-        with open(lock, encoding="utf-8", errors="replace") as held:
-            text = held.read()
-    except OSError:
+        text = _read_lock(lock)
+    except FileNotFoundError:
         return True  # gone already
+    except OSError:
+        return False  # being let go: wait
+    if age < LOCK_MIN_AGE_SECONDS:
+        return False
     if age <= LOCK_STALE_SECONDS and not _owner_gone(text):
         return False
     aside = f"{lock}.{os.urandom(8).hex()}.stale"
     try:
         os.rename(lock, aside)
-    except OSError:
+    except FileNotFoundError:
         return True  # another change moved it first
-    try:
-        with open(aside, encoding="utf-8", errors="replace") as moved:
-            if moved.read() != text:
-                with contextlib.suppress(OSError):
-                    os.link(aside, lock)  # not when a new one is there
     except OSError:
-        pass
+        return False
+    try:
+        moved = _read_lock(aside)
+    except OSError:
+        moved = None
+    if moved is not None and moved != text:
+        # Another change's lock: put it back, and wait for it.
+        with contextlib.suppress(OSError):
+            os.link(aside, lock)  # not when a new one is there
+        with contextlib.suppress(OSError):
+            os.unlink(aside)
+        return False
     with contextlib.suppress(OSError):
         os.unlink(aside)
     return True
 
 
 def _owner_gone(text: str) -> bool:
-    """Whether the lock file's text (``pid@host``) names a program on this
-    computer that has ended. Only the lock's age counts on Windows, where
-    asking would end the program."""
-    import socket
-
-    pid, at, host = text.rstrip("\n").partition("@")
-    if not at or not pid.isdigit() or host != socket.gethostname() or os.name != "posix":
+    """Whether the lock file's text (:func:`lock_text`) names a program on
+    this computer, in this program namespace, that has ended. Only the lock's
+    age counts for any other, and on Windows, where asking would end the
+    program."""
+    pid, at, place = text.rstrip("\n").partition("@")
+    here = lock_text().rstrip("\n").partition("@")[2]  # host/namespace
+    if not at or not pid.isdigit() or place != here or os.name != "posix":
         return False
     try:
         os.kill(int(pid), 0)

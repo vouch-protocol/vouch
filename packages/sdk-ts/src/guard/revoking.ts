@@ -596,27 +596,73 @@ const LOCK_WAIT_MS = 10_000;
 /** A lock file older than this was left by a change that never ended: a change takes milliseconds. */
 const LOCK_STALE_MS = 60_000;
 
+/** A lock file younger than this is never taken away: its program's number may belong to a new one. */
+const LOCK_MIN_AGE_MS = 2_000;
+
+/**
+ * What this program writes in a lock file: `pid@host/namespace`, the
+ * namespace being the inode of `/proc/self/ns/pid` (empty where there is
+ * none). A program id means something only in its own namespace. As
+ * `lock_text` in vouch/policy/_edit.py.
+ */
+function lockText(fs: Fs): string {
+  return `${process.pid}@${lockPlace(fs)}\n`;
+}
+
+/** `host/namespace` of this program, as {@link lockText} writes it. */
+function lockPlace(fs: Fs): string {
+  const os = nodeBuiltin('node:os') as typeof import('node:os');
+  let space = '';
+  try {
+    space = String(fs.statSync('/proc/self/ns/pid', { bigint: true }).ino);
+  } catch {
+    // none here
+  }
+  return `${os.hostname()}/${space}`;
+}
+
+/** Whether this user may write in `folder`. Only POSIX asks; Windows says yes. */
+function writable(fs: Fs, folder: string): boolean {
+  if (process.platform === 'win32') return true;
+  try {
+    fs.accessSync(folder, 2); // W_OK
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Hold `folder` while the change is made: the lock file `.vouch-revoked.lock`
- * in it, made only when it is not there, holding `pid@host`. The Rust core
- * and Python take the same file (and `flock` too, which Node does not have).
- * Waits at most 10 seconds. A folder this user may not write, or none: the
- * change goes on, and says so itself.
+ * in it, made only when it is not there, holding {@link lockText}. The Rust
+ * core and Python take the same file (and `flock` too, which Node does not
+ * have). Waits at most 10 seconds. It goes on with no lock only when the
+ * folder is not there, or this user may not write it, so can change nothing
+ * in it: the change says so itself. Access denied otherwise, or a busy file
+ * system, is waited out like a lock that is held: on Windows a lock file
+ * being let go refuses access for a moment. Anything else refuses.
  *
  * @returns what lets the folder go: the lock file is taken away when it is
  *   still ours.
  */
 function oneAtATime(fs: Fs, folder: string): () => void {
-  const os = nodeBuiltin('node:os') as typeof import('node:os');
   const lock = joinPath(folder, LOCK_NAME);
-  const ours = `${process.pid}@${os.hostname()}\n`;
+  const ours = lockText(fs);
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     let fd: number | undefined;
+    let held = false;
     try {
       fd = fs.openSync(lock, 'wx', 0o600);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return () => undefined;
+      const code = (error as NodeJS.ErrnoException).code;
+      const denied = code === 'EACCES' || code === 'EPERM';
+      if (code === 'ENOENT' || code === 'ENOTDIR') return () => undefined; // no such folder
+      if (denied && !writable(fs, folder)) return () => undefined; // can change nothing there
+      if (!denied && code !== 'EBUSY' && code !== 'EEXIST') {
+        throw new Refusal(cannotChange(folder, error));
+      }
+      held = code === 'EEXIST';
     }
     if (fd !== undefined) {
       try {
@@ -629,7 +675,7 @@ function oneAtATime(fs: Fs, folder: string): () => void {
       fs.closeSync(fd);
       return () => letGo(fs, lock, ours);
     }
-    if (clearIfLeftBehind(fs, lock)) continue;
+    if (held && clearIfLeftBehind(fs, lock)) continue;
     if (Date.now() >= until) {
       throw new Refusal(
         `another program keeps the folder ${folder} locked. Nothing was changed. Try again when it is done`,
@@ -651,10 +697,10 @@ function letGo(fs: Fs, lock: string, ours: string): void {
 
 /**
  * Take away a lock file whose change ended without letting go: its program,
- * on this computer, is gone, or it is older than a minute. It is renamed
- * first, and put back when what was renamed is not what was judged, so that
- * a lock another change has just taken stays. Whether the lock may be tried
- * again at once.
+ * on this computer and in this program namespace, is gone, or it is older
+ * than a minute. Never one younger than two seconds. It is renamed first;
+ * when what was renamed is not what was judged, it is put back and this
+ * waits. Whether the lock may be tried again at once.
  */
 function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   let text: string;
@@ -662,41 +708,49 @@ function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   try {
     age = Date.now() - fs.lstatSync(lock).mtimeMs;
     text = String(fs.readFileSync(lock, 'utf8'));
-  } catch {
-    return true; // gone already
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'; // gone already, or being let go
   }
-  if (age <= LOCK_STALE_MS && !ownerGone(text)) return false;
+  if (age < LOCK_MIN_AGE_MS) return false;
+  if (age <= LOCK_STALE_MS && !ownerGone(fs, text)) return false;
   const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
   const aside = `${lock}.${crypto.randomBytes(8).toString('hex')}.stale`;
   try {
     fs.renameSync(lock, aside);
-  } catch {
-    return true; // another change moved it first
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'; // another change moved it first
   }
+  let moved: string | null = null;
   try {
-    if (String(fs.readFileSync(aside, 'utf8')) !== text) {
-      try {
-        fs.linkSync(aside, lock); // not when a new one is there
-      } catch {
-        // a new one is there
-      }
-    }
+    moved = String(fs.readFileSync(aside, 'utf8'));
   } catch {
-    // read below as gone
+    // read as ours
+  }
+  const another = moved !== null && moved !== text;
+  if (another) {
+    // Another change's lock: put it back, and wait for it.
+    try {
+      fs.linkSync(aside, lock); // not when a new one is there
+    } catch {
+      // a new one is there
+    }
   }
   try {
     fs.unlinkSync(aside);
   } catch {
     // gone already
   }
-  return true;
+  return !another;
 }
 
-/** Whether the lock file's text (`pid@host`) names a program on this computer that has ended. */
-function ownerGone(text: string): boolean {
-  const os = nodeBuiltin('node:os') as typeof import('node:os');
+/**
+ * Whether the lock file's text ({@link lockText}) names a program on this
+ * computer, in this program namespace, that has ended. Only the lock's age
+ * counts for any other.
+ */
+function ownerGone(fs: Fs, text: string): boolean {
   const found = /^(\d+)@(.*)$/.exec(text.replace(/\n$/, ''));
-  if (found === null || found[2] !== os.hostname() || process.platform === 'win32') return false;
+  if (found === null || found[2] !== lockPlace(fs) || process.platform === 'win32') return false;
   const pid = Number(found[1]);
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {

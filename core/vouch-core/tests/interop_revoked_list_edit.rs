@@ -256,13 +256,27 @@ fn a_lock_its_program_left_behind_is_taken_away() {
     let (policy, list) = set_up(case);
     let dir = policy.parent().unwrap().to_path_buf();
     let lock = dir.join(".vouch-revoked.lock");
-    // A program on this computer that has ended (no process has this id).
+    // A program on this computer, in this namespace, that has ended (no
+    // process has this id), and more than two seconds ago.
     let host = std::process::Command::new("hostname")
         .output()
         .unwrap()
         .stdout;
     let host = String::from_utf8(host).unwrap();
-    fs::write(&lock, format!("2147483646@{}\n", host.trim())).unwrap();
+    let space = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata("/proc/self/ns/pid")
+            .map(|info| info.ino().to_string())
+            .unwrap_or_default()
+    };
+    fs::write(&lock, format!("2147483646@{}/{space}\n", host.trim())).unwrap();
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    fs::File::options()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
     let answer = rules_json(&json!({
         "fn": "revoke", "policy": policy.display().to_string(), "what": "did:web:left.example",
     }))

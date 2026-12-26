@@ -400,21 +400,97 @@ describe('two processes at once', () => {
     });
   }, 120_000);
 
-  test('a lock left by a program on this computer that is gone is taken over at once', () => {
+  /** This program's `host/namespace`, as the lock file holds it. */
+  const place = (): string => {
+    let space = '';
+    try {
+      space = String(fs.statSync('/proc/self/ns/pid', { bigint: true }).ino);
+    } catch {
+      // none here
+    }
+    return `${os.hostname()}/${space}`;
+  };
+  const aged = (file: string, ms: number): void => {
+    const then = new Date(Date.now() - ms);
+    fs.utimesSync(file, then, then);
+  };
+
+  test('a lock left by a program on this computer that is gone is taken over', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const gone = spawnSync(process.execPath, ['-e', '']).pid;
     const lock = path.join(dir, '.vouch-revoked.lock');
-    write(lock, `${gone}@${os.hostname()}\n`);
+    write(lock, `${gone}@${place()}\n`);
+    aged(lock, 5_000);
+    const started = Date.now();
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
     expect(fs.readdirSync(dir).filter((name) => name.startsWith('.vouch-revoked.lock'))).toEqual([]);
   });
+
+  test.skipIf(process.platform === 'win32')('a lock is never taken over in its first two seconds', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    write(path.join(dir, '.vouch-revoked.lock'), `${gone}@${place()}\n`);
+    const started = Date.now();
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_500);
+  }, 30_000);
+
+  test('a lock from another program namespace, or the old form, counts as held until it is old', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = path.join(dir, '.vouch-revoked.lock');
+    for (const text of [`${gone}@${os.hostname()}/1\n`, `${gone}@${os.hostname()}\n`]) {
+      write(lock, text);
+      aged(lock, 5_000);
+      expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(`folder ${dir} locked`);
+      expect(readOrNull(lock)).toBe(text);
+    }
+    aged(lock, 61_000);
+    expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+  }, 60_000);
+
+  test('access denied on the lock file is waited out, then refused; any other error refuses', () => {
+    writePolicy({ revokedList: 'vouch-revoked.json' });
+    write(path.join(dir, 'vouch-revoked.json'), emptyList);
+    const real = nodeFs.openSync.bind(nodeFs);
+    const failing = (code: string, times: number) => {
+      let left = times;
+      return vi.spyOn(nodeFs, 'openSync').mockImplementation(((file: string, ...rest: unknown[]) => {
+        if (String(file).endsWith('.vouch-revoked.lock') && left-- > 0) {
+          throw Object.assign(new Error(code), { code });
+        }
+        return (real as (...a: unknown[]) => number)(file, ...rest);
+      }) as typeof nodeFs.openSync);
+    };
+    // As on Windows while a lock file is let go: a few refusals, then it is free.
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      const spy = failing(code, 3);
+      expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+      expect(unrevoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
+      spy.mockRestore();
+    }
+    let spy = failing('EPERM', Number.MAX_SAFE_INTEGER);
+    const started = Date.now();
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(`folder ${dir} locked`);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
+    spy.mockRestore();
+    spy = failing('EIO', 1);
+    expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(
+      `cannot change ${dir}: Input/output error`,
+    );
+    spy.mockRestore();
+    expect(JSON.parse(readOrNull(path.join(dir, 'vouch-revoked.json')) ?? '').revoked).toEqual([]);
+  }, 60_000);
 
   test('a lock more than a minute old is taken over', () => {
     writePolicy({ revokedList: 'vouch-revoked.json' });
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
-    write(lock, `${process.pid}@another-computer\n`);
+    write(lock, `${process.pid}@another-computer/\n`);
     const before = new Date(Date.now() - 61_000);
     fs.utimesSync(lock, before, before);
     expect(revoke('did:web:agent.example', { policy: policyFile }).changed).toBe(true);
@@ -426,7 +502,7 @@ describe('two processes at once', () => {
     write(path.join(dir, 'vouch-revoked.json'), emptyList);
     const lock = path.join(dir, '.vouch-revoked.lock');
     // Our own process: it is running. And an empty one, being written.
-    for (const text of [`${process.pid}@${os.hostname()}\n`, '']) {
+    for (const text of [`${process.pid}@${place()}\n`, '']) {
       write(lock, text);
       const started = Date.now();
       expect(() => revoke('did:web:agent.example', { policy: policyFile })).toThrow(

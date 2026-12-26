@@ -440,6 +440,32 @@ pub const LOCK_NAME: &str = ".vouch-revoked.lock";
 /// change takes milliseconds.
 const LOCK_STALE: Duration = Duration::from_secs(60);
 
+/// A lock file younger than this is never taken away, even when its program
+/// has ended: the number may already belong to a new program.
+const LOCK_MIN_AGE: Duration = Duration::from_secs(2);
+
+/// What this program writes in a lock file: `pid@host/namespace`, the
+/// namespace being the inode of `/proc/self/ns/pid` (empty where there is
+/// none). A program id means something only in its own namespace. As
+/// `lock_text` in vouch/policy/_edit.py.
+pub(crate) fn lock_text() -> String {
+    format!("{}@{}\n", std::process::id(), lock_place())
+}
+
+/// `host/namespace` of this program, as [`lock_text`] writes it.
+fn lock_place() -> String {
+    #[cfg(unix)]
+    let space = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata("/proc/self/ns/pid")
+            .map(|info| info.ino().to_string())
+            .unwrap_or_default()
+    };
+    #[cfg(not(unix))]
+    let space = String::new();
+    format!("{}/{}", host_name(), space)
+}
+
 /// The locks on a folder, let go when this is dropped: the operating
 /// system's (`flock`, where there is one) and the lock file.
 struct Locked {
@@ -492,7 +518,7 @@ fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
         held.folder = Some(opened);
     }
     let lock = folder.join(LOCK_NAME);
-    let ours = format!("{}@{}\n", std::process::id(), host_name());
+    let ours = lock_text();
     loop {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -508,9 +534,18 @@ fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
                 written.map_err(|e| cannot_change(&folder, &e))?;
                 return Ok(held);
             }
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            // A folder this user may not write, or none: the change says so.
-            Err(_) => return Ok(held),
+            Err(e) => match after_failing(&e, &folder) {
+                Next::Clear => {}
+                Next::GoOn => return Ok(held),
+                Next::Wait => {
+                    if Instant::now() >= until {
+                        return Err(busy());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                Next::Refuse => return Err(cannot_change(&folder, &e)),
+            },
         }
         if !clear_if_left_behind(&lock) {
             if Instant::now() >= until {
@@ -521,22 +556,84 @@ fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
     }
 }
 
+/// What to do when the lock file could not be made.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// One is there: take it away when it was left behind, or wait.
+    Clear,
+    /// Go on with no lock file: what follows says why nothing can change.
+    GoOn,
+    /// Wait, as for a lock that is held.
+    Wait,
+    /// Refuse the change.
+    Refuse,
+}
+
+/// What to do after making the lock file in `folder` failed with `e`. It
+/// goes on with no lock file only when the folder is not there, or (with
+/// `flock` held) when this user may not write it, so can change nothing in
+/// it. Access denied otherwise, or a busy file system, is waited out like a
+/// lock that is held: on Windows a lock file being let go refuses access for
+/// a moment. Anything else refuses.
+fn after_failing(e: &std::io::Error, folder: &Path) -> Next {
+    match e.kind() {
+        ErrorKind::AlreadyExists => Next::Clear,
+        ErrorKind::NotFound | ErrorKind::NotADirectory => Next::GoOn,
+        ErrorKind::PermissionDenied if !writable(folder) => Next::GoOn,
+        ErrorKind::PermissionDenied => Next::Wait,
+        _ if e.raw_os_error() == Some(EBUSY) => Next::Wait,
+        _ => Next::Refuse,
+    }
+}
+
+/// `EBUSY`, the same number on Linux, macOS and the BSDs; on Windows the
+/// number means nothing else.
+const EBUSY: i32 = 16;
+
+/// Whether this user may write in `folder`. Only Unix asks; Windows says
+/// yes, so access denied there is always waited out.
+fn writable(folder: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        extern "C" {
+            fn access(path: *const core::ffi::c_char, mode: i32) -> i32;
+        }
+        let Ok(name) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+            return true;
+        };
+        // SAFETY: the name ends in a zero byte and lives for the call.
+        unsafe { access(name.as_ptr(), 2) == 0 } // W_OK
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        true
+    }
+}
+
 /// Take away a lock file whose change ended without letting go: its
-/// program, on this computer, is gone, or it is older than [`LOCK_STALE`].
-/// It is renamed first, and put back when what was renamed is not what was
-/// judged, so that a lock another change has just taken stays. Whether the
-/// lock may be tried again at once.
+/// program, on this computer and in this program namespace, is gone, or it
+/// is older than [`LOCK_STALE`]. Never one younger than [`LOCK_MIN_AGE`].
+/// It is renamed first; when what was renamed is not what was judged, it is
+/// put back and this waits. Whether the lock may be tried again at once.
 fn clear_if_left_behind(lock: &Path) -> bool {
-    let Ok(info) = fs::symlink_metadata(lock) else {
-        return true; // gone already
+    let info = match fs::symlink_metadata(lock) {
+        Ok(info) => info,
+        Err(e) if e.kind() == ErrorKind::NotFound => return true, // gone already
+        Err(_) => return false,
     };
-    let text = fs::read_to_string(lock).unwrap_or_default();
-    let old = info
+    let text = match fs::read_to_string(lock) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return true,
+        Err(_) => return false, // being let go: wait
+    };
+    let age = info
         .modified()
         .ok()
         .and_then(|at| at.elapsed().ok())
-        .is_some_and(|age| age > LOCK_STALE);
-    if !old && !owner_gone(&text) {
+        .unwrap_or_default();
+    if age < LOCK_MIN_AGE || (age <= LOCK_STALE && !owner_gone(&text)) {
         return false;
     }
     let mut random = [0u8; 8];
@@ -545,26 +642,33 @@ fn clear_if_left_behind(lock: &Path) -> bool {
     }
     let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let aside = lock.with_file_name(format!("{LOCK_NAME}.{hex}.stale"));
-    if fs::rename(lock, &aside).is_err() {
-        return true; // another change moved it first
+    match fs::rename(lock, &aside) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return true, // moved first
+        Err(_) => return false,
     }
-    if fs::read_to_string(&aside).unwrap_or_default() != text {
+    let moved = fs::read_to_string(&aside).ok();
+    if moved.as_ref().is_some_and(|moved| *moved != text) {
+        // Another change's lock: put it back, and wait for it.
         let _ = fs::hard_link(&aside, lock); // not when a new one is there
+        let _ = fs::remove_file(&aside);
+        return false;
     }
     let _ = fs::remove_file(&aside);
     true
 }
 
-/// Whether the lock file's text (`pid@host`) names a program on this
-/// computer that has ended.
+/// Whether the lock file's text ([`lock_text`]) names a program on this
+/// computer, in this program namespace, that has ended. Only the lock's age
+/// counts for any other.
 fn owner_gone(text: &str) -> bool {
-    let Some((pid, host)) = text.trim_end().split_once('@') else {
+    let Some((pid, place)) = text.trim_end().split_once('@') else {
         return false; // still being written, or not ours: only its age counts
     };
     let Ok(pid) = pid.parse::<i32>() else {
         return false;
     };
-    host == host_name() && !running(pid)
+    place == lock_place() && !running(pid)
 }
 
 #[cfg(unix)]
@@ -913,5 +1017,41 @@ fn system_now_ns() -> i128 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_nanos() as i128,
         Err(before) => -(before.duration().as_nanos() as i128),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_or_unwritable_folder_goes_on_without_the_lock_file() {
+        let here = std::env::temp_dir();
+        let error = |n: i32| std::io::Error::from_raw_os_error(n);
+        assert_eq!(after_failing(&error(17), &here), Next::Clear); // EEXIST
+        assert_eq!(after_failing(&error(2), &here), Next::GoOn); // ENOENT
+        assert_eq!(after_failing(&error(20), &here), Next::GoOn); // ENOTDIR
+                                                                  // Access denied in a folder this user may write: wait, as on Windows.
+        assert_eq!(after_failing(&error(13), &here), Next::Wait); // EACCES
+        assert_eq!(after_failing(&error(1), &here), Next::Wait); // EPERM
+        assert_eq!(after_failing(&error(EBUSY), &here), Next::Wait);
+        for other in [5, 28, 30, 36] {
+            // EIO, ENOSPC, EROFS, ENAMETOOLONG
+            assert_eq!(after_failing(&error(other), &here), Next::Refuse, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_lock_names_its_program_its_computer_and_its_namespace() {
+        let text = lock_text();
+        let (pid, place) = text.trim_end().split_once('@').unwrap();
+        assert_eq!(pid, std::process::id().to_string());
+        assert!(place.starts_with(&format!("{}/", host_name())), "{text}");
+        assert!(!owner_gone(&text));
+        // Another namespace, or the old form with none: only the age counts.
+        let (host, _) = place.rsplit_once('/').unwrap();
+        assert!(!owner_gone(&format!("2147483646@{host}/1\n")));
+        assert!(!owner_gone(&format!("2147483646@{host}\n")));
+        assert!(owner_gone(&format!("2147483646@{place}\n")));
     }
 }
