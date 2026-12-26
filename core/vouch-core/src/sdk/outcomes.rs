@@ -71,37 +71,49 @@ pub(super) fn reasoning(rule: &str, params: &Value) -> Result<Value> {
     crate::reasoning_json::rules_json_text(request.to_string())
 }
 
-macro_rules! rules {
-    ($through:ident: $($(#[$doc:meta])* $name:ident => $rule:literal,)*) => {
-        $(
-            $(#[$doc])*
-            pub fn $name(params: &Value) -> Result<Value> {
-                $through($rule, params)
-            }
-        )*
-    };
+/// `{"signer", "claim", "settlement", ...}` to the signed commitment and its secret.
+pub fn commit_outcome(params: &Value) -> Result<Value> {
+    accountability("commitOutcome", params)
 }
-pub(super) use rules;
 
-rules! { accountability:
-    /// `{"signer", "claim", "settlement", ...}` to the signed commitment and its secret.
-    commit_outcome => "commitOutcome",
-    /// Whether a commitment is whole and signed by `publicKey`.
-    verify_commitment => "verifyCommitment",
-    /// Signs what came of a commitment.
-    attest_outcome => "attestOutcome",
-    /// Whether an attestation holds for its commitment.
-    verify_attestation => "verifyAttestation",
-    /// An anchor that says when something existed.
-    timestamp_anchor => "timestampAnchor",
-    /// The pointer a credential carries to its accountability record.
-    accountability_pointer => "accountabilityPointer",
-    /// Whether a signed export of a trail is whole and signed by `publicKey`.
-    verify_export => "verifyExport",
-    /// Signs a person's oversight of a trail.
-    build_oversight => "buildOversight",
-    /// Whether an oversight record holds.
-    verify_oversight => "verifyOversight",
+/// Whether a commitment is whole and signed by `publicKey`.
+pub fn verify_commitment(params: &Value) -> Result<Value> {
+    accountability("verifyCommitment", params)
+}
+
+/// Signs what came of a commitment.
+pub fn attest_outcome(params: &Value) -> Result<Value> {
+    accountability("attestOutcome", params)
+}
+
+/// Whether an attestation holds for its commitment.
+pub fn verify_attestation(params: &Value) -> Result<Value> {
+    accountability("verifyAttestation", params)
+}
+
+/// An anchor that says when something existed.
+pub fn timestamp_anchor(params: &Value) -> Result<Value> {
+    accountability("timestampAnchor", params)
+}
+
+/// The pointer a credential carries to its accountability record.
+pub fn accountability_pointer(params: &Value) -> Result<Value> {
+    accountability("accountabilityPointer", params)
+}
+
+/// Whether a signed export of a trail is whole and signed by `publicKey`.
+pub fn verify_export(params: &Value) -> Result<Value> {
+    accountability("verifyExport", params)
+}
+
+/// Signs a person's oversight of a trail.
+pub fn build_oversight(params: &Value) -> Result<Value> {
+    accountability("buildOversight", params)
+}
+
+/// Whether an oversight record holds.
+pub fn verify_oversight(params: &Value) -> Result<Value> {
+    accountability("verifyOversight", params)
 }
 
 #[cfg(test)]

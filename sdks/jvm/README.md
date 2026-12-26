@@ -116,6 +116,18 @@ Fetch a list over https, and only from the website of an issuer you trust. `veri
 
 `VouchAgent.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchAgentException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```java
+AuditTrail trail = new AuditTrail("audit.jsonl");
+trail.append("pay", "did:web:agent.example", "invoice-7", null, null, null);
+System.out.println(trail.verify()); // {"ok":true, ...}
+```
+
 ## Use (Kotlin / UniFFI)
 
 ```kotlin

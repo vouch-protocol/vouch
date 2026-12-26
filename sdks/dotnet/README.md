@@ -148,6 +148,18 @@ Fetch a list over https, and only from the website of an issuer you trust. `Veri
 
 `VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```csharp
+var trail = new AuditTrail("audit.jsonl");
+trail.Append("pay", "did:web:agent.example", "invoice-7");
+Console.WriteLine(trail.Verify()); // {"ok":true, ...}
+```
+
 ## Interop
 
 The xUnit suite includes a cross-implementation test: .NET verifies the shared

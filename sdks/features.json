@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 253,
+  "mayBeMissing": 224,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -1049,13 +1049,13 @@
       "what": "Keep a log where a changed or missing line shows.",
       "names": {
         "python": "vouch.accountability.audit_trail.AuditTrail",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "AuditTrail",
+        "go": "signer.AuditTrail",
+        "rust": "sdk::AuditTrail",
+        "cpp": "vouch::AuditTrail",
+        "dotnet": "AuditTrail",
+        "java": "AuditTrail",
+        "swift": "AuditTrail"
       },
       "also": [
         "AuditTrail.append", "AuditTrail.from_flight_recorder", "AuditTrail.verify",
@@ -1063,7 +1063,19 @@
         "vouch.accountability.history.*", "vouch.accountability.transparency.*", "audit_trail::*",
         "merkle::*", "transparency::*", "accountability_rules", "trail_file",
         "accountability_json::rules_json", "accountability_json::rules_json_text",
-        "trail_file::rules_json", "trail_file::rules_json_text", "flight_recorder::line"
+        "trail_file::rules_json", "trail_file::rules_json_text", "flight_recorder::line",
+        "AuditTrail.read", "AuditTrail.signedExport", "AuditTrail.signedHead", "AuditTrail.state",
+        "buildHistory", "buildOversight", "checkConsistency", "checkInclusion",
+        "consistencyProof", "entryDigest", "inclusionProof", "logRoot", "renderTable",
+        "signTreeHead", "verifyExport", "verifyOversight", "verifyTreeHead",
+        "AuditTrail.ProvenCount", "OpenAuditTrail", "ReadAuditTrail", "TruncateTornTail",
+        "AuditTrail.open", "AuditTrail.truncate_torn_tail", "Accountability",
+        "Accountability.BuildHistory", "Accountability.BuildOversight",
+        "Accountability.CheckConsistency", "Accountability.CheckInclusion",
+        "Accountability.ConsistencyProof", "Accountability.EntryDigest",
+        "Accountability.InclusionProof", "Accountability.LogRoot", "Accountability.RenderTable",
+        "Accountability.SignTreeHead", "Accountability.VerifyExport",
+        "Accountability.VerifyOversight", "Accountability.VerifyTreeHead"
       ]
     },
     {
@@ -1071,17 +1083,20 @@
       "what": "Say what you expect before an action, and sign what came of it after.",
       "names": {
         "python": "vouch.accountability.outcomes.commit_outcome",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "commitOutcome",
+        "go": "signer.CommitOutcome",
+        "rust": "sdk::commit_outcome",
+        "cpp": "vouch::commit_outcome",
+        "dotnet": "Accountability.CommitOutcome",
+        "java": "Accountability.commitOutcome",
+        "swift": "Accountability.commitOutcome(_:)"
       },
       "also": [
         "attest_outcome", "verify_attestation", "verify_commitment",
-        "vouch.accountability.outcomes.*", "outcomes::*"
+        "vouch.accountability.outcomes.*", "outcomes::*", "accountabilityPointer",
+        "timestampAnchor", "Accountability.AccountabilityPointer", "Accountability.AttestOutcome",
+        "Accountability.TimestampAnchor", "Accountability.VerifyAttestation",
+        "Accountability.VerifyCommitment"
       ]
     },
     {
@@ -1089,13 +1104,13 @@
       "what": "Seal the reason for an action when you sign it, and check that seal later.",
       "names": {
         "python": "vouch.profiles.reasoning.sign_reasoned_action",
-        "typescript": {"missing": "planned", "today": "checkIntentFreshness"},
+        "typescript": "signReasonedAction",
         "go": "signer.SignReasonedAction",
         "rust": "reasoning::sign_reasoned_action",
-        "cpp": "vouch::reasoning_rules",
-        "dotnet": "Vouch.ReasoningRules",
-        "java": "Vouch.reasoningRules",
-        "swift": "Vouch.reasoningRules(_:)"
+        "cpp": "vouch::sign_reasoned_action",
+        "dotnet": "Reasoning.SignReasonedAction",
+        "java": "Reasoning.signReasonedAction",
+        "swift": "Reasoning.signReasonedAction(_:)"
       },
       "also": [
         "ArtifactDigest", "BuildEscrowReceipt", "BuildJustification", "CheckReasonedAction",
@@ -1107,7 +1122,8 @@
         "VerifyEscrowReceipt", "VerifyIntentFreshness", "VerifyJustification",
         "VerifyReasonedAction", "vouch.heartbeat.intent.*",
         "vouch.heartbeat.intent.reasoning_rules", "vouch.heartbeat.intent.strict_rules",
-        "vouch.profiles.reasoning.*"
+        "vouch.profiles.reasoning.*", "checkIntentFreshness", "Reasoning",
+        "Reasoning.CheckReasonedAction", "Reasoning.VerifyJustification"
       ]
     },
     {
@@ -1115,16 +1131,18 @@
       "what": "Add limits to a permission, such as a time window or a running total.",
       "names": {
         "python": "vouch.profiles.reasoning.caveats.verify_capability",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "verifyCapability",
+        "go": "signer.VerifyCapability",
+        "rust": "sdk::verify_capability",
+        "cpp": "vouch::verify_capability",
+        "dotnet": "Reasoning.VerifyCapability",
+        "java": "Reasoning.verifyCapability",
+        "swift": "Reasoning.verifyCapability(_:keyOf:revoked:)"
       },
       "also": [
-        "vouch.profiles.reasoning.caveats.*", "capability::*"
+        "vouch.profiles.reasoning.caveats.*", "capability::*", "buildCapability", "chainCaveats",
+        "evaluateCaveat", "Reasoning.BuildCapability", "Reasoning.ChainCaveats",
+        "Reasoning.EvaluateCaveat"
       ]
     },
     {
@@ -1132,16 +1150,18 @@
       "what": "Make a big action wait, so a person can stop it.",
       "names": {
         "python": "vouch.profiles.reasoning.deliberation.commit_intent",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "commitIntent",
+        "go": "signer.CommitIntent",
+        "rust": "sdk::commit_intent",
+        "cpp": "vouch::commit_intent",
+        "dotnet": "Reasoning.CommitIntent",
+        "java": "Reasoning.commitIntent",
+        "swift": "Reasoning.commitIntent(_:)"
       },
       "also": [
-        "vouch.profiles.reasoning.deliberation.*", "deliberation::*"
+        "vouch.profiles.reasoning.deliberation.*", "deliberation::*", "checkExecution", "execute",
+        "verifyIntent", "vetoIntent", "Reasoning.CheckExecution", "Reasoning.Execute",
+        "Reasoning.VerifyIntent", "Reasoning.VetoIntent"
       ]
     },
     {

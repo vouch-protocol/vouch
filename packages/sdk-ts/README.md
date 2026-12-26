@@ -269,6 +269,23 @@ Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-D
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```ts
+import { AuditTrail, checkExecution, verifyCapability } from '@vouch-protocol-official/sdk';
+
+const trail = new AuditTrail('audit.jsonl');
+trail.append({ action: 'pay', actor: 'did:web:agent.example', resource: 'invoice-7' });
+console.log(trail.verify().ok); // true
+```
+
+Node cannot lock the file the way the other languages do, so give each trail
+file one writer at a time.
+
 ## One name in every SDK
 
 The same thing has the same name in every Vouch Protocol SDK. This page uses those shared names. Each one stands beside an earlier TypeScript name, which keeps working and gives the same answer:

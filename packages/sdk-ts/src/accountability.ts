@@ -1,0 +1,350 @@
+// The audit trail, the public log, outcomes and an agent's history, over the
+// Rust core. Each function takes one object and answers with one. A member
+// that is a signed record ("commitment", "treeHead" ...) may be given as the
+// object or as its JSON text. A signer is {did, verificationMethod, created,
+// seed}, the seed in standard base64. A request that cannot be used, or a rule
+// that refuses to sign, throws.
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import { ruleCall } from './core';
+import { accountability, asText, type Answer, type Params } from './records';
+
+export type { Answer, Params } from './records';
+
+/** Takes {"document", "publicKey"}: is a signed export whole and signed by this key? */
+export function verifyExport(params: Params): Answer {
+  return accountability('verifyExport', params);
+}
+
+/** Takes {"signer", "reviewer", "actionRef", "decision", "note"?, "reviewedAt"?}: record that a person looked. */
+export function buildOversight(params: Params): Answer {
+  return accountability('buildOversight', params);
+}
+
+/** Takes {"document", "publicKey"}: is it signed by this key? */
+export function verifyOversight(params: Params): Answer {
+  return accountability('verifyOversight', params);
+}
+
+/** Takes {"entry" | "entryText" | "entryBytes"}: the digest a public log keeps. */
+export function entryDigest(params: Params): Answer {
+  return accountability('entryDigest', params);
+}
+
+/** Takes {"digests"}: the root of the log. */
+export function logRoot(params: Params): Answer {
+  return accountability('logRoot', params);
+}
+
+/** Takes {"digests", "index", "treeSize"?}: that an entry is in the log. */
+export function inclusionProof(params: Params): Answer {
+  return accountability('inclusionProof', params);
+}
+
+/** Takes {"digests", "oldSize"}: that nothing was taken out of the log. */
+export function consistencyProof(params: Params): Answer {
+  return accountability('consistencyProof', params);
+}
+
+/** Takes {"digests", "logId", "signer"}: the log signs where it stands. */
+export function signTreeHead(params: Params): Answer {
+  return accountability('signTreeHead', params);
+}
+
+/** Takes {"treeHead", "logPublicKey", "logId"?}. */
+export function verifyTreeHead(params: Params): Answer {
+  return accountability('verifyTreeHead', params);
+}
+
+/** Takes {"entry", "index", "treeHead", "proof", "logPublicKey", "logId"?}. */
+export function checkInclusion(params: Params): Answer {
+  return accountability('checkInclusion', params);
+}
+
+/** Takes {"oldHead", "newHead", "proof", "logPublicKey", "logId"?}. */
+export function checkConsistency(params: Params): Answer {
+  return accountability('checkConsistency', params);
+}
+
+/** Takes {"signer", "claim", "settlement", ...}: say what you expect, before the action. */
+export function commitOutcome(params: Params): Answer {
+  return accountability('commitOutcome', params);
+}
+
+/** Takes {"commitment", "publicKey"}. */
+export function verifyCommitment(params: Params): Answer {
+  return accountability('verifyCommitment', params);
+}
+
+/** Takes {"signer", "commitment", "outcome", ...}: sign what came of it. */
+export function attestOutcome(params: Params): Answer {
+  return accountability('attestOutcome', params);
+}
+
+/** Takes {"attestation", "publicKey", "commitment"?, "committerPublicKey"?}. */
+export function verifyAttestation(params: Params): Answer {
+  return accountability('verifyAttestation', params);
+}
+
+/** Takes {"method", "reference", ...}: a proof that a commitment existed by a time. */
+export function timestampAnchor(params: Params): Answer {
+  return accountability('timestampAnchor', params);
+}
+
+/** Takes {"ledger", ...}: where the records of an agent are kept. */
+export function accountabilityPointer(params: Params): Answer {
+  return accountability('accountabilityPointer', params);
+}
+
+/** Takes {"did", "records"}: the history as a plain text table. */
+export function renderTable(params: Params): Answer {
+  return accountability('historyTable', params);
+}
+
+// -- an agent's history, read from files --------------------------------------
+
+/** The most bytes read from any one source file. */
+const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
+
+function errorName(error: unknown): string {
+  const code = (error as { code?: string }).code;
+  if (code === 'ENOENT') return 'FileNotFoundError';
+  if (code === 'EACCES' || code === 'EPERM') return 'PermissionError';
+  if (code === 'INVALID') return 'ValueError';
+  return 'OSError';
+}
+
+/** A source file's bytes. Only a regular file: a pipe would never end. */
+function readSource(file: string): string {
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size > MAX_SOURCE_BYTES) {
+    throw Object.assign(new Error('not a source file'), { code: 'INVALID' });
+  }
+  return fs.readFileSync(file).toString('utf8');
+}
+
+function source(kind: string, file: string): Params {
+  try {
+    return { kind, ref: file, text: readSource(file) };
+  } catch (e) {
+    return { kind, ref: file, unreadable: errorName(e) };
+  }
+}
+
+function pathList(params: Params, name: string): string[] {
+  const value = params[name] ?? [];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    throw new Error(`${name} must be a list of paths`);
+  }
+  return value as string[];
+}
+
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Files named, and the `.json` and `.jsonl` files inside folders named. */
+function filesIn(named: string[]): string[] {
+  const out: string[] = [];
+  for (const given of named) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(given);
+    } catch {
+      out.push(given);
+      continue;
+    }
+    out.push(
+      ...names
+        .filter((name) => name.endsWith('.json') || name.endsWith('.jsonl'))
+        .map((name) => path.join(given, name))
+        .filter(isFile)
+        .sort(),
+    );
+  }
+  return out;
+}
+
+const HISTORY_SOURCES = [
+  'auditTrails', 'auditHeads', 'flightRecorders', 'transparency', 'grants', 'validatorDirs', 'vouchers',
+];
+const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'logPublicKey', 'mldsa44Keys'];
+
+/**
+ * Everything an agent did, from the files you name: {did, auditTrails?,
+ * auditHeads?, flightRecorders?, transparency?, grants?, validatorDirs?,
+ * vouchers?, keys?, auditHeadKey?, auditHeadSigners?, logPublicKey?,
+ * mldsa44Keys?} to {did, counts, records}. Each record says how far it was
+ * checked. Node only.
+ */
+export function buildHistory(params: Params): Answer {
+  for (const name of Object.keys(params)) {
+    if (!HISTORY_SOURCES.includes(name) && !HISTORY_OPTIONS.includes(name)) {
+      throw new Error(`the request has an unknown member ${JSON.stringify(name)}`);
+    }
+  }
+  const trails = pathList(params, 'auditTrails');
+  const heads = (params.auditHeads ?? []) as unknown[];
+  if (!Array.isArray(heads)) throw new Error('auditHeads must be a list');
+  if (heads.length > trails.length) {
+    throw new Error('each signed audit head goes with one audit trail: name the trails too');
+  }
+  const sources: Params[] = trails.map((file, n) => {
+    const found = source('auditTrail', file);
+    const head = heads[n];
+    if (typeof head === 'string') {
+      try {
+        found.head = { text: readSource(head) };
+      } catch (e) {
+        found.head = { unreadable: errorName(e) };
+      }
+    } else if (head !== undefined && head !== null) {
+      if (typeof head !== 'object' || Array.isArray(head)) throw new Error('a signed head is a path or an object');
+      found.head = { text: asText(head) };
+    }
+    return found;
+  });
+  for (const file of pathList(params, 'flightRecorders')) sources.push(source('flightRecorder', file));
+  for (const file of pathList(params, 'transparency')) sources.push(source('transparency', file));
+  for (const file of filesIn(pathList(params, 'grants'))) sources.push(source('grant', file));
+  for (const folder of pathList(params, 'validatorDirs')) {
+    for (const [kind, name] of [['revocations', 'revocations.json'], ['lineage', 'lineage.jsonl']]) {
+      const file = path.join(folder, name);
+      // A validator that has written neither has no records.
+      if (isFile(file)) sources.push(source(kind, file));
+    }
+  }
+  for (const file of filesIn(pathList(params, 'vouchers'))) sources.push(source('voucher', file));
+  const request: Params = { sources };
+  for (const name of HISTORY_OPTIONS) if (name in params) request[name] = params[name];
+  return accountability('history', request);
+}
+
+// -- the audit trail file ------------------------------------------------------
+
+export interface AuditEntry {
+  action: string;
+  actor?: string;
+  resource?: string;
+  decision?: string;
+  metadata?: Params;
+  /** Now, when left out. */
+  timestamp?: string;
+}
+
+const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+/** The trail's text, or null when there is no file. A link is refused. */
+function trailText(file: string): string | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | NO_FOLLOW | (fs.constants.O_NONBLOCK ?? 0));
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ENOENT') return null;
+    throw e;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new Error(`${file} is not a regular file`);
+    if (stat.size > MAX_SOURCE_BYTES) throw new Error('the trail file is too large to read here');
+    return fs.readFileSync(fd).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function headMembers(signedHead?: string, publicKey?: string): Params {
+  return { ...(signedHead ? { signedHead } : {}), ...(publicKey ? { publicKey } : {}) };
+}
+
+/**
+ * A file where each line is chained to the one before, so a changed or missing
+ * line shows. Node only.
+ *
+ * Node cannot take the file lock the other languages write under, so give each
+ * trail file one writer at a time. A write by somebody else between two
+ * appends is read and checked, and refused if it does not keep this chain.
+ */
+export class AuditTrail {
+  readonly path: string;
+  /** How many entries the signed head given at open covers. */
+  readonly provenCount: number;
+  private current: Answer;
+
+  /**
+   * Opens a trail (a missing file is a new one) and checks every line. With a
+   * signed head and its signer's key, the file must hold what the head covers.
+   */
+  constructor(file: string, signedHead?: string, publicKey?: string) {
+    this.path = path.resolve(file);
+    const got = accountability('trailRead', { text: trailText(this.path) ?? '', ...headMembers(signedHead, publicKey) });
+    if (got.ok !== true) throw new Error(`the audit trail does not verify: ${got.reasons.join(', ')}`);
+    this.current = got.state;
+    this.provenCount = got.provenCount ?? 0;
+  }
+
+  /** Where the chain stands: {count, head}. */
+  state(): Answer {
+    return { ...this.current };
+  }
+
+  /** Writes one entry. A refused entry writes nothing. */
+  append(entry: AuditEntry): Answer {
+    const record: Params = { timestamp: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
+    for (const [name, value] of Object.entries(entry)) if (value !== undefined) record[name] = value;
+    const fd = fs.openSync(
+      this.path,
+      fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW,
+      0o600,
+    );
+    try {
+      const before = fs.fstatSync(fd);
+      if (!before.isFile() || before.nlink !== 1) throw new Error(`${this.path} is not a plain file of its own`);
+      const text = trailText(this.path) ?? '';
+      if (text !== '' && !text.endsWith('\n')) {
+        throw new Error('the trail ends in a half written line, so nothing was written');
+      }
+      const held = accountability('trailRead', { text, mustHold: [this.current] });
+      if (held.ok !== true) throw new Error(`the audit trail does not verify: ${held.reasons.join(', ')}`);
+      const got = ruleCall<Answer>('accountabilityRules', { fn: 'trailAppend', state: held.state, entry: record });
+      const line = Buffer.from(`${got.line}\n`, 'utf8');
+      if (fs.writeSync(fd, line) !== line.length) throw new Error('the line was not written whole');
+      fs.fsyncSync(fd);
+      if (fs.fstatSync(fd).size !== before.size + line.length) {
+        throw new Error('another program wrote to the trail at the same moment');
+      }
+      this.current = got.state;
+      return got;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  /** Reads the file and checks every line now, and that it still holds this chain. */
+  verify(signedHead?: string, publicKey?: string): Answer {
+    return AuditTrail.read(this.path, signedHead, publicKey);
+  }
+
+  /** Signs where the chain stands: keep it apart from the trail, so a cut shows. */
+  signedHead(signer: Params): Answer {
+    return accountability('signedHead', { state: this.current, signer });
+  }
+
+  /** The whole trail as one signed document. */
+  signedExport(signer: Params): Answer {
+    return accountability('signedExport', { text: trailText(this.path) ?? '', signer });
+  }
+
+  /** Checks a trail you did not write. */
+  static read(file: string, signedHead?: string, publicKey?: string): Answer {
+    const text = trailText(file);
+    if (text === null) throw new Error(`there is no trail file at ${file}`);
+    return { ...accountability('trailRead', { text, ...headMembers(signedHead, publicKey) }), text };
+  }
+}

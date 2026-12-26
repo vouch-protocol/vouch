@@ -59,8 +59,15 @@ pub mod trust;
 pub mod validator;
 
 pub use crate::rules::RuleDecision;
+pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
+pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
+pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
 pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
+pub use outcomes::{
+    accountability_pointer, attest_outcome, build_oversight, commit_outcome, timestamp_anchor,
+    verify_attestation, verify_commitment, verify_export, verify_oversight,
+};
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,

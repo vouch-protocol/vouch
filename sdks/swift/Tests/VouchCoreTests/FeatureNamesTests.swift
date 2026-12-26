@@ -7,9 +7,11 @@ import VouchCore
 
 final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
+        _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
         _ = AgentIdentity.verify(_:)
+        _ = AuditTrail.self
         _ = Guard.self
         _ = Guard.check(_:_:)
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
@@ -17,6 +19,9 @@ final class FeatureNamesTests: XCTestCase {
         _ = GuardReason.self
         _ = MemoryReplayStore.self
         _ = Policy.load(_:)
+        _ = Reasoning.commitIntent(_:)
+        _ = Reasoning.signReasonedAction(_:)
+        _ = Reasoning.verifyCapability(_:keyOf:revoked:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
@@ -24,7 +29,6 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.didKey(fromEd25519:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.issueCredential(_:)
-        _ = Vouch.reasoningRules(_:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
         _ = Vouch.sign(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)

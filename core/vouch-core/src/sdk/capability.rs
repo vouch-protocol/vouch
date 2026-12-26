@@ -5,16 +5,22 @@
 
 use serde_json::{json, Map, Value};
 
-use super::outcomes::{reasoning, request, rules};
+use super::outcomes::{reasoning, request};
 use crate::error::{CoreError, Result};
 
-rules! { reasoning:
-    /// A permission with limits, passed on to another agent.
-    build_capability => "buildCapability",
-    /// Why one limit refuses a context, or null.
-    evaluate_caveat => "evaluateCaveat",
-    /// Every limit of a chain.
-    chain_caveats => "chainCaveats",
+/// A permission with limits, passed on to another agent.
+pub fn build_capability(params: &Value) -> Result<Value> {
+    reasoning("buildCapability", params)
+}
+
+/// Why one limit refuses a context, or null.
+pub fn evaluate_caveat(params: &Value) -> Result<Value> {
+    reasoning("evaluateCaveat", params)
+}
+
+/// Every limit of a chain.
+pub fn chain_caveats(params: &Value) -> Result<Value> {
+    reasoning("chainCaveats", params)
 }
 
 /// Whether a chain of limited permissions allows an action: `{"chain",
