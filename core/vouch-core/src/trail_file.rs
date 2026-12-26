@@ -10,7 +10,8 @@
 //! replaces it only after a yes.
 //!
 //! A writer takes the same lock on the file as the Python writer (`flock` on
-//! Linux and macOS), so programs in different languages can share one trail.
+//! Linux and macOS), and the lock file `<trail>.lock` that Python and Node
+//! take too, so programs in different languages can share one trail.
 //! Keep the trail on a local disk, in a folder only its writer can change: a
 //! network drive may ignore the lock, and only the last part of the path is
 //! checked for a link.
@@ -176,6 +177,7 @@ fn append_json(request: &Value) -> Result<Value> {
     // refused leaves nothing behind.
     build_line(&tracked.chain, entry)?;
 
+    let lock = LockFile::take(&tracked.path)?;
     let file = open_for_append(&tracked)?;
     let held = Held::exclusive(&file)?;
     // The file is new to this writer, and still empty or as another writer
@@ -188,6 +190,7 @@ fn append_json(request: &Value) -> Result<Value> {
         }
     };
     drop(held);
+    drop(lock);
     let (line, entry_hash) = written?;
     Ok(json!({
         "file": tracked.to_text(),
@@ -313,6 +316,7 @@ fn truncate_torn_tail_json(request: &Value) -> Result<Value> {
             path = shown(&path)
         ))
     })?;
+    let _lock = LockFile::take(&path)?;
     let held = Held::exclusive(&file)?;
     let meta = file
         .metadata()
@@ -1064,6 +1068,172 @@ fn entry_shape(value: &Value) -> Tail {
 // ---------------------------------------------------------------------------
 // Files
 // ---------------------------------------------------------------------------
+
+/// `<trail>.lock`, the lock file every writer takes around a write, in every
+/// language: Node has no system file lock, so this file is what makes writers
+/// in Node, Python and the core take turns. It holds `pid@host`, is made only
+/// when no other writer holds it, and is let go when this is dropped, only if
+/// it still holds this writer's own text.
+struct LockFile {
+    path: String,
+    me: String,
+}
+
+/// The longest text a lock file holds that this library reads.
+const LOCK_TEXT_MAX: u64 = 1024;
+
+impl LockFile {
+    fn take(trail: &str) -> Result<Self> {
+        let path = format!("{trail}.lock");
+        let me = format!("{}@{}", std::process::id(), host_name());
+        let start = Instant::now();
+        loop {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            match options.open(&path) {
+                Ok(mut file) => {
+                    let written = file.write_all(me.as_bytes()).and_then(|()| file.sync_all());
+                    let lock = LockFile { path, me };
+                    written.map_err(|e| io_refusal("write the lock file of", trail, &e))?;
+                    return Ok(lock);
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(io_refusal("make the lock file of", trail, &e)),
+            }
+            if clear_stale_lock(&path)? {
+                continue;
+            }
+            if start.elapsed() >= LOCK_WAIT {
+                return refuse(format!(
+                    "the audit trail stays locked by another program. If no program is writing it, delete {}",
+                    shown(&path)
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20) + lock_pause());
+        }
+    }
+}
+
+impl Drop for LockFile {
+    fn drop(&mut self) {
+        if lock_text(&self.path).as_deref() == Some(self.me.as_str()) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// The text of a lock file, or None when it cannot be read.
+fn lock_text(path: &str) -> Option<String> {
+    let file = open_existing(path, false).ok()??;
+    let mut text = String::new();
+    file.take(LOCK_TEXT_MAX).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// The process number and computer a lock file names: `pid@host`.
+fn lock_owner(text: &str) -> Option<(u32, &str)> {
+    let (pid, host) = text.split_once('@')?;
+    let well_formed = !pid.is_empty()
+        && pid.len() <= 10
+        && !pid.starts_with('0')
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && !host.is_empty()
+        && host.chars().count() <= 255
+        && !host.chars().any(char::is_control);
+    match well_formed {
+        true => Some((pid.parse().ok()?, host)),
+        false => None,
+    }
+}
+
+/// Clear a lock that names a program on this computer that has ended, and
+/// say whether it was cleared. The lock is moved to a name of its own first,
+/// and removed only if the moved file still names that program: a live
+/// writer's lock moved in between is put back. A lock of another computer is
+/// refused at once.
+fn clear_stale_lock(path: &str) -> Result<bool> {
+    let Some(text) = lock_text(path) else {
+        return Ok(false);
+    };
+    // A writer between making the file and writing to it.
+    let Some((pid, host)) = lock_owner(&text) else {
+        return Ok(false);
+    };
+    if !host.eq_ignore_ascii_case(&host_name()) {
+        return refuse(format!(
+            "the audit trail is locked by program {pid} on {host}. If that program has surely ended, delete {}",
+            shown(path)
+        ));
+    }
+    if !process_ended(pid) {
+        return Ok(false);
+    }
+    use std::hash::BuildHasher;
+    let tag = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
+    let moved = format!("{path}.stale.{}.{tag:x}", std::process::id());
+    if std::fs::rename(path, &moved).is_err() {
+        return Ok(true);
+    }
+    let same = lock_text(&moved).as_deref() == Some(text.as_str());
+    if !same {
+        // Another writer's live lock: put it back, unless a new one is there.
+        let _ = std::fs::hard_link(&moved, path);
+    }
+    let _ = std::fs::remove_file(&moved);
+    Ok(same)
+}
+
+#[cfg(unix)]
+extern "C" {
+    fn gethostname(name: *mut core::ffi::c_char, len: usize) -> core::ffi::c_int;
+    fn kill(pid: i32, sig: core::ffi::c_int) -> core::ffi::c_int;
+}
+
+/// "No such process", the same number on Linux and macOS.
+#[cfg(unix)]
+const ESRCH: i32 = 3;
+
+/// This computer's name, as Node's `os.hostname()` and Python's
+/// `socket.gethostname()` give it.
+fn host_name() -> String {
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        // SAFETY: the buffer is valid for its whole length, and gethostname
+        // writes at most that many bytes.
+        let done = unsafe { gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+        if done == 0 {
+            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            return String::from_utf8_lossy(&buf[..end]).into_owned();
+        }
+    }
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+/// Whether no program on this computer has the number `pid`. On systems
+/// where this cannot be asked, the answer is no, so the lock waits.
+fn process_ended(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let Ok(pid) = i32::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only asks whether the process is there.
+        let done = unsafe { kill(pid, 0) };
+        done != 0 && io::Error::last_os_error().raw_os_error() == Some(ESRCH)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
 
 /// The lock on an open file, let go when this is dropped.
 struct Held<'a>(&'a File);

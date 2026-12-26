@@ -25,15 +25,34 @@ fn error_name(error: &io::Error) -> &'static str {
     }
 }
 
+/// A file opened for reading without waiting (O_NONBLOCK where this file
+/// knows the flag), so a pipe at the path cannot hold the open up.
+fn open_nonblocking(path: &str) -> io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0o4000);
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0x4);
+    }
+    options.open(path)
+}
+
 /// A source file's text. `trail`: an audit trail, read between its writer's
 /// writes.
 fn read_source(path: &str, trail: bool) -> io::Result<String> {
-    // Only a regular file: a pipe would never end.
-    let meta = std::fs::metadata(path)?;
+    // Opened without waiting, then checked: only a regular file, because a
+    // pipe would never end, and a path swapped after a look is caught too.
+    let file = open_nonblocking(path)?;
+    let meta = file.metadata()?;
     if !meta.is_file() || meta.len() > MAX_SOURCE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let file = File::open(path)?;
     if trail {
         // Closing the file gives the lock back.
         file.lock_shared()?;

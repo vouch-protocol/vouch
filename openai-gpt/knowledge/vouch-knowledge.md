@@ -884,7 +884,7 @@ print(ok, passport.iss == worker.did)   # True True
 ```
 `AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, in Python and in TypeScript, so code that uses `Agent` keeps working.
 
-The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. Outside Python and TypeScript, a key kept in the OS keyring is not read.
+The identity `vouch init` saved opens in Python, Go, Rust, C++, .NET, Java and Swift: `AgentIdentity.load()` (Go: `signer.LoadAgentIdentity(signer.Config{UseSaved: true})`, Rust: `AgentIdentity::load_saved(None)`, C++: `AgentIdentity::load()`, .NET: `AgentIdentity.Load()`). It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several identities are saved. Outside Python and TypeScript, a key kept in the OS keyring is not read.
 
 
 A verifier accepts a credential once. So a second `vouch.verify(action, ...)` of the same credential returns `(False, None)`. In a demo, pass `replay_store=False` to check it again.
@@ -7695,7 +7695,7 @@ agent did that nobody can quietly edit.
 Each entry holds the hash (a fingerprint) of the entry before it. So if someone
 changes or removes an entry in the middle, the chain breaks.
 
-TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. In TypeScript, writers take turns through a lock file next to the trail, `audit.jsonl.lock`. Do not write one file from TypeScript and another language at the same moment.
+TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. Writers in every language take turns through a lock file next to the trail, `audit.jsonl.lock`, so a TypeScript writer and a Python writer can share one trail.
 
 ```python
 import os, tempfile

@@ -23,6 +23,7 @@ import {
   verifyExport,
   verifyJustification,
 } from '../src';
+import { takeTrailLock } from '../src/trail-lock';
 
 const DID = 'did:web:agent.example';
 const KEY = '1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=';
@@ -40,6 +41,30 @@ const vectors = (name: string) => JSON.parse(fs.readFileSync(path.join(VECTORS, 
 const documentOf = (answer: any): string =>
   typeof answer.document === 'string' ? answer.document : JSON.stringify(answer.document);
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'trail-')), 'audit.jsonl');
+
+const SRC = path.resolve(__dirname, '..', 'src', 'accountability.ts');
+const VITE_NODE = path.resolve(__dirname, '..', 'node_modules', '.bin', 'vite-node');
+
+/** Another Node program that appends `count` entries to the trail at `file`. */
+function nodeWriter(file: string, name: string, count: number): Promise<number> {
+  const script = path.join(path.dirname(file), `writer-${name}.ts`);
+  fs.writeFileSync(
+    script,
+    `import { AuditTrail } from ${JSON.stringify(SRC)};\n` +
+      `const trail = new AuditTrail(${JSON.stringify(file)});\n` +
+      `for (let i = 0; i < ${count}; i++) trail.append({ action: ${JSON.stringify(name)} + i });\n`,
+  );
+  return new Promise<number>((resolve) => {
+    const child = spawn(VITE_NODE, [script], { stdio: 'inherit' });
+    child.once('exit', (code) => resolve(code ?? 1));
+  });
+}
+
+const python = process.env.VOUCH_PYTHON ?? 'python3';
+const pythonEnv = { ...process.env, PYTHONPATH: path.resolve(__dirname, '..', '..', '..') };
+const pythonReady =
+  spawnSync(python, ['-c', 'import vouch.accountability.audit_trail'], { env: pythonEnv, stdio: 'ignore' })
+    .status === 0;
 
 describe('history', () => {
   const folder = path.join(VECTORS, 'agent-history') + '/';
@@ -221,6 +246,63 @@ describe('audit trail, one writer at a time', () => {
     trail.append({ action: 'b' });
     expect(AuditTrail.read(file).state.count).toBe(2);
   });
+
+  it('refuses at once a lock of another computer, naming it', () => {
+    const file = tmp();
+    fs.writeFileSync(`${file}.lock`, '4242@another-host.example');
+    const started = Date.now();
+    expect(() => new AuditTrail(file).append({ action: 'a' })).toThrow(
+      `the audit trail is locked by program 4242 on another-host.example. If that program has surely ended, delete ${file}.lock`,
+    );
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(fs.readFileSync(`${file}.lock`, 'utf8')).toBe('4242@another-host.example');
+  });
+
+  it('lets go only of its own lock', () => {
+    const file = tmp();
+    const release = takeTrailLock(file);
+    const other = `${process.ppid}@${os.hostname()}`;
+    fs.writeFileSync(`${file}.lock`, other);
+    release();
+    expect(fs.readFileSync(`${file}.lock`, 'utf8')).toBe(other);
+    fs.rmSync(`${file}.lock`);
+    takeTrailLock(file)();
+    expect(fs.existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  it('three writers racing for a lock left by an ended program keep one chain', async () => {
+    const file = tmp();
+    new AuditTrail(file).append({ action: 'first' });
+    const ended = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']);
+    fs.writeFileSync(`${file}.lock`, `${ended.stdout.toString()}@${os.hostname()}`);
+    const runs = ['a', 'b', 'c'].map((name) => nodeWriter(file, name, 15));
+    expect(await Promise.all(runs)).toEqual([0, 0, 0]);
+    const read = AuditTrail.read(file);
+    expect(read.ok).toBe(true);
+    expect(read.state.count).toBe(46);
+    expect(fs.existsSync(`${file}.lock`)).toBe(false);
+  }, 120_000);
+
+  (pythonReady ? it : it.skip)('a Python writer and a Node writer take turns on one trail', async () => {
+    const file = tmp();
+    const script =
+      'import sys\n' +
+      'from vouch.accountability.audit_trail import AuditTrail\n' +
+      'trail = AuditTrail(sys.argv[1])\n' +
+      'print("ready", flush=True)\n' +
+      'for i in range(40):\n' +
+      '    trail.append(action="py%d" % i)\n';
+    const child = spawn(python, ['-c', script, file], { env: pythonEnv, stdio: ['ignore', 'pipe', 'inherit'] });
+    const done = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
+    await new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
+    const trail = new AuditTrail(file);
+    for (let i = 0; i < 40; i++) trail.append({ action: `node${i}` });
+    expect(await done).toBe(0);
+    const read = AuditTrail.read(file);
+    expect(read.ok).toBe(true);
+    expect(read.state.count).toBe(80);
+  }, 120_000);
 
   it('clears a lock left by a program that has ended', () => {
     const file = tmp();

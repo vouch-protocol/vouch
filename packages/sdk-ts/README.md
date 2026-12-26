@@ -288,9 +288,10 @@ console.log(trail.verify().ok); // true
 ```
 
 Writers take turns: each append holds a lock file next to the trail,
-`audit.jsonl.lock`, and removes it when done. Node cannot take the system file
-lock the other languages use, so do not write one trail from TypeScript and
-another language at the same moment.
+`audit.jsonl.lock`, and removes it when done. Python and every other SDK take
+the same file, so writers in different languages can share one trail. A lock
+left by another computer stops the writer at once and says which program holds
+it.
 
 ## One name in every SDK
 

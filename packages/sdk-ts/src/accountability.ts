@@ -10,6 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { ruleCall } from './core';
+import { LOCK_WAIT_MS, takeTrailLock } from './trail-lock';
 import { accountability, asText, type Answer, type Params } from './records';
 
 export type { Answer, Params } from './records';
@@ -483,73 +484,15 @@ function headMembers(signedHead?: string, publicKey?: string): Params {
   return { ...(signedHead ? { signedHead } : {}), ...(publicKey ? { publicKey } : {}) };
 }
 
-/** A busy lock is tried again after this pause, for at most LOCK_WAIT_MS, as in Python. */
-const LOCK_PAUSE_MS = 50;
-const LOCK_WAIT_MS = 60_000;
-
-function pause(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/** Whether the lock file names a program on this computer that has ended. */
-function lockIsStale(lockPath: string): boolean {
-  let text: string;
-  try {
-    text = fs.readFileSync(lockPath, 'utf8');
-  } catch {
-    return false;
-  }
-  const match = /^(\d+)@(.*)$/.exec(text.trim());
-  if (!match || match[2] !== os.hostname()) return false;
-  try {
-    process.kill(Number(match[1]), 0);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
-  }
-}
-
-/**
- * Takes the trail's lock file, made with 'wx' so only one writer gets it, and
- * returns what removes it. A lock left by a program on this computer that has
- * ended is cleared. Waits at most a minute, then refuses.
- */
-function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS): () => void {
-  const lockPath = `${trailPath}.lock`;
-  const until = Date.now() + waitMs;
-  for (;;) {
-    let fd: number;
-    try {
-      fd = fs.openSync(lockPath, 'wx', 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (lockIsStale(lockPath)) {
-        fs.rmSync(lockPath, { force: true });
-        continue;
-      }
-      if (Date.now() >= until) throw new Error('the audit trail stays locked by another program');
-      pause(LOCK_PAUSE_MS);
-      continue;
-    }
-    try {
-      fs.writeSync(fd, `${process.pid}@${os.hostname()}`);
-    } finally {
-      fs.closeSync(fd);
-    }
-    return () => fs.rmSync(lockPath, { force: true });
-  }
-}
-
 /**
  * A file where each line is chained to the one before, so a changed or missing
  * line shows. Node only.
  *
  * One writer at a time: each append holds `<trail>.lock`, a file made only when
- * nobody else holds it and removed when the append ends, so two writers in
- * Node take turns. Node cannot take the system file lock Python and the core
- * write under, so do not write one file from Node and another language at the
- * same moment. A write by somebody else between two appends is read and
- * checked, and refused if it does not keep this chain.
+ * nobody else holds it and removed when the append ends. Python and every
+ * other SDK take the same file, so writers in any language take turns. A
+ * write by somebody else between two appends is read and checked, and
+ * refused if it does not keep this chain.
  *
  * @example
  * ```ts

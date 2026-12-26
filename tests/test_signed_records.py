@@ -2049,3 +2049,147 @@ def test_a_did_document_with_a_wide_number_still_gives_its_key(extra):
         with pytest.raises(ValueError) as refused:
             DIDDocument.from_json(bad).assertion_key(did, did + "#key-1", "Ed25519")
         assert "64-bit" not in str(refused.value)
+
+
+# ---------------------------------------------------------------------------
+# The trail's lock file, which every language takes around a write
+# ---------------------------------------------------------------------------
+
+
+def _ended_pid() -> int:
+    done = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True
+    )
+    return int(done.stdout)
+
+
+def test_a_write_holds_the_lock_file_and_lets_it_go(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    trail = at.AuditTrail(path)
+    seen = []
+    real = at._locked
+
+    def spy(fd, shared=False):
+        seen.append(open(path + ".lock").read())
+        return real(fd, shared=shared)
+
+    at._locked, saved = spy, real
+    try:
+        trail.append("a")
+    finally:
+        at._locked = saved
+    assert seen == [f"{os.getpid()}@{__import__('socket').gethostname()}"]
+    assert not os.path.exists(path + ".lock")
+
+
+def test_a_lock_held_by_a_live_program_waits_then_refuses(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    trail = at.AuditTrail(path)
+    trail.append("a")
+    lock = path + ".lock"
+    with open(lock, "w") as f:
+        f.write(f"{os.getppid()}@{__import__('socket').gethostname()}")
+    monkeypatch.setattr(at, "_LOCK_WAIT", 0.2)
+    with pytest.raises(TimeoutError, match="stays locked by another program"):
+        trail.append("b")
+    assert len(at.load_trail(path)) == 1
+    assert os.path.exists(lock)
+    os.unlink(lock)
+    trail.append("b")
+    assert len(at.load_trail(path)) == 2
+
+
+def test_a_lock_of_another_computer_is_refused_at_once(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    with open(path + ".lock", "w") as f:
+        f.write("4242@another-host.example")
+    with pytest.raises(TimeoutError) as error:
+        at.AuditTrail(path).append("a")
+    assert str(error.value) == (
+        "the audit trail is locked by program 4242 on another-host.example. "
+        f"If that program has surely ended, delete {path}.lock"
+    )
+    assert open(path + ".lock").read() == "4242@another-host.example"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows never clears a lock by itself")
+def test_a_lock_left_by_an_ended_program_is_cleared(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    with open(path + ".lock", "w") as f:
+        f.write(f"{_ended_pid()}@{__import__('socket').gethostname()}")
+    at.AuditTrail(path).append("a")
+    assert len(at.load_trail(path)) == 1
+    assert not os.path.exists(path + ".lock")
+    assert not [n for n in os.listdir(tmp_path) if ".stale." in n]
+
+
+def test_only_its_own_lock_is_let_go(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    other = f"{os.getppid()}@{__import__('socket').gethostname()}"
+    with at._lock_file(path):
+        os.unlink(path + ".lock")
+        with open(path + ".lock", "w") as f:
+            f.write(other)
+    assert open(path + ".lock").read() == other
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows never clears a lock by itself")
+def test_a_live_lock_moved_by_a_stale_clear_is_put_back(tmp_path, monkeypatch):
+    """Two writers saw the same ended program. The first cleared it and took
+    the lock; the second must not throw the first one's lock away."""
+    from vouch.accountability import audit_trail as at
+
+    lock = str(tmp_path / "audit.jsonl.lock")
+    stale = f"{_ended_pid()}@{__import__('socket').gethostname()}"
+    live = f"{os.getppid()}@{__import__('socket').gethostname()}"
+    with open(lock, "w") as f:
+        f.write(live)
+    real = at._lock_text
+    calls = []
+
+    def first_read_is_old(path):
+        calls.append(path)
+        return stale if len(calls) == 1 else real(path)
+
+    monkeypatch.setattr(at, "_lock_text", first_read_is_old)
+    assert at._clear_stale_lock(lock) is False
+    assert open(lock).read() == live
+    assert not [n for n in os.listdir(tmp_path) if ".stale." in n]
+
+
+WRITERS = textwrap.dedent(
+    """
+    import sys
+    from vouch.accountability.audit_trail import AuditTrail
+    trail = AuditTrail(sys.argv[1])
+    for i in range(20):
+        trail.append(sys.argv[2] + str(i))
+    """
+)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows never clears a lock by itself")
+def test_three_writers_racing_for_a_stale_lock_keep_one_chain(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    at.AuditTrail(path).append("first")
+    with open(path + ".lock", "w") as f:
+        f.write(f"{_ended_pid()}@{__import__('socket').gethostname()}")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    writers = [
+        subprocess.Popen([sys.executable, "-c", WRITERS, path, name], env=env) for name in "abc"
+    ]
+    assert [w.wait(timeout=120) for w in writers] == [0, 0, 0]
+    assert len(at.load_trail(path)) == 61
+    assert not os.path.exists(path + ".lock")

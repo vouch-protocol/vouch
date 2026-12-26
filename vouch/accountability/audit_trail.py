@@ -24,6 +24,9 @@ import errno
 import hashlib
 import json
 import os
+import re
+import secrets
+import socket
 import stat
 import threading
 import time
@@ -173,6 +176,111 @@ def _locked(fd: int, *, shared: bool = False) -> Iterator[None]:
             _fcntl.flock(fd, _fcntl.LOCK_UN)
         elif held:
             _windows_lock(fd, _msvcrt.LK_UNLCK)
+
+
+#: What a trail lock file holds: the writer's process number and computer.
+_LOCK_OWNER = re.compile(r"([1-9][0-9]{0,9})@([^\x00-\x1f\x7f-\x9f]{1,255})")
+
+
+def _lock_text(path: str) -> Optional[str]:
+    try:
+        fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_CLOEXEC | _O_BINARY)
+    except OSError:
+        return None
+    try:
+        return os.read(fd, 1024).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _process_ended(pid: int) -> bool:
+    """Whether no program on this computer has the number ``pid``. On Windows
+    the answer is always no: signal 0 there would end the program."""
+    if os.name == "nt":
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _clear_stale_lock(lock: str) -> bool:
+    """Clear the lock when it names a program on this computer that has
+    ended, and say whether it did. The lock is moved to a name of its own
+    first, and removed only if the moved file still names that program: a
+    live writer's lock moved in between is put back. A lock of another
+    computer is refused at once."""
+    text = _lock_text(lock)
+    owner = _LOCK_OWNER.fullmatch(text) if text is not None else None
+    if owner is None:
+        return False
+    if owner.group(2).lower() != socket.gethostname().lower():
+        raise TimeoutError(
+            f"the audit trail is locked by program {owner.group(1)} on {owner.group(2)}. "
+            f"If that program has surely ended, delete {lock}"
+        )
+    if not _process_ended(int(owner.group(1))):
+        return False
+    moved = f"{lock}.stale.{os.getpid()}.{secrets.token_hex(6)}"
+    try:
+        os.rename(lock, moved)
+    except OSError:
+        return True
+    try:
+        if _lock_text(moved) == text:
+            return True
+        try:
+            os.link(moved, lock)
+        except OSError:
+            pass
+        return False
+    finally:
+        try:
+            os.unlink(moved)
+        except OSError:
+            pass
+
+
+@contextmanager
+def _lock_file(path: str) -> Iterator[None]:
+    """Hold ``<trail>.lock``, a file made only when nobody else holds it, as
+    the TypeScript SDK and the core do, around a write. Node has no system
+    file lock, so this file is what makes writers in every language take
+    turns. Waits at most a minute (``_LOCK_WAIT``), then raises TimeoutError."""
+    lock = path + ".lock"
+    me = f"{os.getpid()}@{socket.gethostname()}"
+    until = time.monotonic() + _LOCK_WAIT
+    while True:
+        try:
+            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY, 0o600)
+        except FileExistsError:
+            if _clear_stale_lock(lock):
+                continue
+            if time.monotonic() >= until:
+                raise TimeoutError(
+                    "the audit trail stays locked by another program. "
+                    f"If no program is writing it, delete {lock}"
+                ) from None
+            time.sleep(_LOCK_PAUSE)
+            continue
+        try:
+            _write_all(fd, me.encode("utf-8"))
+        finally:
+            os.close(fd)
+        break
+    try:
+        yield
+    finally:
+        if _lock_text(lock) == me:
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
 
 
 def _check_owner_and_links(info: os.stat_result) -> None:
@@ -577,31 +685,36 @@ class AuditTrail:
                 entry, _ = self._build(*given)
                 self._entries.append(entry)
                 return entry
-            fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
-            try:
-                with _locked(fd):
-                    info = os.fstat(fd)
-                    self._check_identity(info)
-                    if self._identity is None:
-                        self._identity = _identity(info)
-                    if not self._unchanged_since_last_write(fd, info):
-                        self._resync_from_disk(fd, info.st_size)
-                    entry, text = self._build(*given)
-                    line = (text + "\n").encode("utf-8")
-                    if self._size and not self._ends_newline:
-                        line = b"\n" + line
-                    _write_all(fd, line)
-                    os.fsync(fd)
-                    self._size += len(line)
-                    self._hasher.update(line)
-                    self._ends_newline = True
-                    self._last = line.lstrip(b"\n")
-                    after = os.fstat(fd)
-                    self._seen = _fingerprint(after) if after.st_size == self._size else None
-            finally:
-                os.close(fd)
-            self._entries.append(entry)
-            return entry
+            with _lock_file(self._path):
+                return self._append_to_file(given)
+
+    def _append_to_file(self, given: Tuple[Any, ...]) -> AuditEntry:
+        """The part of append that writes, under the trail's lock file."""
+        fd, info = _open_regular(self._path, os.O_RDWR | os.O_APPEND | os.O_CREAT)
+        try:
+            with _locked(fd):
+                info = os.fstat(fd)
+                self._check_identity(info)
+                if self._identity is None:
+                    self._identity = _identity(info)
+                if not self._unchanged_since_last_write(fd, info):
+                    self._resync_from_disk(fd, info.st_size)
+                entry, text = self._build(*given)
+                line = (text + "\n").encode("utf-8")
+                if self._size and not self._ends_newline:
+                    line = b"\n" + line
+                _write_all(fd, line)
+                os.fsync(fd)
+                self._size += len(line)
+                self._hasher.update(line)
+                self._ends_newline = True
+                self._last = line.lstrip(b"\n")
+                after = os.fstat(fd)
+                self._seen = _fingerprint(after) if after.st_size == self._size else None
+        finally:
+            os.close(fd)
+        self._entries.append(entry)
+        return entry
 
     def _build(
         self, action, actor, resource, decision, metadata, timestamp
@@ -801,23 +914,29 @@ def truncate_torn_tail(path: str) -> int:
     """
     fd, _ = _open_regular(path, os.O_RDWR)
     try:
-        with _locked(fd):
-            data = _read_all(fd)
-            if not data or data.endswith(b"\n"):
-                return 0
-            cut = data.rfind(b"\n") + 1
-            last = data[cut:]
-            try:
-                if last.strip():
-                    AuditEntry.from_dict(json.loads(last.decode("utf-8")))
-                    return 0
-            except (ValueError, RecursionError):
-                pass
-            os.ftruncate(fd, cut)
-            os.fsync(fd)
-            return len(data) - cut
+        with _lock_file(path):
+            return _cut_torn_tail(fd)
     finally:
         os.close(fd)
+
+
+def _cut_torn_tail(fd: int) -> int:
+    """The part of truncate_torn_tail done under the trail's lock file."""
+    with _locked(fd):
+        data = _read_all(fd)
+        if not data or data.endswith(b"\n"):
+            return 0
+        cut = data.rfind(b"\n") + 1
+        last = data[cut:]
+        try:
+            if last.strip():
+                AuditEntry.from_dict(json.loads(last.decode("utf-8")))
+                return 0
+        except (ValueError, RecursionError):
+            pass
+        os.ftruncate(fd, cut)
+        os.fsync(fd)
+        return len(data) - cut
 
 
 # ---------------------------------------------------------------------------

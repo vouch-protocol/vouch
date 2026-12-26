@@ -152,10 +152,18 @@ type Config struct {
 
 	// DefaultExpirySeconds sets the default token validity (default: 300).
 	DefaultExpirySeconds int
+
+	// UseSaved makes LoadAgentIdentity open the identity this computer saved
+	// ("vouch init"), as AgentIdentity.load() does in Python. DID picks one
+	// when several are saved; leave Ed25519Seed empty. New refuses it.
+	UseSaved bool
 }
 
 // New creates a Signer from the provided configuration.
 func New(cfg Config) (*Signer, error) {
+	if cfg.UseSaved {
+		return nil, errors.New("vouch: UseSaved is for LoadAgentIdentity")
+	}
 	if cfg.DID == "" {
 		return nil, errors.New("vouch: DID is required")
 	}

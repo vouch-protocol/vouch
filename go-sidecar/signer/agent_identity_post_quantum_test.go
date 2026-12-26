@@ -58,7 +58,7 @@ func TestSavedPostQuantumKeyIsTheOneThatSigns(t *testing.T) {
 	if _, err := made.Save("", ""); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := LoadAgentIdentity(Config{})
+	loaded, err := LoadAgentIdentity(Config{UseSaved: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestSavedIdentityVectorPostQuantum(t *testing.T) {
 			for name, value := range scenario.Env {
 				t.Setenv(name, value)
 			}
-			config := Config{}
+			config := Config{UseSaved: true}
 			if scenario.DID != nil {
 				config.DID = *scenario.DID
 			}
@@ -206,5 +206,23 @@ func TestSavedIdentityVectorPostQuantum(t *testing.T) {
 	}
 	if signed == 0 || refused == 0 {
 		t.Fatal("the vector must hold both", signed, refused)
+	}
+}
+
+// An identity opened from a seed alone holds no post-quantum key, so a
+// post-quantum signature is refused with the command that adds one, never
+// signed with a random key nobody can check.
+func TestSeedOnlyIdentityRefusesPostQuantum(t *testing.T) {
+	made, err := GenerateIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "a"}}
+	if _, err := agent.Signer().SignPostQuantum(intent); err == nil || !strings.Contains(err.Error(), "--add-post-quantum-key") {
+		t.Fatal("must refuse and say how to add a post-quantum key", err)
 	}
 }

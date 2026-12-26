@@ -307,7 +307,7 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
       },
       {
         q: 'Can my Go, .NET or Swift program use the identity `vouch init` saved?',
-        a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{})\` and in Rust \`AgentIdentity::load_saved(None)\`.
+        a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\` and in Rust \`AgentIdentity::load_saved(None)\`.
 
 It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. Outside Python and TypeScript, a key kept in the OS keyring is not read.`,
       },

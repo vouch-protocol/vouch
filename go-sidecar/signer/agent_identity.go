@@ -46,7 +46,7 @@ type AgentIdentity struct {
 // nothing to look up.
 //
 // It is held in memory only, and is gone when the program ends. To keep it,
-// call Save, and open it with LoadAgentIdentity(Config{}).
+// call Save, and open it with LoadAgentIdentity(Config{UseSaved: true}).
 func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 	made, err := GenerateIdentity(domain)
 	if err != nil {
@@ -67,17 +67,26 @@ func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 // A did:key must be the one this key makes. The key of a did:web is in its DID
 // document, which verifiers check when they look it up.
 //
-// With no Ed25519Seed it opens the identity this computer saved, the one
-// "vouch init" made, as AgentIdentity.load() does in Python: the key VOUCH_KEY
+// With UseSaved (and no Ed25519Seed) it opens the identity this computer
+// saved, the one "vouch init" made, as AgentIdentity.load() does in Python. A
+// Config with neither is refused, so a lost seed never opens the saved
+// identity by mistake. It takes the key VOUCH_KEY
 // names, else the identity cfg.DID (or VOUCH_DID) names in the keystore, else
 // the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE,
 // and its saved post-quantum keys come with it. Several saved and none chosen is
 // an error.
 func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
-	if cfg.Ed25519Seed == nil {
+	switch {
+	case cfg.UseSaved && cfg.Ed25519Seed != nil:
+		return nil, errors.New("vouch: give LoadAgentIdentity either Ed25519Seed or UseSaved, not both")
+	case cfg.UseSaved:
 		if err := openSaved(&cfg); err != nil {
 			return nil, err
 		}
+		cfg.UseSaved = false
+	case cfg.Ed25519Seed == nil:
+		return nil, errors.New("vouch: LoadAgentIdentity needs the identity's Ed25519Seed. " +
+			"To open the identity vouch init saved, pass Config{UseSaved: true}")
 	}
 	if !strings.HasPrefix(cfg.DID, "did:") {
 		return nil, errors.New("vouch: LoadAgentIdentity needs the identity's DID")

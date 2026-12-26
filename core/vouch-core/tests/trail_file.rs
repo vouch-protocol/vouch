@@ -1271,3 +1271,96 @@ fn a_full_disk_records_nothing() {
     // With room again, the trail goes on.
     assert!(append(&file_of(&opened), &entry(999)).is_ok());
 }
+
+// ---------------------------------------------------------------------------
+// The lock file every language takes around a write: `<trail>.lock`
+// ---------------------------------------------------------------------------
+
+fn this_host() -> String {
+    fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|h| h.trim().to_owned())
+        .unwrap_or_else(|_| {
+            let out = std::process::Command::new("hostname").output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        })
+}
+
+fn ended_pid() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
+#[test]
+fn an_append_lets_go_of_the_lock_file() {
+    let folder = Folder::new("lock-released");
+    let path = folder.join("trail.jsonl");
+    write_trail(&path, 2);
+    assert!(!folder.join("trail.jsonl.lock").exists());
+}
+
+#[test]
+fn a_lock_of_another_computer_is_refused_at_once() {
+    let folder = Folder::new("lock-other-host");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    fs::write(&lock, "4242@another-host.example").unwrap();
+    let started = std::time::Instant::now();
+    let said = refused_with(
+        append(&file, &entry(0)),
+        &[
+            "locked by program 4242 on another-host.example",
+            "If that program has surely ended, delete",
+        ],
+    );
+    assert!(said.contains("trail.jsonl.lock"), "{said}");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(!path.exists());
+    assert_eq!(
+        fs::read_to_string(&lock).unwrap(),
+        "4242@another-host.example"
+    );
+}
+
+#[test]
+fn a_lock_left_by_an_ended_program_is_cleared() {
+    let folder = Folder::new("lock-stale");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    fs::write(&lock, format!("{}@{}", ended_pid(), this_host())).unwrap();
+    append(&file, &entry(0)).unwrap();
+    assert!(!lock.exists());
+    let left: Vec<_> = fs::read_dir(folder.join("."))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().contains(".stale."))
+        .collect();
+    assert!(left.is_empty());
+}
+
+#[test]
+fn a_lock_held_by_a_live_program_is_not_taken_or_removed() {
+    let folder = Folder::new("lock-live");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    // This test's own process is alive, so its lock is never cleared. A
+    // writer in another thread holds it for a moment, then lets go.
+    let mine = format!("{}@{}", std::process::id(), this_host());
+    fs::write(&lock, &mine).unwrap();
+    let holder = {
+        let lock = lock.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            fs::remove_file(lock).unwrap();
+        })
+    };
+    let started = std::time::Instant::now();
+    append(&file, &entry(0)).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(250));
+    holder.join().unwrap();
+    assert!(!lock.exists());
+}
