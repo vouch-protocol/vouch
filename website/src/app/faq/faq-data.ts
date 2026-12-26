@@ -296,6 +296,8 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` ch
 - **.NET**: \`dotnet add package VouchProtocol.Core\`.
 - **Swift, Java and Kotlin, C and C++**: native wrappers over the same core.
 
+Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
+
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [
           { label: 'TypeScript quickstart', href: '/help/#quickstart-typescript' },

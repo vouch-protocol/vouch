@@ -39,6 +39,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **Signed media, sealed envelopes and tool checks in every language.** TypeScript, Go, Rust, C++, .NET, Java and Swift can now sign a picture or a sound and check who made it, send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it. Your own code still opens the pictures and sound and connects to the network.
 - **Open your saved identity in one line.** `agent = AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the same one `sign_tools` signs as. Before, you needed a key store and the DID kept somewhere by hand. With several identities saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. A locked one opens with `VOUCH_KEY_PASSPHRASE`. `AgentIdentity.load(private_key_jwk, did)` works as before.
 - **Check a reputation proof at another moment.** `verify_reputation_proof` and `verify_reputation_credential` take `at=`, and `clock_skew_seconds=` from 0 to 120.
 - **Keep Pacing Profile state over a restart.** Pass the saved `tally` and `admitted` to `AdmissionController`, the saved `remaining` and `consumed` to `NonceLedger`, and the saved `last_seen` to `LivenessChain`.
