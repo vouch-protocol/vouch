@@ -107,6 +107,19 @@ def test_an_unknown_option_gets_the_bad_arguments_help(home):
     assert code == ("exit", 2)
 
 
+def test_a_signer_policy_without_an_action_gets_the_bad_arguments_help(home):
+    # Not "something unexpected went wrong": it is a usage mistake, so the
+    # usage line follows the error, and the help says to check the options.
+    code, out, err = assert_only_help_added(
+        ["policy", "init", "--signer"], help_for_group("bad-arguments")
+    )
+    assert code == 2 and not out
+    lines = err.splitlines()
+    assert lines[0].startswith("Error: say what it may sign: vouch policy init --signer --action")
+    assert lines[1].startswith("usage: vouch policy init ")
+    assert help_for_group("unexpected-error") not in err
+
+
 def test_no_identity_gets_the_no_identity_help(home):
     for argv in (["whoami"], ["sign", "hello"]):
         code, _out, err = assert_only_help_added(argv, help_for_group("no-identity"))

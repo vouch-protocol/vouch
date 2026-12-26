@@ -1444,10 +1444,13 @@ def test_signer_names_the_sidecar_for_a_file_it_can_read(capsys, me):
 
 
 def test_signer_asks_a_person_what_it_may_sign(capsys, me):
+    # A usage mistake: exit 2, with the command's usage line under the error.
     code, _, err = run(capsys, "policy", "init", "--signer")
-    assert code == 1 and "vouch policy init --signer --action ACTION" in err
+    assert code == 2 and "vouch policy init --signer --action ACTION" in err
+    assert "usage: vouch policy init" in err
     code, _, err = run(capsys, "policy", "init", "--signer", "--action", "read", "--root", "a.com")
-    assert code == 1 and "Write a file for each" in err
+    assert code == 2 and "Write a file for each" in err
+    assert "usage: vouch policy init" in err
     assert not os.path.exists("vouch-policy.json")
 
 

@@ -16,7 +16,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from _common import REPO, main_for
+from _common import REPO, main_for, mark_new
 
 SCHEMA = REPO / "schemas" / "vouch-policy-1.json"
 VECTORS = REPO / "tests" / "policy_files" / "error_vectors.json"
@@ -436,4 +436,4 @@ def build() -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main_for(build, "policy.json"))
+    raise SystemExit(main_for(lambda: mark_new("policy", build()), "policy.json"))

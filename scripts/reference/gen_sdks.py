@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from _common import REPO, main_for
+from _common import REPO, main_for, mark_new
 
 SDKS = REPO / "sdks"
 
@@ -228,4 +228,4 @@ def build() -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main_for(build, "sdks.json"))
+    raise SystemExit(main_for(lambda: mark_new("sdks", build()), "sdks.json"))
