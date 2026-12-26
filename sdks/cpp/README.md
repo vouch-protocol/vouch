@@ -93,7 +93,7 @@ std::cout << done.message << "\n";
 gate.unrevoke("did:key:z6Mk...");                           // let it in again
 ```
 
-- `revoke` takes an agent's DID, a grant's JSON text, or the path of a grant file. Stopping an agent also stops every grant under it.
+- `revoke` takes an agent's DID or a grant's JSON text. Text is always read that way, never as a file's name. Give a grant's file as a path: `gate.revoke(std::filesystem::path("grant.json"))`. Stopping an agent also stops every grant under it.
 - The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
 - `gate.revoked()` lists who is stopped. A script with no guard calls `vouch::revoke(what, "vouch-policy.json")`, `vouch::unrevoke` and `vouch::revoked`.
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.

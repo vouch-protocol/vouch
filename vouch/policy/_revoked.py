@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
@@ -317,20 +318,43 @@ class Revocation:
 
 
 def change(
-    policy_file: str, entry: Optional[Dict[str, str]], *, undo: bool = False, new: bool = False
+    policy_file: Optional[str],
+    entry: Optional[Dict[str, str]],
+    *,
+    undo: bool = False,
+    new: bool = False,
+    named: Optional[str] = None,
 ) -> Revocation:
     """Put ``entry`` (a ``did`` or a ``grant``) on the list of the policy in
     ``policy_file``, or take it off again. With ``new`` the list is made where
     the policy says there is one and there is none, and what a list next to
     the policy still holds comes over. What is taken off goes from both.
 
+    With no ``policy_file``, ``named`` is the list of a policy built in code
+    (from the working folder when it is not a full path): there is no policy
+    file to read or change.
+
     Raises:
       PolicyError: the policy or the list does not load, or belongs to another
-        user. All is left as it was.
+        user, or its folder may be changed by other users. All is left as it
+        was.
       OSError: a file could not be written. It is left as it was.
     """
     from vouch.policy._edit import one_at_a_time, replace_text
 
+    if policy_file is None:
+        held = RevokedList(None, named)
+        with one_at_a_time(held.path):
+            _refuse_open_folder(held.path)
+            before = held.entries()
+            after = [old for old in before if entry is None or not _same(old, entry)]
+            changed = len(after) != len(before)
+            if entry is not None and not undo:
+                changed = not changed
+                after.append(entry)
+            if changed:
+                replace_text(held.path, _list_text(after))
+            return Revocation(held.path, changed, was=held.path)
     with one_at_a_time(policy_file):
         document, text = _policy_document(policy_file)
         named = (document.get("checks") or {}).get("revokedList")
@@ -339,6 +363,7 @@ def change(
         other = held.beside()
         also = None
         with _also_locked(held.path, policy_file, new):
+            _refuse_open_folder(held.path)
             first = named is None and not _is_there(held.path)
             fresh = new and not os.path.exists(held.path)
             before = [] if fresh and not _leads_nowhere(held.path) else held.entries()
@@ -377,31 +402,6 @@ def change(
             was=held.path,
             first=first,
         )
-
-
-def change_list(named: str, entry: Dict[str, str], *, undo: bool = False) -> Revocation:
-    """:func:`change` for a list that a policy built in code names: there is
-    no policy file to read or change. ``named`` is from the working folder
-    when it is not a full path.
-
-    Raises:
-      PolicyError: the list does not load, is not there, or belongs to
-        another user. It is left as it was.
-      OSError: it could not be written. It is left as it was.
-    """
-    from vouch.policy._edit import one_at_a_time, replace_text
-
-    held = RevokedList(None, named)
-    with one_at_a_time(held.path):
-        before = held.entries()
-        after = [old for old in before if not _same(old, entry)]
-        changed = len(after) != len(before)
-        if not undo:
-            changed = not changed
-            after.append(entry)
-        if changed:
-            replace_text(held.path, _list_text(after))
-        return Revocation(held.path, changed, was=held.path)
 
 
 def list_file(to: str) -> str:
@@ -538,6 +538,25 @@ def _leads_nowhere(path: str) -> bool:
     raise PolicyError(f"{path} is a link that leads nowhere. Put back the file it leads to")
 
 
+def _refuse_open_folder(path: str) -> None:
+    """Refuse a list in a folder other users may change: they could put a
+    list of their own in its place."""
+    if os.name != "posix":
+        return
+    from vouch.policy._file import _others_can_write
+
+    folder = os.path.dirname(os.path.realpath(path)) or "."
+    try:
+        info = os.stat(folder)
+    except OSError:
+        return  # what follows says so
+    if _others_can_write(info):
+        raise PolicyError(
+            f"{folder}: other users can change files in this folder, so the revoked list in "
+            f"it cannot be trusted. To fix it, run: chmod go-w {shlex.quote(folder)}"
+        )
+
+
 def _seen(other: RevokedList) -> List[Dict[str, str]]:
     """What a list that does not count holds, for a note. Nothing when it
     cannot be read."""
@@ -637,7 +656,6 @@ __all__ = [
     "RevokedList",
     "RevokedListGone",
     "change",
-    "change_list",
     "list_file",
     "refused_by",
     "still_there",

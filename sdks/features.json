@@ -801,9 +801,9 @@
         "Guard.revoked", "Guard.unrevoke", "revoke", "revoked", "unrevoke", "RevokeResult",
         "RevokeResult.*", "RevokeResult.String", "Calls", "calls_in_code", "entry_for",
         "issuer_name", "name_of", "ended_note", "day", "revoked_lines", "taken_back_lines",
-        "by_hand_lines", "signed_problem", "RevokedList.Place", "revoked_file::rules_json",
-        "revoked_file::rules_json_text", "revoking::*", "Revoking", "Revoking.*",
-        "revoked_list_file"
+        "by_hand_lines", "signed_problem", "is_digest", "RevokedList.Place",
+        "revoked_file::rules_json", "revoked_file::rules_json_text", "revoking::*", "Revoking",
+        "Revoking.*", "revoked_list_file"
       ]
     },
     {

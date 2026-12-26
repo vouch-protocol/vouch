@@ -590,7 +590,7 @@ guard.revoke("did:key:z6Mk...")    # stop this agent
 guard.unrevoke("did:key:z6Mk...")  # let it in again
 \`\`\`
 
-It changes the same list as \`vouch revoke\`, so it counts from the next call on, with no restart. To stop one grant, pass the grant or its file. \`guard.revoked()\` shows who is stopped. A script with no guard uses \`vouch.policy.revoke(what, policy="vouch-policy.json")\`.
+It changes the same list as \`vouch revoke\`, so it counts from the next call on, with no restart. To stop one grant, pass the grant, or its file as a path: \`guard.revoke(Path("grant.json"))\`. Text is always read as an agent's DID. \`guard.revoked()\` shows who is stopped. A script with no guard uses \`vouch.policy.revoke(what, policy="vouch-policy.json")\`.
 
 Only you, the server's owner, can do this. No agent can reach these calls, so a stopped agent can't let itself back in. The other SDKs use the same names.`,
         helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],

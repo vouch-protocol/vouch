@@ -65,7 +65,7 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
-pub use revoke::{revoke, revoked, unrevoke, RevokeResult};
+pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -3148,12 +3148,13 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         calls = _revoke_calls(args)
         try:
             entry, slots, stranger = entry_for(
-                args.what,
+                _typed_what(args.what, args.undo),
                 undo=args.undo,
                 policy=policy,
                 broken=broken,
                 calls=calls,
-                signed_problem=_grant_as_signed_problem,
+                saved_keys=_saved_keys_for,
+                terminal=True,
             )
         except RevokeError as e:
             for line in e.lines:
@@ -3614,44 +3615,33 @@ def _print_revoked(args: argparse.Namespace, revoked: Optional[Any]) -> None:
     print(f"To take one off: {_revoke_command(args, '--undo')}, then its first word here")
 
 
-def _grant_as_signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
-    """Why a grant's signature does not hold, or cannot be checked, or None.
-    Its dates do not matter here."""
-    from vouch.timefmt import parse_protocol_time
+def _typed_what(what: str, undo: bool) -> Any:
+    """What a person typed after ``vouch revoke``: the path of a grant's file
+    when a file is there (or the name ends in ``.json``), else a DID, a web
+    address or a grant's digest."""
+    from vouch.policy.revoking import is_digest
 
-    start = grant.get("validFrom")
-    try:
-        moment = parse_protocol_time(start)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return "it has no start date"
+    text = what.strip()
+    if undo and is_digest(text):
+        return text
+    if os.path.isfile(text) or text.endswith(".json"):
+        return Path(text)
+    return what
+
+
+def _saved_keys_for(grant: Dict[str, Any]) -> Dict[str, Any]:
+    """The keys saved on this computer, by suite, that may check ``grant``:
+    its issuer may be an identity made here."""
     try:
         km: Optional[KeyManager] = KeyManager()
     except OSError:
-        km = None
-    pins = {} if policy is None else policy.trust.keys
-
-    def finder(pinned: str, saved: Any) -> Any:
-        def find(did: str) -> Any:
-            if did in pins:
-                return getattr(pins[did], pinned)
-            return None if saved is None else saved(did)
-
-        return find
-
+        return {}
     carried = _proof_suites_of(grant)
-    outcome = Verifier.verify(
-        grant,
-        as_grant=True,
-        check_status=False,
-        allow_did_resolution=True,
-        key_resolver=finder("ed25519", None if km is None else km.get_public_key),
-        mldsa44_key_resolver=finder("mldsa44", _saved_key(km, "post_quantum_public_key", carried)),
-        slhdsa128_key_resolver=finder("slhdsa128", _saved_key(km, "slhdsa128_public_key", carried)),
-        require_pinned_did_key=False,
-        replay_store=False,
-        now=moment,
-    )
-    return None if outcome.valid else str(outcome.reason)
+    return {
+        "ed25519": km.get_public_key,
+        "mldsa44": _saved_key(km, "post_quantum_public_key", carried),
+        "slhdsa128": _saved_key(km, "slhdsa128_public_key", carried),
+    }
 
 
 def _policy_option(path: str) -> str:

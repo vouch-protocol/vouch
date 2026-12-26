@@ -84,12 +84,21 @@ pub fn answer(result: Answer) -> Value {
 // ---------------------------------------------------------------------------
 
 /// `revokedEntry`: `{"what": DID or digest (text), or a grant or grant
-/// chain, "shown": the grant's file, "undo", "now", "undoCall", "redoCall"}`
-/// to `{"entry", "name", "ended"}`. `ended` is what to say when the grant
-/// ended already, so there is nothing to stop.
+/// chain, "shown": the grant's file, "policyText": the server's policy,
+/// "undo", "now", "undoCall", "redoCall"}` to `{"entry", "name", "ended"}`.
+/// `ended` is what to say when the grant ended already, so there is nothing
+/// to stop.
 ///
-/// A host that was given a file reads it and hands over the grant in it,
-/// with the file's name in `shown`.
+/// Text is always a DID, a web address or a grant's digest, never a file:
+/// a file named like an agent's DID must not stop a grant in its place. A
+/// host that was given a file (as a path, not as text) reads it and hands
+/// over the grant in it, with the file's name in `shown`.
+///
+/// A grant to revoke must be one its issuer signed, checked with the keys
+/// the policy pins and then with the DID itself ([`signed_problem`]): a
+/// copy someone changed is another grant, and listing it would leave the
+/// real one working. Its dates do not matter here, and an undo needs no
+/// check.
 pub fn entry_json(request: &Value) -> Answer {
     let now = request
         .get("now")
@@ -115,10 +124,15 @@ pub fn entry_json(request: &Value) -> Answer {
             }
         }
         Value::Object(_) | Value::Array(_) => {
-            let shown = shown.map_or_else(|| "that grant".to_string(), plain);
-            granted(what, &shown, now, &calls)?
+            let pins = match request.get("policyText").and_then(Value::as_str) {
+                Some(text) => pinned_keys(text),
+                None => Value::Null,
+            };
+            let shown = shown.map(plain);
+            let checked = (!undo).then_some(&pins);
+            granted(what, shown.as_deref(), now, &calls, checked)?
         }
-        _ => return Err("give an agent's DID, a grant, or the file its grant is in".into()),
+        _ => return Err(NOT_A_WHAT.into()),
     };
     let ended = match until.as_deref().filter(|_| !undo) {
         Some(until)
@@ -155,14 +169,14 @@ fn agent(
     now: &str,
     again: &dyn Fn(&str) -> String,
 ) -> core::result::Result<Named, String> {
-    let did = typed_root(text)
-        .map_err(|e| format!("{e}\n   Give an agent's DID, or the file its grant is in"))?;
+    let did = typed_root(text).map_err(|e| format!("{e}\n   {GIVE}"))?;
     let lower = text.to_ascii_lowercase();
     if !lower.starts_with("did:") && !lower.starts_with("https://") {
-        // A mistyped file name reads like a domain, and the grant in the
-        // file would go on working.
+        // A file name reads like a domain, and the grant in the file would
+        // go on working.
         return Err(format!(
-            "there is no file {}\n   If you mean the agent at that domain: {}",
+            "{} is not a DID\n   If you mean the agent at that domain: {}\n   If it is a \
+             grant's file, give it as a path, not as text",
             plain(text),
             again(&did)
         ));
@@ -179,13 +193,23 @@ fn agent(
     Ok((entry, did, None))
 }
 
-/// The entry for a grant (or the last grant of a chain).
+/// What to give, said when the value is none of them.
+const NOT_A_WHAT: &str = "give an agent's DID, a grant, or the grant's file as a path";
+
+/// The second line under a DID that cannot be read.
+const GIVE: &str = "Give an agent's DID, a grant, or the grant's file as a path";
+
+/// The entry for a grant (or the last grant of a chain). `file` is where it
+/// was read from. With `pins` (the policy's pinned keys), the grant must
+/// hold its issuer's signature.
 fn granted(
     held: &Value,
-    shown: &str,
+    file: Option<&str>,
     now: &str,
     calls: &Calls,
+    pins: Option<&Value>,
 ) -> core::result::Result<Named, String> {
+    let shown = file.unwrap_or("that grant");
     let grant = match held {
         Value::Array(chain) => chain.last().unwrap_or(&Value::Null),
         other => other,
@@ -209,6 +233,22 @@ fn granted(
             calls.redo(signer)
         ));
     };
+    if let Some(pins) = pins {
+        if let Some(problem) = signed_problem(grant, pins) {
+            let which = match file {
+                Some(file) => format!("the grant in {file}"),
+                None => "that grant".to_string(),
+            };
+            let mut words = format!(
+                "nothing was revoked, because {which} could not be confirmed as its issuer \
+                 signed it ({problem})"
+            );
+            if showable_did(delegatee) {
+                words += &format!("\n   To stop the agent it names: {}", calls.redo(delegatee));
+            }
+            return Err(words);
+        }
+    }
     let digest = content_digest(grant).map_err(|e| e.0)?;
     let until = grant
         .get("validUntil")
@@ -234,6 +274,61 @@ fn granted(
         None => String::new(),
     };
     Ok((entry, format!("the grant {giver}to {delegatee}"), until))
+}
+
+/// Why `grant` does not hold its issuer's signature, or cannot be checked,
+/// or None when it does. Its dates do not matter: it is checked at the time
+/// it starts. The keys are those `pins` gives (`{did: {"ed25519",
+/// "mldsa44", "slhdsa128"}}`, the policy's `trust.keys`), and else the DID's
+/// own (a did:key). As `signed_problem` in vouch/policy/revoking.py.
+pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
+    let Some(start) = grant.get("validFrom").and_then(Value::as_str) else {
+        return Some("it has no start date".into());
+    };
+    if crate::time::parse_protocol_time_ns(start).is_err() {
+        return Some("it has no start date".into());
+    }
+    let mut keys = [Map::new(), Map::new(), Map::new()];
+    if let Some(pins) = pins.as_object() {
+        for (did, pin) in pins {
+            for (at, suite) in ["ed25519", "mldsa44", "slhdsa128"].iter().enumerate() {
+                if let Some(key) = pin.get(*suite).filter(|k| k.is_string()) {
+                    keys[at].insert(did.clone(), key.clone());
+                }
+            }
+        }
+    }
+    let [ed25519, mldsa44, slhdsa128] = keys;
+    let request = json!({
+        "credential": grant, "now": start, "checkStatus": false, "credentialRole": "grant",
+        "resolvedKeys": ed25519, "mldsa44Keys": mldsa44, "slhdsa128Keys": slhdsa128,
+    });
+    match crate::decision::decide_json(&request) {
+        Ok(decided) if decided["valid"] == json!(true) => None,
+        Ok(decided) => Some(
+            decided["reason"]
+                .as_str()
+                .unwrap_or("its signature could not be checked")
+                .to_string(),
+        ),
+        Err(e) => Some(core_words(&e)),
+    }
+}
+
+/// The keys a policy pins, as [`signed_problem`] takes them, or null when
+/// the text is no policy.
+pub fn pinned_keys(policy_text: &str) -> Value {
+    let Ok(loaded) = crate::policy::load(policy_text, "the policy") else {
+        return Value::Null;
+    };
+    let mut pins = Map::new();
+    for (did, key) in &loaded.trust.keys {
+        pins.insert(
+            did.clone(),
+            json!({"ed25519": key.ed25519, "mldsa44": key.mldsa44, "slhdsa128": key.slhdsa128}),
+        );
+    }
+    Value::Object(pins)
 }
 
 /// The issuer's DID, written as text or as `{"id": ...}`.
@@ -709,7 +804,8 @@ mod tests {
             (json!(""), "not a DID or a domain name"),
             (json!("did:key:zNotAKey"), "is not a whole did:key"),
             (json!("did:FOO:x"), "cannot go on the revoked list"),
-            (json!("example.com"), "there is no file example.com"),
+            (json!("example.com"), "example.com is not a DID"),
+            (json!("grant.json"), "give it as a path, not as text"),
             (json!(7), "give an agent's DID"),
             (json!({"issuer": "did:key:a"}), "that grant holds no grant"),
         ] {
@@ -732,7 +828,19 @@ mod tests {
     fn a_grant_is_named_by_its_digest_and_an_ended_one_needs_nothing() {
         let grant = json!({"issuer": KEY, "validUntil": "2027-01-01T00:00:00Z",
             "credentialSubject": {"intent": {"action": "read", "delegatee": "did:key:b"}}});
-        let got = entry(grant.clone(), false);
+        // One its issuer did not sign is refused, and the agent it names given.
+        let refused = entry(grant.clone(), false);
+        let error = refused["error"].as_str().unwrap();
+        assert!(
+            error.starts_with(
+                "nothing was revoked, because that grant could not be confirmed as its issuer \
+                 signed it ("
+            ),
+            "{error}"
+        );
+        assert!(error.ends_with("To stop the agent it names: vouch revoke \"did:key:b\""));
+        // To take one off needs no signature.
+        let got = entry(grant.clone(), true);
         let digest = content_digest(&grant).unwrap();
         assert_eq!(
             got["entry"],
@@ -746,11 +854,6 @@ mod tests {
         assert_eq!(got["ended"], Value::Null);
         let mut old = grant;
         old["validUntil"] = json!("2026-12-26T09:57:59Z");
-        let got = entry(old.clone(), false);
-        assert_eq!(
-            got["ended"],
-            json!("Nothing to do: that grant ended 2026-12-26 09:57 UTC, so no server accepts it now.")
-        );
         assert_eq!(entry(old, true)["ended"], Value::Null);
         assert_eq!(
             entry(json!(digest), true)["entry"],

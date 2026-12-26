@@ -123,16 +123,28 @@ public final class Guard {
      * call, so it counts in every process.
      *
      * @param what the agent's DID (it stops the agent and everything under it),
-     *     a grant's JSON text, or the path of its file (it stops that grant and
-     *     every grant made from it)
+     *     or a grant's JSON text (it stops that grant and every grant made from
+     *     it). Text is never a file's name: give a grant's file as a {@link Path}
      * @return what was done
      * @throws PolicyException when the policy was given in code and names no
      *     list, when {@code what} names no agent or grant, or when the list
      *     cannot be changed; the list is then as it was
      */
     public RevokeResult revoke(String what) {
-        String[] place = revoked.place();
-        return Revoking.change("revoke", place[0], place[1], what, "guard.unrevoke({})", "guard.revoke({})");
+        return revokedListCall("revoke", "what", Revoking.whatText(what));
+    }
+
+    /**
+     * Stop one grant, given as its file, from its next call on:
+     * {@code guard.revoke(Path.of("grant.json"))}.
+     *
+     * @param grantFile the grant's file
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, when the file holds no grant, or when the list cannot be changed
+     */
+    public RevokeResult revoke(Path grantFile) {
+        return revokedListCall("revoke", "grantFile", Revoking.grantFile(grantFile));
     }
 
     /**
@@ -146,8 +158,24 @@ public final class Guard {
      *     list, or when the list cannot be changed
      */
     public RevokeResult unrevoke(String what) {
+        return revokedListCall("unrevoke", "what", Revoking.whatText(what));
+    }
+
+    /**
+     * Let a grant in again, given as its file.
+     *
+     * @param grantFile the grant's file
+     * @return what was done
+     * @throws PolicyException when the policy was given in code and names no
+     *     list, when the file holds no grant, or when the list cannot be changed
+     */
+    public RevokeResult unrevoke(Path grantFile) {
+        return revokedListCall("unrevoke", "grantFile", Revoking.grantFile(grantFile));
+    }
+
+    private RevokeResult revokedListCall(String fn, String key, Object what) {
         String[] place = revoked.place();
-        return Revoking.change("unrevoke", place[0], place[1], what, "guard.unrevoke({})", "guard.revoke({})");
+        return Revoking.change(fn, place[0], place[1], key, what, "guard.unrevoke({})", "guard.revoke({})");
     }
 
     /**

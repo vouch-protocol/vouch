@@ -878,18 +878,31 @@ using RevokedEntry = std::map<std::string, std::string>;
 
 namespace guard_detail {
 
-// `what` for the core: a DID, a grant file's path or a grant's digest as
-// text, and a grant's JSON text (it starts with { or [) as JSON.
-inline Json revoke_what(const std::string& what) {
+// `what` as text: a DID, a web address or a grant's digest, and a grant's
+// JSON text (it starts with { or [) as JSON. Text is never a file's name: a
+// grant's file is given as a path (set_grant_file).
+inline void set_what(Json& request, const std::string& what) {
   const size_t start = what.find_first_not_of(" \t\r\n\f\v");
-  if (start != std::string::npos && (what[start] == '{' || what[start] == '[')) {
-    try {
-      return Json::parse(what);
-    } catch (const JsonError& e) {
-      throw PolicyError(std::string("that grant is not JSON (") + e.what() + ")");
+  try {
+    if (start != std::string::npos && (what[start] == '{' || what[start] == '[')) {
+      try {
+        request.set("what", Json::parse(what));
+      } catch (const JsonError& e) {
+        throw PolicyError(std::string("that grant is not JSON (") + e.what() + ")");
+      }
+    } else {
+      request.set("what", Json::text(what));
     }
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
   }
-  return Json::text(what);
+}
+
+// A grant's file, given as a path. The core reads it.
+inline void set_grant_file(Json& request, const std::filesystem::path& grant_file) try {
+  request.set("grantFile", Json::text(grant_file.string()));
+} catch (const JsonError& e) {
+  throw PolicyError(e.what());
 }
 
 inline RevokedEntry revoked_entry(const Json& object) {
@@ -1010,20 +1023,34 @@ class Guard {
 
   // Stop an agent, or one grant, at this server, from its next call on (new in
   // 4.5.0). `what` is the agent's DID (it stops the agent and everything under
-  // it), a grant's JSON text, or the path of its file (it stops that grant and
-  // every grant made from it). The change goes to this server's revoked list,
-  // with the same locks as `vouch revoke`. Every guard reads the list again for
-  // each call, so it counts in every process.
+  // it), or a grant's JSON text (it stops that grant and every grant made from
+  // it). A grant's file is given as a std::filesystem::path. The change goes to
+  // this server's revoked list, with the same locks as `vouch revoke`. Every
+  // guard reads the list again for each call, so it counts in every process.
   //
   // Throws PolicyError when the policy was given in code and names no list,
   // when `what` names no agent or grant, or when the list cannot be changed.
   // The list is then as it was.
-  RevokeResult revoke(const std::string& what) const { return revoked_list_call("revoke", what); }
+  RevokeResult revoke(const std::string& what) const {
+    return revoked_list_call("revoke", [&](guard_detail::Json& r) { guard_detail::set_what(r, what); });
+  }
+  RevokeResult revoke(const char* what) const { return revoke(std::string(what)); }
+  // A grant's file: gate.revoke(std::filesystem::path("grant.json")). Text is
+  // always a DID, a web address or a grant's JSON text, never a file's name.
+  RevokeResult revoke(const std::filesystem::path& grant_file) const {
+    return revoked_list_call("revoke", [&](guard_detail::Json& r) { guard_detail::set_grant_file(r, grant_file); });
+  }
 
   // Let an agent or a grant in again, from its next call on: what revoke() was
   // given, or the grant's digest that revoked() shows. Something that is not on
   // the list is no error: `changed` is false.
-  RevokeResult unrevoke(const std::string& what) const { return revoked_list_call("unrevoke", what); }
+  RevokeResult unrevoke(const std::string& what) const {
+    return revoked_list_call("unrevoke", [&](guard_detail::Json& r) { guard_detail::set_what(r, what); });
+  }
+  RevokeResult unrevoke(const char* what) const { return unrevoke(std::string(what)); }
+  RevokeResult unrevoke(const std::filesystem::path& grant_file) const {
+    return revoked_list_call("unrevoke", [&](guard_detail::Json& r) { guard_detail::set_grant_file(r, grant_file); });
+  }
 
   // What this server has revoked: one entry for each agent ("did") or grant
   // ("grant"), as `vouch revoke` lists it.
@@ -1301,17 +1328,14 @@ class Guard {
     return Json::text("");
   }
 
-  RevokeResult revoked_list_call(const char* fn, const std::string& what) const {
+  template <class What>
+  RevokeResult revoked_list_call(const char* fn, What&& what) const {
     using guard_detail::Json;
     Json request = Json::object();
     policy_.revoked_.place(request);
-    try {
-      request.set("what", guard_detail::revoke_what(what));
-      request.set("undoCall", Json::text("guard.unrevoke({})"));
-      request.set("redoCall", Json::text("guard.revoke({})"));
-    } catch (const JsonError& e) {
-      throw PolicyError(e.what());
-    }
+    what(request);
+    request.set("undoCall", Json::text("guard.unrevoke({})"));
+    request.set("redoCall", Json::text("guard.revoke({})"));
     return guard_detail::revoke_result(guard_detail::revoked_list_file(fn, std::move(request)));
   }
 
@@ -1325,22 +1349,31 @@ class Guard {
 // `policy_file`.
 inline RevokeResult revoke(const std::string& what, const std::string& policy_file) {
   guard_detail::Json request = guard_detail::script_request(policy_file, "revoke");
-  try {
-    request.set("what", guard_detail::revoke_what(what));
-  } catch (const JsonError& e) {
-    throw PolicyError(e.what());
-  }
+  guard_detail::set_what(request, what);
+  return guard_detail::revoke_result(guard_detail::revoked_list_file("revoke", std::move(request)));
+}
+inline RevokeResult revoke(const char* what, const std::string& policy_file) {
+  return revoke(std::string(what), policy_file);
+}
+// A grant's file, given as a path.
+inline RevokeResult revoke(const std::filesystem::path& grant_file, const std::string& policy_file) {
+  guard_detail::Json request = guard_detail::script_request(policy_file, "revoke");
+  guard_detail::set_grant_file(request, grant_file);
   return guard_detail::revoke_result(guard_detail::revoked_list_file("revoke", std::move(request)));
 }
 
 // Guard::unrevoke for a script with no guard.
 inline RevokeResult unrevoke(const std::string& what, const std::string& policy_file) {
   guard_detail::Json request = guard_detail::script_request(policy_file, "unrevoke");
-  try {
-    request.set("what", guard_detail::revoke_what(what));
-  } catch (const JsonError& e) {
-    throw PolicyError(e.what());
-  }
+  guard_detail::set_what(request, what);
+  return guard_detail::revoke_result(guard_detail::revoked_list_file("unrevoke", std::move(request)));
+}
+inline RevokeResult unrevoke(const char* what, const std::string& policy_file) {
+  return unrevoke(std::string(what), policy_file);
+}
+inline RevokeResult unrevoke(const std::filesystem::path& grant_file, const std::string& policy_file) {
+  guard_detail::Json request = guard_detail::script_request(policy_file, "unrevoke");
+  guard_detail::set_grant_file(request, grant_file);
   return guard_detail::revoke_result(guard_detail::revoked_list_file("unrevoke", std::move(request)));
 }
 

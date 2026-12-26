@@ -236,14 +236,15 @@ const done = guard.revoke('did:key:z6Mk...');   // stop this agent
 console.log(done.message);                      // what happened, and how to undo it
 guard.unrevoke('did:key:z6Mk...');              // let it in again
 guard.revoked();                                // who is stopped now
+guard.revoke({ file: 'grant.json' });           // stop one grant, from its file
 
 // In a script with no guard:
 revoke('did:key:z6Mk...', { policy: 'vouch-policy.json' });
 ```
 
-The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself or the path of its file.
+The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself, or its file as `{ file: path }`. Plain text is always a DID, never a file name. A grant must carry its giver's signature, checked with the keys your policy pins, so a copy someone changed is refused.
 
-This works in Node only, because it changes a file. A guard whose policy was written in code has no file, so it needs `checks.revokedList` to name one. Two changes from Node at the same moment never lose each other. Node has no file locks, so it keeps a small lock file (`.vouch-revoked.lock`) next to the list while it works, and it reads the list again just before writing, in case another program changed it.
+This works in Node only, because it changes a file. A guard whose policy was written in code has no file, so it needs `checks.revokedList` to name one. Two changes at the same moment never lose each other, in any language: each one holds a small lock file (`.vouch-revoked.lock`) in the folder while it works, the same one `vouch revoke` uses.
 
 Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 

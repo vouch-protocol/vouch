@@ -8,7 +8,7 @@ from vouch import Guard
 
 guard = Guard("vouch-policy.json")
 guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
-guard.revoke(grant)                # stop one grant (the object, or its file)
+guard.revoke(grant)                # stop one grant (the object, or its file as a Path)
 guard.unrevoke("did:key:z6Mk...")  # let it in again
 guard.revoked()                    # what is stopped now
 ```
@@ -108,6 +108,11 @@ class RevokeResult:
 # -- what to put on the list -------------------------------------------------------
 
 
+#: What gives, for a grant, lookups of keys by DID, by suite (``ed25519``,
+#: ``mldsa44``, ``slhdsa128``; a lookup may be None).
+SavedKeys = Callable[[Dict[str, Any]], Mapping[str, Any]]
+
+
 def entry_for(
     what: Any,
     *,
@@ -115,15 +120,22 @@ def entry_for(
     policy: Any,
     broken: List[str],
     calls: Calls,
-    signed_problem: Optional[Callable[[Dict[str, Any], Any], Optional[str]]] = None,
+    saved_keys: Optional[SavedKeys] = None,
+    terminal: bool = False,
 ) -> Tuple[Dict[str, str], List[Any], Optional[str]]:
-    """The list entry for ``what`` (an agent's DID, a domain, a file with a
-    grant, or a grant), its slots in the lists this computer publishes
-    (``broken`` takes those that cannot be read), and the giver of the grant
-    when this server takes none from them.
+    """The list entry for ``what`` (an agent's DID, a domain, a grant, or the
+    path of a file with a grant), its slots in the lists this computer
+    publishes (``broken`` takes those that cannot be read), and the giver of
+    the grant when this server takes none from them.
 
-    ``signed_problem(grant, policy)`` says why a grant cannot be confirmed as
-    its issuer signed it, or None.
+    Text is always a DID, a web address or a grant's digest, never a file:
+    a file named like an agent's DID must not stop a grant in its place. A
+    file is given as a path (``os.PathLike``, such as ``pathlib.Path``);
+    the terminal command turns what a person typed into one.
+
+    A grant must hold its issuer's signature (:func:`signed_problem`, with
+    ``saved_keys`` when given). ``terminal`` words
+    the refusals for a person at the terminal.
 
     Raises:
       RevokeError: what it is cannot be put on the list.
@@ -136,35 +148,42 @@ def entry_for(
     from vouch.verifier import showable_did
 
     now = {"at": format_protocol_time(utc_now())}
+    give = "the file its grant is in" if terminal else "the grant's file as a path"
+    file: Optional[str] = None
     if isinstance(what, (dict, list)):
         held: Any = what
-        shown = "that grant"
-    elif isinstance(what, (str, os.PathLike)):
-        what = os.fspath(what).strip()
+    elif isinstance(what, os.PathLike):
+        file = os.fspath(what)
+        held = _read_grant_file(file)
+    elif isinstance(what, str):
+        what = what.strip()
         if undo and _DIGEST.fullmatch(what):
             return {"grant": what}, slots_for(broken, grant=what), None
-        if not os.path.isfile(what) and not what.endswith(".json"):
-            try:
-                did = typed_root(what)
-            except TrustedRootError as e:
-                raise RevokeError(
-                    f"Error: {e}", "   Give an agent's DID, or the file its grant is in"
-                ) from None
-            if not re.match(r"did:|https://", what, re.IGNORECASE):
-                # A mistyped file name reads like a domain, and the grant in the
-                # file would go on working.
-                command = (calls.undo if undo else calls.redo)(did)
+        try:
+            did = typed_root(what)
+        except TrustedRootError as e:
+            extra = "a grant, " if not terminal else ""
+            raise RevokeError(f"Error: {e}", f"   Give an agent's DID, {extra}or {give}") from None
+        if not re.match(r"did:|https://", what, re.IGNORECASE):
+            # A file name reads like a domain, and the grant in the file would
+            # go on working.
+            command = (calls.undo if undo else calls.redo)(did)
+            if terminal:
                 raise RevokeError(
                     f"Error: there is no file {_plain(what)}",
                     f"   If you mean the agent at that domain: {command}",
                 )
-            entry = {"did": did, **now}
-            _check_entry(entry, did)
-            return entry, slots_for(broken, did=did), None
-        held = _read_grant_file(what)
-        shown = what
+            raise RevokeError(
+                f"Error: {_plain(what)} is not a DID",
+                f"   If you mean the agent at that domain: {command}",
+                "   If it is a grant's file, give it as a path, not as text",
+            )
+        entry = {"did": did, **now}
+        _check_entry(entry, did)
+        return entry, slots_for(broken, did=did), None
     else:
-        raise RevokeError("Error: give an agent's DID, a grant, or the file its grant is in")
+        raise RevokeError(f"Error: give an agent's DID, a grant, or {give}")
+    shown = "that grant" if file is None else file
     grant = held[-1] if isinstance(held, list) and held else held
     subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
     intent = subject.get("intent") if isinstance(subject, dict) else None
@@ -179,15 +198,16 @@ def entry_for(
         )
     digest = _rule("contentDigest", grant=grant)
     slots, stranger = slots_for(broken, grant=digest), None
-    if not undo and not slots and signed_problem is not None:
+    if not undo and not slots:
         # A copy that someone changed is another grant to the server, and
         # revoking it would leave the real one working. One with a slot here
         # is, word for word, what this computer signed.
-        problem = signed_problem(grant, policy)
+        problem = signed_problem(grant, policy, saved_keys=saved_keys)
         if problem is not None:
+            which = "that grant" if file is None else f"the grant in {file}"
             lines = [
-                f"Error: nothing was revoked, because the grant in {shown} could not be "
-                f"confirmed as its issuer signed it ({problem})"
+                f"Error: nothing was revoked, because {which} could not be confirmed as its "
+                f"issuer signed it ({problem})"
             ]
             if showable_did(delegatee):
                 lines.append(f"   To stop the agent it names: {calls.redo(delegatee)}")
@@ -265,6 +285,11 @@ def name_of(entry: Dict[str, str]) -> str:
         giver = f"from {entry['issuer']} " if showable_did(entry.get("issuer")) else ""
         name = f"the grant {giver}to {entry['delegatee']}"
     return name
+
+
+def is_digest(text: str) -> bool:
+    """Whether ``text`` is a grant's digest, as the revoked list holds it."""
+    return _DIGEST.fullmatch(text) is not None
 
 
 def ended_note(entry: Dict[str, str], undo: bool) -> Optional[str]:
@@ -350,8 +375,9 @@ def revoke(
 
     Args:
       what: the agent's DID (it stops the agent, and everything under it), a
-        grant (the object, or the path of its file: it stops that grant and
-        every grant made from it), or a domain written ``https://...``.
+        grant (the object, or its file as a path such as ``Path("grant.json")``:
+        it stops that grant and every grant made from it), or a domain written
+        ``https://...``. Text is always a DID or a web address, never a file.
       policy: the server's policy file. By default ``VOUCH_POLICY``, else
         ``./vouch-policy.json``.
 
@@ -435,26 +461,21 @@ def _change(
     calls: Optional[Calls],
 ) -> RevokeResult:
     from vouch.policy import load_policy
-    from vouch.policy._revoked import RevokedListGone, change, change_list
+    from vouch.policy._revoked import RevokedListGone, change
 
     file = None if policy is None and named is not None else _policy_file(policy)
     if calls is None:
         more = "" if file is None else f", policy={_quoted(file)}"
         calls = calls_in_code("vouch.policy.", more)
     loaded = None if file is None else load_policy(file, env={})
-    entry, _, _ = entry_for(
-        what, undo=undo, policy=loaded, broken=[], calls=calls, signed_problem=signed_problem
-    )
+    entry, _, _ = entry_for(what, undo=undo, policy=loaded, broken=[], calls=calls)
     name = name_of(entry)
     ended = ended_note(entry, undo)
     if ended is not None:
         return RevokeResult(name, None, False, None, ended, types.MappingProxyType(entry))
     value = entry.get("did") or entry["grant"]
     try:
-        if file is None:
-            done = change_list(str(named), entry, undo=undo)
-        else:
-            done = change(file, entry, undo=undo)
+        done = change(file, entry, undo=undo, named=named)
     except RevokedListGone as e:
         if os.path.lexists(e.path):
             raise PolicyError(
@@ -496,10 +517,16 @@ def _plain(text: Any) -> str:
     return "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in str(text))
 
 
-def signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
+def signed_problem(
+    grant: Dict[str, Any], policy: Any, *, saved_keys: Optional[SavedKeys] = None
+) -> Optional[str]:
     """Why a grant's signature does not hold, or cannot be checked, or None.
-    Its dates do not matter here. Keys come from the policy's pinned keys
-    and from the DID itself."""
+    Its dates do not matter here: it is checked at the time it starts. Keys
+    come from the policy's pinned keys, then from ``saved_keys(grant)`` (the
+    terminal's lookup of the keys saved on this computer), then from the DID
+    itself. The core makes the decision, the same one ``revoked_list_file``
+    makes for every other SDK.
+    """
     from vouch.timefmt import parse_protocol_time
     from vouch.verifier import Verifier
 
@@ -508,9 +535,16 @@ def signed_problem(grant: Dict[str, Any], policy: Any) -> Optional[str]:
     except (TypeError, ValueError):
         return "it has no start date"
     pins = {} if policy is None else policy.trust.keys
+    saved = {} if saved_keys is None else saved_keys(grant)
 
-    def finder(pinned: str) -> Callable[[str], Any]:
-        return lambda did: getattr(pins[did], pinned) if did in pins else None
+    def finder(suite: str) -> Callable[[str], Any]:
+        def find(did: str) -> Any:
+            if did in pins:
+                return getattr(pins[did], suite)
+            found = saved.get(suite)
+            return None if found is None else found(did)
+
+        return find
 
     outcome = Verifier.verify(
         grant,

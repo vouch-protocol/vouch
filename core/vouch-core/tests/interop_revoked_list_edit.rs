@@ -55,7 +55,42 @@ fn set_up(case: &Value) -> (PathBuf, PathBuf) {
             }
         }
     }
+    for named in [&case["grantFile"], &case["textFile"]] {
+        if let Some(named) = named.as_str() {
+            write(&dir.join(named), &case["grant"].to_string(), 0o600);
+        }
+    }
+    if let Some(mode) = case["folderMode"].as_str() {
+        let mode = u32::from_str_radix(mode, 8).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
+    }
     (policy, list)
+}
+
+/// The request's `what`, or `grantFile`, for a case.
+fn asked(case: &Value, dir: &Path) -> Value {
+    let mut request = json!({});
+    if let Some(named) = case["grantFile"].as_str() {
+        request["grantFile"] = json!(dir.join(named).display().to_string());
+    } else if let Some(named) = case["textFile"].as_str() {
+        request["what"] = json!(dir.join(named).display().to_string());
+    } else {
+        request["what"] = case["what"].clone();
+    }
+    request
+}
+
+/// What each kind of refusal says, as the vector's README lists them.
+fn words(kind: &str) -> &'static str {
+    match kind {
+        "gone" => "is not there",
+        "link" => "leads nowhere",
+        "others" => "can be changed by other users",
+        "folder" => "other users can change files in this folder",
+        "unconfirmed" => "could not be confirmed as its issuer signed it",
+        "text" => "as a path",
+        _ => panic!("no such kind {kind}"),
+    }
 }
 
 fn vector() -> Value {
@@ -75,24 +110,19 @@ fn the_core_writes_what_python_writes() {
         let name = case["name"].as_str().unwrap();
         let (policy, list) = set_up(case);
         let undo = case["undo"].as_bool().unwrap();
-        let answer = rules_json(&json!({
-            "fn": if undo { "unrevoke" } else { "revoke" },
-            "policy": policy.display().to_string(),
-            "what": case["what"],
-            "new": case["new"],
-            "now": v["now"],
-        }))
-        .unwrap();
+        let mut request = asked(case, policy.parent().unwrap());
+        request["fn"] = json!(if undo { "unrevoke" } else { "revoke" });
+        request["policy"] = json!(policy.display().to_string());
+        request["new"] = case["new"].clone();
+        request["now"] = v["now"].clone();
+        let answer = rules_json(&request).unwrap();
+        let dir = policy.parent().unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         let expect = &case["expect"];
         match expect["error"].as_str() {
             Some(kind) => {
-                let words = match kind {
-                    "gone" => "is not there",
-                    "link" => "leads nowhere",
-                    _ => "can be changed by other users",
-                };
                 let error = answer["error"].as_str().unwrap_or_default();
-                assert!(error.contains(words), "{name}: {answer}");
+                assert!(error.contains(words(kind)), "{name}: {answer}");
             }
             None => {
                 assert!(answer.get("error").is_none(), "{name}: {answer}");
@@ -119,7 +149,7 @@ fn what_is_no_agent_or_grant_changes_nothing() {
         (json!(""), "not a DID or a domain name"),
         (json!("did:key:zNotAKey"), "is not a whole did:key"),
         (json!("did:FOO:x"), "cannot go on the revoked list"),
-        (json!("example.com"), "there is no file example.com"),
+        (json!("example.com"), "example.com is not a DID"),
         (json!(42), "give an agent's DID"),
         (json!({"issuer": "did:key:a"}), "that grant holds no grant"),
     ] {
@@ -139,7 +169,8 @@ fn what_is_no_agent_or_grant_changes_nothing() {
     let notes = policy.with_file_name("notes.json");
     fs::write(&notes, "{\"hello\": 1}").unwrap();
     let answer = rules_json(&json!({
-        "fn": "revoke", "policy": policy.display().to_string(), "what": notes.display().to_string(),
+        "fn": "revoke", "policy": policy.display().to_string(),
+        "grantFile": notes.display().to_string(),
     }))
     .unwrap();
     assert!(
@@ -147,6 +178,15 @@ fn what_is_no_agent_or_grant_changes_nothing() {
             .as_str()
             .unwrap()
             .ends_with("notes.json holds no grant"),
+        "{answer}"
+    );
+    // Text is never read as a file, even when a file of that name is there.
+    let answer = rules_json(&json!({
+        "fn": "revoke", "policy": policy.display().to_string(), "what": notes.display().to_string(),
+    }))
+    .unwrap();
+    assert!(
+        answer["error"].as_str().unwrap().contains("as a path"),
         "{answer}"
     );
     let answer = rules_json(&json!({"fn": "revoke", "what": "did:web:example.com"})).unwrap();
@@ -206,6 +246,38 @@ fn a_list_this_user_may_not_change() {
         ))
     );
     assert_eq!(fs::read_to_string(&list).unwrap(), before);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_lock_its_program_left_behind_is_taken_away() {
+    let v = vector();
+    let case = &v["cases"][1];
+    let (policy, list) = set_up(case);
+    let dir = policy.parent().unwrap().to_path_buf();
+    let lock = dir.join(".vouch-revoked.lock");
+    // A program on this computer that has ended (no process has this id).
+    let host = std::process::Command::new("hostname")
+        .output()
+        .unwrap()
+        .stdout;
+    let host = String::from_utf8(host).unwrap();
+    fs::write(&lock, format!("2147483646@{}\n", host.trim())).unwrap();
+    let answer = rules_json(&json!({
+        "fn": "revoke", "policy": policy.display().to_string(), "what": "did:web:left.example",
+    }))
+    .unwrap();
+    assert_eq!(answer["changed"], json!(true), "{answer}");
+    assert!(fs::read_to_string(&list)
+        .unwrap()
+        .contains("did:web:left.example"));
+    // The lock is let go, and nothing else is left in the folder.
+    let mut left: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["vouch-policy.json", "vouch-revoked.json"]);
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -270,6 +342,14 @@ mod sdk {
                 .unwrap()
                 .changed
         );
+        // A file named like the agent's DID does not stand in for the agent:
+        // text is a DID, and a file is given as a path.
+        let planted = policy.parent().unwrap().join("planted.json");
+        fs::write(&planted, "{\"hello\": 1}").unwrap();
+        let done = gate.revoke(agent.did()).unwrap();
+        assert_eq!(done.entry["did"], json!(agent.did()));
+        let refused = gate.revoke(planted.as_path()).unwrap_err();
+        assert!(refused.to_string().contains("holds no grant"), "{refused}");
         fs::remove_dir_all(policy.parent().unwrap()).unwrap();
     }
 

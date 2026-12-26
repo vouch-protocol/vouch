@@ -21,9 +21,22 @@ The folder holds `vouch-policy.json` (`policy`, mode 0600) and the list,
 - `listLink`: `"nowhere"` for a link to a file that is not there, or `"file"`
   for a link to `real-list.json` in the same folder, which holds `list`.
 
+More of the folder, for some cases:
+
+- `grantFile`: a file of that name holds `grant` (as JSON, mode 0600). It is
+  what is revoked, given as a file: in the language's path type, or
+  `"grantFile"` in a request to `vouch_revoked_list_file`.
+- `textFile`: a file of that name holds `grant`, and its whole path is given
+  as text, in `what`. Text is never read as a file, so this is refused.
+- `folderMode`: the folder's mode (set it back to 0700 afterwards).
+
 Then `what` (a DID, a grant, or a grant's digest with `undo`) is revoked, or
 taken off with `undo`, at the time `now`. `new` makes a list that the policy
-names and that is not there. `entry` is what goes on the list for `what`.
+names and that is not there. `entry` is what goes on the list for `what`, or
+null when what is named is refused.
+
+The grant is signed by `did:web:company.example`, whose key the policies pin
+(`trust.keys`), so its signature is checked with no DID document fetched.
 
 `expect`:
 
@@ -34,7 +47,11 @@ names and that is not there. `entry` is what goes on the list for `what`.
 - `error`: null, or the kind of refusal. Each SDK's message holds these words:
   - `gone`: "is not there" (the list the policy names is missing);
   - `link`: "leads nowhere";
-  - `others`: "can be changed by other users".
+  - `others`: "can be changed by other users";
+  - `folder`: "other users can change files in this folder";
+  - `unconfirmed`: "could not be confirmed as its issuer signed it" (a grant
+    someone changed after it was signed);
+  - `text`: "as a path" (a file's path given as text).
 
 A refusal changes no file. A list owned by another user is refused like
 `others`; only root could set one up, so there is no case for it.

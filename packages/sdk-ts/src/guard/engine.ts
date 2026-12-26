@@ -707,8 +707,10 @@ export class Guard {
    * in 4.5.0). The terminal does the same: `vouch revoke`.
    *
    * `what` is the agent's DID (it stops the agent and everything under it),
-   * or a grant: its object, its chain, its JSON text, or the path of its file
-   * (it stops that grant and every grant made from it). The change goes to
+   * or a grant: its object, its chain, its JSON text, or its file as
+   * `{ file: path }` (it stops that grant and every grant made from it). Text
+   * is never read as a file. A grant must hold its issuer's signature,
+   * checked with the keys the policy pins or the DID itself. The change goes to
    * this server's revoked list, which every guard reads again for each call.
    * Node only: it changes a file.
    *

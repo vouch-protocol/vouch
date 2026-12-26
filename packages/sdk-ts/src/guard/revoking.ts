@@ -9,6 +9,7 @@
  * guard.revoke('did:key:z6Mk...'); // stop this agent, and everything under it
  * guard.unrevoke('did:key:z6Mk...'); // let it in again
  * guard.revoked(); // what is stopped now
+ * guard.revoke({ file: 'grant.json' }); // stop one grant, from its file
  * revoke('did:key:z6Mk...', { policy: 'vouch-policy.json' }); // a script with no guard
  * ```
  *
@@ -22,12 +23,12 @@
  * text, come from the Rust core's rules (`revokedEntry`, `revokedChange`), so
  * the bytes are the ones `vouch revoke` writes. This module reads and writes
  * the files the way the core's own writer does (core/vouch-core/src/
- * revoked_file.rs), with one difference: Node has no file locks (`flock`).
- * Two changes from Node keep apart through a lock file in the list's folder
- * (`.vouch-revoked.lock`, taken away afterwards). A program in another
- * language does not see that file, so the list is also read again just
- * before the new one takes its place, and the whole change starts over when
- * another program changed it in the meantime.
+ * revoked_file.rs). Changes keep apart through the lock file
+ * `.vouch-revoked.lock` in each folder they change, which every language
+ * takes (Node has no `flock`; the others take that too).
+ *
+ * Text is always a DID, a web address or a grant's digest, never a file
+ * name. A grant's file is given as `{ file: path }`.
  *
  * Status-list slots, which the computer that gave a grant publishes, stay
  * with the terminal command `vouch revoke` on that computer. These calls
@@ -35,6 +36,7 @@
  */
 
 import { core, toJsonText } from '../core';
+import { othersCanWrite } from '../file-mode';
 import { nodeBuiltin } from '../node-builtin';
 import { realPath, pathAsWritten } from '../paths';
 import { PolicyError, parsePolicyText, policyFromObject, readOwnFile } from '../policy/index';
@@ -52,8 +54,8 @@ export const IN_MEMORY =
 /** The largest grant file read, in bytes. */
 const MAX_GRANT_FILE_BYTES = 1024 * 1024 + 64 * 1024;
 
-/** How many times a change starts over when another program changed the list. */
-const TRIES = 20;
+/** How many times the policy's rewrite starts over when it changed meanwhile. */
+const TRIES = 3;
 
 /** What a call to revoke, or to let in again, came to. */
 export interface RevokeResult {
@@ -76,9 +78,10 @@ export type RevokedEntry = Readonly<Record<string, string>>;
 
 /**
  * What to revoke: an agent's DID, a grant (its object, its chain, or its JSON
- * text), the path of a grant's file, or (to let it in again) a grant's digest.
+ * text), a grant's file as `{ file: path }`, or (to let it in again) a
+ * grant's digest. Text is never read as a file.
  */
-export type RevokeWhat = string | Record<string, unknown> | unknown[];
+export type RevokeWhat = string | { file: string } | Record<string, unknown> | unknown[];
 
 /** Where the list is: the policy's file, or the list's own file. */
 export interface RevokedPlace {
@@ -207,7 +210,7 @@ export function revocation(
   redoCall = 'guard.revoke({})',
 ): RevokeResult {
   nodeFs(fn);
-  const answer = revokedListFile({ fn, ...place, what: whatToSend(what), undoCall, redoCall });
+  const answer = revokedListFile({ fn, ...place, ...whatToSend(what), undoCall, redoCall });
   if (typeof answer.error === 'string') throw new PolicyError(answer.error);
   const entry = Object.freeze({ ...((answer.entry ?? {}) as Record<string, string>) });
   return Object.freeze({
@@ -228,17 +231,28 @@ export function revokedEntries(place: RevokedPlace): RevokedEntry[] {
   return ((answer.entries ?? []) as Array<Record<string, string>>).map((entry) => Object.freeze({ ...entry }));
 }
 
-/** Text that starts like JSON is a grant's JSON text, and goes as the grant itself. */
-function whatToSend(what: unknown): unknown {
-  if (typeof what !== 'string') return what;
+/**
+ * `{ file: path }` goes as `grantFile`. Text that starts like JSON is a
+ * grant's JSON text, and goes as the grant itself. The rest goes as it is.
+ */
+function whatToSend(what: unknown): { what?: unknown; grantFile?: string } {
+  if (isFileGiven(what)) return { grantFile: what.file };
+  if (typeof what !== 'string') return { what };
   const trimmed = what.trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return what;
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return { what };
   try {
-    if (parseStrictJson(trimmed).problems.length === 0) return new JsonText(trimmed);
+    if (parseStrictJson(trimmed).problems.length === 0) return { what: new JsonText(trimmed) };
   } catch {
     // said below
   }
   throw new PolicyError('that text starts like a grant, but it is not JSON');
+}
+
+/** `{ file: path }`: an object whose only key is `file`, a text. */
+function isFileGiven(what: unknown): what is { file: string } {
+  if (what === null || typeof what !== 'object' || Array.isArray(what)) return false;
+  const keys = Object.keys(what);
+  return keys.length === 1 && keys[0] === 'file' && typeof (what as { file: unknown }).file === 'string';
 }
 
 // ---------------------------------------------------------------------------
@@ -246,8 +260,8 @@ function whatToSend(what: unknown): unknown {
 // ---------------------------------------------------------------------------
 
 /**
- * `{"fn": "revoke" | "unrevoke" | "revoked", "policy", "list", "what", "new",
- * "now", "undoCall", "redoCall"}` to the answer the core's
+ * `{"fn": "revoke" | "unrevoke" | "revoked", "policy", "list", "what",
+ * "grantFile", "new", "now", "undoCall", "redoCall"}` to the answer the core's
  * `vouch_revoked_list_file` gives: `{"stopped", "entry", "path", "changed",
  * "first", "byHand", "undo", "message"}`, or `{"path", "entries"}`, or a
  * refusal, `{"error": text}`.
@@ -257,6 +271,7 @@ export function revokedListFile(request: {
   policy?: string | null;
   list?: string | null;
   what?: unknown;
+  grantFile?: string;
   new?: boolean;
   now?: string;
   undoCall?: string;
@@ -300,22 +315,32 @@ function rule(fn: 'revokedEntry' | 'revokedChange', request: Record<string, unkn
   return answer.ok ?? {};
 }
 
-/** The entry for what the request names. A grant file is read here. */
-function entryFor(fs: Fs, request: Record<string, unknown>, undo: boolean, now: string): Record<string, unknown> {
+/**
+ * The entry for what the request names. A grant file, given as `grantFile`,
+ * is read here: text in `what` is never a file. `policyText` gives the keys a
+ * grant's signature is checked with.
+ */
+function entryFor(
+  fs: Fs,
+  request: Record<string, unknown>,
+  undo: boolean,
+  now: string,
+  policyText: string | undefined,
+): Record<string, unknown> {
   const asked: Record<string, unknown> = {
     what: request.what ?? null,
     undo,
     now,
     undoCall: request.undoCall ?? null,
     redoCall: request.redoCall ?? null,
+    policyText: policyText ?? null,
   };
-  if (typeof request.what === 'string') {
-    const file = pyStrip(request.what);
-    const digest = undo && file.length === 47 && file.startsWith('uEi');
-    if (!digest && (isFile(fs, file) || file.endsWith('.json'))) {
-      asked.what = readGrantFile(fs, file);
-      asked.shown = file;
-    }
+  const file = request.grantFile;
+  if (file !== undefined && file !== null) {
+    if (typeof file !== 'string') throw new Refusal("grantFile must be the path of a grant's file");
+    if (request.what !== undefined && request.what !== null) throw new Refusal('give what or grantFile, not both');
+    asked.what = readGrantFile(fs, file);
+    asked.shown = file;
   }
   return rule('revokedEntry', asked);
 }
@@ -375,7 +400,10 @@ function change(
   undo: boolean,
   now: string,
 ): Record<string, unknown> {
-  const ready = entryFor(fs, request, undo, now);
+  // Read once before the locks, for the keys it pins. What is changed is
+  // read again under them.
+  const pinned = place.policy === undefined ? undefined : policyDocument(fs, place.policy)[1];
+  const ready = entryFor(fs, request, undo, now, pinned);
   if (ready.ended !== null && ready.ended !== undefined) {
     return {
       stopped: ready.name,
@@ -389,190 +417,293 @@ function change(
     };
   }
   const fresh = request.new === true;
-  for (let tries = 1; ; tries++) {
-    const first = locate(fs, place, fresh);
-    const folder = parentOf(realPath(first.path));
-    const release = nodeLock(fs, folder);
-    try {
-      // Read again under the lock: another change may have made the policy
-      // name its list in the meantime.
-      const { path, asked } = locate(fs, place, fresh);
-      if (parentOf(realPath(path)) !== folder) {
-        if (tries >= TRIES) throw new Refusal(`another program kept changing ${place.policy}. Nothing was changed. Try again`);
-        continue;
+  const asked: Record<string, unknown> = {
+    entry: ready.entry,
+    name: ready.name,
+    undo,
+    now,
+    new: fresh,
+    undoCall: request.undoCall ?? null,
+    redoCall: request.redoCall ?? null,
+  };
+  const locks: Array<() => void> = [];
+  try {
+    let path: string;
+    let policyText: string | undefined;
+    let beside: string | undefined;
+    if (place.policy !== undefined) {
+      const policy = place.policy;
+      locks.push(oneAtATime(fs, folderOf(policy)));
+      const [named, text] = policyDocument(fs, policy);
+      policyText = text;
+      path = joinPath(folderOf(policy), named ?? DEFAULT_NAME);
+      const nextTo = joinPath(folderOf(policy), DEFAULT_NAME);
+      if (named !== undefined && isFile(fs, nextTo) && realPath(nextTo) !== realPath(path)) {
+        // A list the policy named before, which no longer counts.
+        beside = nextTo;
       }
-      Object.assign(asked, {
-        entry: ready.entry,
-        name: ready.name,
-        undo,
-        now,
-        new: fresh,
-        undoCall: request.undoCall ?? null,
-        redoCall: request.redoCall ?? null,
-      });
-      const [there, list] = listState(fs, path);
-      asked.path = path;
-      asked.there = there;
-      asked.list = list;
-      const plan = rule('revokedChange', asked);
-      if (typeof plan.list === 'string') {
-        // A program in another language does not see the lock above.
-        const same = (): boolean => {
-          const [nowThere, nowList] = listState(fs, path);
-          return nowThere === there && nowList === list;
-        };
-        if (!replaceText(fs, path, plan.list, place.policy, same)) {
-          if (tries >= TRIES) {
-            throw new Refusal(
-              `another program kept changing ${path} while this one tried to. Nothing was changed. Try again`,
-            );
+      refuseMountedAlone(fs, named === undefined || !isAbsolute(named), policy, path);
+      const listFolder = parentOf(realPath(path));
+      if (listFolder !== folderOf(policy)) {
+        if (!isThere(fs, listFolder)) {
+          if (!fresh) throw new Refusal(gone(path));
+          try {
+            fs.mkdirSync(listFolder, { recursive: true });
+          } catch (error) {
+            throw new Refusal(cannotChange(listFolder, error));
           }
-          continue;
         }
+        locks.push(oneAtATime(fs, listFolder));
       }
-      let byHand = typeof plan.byHand === 'string' ? plan.byHand : null;
-      if (typeof plan.policy === 'string' && place.policy !== undefined) {
-        try {
-          replaceText(fs, place.policy, plan.policy, undefined);
-        } catch (error) {
-          if (!(error instanceof Refusal)) throw error;
-          byHand = error.message;
-        }
-      }
-      return {
-        stopped: ready.name,
-        entry: ready.entry,
-        path,
-        changed: plan.changed,
-        first: plan.first,
-        byHand,
-        undo: plan.undo,
-        message: withByHand(String(plan.message ?? ''), byHand),
-      };
-    } finally {
-      release();
+      asked.named = named !== undefined;
+      if (named === undefined) asked.policy = text;
+      asked.policyFile = policy;
+    } else if (place.named !== undefined) {
+      path = pathAsWritten(place.named);
+      locks.push(oneAtATime(fs, folderOf(path)));
+      asked.named = true;
+    } else {
+      throw new Refusal(IN_MEMORY);
     }
+    refuseOpenFolder(fs, parentOf(realPath(path)));
+    const [there, list] = listState(fs, path);
+    asked.path = path;
+    asked.there = there;
+    asked.list = list;
+    const plan = rule('revokedChange', asked);
+    if (typeof plan.list === 'string') replaceText(fs, path, plan.list, place.policy);
+    let byHand = typeof plan.byHand === 'string' ? plan.byHand : null;
+    if (typeof plan.policy === 'string' && place.policy !== undefined && policyText !== undefined) {
+      byHand = namePolicyList(fs, place.policy, policyText, plan.policy, asked) ?? byHand;
+    }
+    let message = withByHand(String(plan.message ?? ''), byHand);
+    if (undo && beside !== undefined && takeOffToo(fs, beside, ready.entry, place.policy, now)) {
+      message +=
+        plan.changed === true
+          ? `\n   Taken off ${beside} too, which this server does not read any more.`
+          : `\n   Taken off ${beside}, which this server does not read.`;
+    }
+    return {
+      stopped: ready.name,
+      entry: ready.entry,
+      path,
+      changed: plan.changed,
+      first: plan.first,
+      byHand,
+      undo: plan.undo,
+      message,
+    };
+  } finally {
+    for (const release of locks.reverse()) release();
   }
 }
 
 /**
- * The list, and what the rules need to know about the policy: whether it
- * names its list, and its text when it does not.
+ * Write the policy's new text, which names its list, in place of `read`. The
+ * policy is read again just before the new text takes its place: when it
+ * changed since (an edit of its own), the new text is worked out again from
+ * what is there now, so that edit is never lost. Returns why it could not be
+ * done, or null.
  */
-function locate(fs: Fs, place: Place, fresh: boolean): { path: string; asked: Record<string, unknown> } {
-  const asked: Record<string, unknown> = {};
-  if (place.policy !== undefined) {
-    const policy = place.policy;
-    const [named, text] = policyDocument(fs, policy);
-    const path = joinPath(folderOf(policy), named ?? DEFAULT_NAME);
-    const beside = named === undefined || !isAbsolute(named);
-    refuseMountedAlone(fs, beside, policy, path);
-    const listFolder = parentOf(realPath(path));
-    if (listFolder !== folderOf(policy) && !isThere(fs, listFolder)) {
-      if (!fresh) throw new Refusal(gone(path));
-      try {
-        fs.mkdirSync(listFolder, { recursive: true });
-      } catch (error) {
-        throw new Refusal(cannotChange(listFolder, error));
-      }
+function namePolicyList(
+  fs: Fs,
+  policy: string,
+  read: string,
+  wanted: string,
+  asked: Record<string, unknown>,
+): string | null {
+  let before = read;
+  let after = wanted;
+  for (let tries = 1; ; tries++) {
+    const now = before;
+    const same = (): boolean => policyBytes(policy) === now;
+    try {
+      if (replaceText(fs, policy, after, undefined, same)) return null;
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      return error.message;
     }
-    asked.named = named !== undefined;
-    if (named === undefined) asked.policy = text;
-    asked.policyFile = policy;
-    return { path, asked };
+    if (tries >= TRIES) return `cannot change ${policy}: it was changed by another program while this one ran`;
+    let named: string | undefined;
+    try {
+      [named, before] = policyDocument(fs, policy);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      return error.message;
+    }
+    if (named !== undefined) return null; // it names a list now
+    const plan = rule('revokedChange', { ...asked, policy: before });
+    if (typeof plan.policy !== 'string') return typeof plan.byHand === 'string' ? plan.byHand : null;
+    after = plan.policy;
   }
-  if (place.named !== undefined) {
-    asked.named = true;
-    return { path: pathAsWritten(place.named), asked };
-  }
-  throw new Refusal(IN_MEMORY);
 }
 
-/** The file that keeps two changes from Node in one folder apart. */
+/** The policy's text as it is now, or undefined when it cannot be read. */
+function policyBytes(policy: string): string | undefined {
+  try {
+    const bytes = readOwnFile(policy, 'policy file');
+    return bytes === undefined ? undefined : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Take `entry` off the list next to the policy, which the policy no longer
+ * names. Whether it was there and is gone now. A list there that cannot be
+ * read or written is left as it is: the one that counts is done.
+ */
+function takeOffToo(fs: Fs, beside: string, entry: unknown, like: string | undefined, now: string): boolean {
+  try {
+    const [there, list] = listState(fs, beside);
+    if (there !== 'file') return false;
+    const plan = rule('revokedChange', { entry, name: '', undo: true, now, path: beside, there, list, named: true });
+    if (plan.changed !== true || typeof plan.list !== 'string') return false;
+    replaceText(fs, beside, plan.list, like);
+    return true;
+  } catch (error) {
+    if (error instanceof Refusal) return false;
+    throw error;
+  }
+}
+
+/**
+ * Refuse a list in a folder other users may change: they could put a list of
+ * their own in its place. The rule is the one for the policy file itself.
+ */
+function refuseOpenFolder(fs: Fs, folder: string): void {
+  if (process.platform === 'win32') return;
+  let info: import('node:fs').Stats;
+  try {
+    info = fs.statSync(folder);
+  } catch {
+    return; // what follows says so
+  }
+  if (othersCanWrite(info)) {
+    throw new Refusal(
+      `${folder}: other users can change files in this folder, so the revoked list in it cannot be trusted. ` +
+        `To fix it, run: chmod go-w ${shellWord(folder)}`,
+    );
+  }
+}
+
+/** The file that keeps changes to one folder apart, in every language. */
 const LOCK_NAME = '.vouch-revoked.lock';
 
 /** How long a change waits for another one on the same folder, in milliseconds. */
 const LOCK_WAIT_MS = 10_000;
 
-/** A lock left by a program that ended without letting go is taken over after this long. */
+/** A lock file older than this was left by a change that never ended: a change takes milliseconds. */
 const LOCK_STALE_MS = 60_000;
 
-/** ... or after this long, when the program that holds it is gone. */
-const LOCK_DEAD_MS = 2_000;
-
 /**
- * Hold `folder` while the change is made. Node has no `flock`, so the lock is
- * a file made only when it is not there (`.vouch-revoked.lock`, which holds
- * this process's id) and taken away afterwards. Two changes from Node never
- * work from the same old list. A program in another language takes the
- * operating system's lock instead, which this one does not see: the list is
- * then read again just before the new one takes its place.
+ * Hold `folder` while the change is made: the lock file `.vouch-revoked.lock`
+ * in it, made only when it is not there, holding `pid@host`. The Rust core
+ * and Python take the same file (and `flock` too, which Node does not have).
+ * Waits at most 10 seconds. A folder this user may not write, or none: the
+ * change goes on, and says so itself.
  *
- * @returns what lets the folder go.
+ * @returns what lets the folder go: the lock file is taken away when it is
+ *   still ours.
  */
-function nodeLock(fs: Fs, folder: string): () => void {
-  const file = joinPath(folder, LOCK_NAME);
+function oneAtATime(fs: Fs, folder: string): () => void {
+  const os = nodeBuiltin('node:os') as typeof import('node:os');
+  const lock = joinPath(folder, LOCK_NAME);
+  const ours = `${process.pid}@${os.hostname()}\n`;
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     let fd: number | undefined;
     try {
-      fd = fs.openSync(file, 'wx', 0o600);
+      fd = fs.openSync(lock, 'wx', 0o600);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      // No such folder: what follows says so.
-      if (code === 'ENOENT' || code === 'ENOTDIR') return () => undefined;
-      if (code !== 'EEXIST') throw new Refusal(cannotChange(folder, error));
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return () => undefined;
     }
     if (fd !== undefined) {
       try {
-        fs.writeSync(fd, `${process.pid}
-`);
-      } finally {
+        fs.writeSync(fd, ours);
+      } catch (error) {
         fs.closeSync(fd);
+        letGo(fs, lock, ours);
+        throw new Refusal(cannotChange(folder, error));
       }
-      return () => {
-        try {
-          fs.unlinkSync(file);
-        } catch {
-          // gone already
-        }
-      };
+      fs.closeSync(fd);
+      return () => letGo(fs, lock, ours);
     }
-    if (lockLeftBehind(fs, file)) {
-      try {
-        fs.unlinkSync(file);
-      } catch {
-        // another change took it away first
-      }
-      continue;
-    }
+    if (clearIfLeftBehind(fs, lock)) continue;
     if (Date.now() >= until) {
       throw new Refusal(
         `another program keeps the folder ${folder} locked. Nothing was changed. Try again when it is done`,
       );
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
 }
 
-/** A lock whose program is gone, or that is far older than any change takes. */
-function lockLeftBehind(fs: Fs, file: string): boolean {
+/** Take the lock file away, when it still holds our own text. */
+function letGo(fs: Fs, lock: string, ours: string): void {
   try {
-    const age = Date.now() - fs.statSync(file).mtimeMs;
-    if (age > LOCK_STALE_MS) return true;
-    // A change takes milliseconds. A younger lock may be one whose program
-    // runs where this one cannot see it (another container).
-    if (age < LOCK_DEAD_MS) return false;
-    const pid = Number.parseInt(String(fs.readFileSync(file, 'utf8')).trim(), 10);
-    if (!Number.isSafeInteger(pid) || pid <= 0) return false; // being written now
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'ESRCH';
+    // Only our own: one taken over as left behind is another's now.
+    if (String(fs.readFileSync(lock, 'utf8')) === ours) fs.unlinkSync(lock);
+  } catch {
+    // gone already
+  }
+}
+
+/**
+ * Take away a lock file whose change ended without letting go: its program,
+ * on this computer, is gone, or it is older than a minute. It is renamed
+ * first, and put back when what was renamed is not what was judged, so that
+ * a lock another change has just taken stays. Whether the lock may be tried
+ * again at once.
+ */
+function clearIfLeftBehind(fs: Fs, lock: string): boolean {
+  let text: string;
+  let age: number;
+  try {
+    age = Date.now() - fs.lstatSync(lock).mtimeMs;
+    text = String(fs.readFileSync(lock, 'utf8'));
+  } catch {
+    return true; // gone already
+  }
+  if (age <= LOCK_STALE_MS && !ownerGone(text)) return false;
+  const crypto = nodeBuiltin('node:crypto') as typeof import('node:crypto');
+  const aside = `${lock}.${crypto.randomBytes(8).toString('hex')}.stale`;
+  try {
+    fs.renameSync(lock, aside);
+  } catch {
+    return true; // another change moved it first
+  }
+  try {
+    if (String(fs.readFileSync(aside, 'utf8')) !== text) {
+      try {
+        fs.linkSync(aside, lock); // not when a new one is there
+      } catch {
+        // a new one is there
+      }
     }
   } catch {
-    return false; // gone: the next try takes it
+    // read below as gone
+  }
+  try {
+    fs.unlinkSync(aside);
+  } catch {
+    // gone already
+  }
+  return true;
+}
+
+/** Whether the lock file's text (`pid@host`) names a program on this computer that has ended. */
+function ownerGone(text: string): boolean {
+  const os = nodeBuiltin('node:os') as typeof import('node:os');
+  const found = /^(\d+)@(.*)$/.exec(text.replace(/\n$/, ''));
+  if (found === null || found[2] !== os.hostname() || process.platform === 'win32') return false;
+  const pid = Number(found[1]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
   }
 }
 
@@ -727,8 +858,8 @@ function isThere(fs: Fs, path: string): boolean {
  * Write `text` in place of `file` in one step. A link is followed to the
  * file it names, and the owner and permissions stay. A new file gets those
  * of `like`. `same`, when given, is asked just before the new file takes the
- * old one's place: false means another program changed it, and nothing is
- * written (the answer is then false).
+ * old one's place: false means the file changed since it was read, and
+ * nothing is written (the answer is then false).
  */
 function replaceText(fs: Fs, file: string, text: string, like: string | undefined, same?: () => boolean): boolean {
   const path = nodeBuiltin('node:path') as typeof import('node:path');
@@ -754,9 +885,26 @@ function replaceText(fs: Fs, file: string, text: string, like: string | undefine
       }
     }
   }
-  // A change that was killed may leave a file like this one behind. With no
-  // lock, it may be another program's change at work, so it stays: the
-  // terminal command clears them while it holds the folder.
+  // What a killed change left: its exact name, and old. A young one may be a
+  // change at work in another language.
+  if (process.platform !== 'win32') {
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(folder);
+    } catch {
+      // nothing to clear
+    }
+    for (const left of names) {
+      if (!isLeftOver(left, name)) continue;
+      try {
+        if (Date.now() - fs.lstatSync(path.join(folder, left)).mtimeMs > LOCK_STALE_MS) {
+          fs.unlinkSync(path.join(folder, left));
+        }
+      } catch {
+        // gone already
+      }
+    }
+  }
   const temporary = path.join(folder, `${name}.${crypto.randomBytes(8).toString('hex')}.tmp`);
   let fd: number;
   try {
@@ -796,6 +944,12 @@ function replaceText(fs: Fs, file: string, text: string, like: string | undefine
     if (error instanceof Refusal) throw error;
     throw new Refusal(cannotChange(file, error));
   }
+}
+
+/** `<name>.<16 lowercase hex>.tmp`: the name a change gives its new file. */
+function isLeftOver(entry: string, name: string): boolean {
+  if (!entry.startsWith(`${name}.`) || !entry.endsWith('.tmp')) return false;
+  return /^[0-9a-f]{16}$/.test(entry.slice(name.length + 1, -'.tmp'.length));
 }
 
 function keepOwner(fs: Fs, fd: number, file: string, old: import('node:fs').Stats): void {
@@ -881,7 +1035,3 @@ function shellWord(name: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]*$/.test(name) ? name : `'${name.replace(/'/g, `'"'"'`)}'`;
 }
 
-/** Python's `str.strip()`: the whitespace it takes off both ends. */
-function pyStrip(text: string): string {
-  return text.replace(/^[\s\x1c-\x1f\x85]+|[\s\x1c-\x1f\x85]+$/g, '');
-}

@@ -1,5 +1,6 @@
 package com.vouchprotocol.core;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -31,14 +32,28 @@ public final class Revoking {
     /**
      * Stop an agent, or one grant, at the server of a policy.
      *
-     * @param what the agent's DID, a grant's JSON text, or the path of its file
+     * @param what the agent's DID, or a grant's JSON text. Text is never a
+     *     file's name: give a grant's file as a {@link Path}
      * @param policyFile the server's policy file
      * @return what was done
      * @throws PolicyException when {@code what} names no agent or grant, or the
      *     list cannot be changed; the list is then as it was
      */
     public static RevokeResult revoke(String what, String policyFile) {
-        return script("revoke", what, policyFile);
+        return script("revoke", "what", whatText(what), policyFile);
+    }
+
+    /**
+     * Stop one grant, given as its file, at the server of a policy.
+     *
+     * @param grantFile the grant's file, such as {@code Path.of("grant.json")}
+     * @param policyFile the server's policy file
+     * @return what was done
+     * @throws PolicyException when the file holds no grant, or the list cannot
+     *     be changed; the list is then as it was
+     */
+    public static RevokeResult revoke(Path grantFile, String policyFile) {
+        return script("revoke", "grantFile", grantFile(grantFile), policyFile);
     }
 
     /**
@@ -52,7 +67,19 @@ public final class Revoking {
      * @throws PolicyException when the list cannot be changed
      */
     public static RevokeResult unrevoke(String what, String policyFile) {
-        return script("unrevoke", what, policyFile);
+        return script("unrevoke", "what", whatText(what), policyFile);
+    }
+
+    /**
+     * Let a grant in again, given as its file.
+     *
+     * @param grantFile the grant's file
+     * @param policyFile the server's policy file
+     * @return what was done
+     * @throws PolicyException when the file holds no grant, or the list cannot be changed
+     */
+    public static RevokeResult unrevoke(Path grantFile, String policyFile) {
+        return script("unrevoke", "grantFile", grantFile(grantFile), policyFile);
     }
 
     /**
@@ -66,10 +93,10 @@ public final class Revoking {
         return list(policyFileOf(policyFile, "Revoking.revoked(\"vouch-policy.json\")"), null);
     }
 
-    private static RevokeResult script(String fn, String what, String policyFile) {
+    private static RevokeResult script(String fn, String key, Object what, String policyFile) {
         String policy = policyFileOf(policyFile, "Revoking." + fn + "(what, \"vouch-policy.json\")");
         String more = ", " + GuardNative.write(policy) + ")";
-        return change(fn, policy, null, what, "Revoking.unrevoke({}" + more, "Revoking.revoke({}" + more);
+        return change(fn, policy, null, key, what, "Revoking.unrevoke({}" + more, "Revoking.revoke({}" + more);
     }
 
     private static String policyFileOf(String policyFile, String example) {
@@ -79,16 +106,18 @@ public final class Revoking {
         return policyFile;
     }
 
-    /** Revoke or let in again, at the list {@code policy} or {@code list} names. With neither, the policy is in memory. */
-    static RevokeResult change(String fn, String policy, String list, String what, String undoCall, String redoCall) {
-        if (what == null) {
-            throw new PolicyException("give an agent's DID, a grant, or the file its grant is in");
-        }
+    /**
+     * Revoke or let in again, at the list {@code policy} or {@code list} names.
+     * With neither, the policy is in memory. {@code key} is {@code what} or
+     * {@code grantFile}.
+     */
+    static RevokeResult change(String fn, String policy, String list, String key, Object what, String undoCall,
+            String redoCall) {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("fn", fn);
         request.put("policy", policy);
         request.put("list", list);
-        request.put("what", grantText(what));
+        request.put(key, what);
         request.put("undoCall", undoCall);
         request.put("redoCall", redoCall);
         Map<String, Object> answer = ask(request);
@@ -115,8 +144,15 @@ public final class Revoking {
         return Collections.unmodifiableList(out);
     }
 
-    /** A grant's JSON text (it starts with { or [) is read as JSON. Anything else goes as text. */
-    private static Object grantText(String what) {
+    /**
+     * What is named as text: a DID, a web address or a grant's digest, sent as
+     * text, and a grant's JSON text (it starts with { or [), sent as JSON. Text
+     * is never a file's name.
+     */
+    static Object whatText(String what) {
+        if (what == null) {
+            throw new PolicyException("give an agent's DID, a grant, or the grant's file as a path");
+        }
         String trimmed = what.trim();
         if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
             return what;
@@ -126,6 +162,14 @@ public final class Revoking {
         } catch (IllegalArgumentException e) {
             throw new PolicyException("that grant is not JSON (" + e.getMessage() + ")");
         }
+    }
+
+    /** A grant's file, which the core reads. */
+    static String grantFile(Path grantFile) {
+        if (grantFile == null) {
+            throw new PolicyException("give an agent's DID, a grant, or the grant's file as a path");
+        }
+        return grantFile.toAbsolutePath().toString();
     }
 
     /** One question to the core's writer. A refusal is a {@link PolicyException} with the core's words. */

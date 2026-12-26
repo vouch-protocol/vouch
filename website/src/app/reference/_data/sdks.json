@@ -196,8 +196,16 @@
               "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0). The change goes to this server's revoked list, with the same locks as \"vouch revoke\". Every guard reads the list again for each call, so it counts in every process."
             },
             {
+              "signature": "public RevokeResult Revoke(System.IO.FileInfo grantFile)",
+              "summary": "Stop one grant, given as its file, from its next call on: guard.Revoke(new FileInfo(\"grant.json\"))."
+            },
+            {
               "signature": "public RevokeResult Unrevoke(string what)",
               "summary": "Let an agent or a grant in again, from its next call on. Something that is not on the list is no error: `RevokeResult.Changed` is false."
+            },
+            {
+              "signature": "public RevokeResult Unrevoke(System.IO.FileInfo grantFile)",
+              "summary": "Let a grant in again, given as its file."
             },
             {
               "signature": "public IReadOnlyList<IReadOnlyDictionary<string, string>> Revoked()",
@@ -441,7 +449,8 @@
               "summary": "What the terminal says."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Revoking.cs"
+          "file": "sdks/dotnet/VouchCore/Revoking.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Revoking",
@@ -453,15 +462,24 @@
               "summary": "Stop an agent, or one grant, at the server of the policy in policyFile."
             },
             {
+              "signature": "public static RevokeResult Revoke(FileInfo grantFile, string policyFile)",
+              "summary": "Stop one grant, given as its file, at the server of the policy in policyFile."
+            },
+            {
               "signature": "public static RevokeResult Unrevoke(string what, string policyFile)",
               "summary": "Let an agent or a grant in again. Something that is not on the list is no error: Changed is false."
+            },
+            {
+              "signature": "public static RevokeResult Unrevoke(FileInfo grantFile, string policyFile)",
+              "summary": "Let a grant in again, given as its file."
             },
             {
               "signature": "public static IReadOnlyList<IReadOnlyDictionary<string, string>> Revoked(string policyFile)",
               "summary": "What the server of the policy has revoked: one entry for each agent (\"did\") or grant (\"grant\")."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/Revoking.cs"
+          "file": "sdks/dotnet/VouchCore/Revoking.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -1997,7 +2015,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 432,
+      "memberCount": 436,
       "undocumented": 40
     },
     {
@@ -2143,11 +2161,19 @@
             },
             {
               "signature": "public RevokeResult revoke(String what)",
-              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process.\n\na grant's JSON text, or the path of its file (it stops that grant and every grant made from it)\n\nlist, when `what` names no agent or grant, or when the list cannot be changed; the list is then as it was"
+              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process.\n\nor a grant's JSON text (it stops that grant and every grant made from it). Text is never a file's name: give a grant's file as a `Path`\n\nlist, when `what` names no agent or grant, or when the list cannot be changed; the list is then as it was"
+            },
+            {
+              "signature": "public RevokeResult revoke(Path grantFile)",
+              "summary": "Stop one grant, given as its file, from its next call on: `guard.revoke(Path.of(\"grant.json\"))`.\n\nlist, when the file holds no grant, or when the list cannot be changed"
             },
             {
               "signature": "public RevokeResult unrevoke(String what)",
               "summary": "Let an agent or a grant in again, from its next call on. Something that is not on the list is no error: `RevokeResult#changed()` is false.\n\n`#revoked()` shows\n\nlist, or when the list cannot be changed"
+            },
+            {
+              "signature": "public RevokeResult unrevoke(Path grantFile)",
+              "summary": "Let a grant in again, given as its file.\n\nlist, when the file holds no grant, or when the list cannot be changed"
             },
             {
               "signature": "public List<Map<String, String>> revoked()",
@@ -2468,7 +2494,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RevokeResult.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RevokeResult.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Revoking",
@@ -2477,18 +2504,27 @@
           "members": [
             {
               "signature": "public static RevokeResult revoke(String what, String policyFile)",
-              "summary": "Stop an agent, or one grant, at the server of a policy.\n\nlist cannot be changed; the list is then as it was"
+              "summary": "Stop an agent, or one grant, at the server of a policy.\n\nfile's name: give a grant's file as a `Path`\n\nlist cannot be changed; the list is then as it was"
+            },
+            {
+              "signature": "public static RevokeResult revoke(Path grantFile, String policyFile)",
+              "summary": "Stop one grant, given as its file, at the server of a policy.\n\nbe changed; the list is then as it was"
             },
             {
               "signature": "public static RevokeResult unrevoke(String what, String policyFile)",
               "summary": "Let an agent or a grant in again. Something that is not on the list is no error: `RevokeResult#changed()` is false.\n\n`#revoked(String)` shows"
             },
             {
+              "signature": "public static RevokeResult unrevoke(Path grantFile, String policyFile)",
+              "summary": "Let a grant in again, given as its file."
+            },
+            {
               "signature": "public static List<Map<String, String>> revoked(String policyFile)",
               "summary": "What the server of a policy has revoked."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Revoking.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Revoking.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -4065,7 +4101,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 458,
+      "memberCount": 462,
       "undocumented": 25
     },
     {
@@ -4475,7 +4511,8 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Revoking.swift"
+          "file": "sdks/swift/Sources/VouchCore/Revoking.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Revoking",
@@ -4484,11 +4521,19 @@
           "members": [
             {
               "signature": "public static func revoke(_ what: String, policy: String) throws -> RevokeResult",
-              "summary": "Stop an agent, or one grant, at the server of the policy in `policy`.\n\n- Parameters: - what: the agent's DID, a grant's JSON text, or the path of its file. - policy: the server's policy file. - Throws: `PolicyError` when `what` names no agent or grant, or the list cannot be changed. The list is then as it was."
+              "summary": "Stop an agent, or one grant, at the server of the policy in `policy`.\n\n- Parameters: - what: the agent's DID, or a grant's JSON text. Text is never a file's name: give a grant's file as a file `URL`. - policy: the server's policy file. - Throws: `PolicyError` when `what` names no agent or grant, or the list cannot be changed. The list is then as it was."
+            },
+            {
+              "signature": "public static func revoke(_ grantFile: URL, policy: String) throws -> RevokeResult",
+              "summary": "Stop one grant, given as its file, at the server of the policy in `policy`: `Revoking.revoke(URL(fileURLWithPath: \"grant.json\"), policy: ...)`."
             },
             {
               "signature": "public static func unrevoke(_ what: String, policy: String) throws -> RevokeResult",
               "summary": "Let an agent or a grant in again: what `revoke(_:policy:)` was given, or the grant's digest that `revoked(policy:)` shows. Something that is not on the list is no error: `changed` is false."
+            },
+            {
+              "signature": "public static func unrevoke(_ grantFile: URL, policy: String) throws -> RevokeResult",
+              "summary": "Let a grant in again, given as its file."
             },
             {
               "signature": "public static func revoked(policy: String) throws -> [[String: String]]",
@@ -4496,18 +4541,27 @@
             },
             {
               "signature": "public func revoke(_ what: String) throws -> RevokeResult",
-              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process.\n\n- Parameter what: the agent's DID (it stops the agent and everything under it), a grant's JSON text, or the path of its file (it stops that grant and every grant made from it). - Throws: `PolicyError` when the policy was given in code and names no list, when `what` names no agent or grant, or when the list cannot be changed. The list is then as it was."
+              "summary": "Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0). The change goes to this server's revoked list, with the same locks as `vouch revoke`. Every guard reads the list again for each call, so it counts in every process.\n\n- Parameter what: the agent's DID (it stops the agent and everything under it), or a grant's JSON text (it stops that grant and every grant made from it). Text is never a file's name: give a grant's file as a file `URL`. - Throws: `PolicyError` when the policy was given in code and names no list, when `what` names no agent or grant, or when the list cannot be changed. The list is then as it was."
+            },
+            {
+              "signature": "public func revoke(_ grantFile: URL) throws -> RevokeResult",
+              "summary": "Stop one grant, given as its file, from its next call on: `gate.revoke(URL(fileURLWithPath: \"grant.json\"))`."
             },
             {
               "signature": "public func unrevoke(_ what: String) throws -> RevokeResult",
               "summary": "Let an agent or a grant in again, from its next call on: what `revoke(_:)` was given, or the grant's digest that `revoked()` shows. Something that is not on the list is no error: `changed` is false."
             },
             {
+              "signature": "public func unrevoke(_ grantFile: URL) throws -> RevokeResult",
+              "summary": "Let a grant in again, given as its file."
+            },
+            {
               "signature": "public func revoked() throws -> [[String: String]]",
               "summary": "What this server has revoked: one entry for each agent (`did`) or grant (`grant`), as `vouch revoke` lists it."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/Revoking.swift"
+          "file": "sdks/swift/Sources/VouchCore/Revoking.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Rules",
@@ -5978,7 +6032,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 411,
+      "memberCount": 415,
       "undocumented": 55
     }
   ],

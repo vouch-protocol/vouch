@@ -1653,15 +1653,19 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
 **From code (new in 4.5.0).** The server's owner can do the same from Python:
 
 ```python
+from pathlib import Path
+
 from vouch import Guard
 
 guard = Guard("vouch-policy.json")
 guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
-guard.revoke("grant.json")         # or stop one grant (the object, or its file)
+guard.revoke(Path("grant.json"))   # or stop one grant (the object, or its file as a Path)
 guard.unrevoke("did:key:z6Mk...")  # let it in again
 guard.revoked()                    # who is stopped now
 ```
 
+- Text is always an agent's DID. A grant's file is given as a path, such as
+  `Path("grant.json")`, so a file can never stand in for an agent.
 - A script with no guard uses `vouch.policy.revoke(what, policy="vouch-policy.json")`,
   `vouch.policy.unrevoke(...)` and `vouch.policy.revoked(policy=...)`.
 - These calls change the same list as `vouch revoke`. Every guard reads it

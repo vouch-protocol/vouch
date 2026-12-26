@@ -93,7 +93,7 @@ final class GuardRevokeTests: XCTestCase {
     func testTheSharedVectorWritesTheSameBytes() throws {
         let vector = try vector()
         guard case .array(let cases)? = vector["cases"] else { return XCTFail("no cases") }
-        XCTAssertGreaterThanOrEqual(cases.count, 15)
+        XCTAssertGreaterThanOrEqual(cases.count, 20)
         for c in cases {
             let name = c["name"]?.string ?? ""
             let dir = try folder()
@@ -111,17 +111,37 @@ final class GuardRevokeTests: XCTestCase {
                     try write(dir, "vouch-revoked.json", text, mode: mode)
                 }
             }
+            let grantFile = c["grantFile"]?.string, textFile = c["textFile"]?.string
+            for file in [grantFile, textFile].compactMap({ $0 }) { try write(dir, file, c["grant"]?.text ?? "") }
             let undo: Bool
             if case .bool(true)? = c["undo"] { undo = true } else { undo = false }
+            // A grant's file goes as a path (grantFile); textFile is its whole path as text.
+            let what: Json.Member
+            if let file = grantFile {
+                what = Json.Member("grantFile", .string(dir + "/" + file))
+            } else if let file = textFile {
+                what = Json.Member("what", .string(dir + "/" + file))
+            } else {
+                what = Json.Member("what", c["what"] ?? .null)
+            }
             let request = Json.object([
                 Json.Member("fn", .string(undo ? "unrevoke" : "revoke")), Json.Member("policy", .string(policy)),
-                Json.Member("what", c["what"] ?? .null), Json.Member("new", c["new"] ?? .bool(false)),
-                Json.Member("now", vector["now"] ?? .null),
+                what, Json.Member("new", c["new"] ?? .bool(false)), Json.Member("now", vector["now"] ?? .null),
             ])
-            let answer = try JsonReader.read(revokedListFile(requestJson: request.text))
+            if let mode = c["folderMode"]?.string.flatMap({ Int($0, radix: 8) }) {
+                try files.setAttributes([.posixPermissions: mode], ofItemAtPath: dir)
+            }
+            let answered = Result { try JsonReader.read(revokedListFile(requestJson: request.text)) }
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir)
+            let answer = try answered.get()
             let expect = c["expect"]
             if let kind = expect?["error"]?.string {
-                let words = ["gone": "is not there", "link": "leads nowhere"][kind] ?? "can be changed by other users"
+                let words =
+                    [
+                        "gone": "is not there", "link": "leads nowhere", "others": "can be changed by other users",
+                        "folder": "other users can change files in this folder",
+                        "unconfirmed": "could not be confirmed as its issuer signed it", "text": "as a path",
+                    ][kind] ?? "(an error kind this test does not know: \(kind))"
                 XCTAssertTrue(answer["error"]?.string?.contains(words) == true, "\(name): \(answer.text)")
             } else {
                 XCTAssertNil(answer["error"], "\(name): \(answer.text)")
@@ -164,15 +184,62 @@ final class GuardRevokeTests: XCTestCase {
         XCTAssertTrue(refusal { try Revoking.revoke(self.agent.did, policy: " ") }.contains("give the policy file"))
     }
 
-    func testAGrantGivenAsItsJsonTextIsSentAsJson() throws {
-        guard case .array(let cases)? = try vector()["cases"],
-            let grant = cases.first(where: { $0["name"]?.string == "add a grant" })
-        else { return XCTFail("no grant case") }
-        let gate = try guardOf(try write(try folder(), "vouch-policy.json", policyText()))
-        let done = try gate.revoke("\n " + (grant["what"]?.text ?? ""))
-        XCTAssertEqual(done.entry["grant"], grant["entry"]?["grant"]?.string)
-        XCTAssertTrue(done.stopped.contains("the grant"), done.stopped)
-        XCTAssertTrue(refusal { try gate.revoke(#"{"issuer": "#) }.contains("not JSON"))
+    private func caseNamed(_ name: String) throws -> Json {
+        guard case .array(let cases)? = try vector()["cases"], let found = cases.first(where: { $0["name"]?.string == name })
+        else { throw PolicyError("the vector has no case \(name)") }
+        return found
+    }
+
+    /// A grant: as its JSON text, as a file given as a URL, and never a file
+    /// given as text. The policy pins the key of the grant's issuer.
+    func testAGrantIsItsJsonTextOrItsFileAndNeverAFileAsText() throws {
+        let good = try caseNamed("add a grant")
+        let digest = good["entry"]?["grant"]?.string
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", good["policy"]?.string ?? "")
+        let empty = good["list"]?.string ?? ""
+        let list = try write(dir, "vouch-revoked.json", empty)
+        let grant = good["what"]?.text ?? ""
+
+        let text = try Revoking.revoke("\n " + grant, policy: policy)
+        XCTAssertTrue(text.changed)
+        XCTAssertEqual(text.entry["grant"], digest)
+        XCTAssertTrue(text.stopped.contains("the grant"), text.stopped)
+        XCTAssertTrue(try Revoking.unrevoke(digest ?? "", policy: policy).changed)
+        XCTAssertEqual(read(list), empty)
+        XCTAssertTrue(refusal { try Revoking.revoke(#"{"issuer": "#, policy: policy) }.contains("not JSON"))
+
+        let file = try write(dir, "grant.json", grant)
+        XCTAssertTrue(refusal { try Revoking.revoke(file, policy: policy) }.contains("as a path"))
+        XCTAssertEqual(read(list), empty)
+        let asPath = try Revoking.revoke(URL(fileURLWithPath: file), policy: policy)
+        XCTAssertTrue(asPath.changed)
+        XCTAssertEqual(asPath.entry["grant"], digest)
+        XCTAssertTrue(try Revoking.unrevoke(URL(fileURLWithPath: file), policy: policy).changed)
+        XCTAssertTrue(
+            refusal { try Revoking.revoke(URL(string: "https://example.com/grant.json")!, policy: policy) }
+                .contains("file URL"))
+
+        let notes = try write(dir, "notes.json", #"{"hello": 1}"#)
+        let problem = refusal { try Revoking.revoke(URL(fileURLWithPath: notes), policy: policy) }
+        XCTAssertTrue(problem.hasSuffix("notes.json holds no grant"), problem)
+
+        let changed = try caseNamed("a changed grant is refused")["what"]?.text ?? ""
+        let unconfirmed = refusal { try Revoking.revoke(changed, policy: policy) }
+        XCTAssertTrue(unconfirmed.contains("could not be confirmed as its issuer signed it"), unconfirmed)
+        XCTAssertTrue(unconfirmed.contains("To stop the agent it names: Revoking.revoke(\""), unconfirmed)
+        XCTAssertEqual(read(list), empty)
+
+        // A file in the working folder named like a DID is not read: the DID
+        // goes on the list.
+        try write(dir, agent.did, grant)
+        let before = files.currentDirectoryPath
+        XCTAssertTrue(files.changeCurrentDirectoryPath(dir))
+        let planted = Result { try Revoking.revoke(agent.did, policy: policy) }
+        files.changeCurrentDirectoryPath(before)
+        let done = try planted.get()
+        XCTAssertEqual(done.entry["did"], agent.did)
+        XCTAssertNil(done.entry["grant"])
     }
 
     func testAPolicyInMemoryHasNoList() throws {
@@ -190,8 +257,9 @@ final class GuardRevokeTests: XCTestCase {
         XCTAssertTrue(refusal { try gate.revoke("did:key:zNotAKey") }.contains("is not a whole did:key"))
         XCTAssertTrue(refusal { try gate.revoke("") }.contains("not a DID or a domain name"))
         let notes = try write(dir, "notes.json", #"{"hello": 1}"#)
-        let problem = refusal { try gate.revoke(notes) }
+        let problem = refusal { try gate.revoke(URL(fileURLWithPath: notes)) }
         XCTAssertTrue(problem.hasSuffix("notes.json holds no grant"), problem)
+        XCTAssertTrue(refusal { try gate.revoke(notes) }.contains("as a path"))
         XCTAssertFalse(files.fileExists(atPath: dir + "/vouch-revoked.json"))
         XCTAssertFalse(try gate.unrevoke("did:web:never.example").changed)
     }

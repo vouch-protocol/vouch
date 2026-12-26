@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -90,11 +91,20 @@ static void set_up(const Folder& folder, const Json& c) {
     const std::string octal = mode != nullptr && !mode->is_null() ? mode->as_text() : "0600";
     folder.write("vouch-revoked.json", c.at("list").as_text(), static_cast<mode_t>(std::stoul(octal, nullptr, 8)));
   }
+  for (const char* kind : {"grantFile", "textFile"}) {
+    const Json* file = c.find(kind);
+    if (file != nullptr && !file->is_null()) folder.write(file->as_text(), c.at("grant").dump());
+  }
+}
+
+static std::string text_or_empty(const Json& c, const char* name) {
+  const Json* found = c.find(name);
+  return found != nullptr ? found->as_text_or_empty() : "";
 }
 
 static void test_vector(const Json& vector) {
   const std::vector<Json>& cases = vector.at("cases").as_list();
-  check(cases.size() >= 15, "the vector has its cases");
+  check(cases.size() >= 20, "the vector has its cases");
   for (const Json& c : cases) {
     const std::string name = c.at("name").as_text();
     const Folder folder;
@@ -103,18 +113,35 @@ static void test_vector(const Json& vector) {
     Json request = Json::object();
     request.set("fn", Json::text(c.at("undo").as_boolean() ? "unrevoke" : "revoke"));
     request.set("policy", Json::text(policy));
-    request.set("what", c.at("what"));
+    // A grant's file goes as a path (grantFile); textFile is its whole path as text.
+    const std::string grant_file = text_or_empty(c, "grantFile"), text_file = text_or_empty(c, "textFile");
+    if (!grant_file.empty()) {
+      request.set("grantFile", Json::text(folder.path + "/" + grant_file));
+    } else if (!text_file.empty()) {
+      request.set("what", Json::text(folder.path + "/" + text_file));
+    } else {
+      request.set("what", c.at("what"));
+    }
     request.set("new", c.at("new"));
     request.set("now", vector.at("now"));
+    const std::string folder_mode = text_or_empty(c, "folderMode");
+    if (!folder_mode.empty()) chmod(folder.path.c_str(), static_cast<mode_t>(std::stoul(folder_mode, nullptr, 8)));
     char* err = nullptr;
     const Json answer = Json::parse(vouch::detail::take(vouch_revoked_list_file(request.dump().c_str(), &err), err));
+    chmod(folder.path.c_str(), 0700);
     const Json& expect = c.at("expect");
     const Json* error = answer.find("error");
     if (!expect.at("error").is_null()) {
       const std::string kind = expect.at("error").as_text();
-      const std::string words = kind == "gone"   ? "is not there"
-                                : kind == "link" ? "leads nowhere"
-                                                 : "can be changed by other users";
+      const std::map<std::string, std::string> all = {
+          {"gone", "is not there"},
+          {"link", "leads nowhere"},
+          {"others", "can be changed by other users"},
+          {"folder", "other users can change files in this folder"},
+          {"unconfirmed", "could not be confirmed as its issuer signed it"},
+          {"text", "as a path"},
+      };
+      const std::string words = all.count(kind) == 1 ? all.at(kind) : "(an error kind this test does not know: " + kind + ")";
       check(error != nullptr && contains(error->as_text(), words), name + ": refused with \"" + words + "\"");
     } else {
       check(error == nullptr, name + ": no error " + (error != nullptr ? error->as_text() : ""));
@@ -139,7 +166,7 @@ static std::string policy_for(const std::string& did, const std::string& checks 
          "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n";
 }
 
-static void test_guard_flow(const Json& vector) {
+static void test_guard_flow() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
   const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
@@ -176,15 +203,64 @@ static void test_guard_flow(const Json& vector) {
   check(vouch::unrevoke(agent.did(), policy).changed, "vouch::unrevoke");
   check(contains(refused([] { vouch::revoke("did:web:a.example", ""); }), "give the policy file"),
         "a script needs the policy file");
+  check(contains(refused([&] { gate.revoke("{\"issuer\": "); }), "not JSON"), "a grant's text that is not JSON");
+}
 
-  // A grant, given as its JSON text.
+static const Json& case_named(const Json& vector, const std::string& name) {
   for (const Json& c : vector.at("cases").as_list()) {
-    if (c.at("name").as_text() != "add a grant") continue;
-    const vouch::RevokeResult grant = gate.revoke("\n " + c.at("what").dump());
-    check(grant.entry.at("grant") == c.at("entry").at("grant").as_text(), "a grant's JSON text is sent as JSON");
-    check(contains(grant.stopped, "the grant"), "it says which grant: " + grant.stopped);
-    check(contains(refused([&] { gate.revoke("{\"issuer\": "); }), "not JSON"), "a grant's text that is not JSON");
+    if (c.at("name").as_text() == name) return c;
   }
+  std::printf("  the vector has no case \"%s\"\n", name.c_str());
+  std::abort();
+}
+
+// A grant: as its JSON text, as a file given as a path, and never a file
+// given as text. The policy pins the key of the grant's issuer.
+static void test_grants(const Json& vector) {
+  const Json good = case_named(vector, "add a grant");
+  const std::string digest = good.at("entry").at("grant").as_text();
+  const Folder folder;
+  const std::string policy = folder.write("vouch-policy.json", good.at("policy").as_text());
+  const std::string empty = good.at("list").as_text();
+  const std::string list = folder.write("vouch-revoked.json", empty);
+
+  const vouch::RevokeResult text = vouch::revoke("\n " + good.at("what").dump(), policy);
+  check(text.changed && text.entry.at("grant") == digest, "a grant's JSON text is sent as JSON");
+  check(contains(text.stopped, "the grant"), "it says which grant: " + text.stopped);
+  check(vouch::unrevoke(digest, policy).changed && read_file(list) == empty, "taken off again by its digest");
+
+  const std::string file = folder.write("grant.json", good.at("what").dump());
+  const std::string as_text = refused([&] { vouch::revoke(file, policy); });
+  check(contains(as_text, "as a path") && read_file(list) == empty, "a grant file's path as text is refused: " + as_text);
+  const vouch::RevokeResult as_path = vouch::revoke(fs::path(file), policy);
+  check(as_path.changed && as_path.entry.at("grant") == digest, "the same file as a path is revoked");
+  check(vouch::unrevoke(fs::path(file), policy).changed, "and taken off as a path");
+
+  const std::string notes = folder.write("notes.json", "{\"hello\": 1}");
+  const std::string problem = refused([&] { vouch::revoke(fs::path(notes), policy); });
+  const std::string ending = "notes.json holds no grant";
+  check(problem.size() > ending.size() && problem.compare(problem.size() - ending.size(), ending.size(), ending) == 0,
+        "a file that is not a grant: " + problem);
+
+  const Json changed = case_named(vector, "a changed grant is refused");
+  const std::string unconfirmed = refused([&] { vouch::revoke(changed.at("what").dump(), policy); });
+  check(contains(unconfirmed, "could not be confirmed as its issuer signed it") &&
+            contains(unconfirmed, "To stop the agent it names: vouch::revoke(\""),
+        "a grant changed after it was signed: " + unconfirmed);
+  check(read_file(list) == empty, "and nothing was written");
+
+  // A file in the working folder named like a DID is not read: the DID goes
+  // on the list.
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  folder.write(agent.did(), good.at("what").dump());
+  const fs::path before = fs::current_path();
+  fs::current_path(folder.path);
+  vouch::RevokeResult planted;
+  const std::string why = refused([&] { planted = vouch::revoke(agent.did(), policy); });
+  fs::current_path(before);
+  check(why.empty() && planted.entry.count("did") == 1 && planted.entry.at("did") == agent.did() &&
+            planted.entry.count("grant") == 0,
+        "a file named like the DID is not read: " + why);
 }
 
 static void test_in_memory() {
@@ -204,10 +280,10 @@ static void test_adversarial() {
     check(contains(refused([&] { gate.revoke("did:key:zNotAKey"); }), "is not a whole did:key"), "a malformed DID");
     check(contains(refused([&] { gate.revoke(""); }), "not a DID or a domain name"), "an empty value");
     const std::string notes = folder.write("notes.json", "{\"hello\": 1}");
-    const std::string problem = refused([&] { gate.revoke(notes); });
+    const std::string problem = refused([&] { gate.revoke(fs::path(notes)); });
     const std::string ending = "notes.json holds no grant";
     check(problem.size() > ending.size() && problem.compare(problem.size() - ending.size(), ending.size(), ending) == 0,
-          "a file that is not a grant: " + problem);
+          "a file that is not a grant, as a guard's path: " + problem);
     check(!fs::exists(folder.path + "/vouch-revoked.json"), "a refusal writes no list");
     check(!gate.unrevoke("did:web:never.example").changed, "undo of what is not on the list");
   }
@@ -279,7 +355,8 @@ int main(int argc, char** argv) {
   }
   vector = Json::parse(std::string(std::istreambuf_iterator<char>(in), {}));
   test_vector(vector);
-  test_guard_flow(vector);
+  test_guard_flow();
+  test_grants(vector);
   test_in_memory();
   test_adversarial();
   std::printf("revoke: %d passed, %d failed, %d skipped\n", passed, failures, skipped);

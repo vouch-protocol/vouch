@@ -52,7 +52,8 @@ pub fn rules_json_text(request: String) -> Result<Value> {
 }
 
 /// `{"fn": "revoke" | "unrevoke", "policy": file | null, "list": name |
-/// null, "what": DID, grant file, or grant (an object, or a chain), "new":
+/// null, "what": DID or grant (an object, or a chain), "grantFile": the path of a
+/// grant's file (in place of `what`), "new":
 /// bool, "now": time, "undoCall": text, "redoCall": text}` to `{"stopped",
 /// "entry", "path", "changed", "first", "byHand", "undo", "message"}`.
 /// `path` and `undo` are null when nothing had to be done: a grant that
@@ -79,7 +80,15 @@ const RULES: &[(&str, Rule)] = &[
 
 /// The names a request may hold.
 const MEMBERS: &[&str] = &[
-    "fn", "policy", "list", "what", "new", "now", "undoCall", "redoCall",
+    "fn",
+    "policy",
+    "list",
+    "what",
+    "grantFile",
+    "new",
+    "now",
+    "undoCall",
+    "redoCall",
 ];
 
 /// Where the request says the list is.
@@ -113,19 +122,25 @@ struct Place {
 
 type Answer = core::result::Result<Value, String>;
 
-/// The entry for what the request names. A grant file is read here.
-fn entry_for(request: &Value, undo: bool, now: &str) -> Answer {
+/// The entry for what the request names. A grant file, given as
+/// `grantFile`, is read here: text in `what` is never a file. `policy_text`
+/// gives the keys a grant's signature is checked with.
+fn entry_for(request: &Value, undo: bool, now: &str, policy_text: Option<&str>) -> Answer {
     let mut asked = json!({
         "what": request.get("what").cloned().unwrap_or(Value::Null), "undo": undo, "now": now,
         "undoCall": request.get("undoCall"), "redoCall": request.get("redoCall"),
+        "policyText": policy_text,
     });
-    if let Some(Value::String(what)) = request.get("what") {
-        let file = what.trim_matches(crate::did_web::py_space);
-        let digest = undo && file.len() == 47 && file.starts_with("uEi");
-        if !digest && (Path::new(file).is_file() || file.ends_with(".json")) {
+    match (request.get("grantFile"), request.get("what")) {
+        (None | Some(Value::Null), _) => {}
+        (Some(Value::String(file)), None | Some(Value::Null)) => {
             asked["what"] = read_grant_file(file)?;
             asked["shown"] = json!(file);
         }
+        (Some(Value::String(_)), Some(_)) => {
+            return Err("give what or grantFile, not both".into());
+        }
+        (Some(_), _) => return Err("grantFile must be the path of a grant's file".into()),
     }
     revoking::entry_json(&asked)
 }
@@ -164,7 +179,13 @@ fn read_grant_file(file: &str) -> core::result::Result<Value, String> {
 
 fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
     let at = crate::issuance::format_protocol_time(now).map_err(|e| e.to_string())?;
-    let ready = entry_for(request, undo, &at)?;
+    // Read once before the locks, for the keys it pins. What is changed is
+    // read again under them.
+    let pinned = match &place.policy {
+        Some(policy) => Some(policy_document(policy)?.1),
+        None => None,
+    };
+    let ready = entry_for(request, undo, &at, pinned.as_deref())?;
     if !ready["ended"].is_null() {
         return Ok(json!({
             "stopped": ready["name"], "entry": ready["entry"], "path": null, "changed": false,
@@ -176,11 +197,17 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
         "new": request.get("new").and_then(Value::as_bool).unwrap_or(false),
         "undoCall": request.get("undoCall"), "redoCall": request.get("redoCall"),
     });
+    let mut beside = None;
     let (path, policy, _locks) = match (&place.policy, &place.named) {
         (Some(policy), _) => {
             let policy_lock = one_at_a_time(policy)?;
             let (named, text) = policy_document(policy)?;
             let path = folder_of(policy).join(named.as_deref().unwrap_or(DEFAULT_NAME));
+            let next_to = folder_of(policy).join(DEFAULT_NAME);
+            if named.is_some() && next_to.is_file() && real_path(&next_to) != real_path(&path) {
+                // A list the policy named before, which no longer counts.
+                beside = Some(next_to);
+            }
             let beside = named.as_deref().is_none_or(|n| !Path::new(n).is_absolute());
             refuse_mounted_alone(beside, policy, &path)?;
             let list_folder = parent_of(&real_path(&path));
@@ -211,6 +238,7 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
         }
         (None, None) => return Err(IN_MEMORY.into()),
     };
+    refuse_open_folder(&parent_of(&real_path(&path)))?;
     let (there, list) = list_state(&path)?;
     asked["path"] = json!(path.display().to_string());
     asked["there"] = json!(there);
@@ -225,15 +253,65 @@ fn change(place: &Place, request: &Value, undo: bool, now: i128) -> Answer {
             by_hand = Some(why);
         }
     }
-    let message = revoking::with_by_hand(
+    let mut message = revoking::with_by_hand(
         plan["message"].as_str().unwrap_or_default(),
         by_hand.as_deref(),
     );
+    if let (true, Some(beside)) = (undo, &beside) {
+        // Else the next start would call it one that is let in by mistake.
+        if take_off_too(beside, &ready["entry"], policy.as_deref()) {
+            message += &match plan["changed"].as_bool().unwrap_or(false) {
+                true => format!(
+                    "\n   Taken off {} too, which this server does not read any more.",
+                    beside.display()
+                ),
+                false => format!(
+                    "\n   Taken off {}, which this server does not read.",
+                    beside.display()
+                ),
+            };
+        }
+    }
     Ok(json!({
         "stopped": ready["name"], "entry": ready["entry"], "path": path.display().to_string(),
         "changed": plan["changed"], "first": plan["first"], "byHand": by_hand,
         "undo": plan["undo"], "message": message,
     }))
+}
+
+/// Take `entry` off the list next to the policy, which the policy no longer
+/// names. Whether it was there and is gone now. A list there that cannot be
+/// read or written is left as it is: the one that counts is done.
+fn take_off_too(beside: &Path, entry: &Value, like: Option<&Path>) -> bool {
+    let Some(entry) = entry.as_object() else {
+        return false;
+    };
+    let Ok(("file", Some(text))) = list_state(beside) else {
+        return false;
+    };
+    let Ok(edited) = revoked_list::edit_text(Some(&text), entry, true, system_now_ns()) else {
+        return false;
+    };
+    edited.changed && replace_text(beside, &edited.text, like).is_ok()
+}
+
+/// Refuse a list in a folder other users may change: they could put a list
+/// of their own in its place.
+fn refuse_open_folder(folder: &Path) -> core::result::Result<(), String> {
+    #[cfg(unix)]
+    if let Ok(info) = fs::metadata(folder) {
+        if others_can_write(&info) {
+            let name = folder.display().to_string();
+            return Err(format!(
+                "{name}: other users can change files in this folder, so the revoked list in \
+                 it cannot be trusted. To fix it, run: chmod go-w {}",
+                shell_word(&name)
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+    Ok(())
 }
 
 /// `("file", text)`, `("none", None)`, or `("link", None)` for a link that
@@ -353,34 +431,182 @@ fn is_there(path: &Path) -> core::result::Result<bool, String> {
     }
 }
 
-/// The lock on a folder, let go when this is dropped.
-struct Locked(#[allow(dead_code)] Option<File>);
+/// The file that keeps changes to one folder apart, in every language: the
+/// TypeScript SDK in Node cannot take the operating system's lock, and on
+/// Windows nobody can.
+pub const LOCK_NAME: &str = ".vouch-revoked.lock";
 
-/// Hold the folder of `file` while the change is made: the same lock
-/// (`flock` on the folder) Python's `one_at_a_time` takes.
-fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
-    if !cfg!(unix) {
-        return Ok(Locked(None)); // a folder cannot be locked there
+/// A lock file older than this was left by a change that never ended: a
+/// change takes milliseconds.
+const LOCK_STALE: Duration = Duration::from_secs(60);
+
+/// The locks on a folder, let go when this is dropped: the operating
+/// system's (`flock`, where there is one) and the lock file.
+struct Locked {
+    #[allow(dead_code)]
+    folder: Option<File>,
+    file: Option<(PathBuf, String)>,
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        if let Some((file, ours)) = &self.file {
+            // Only our own: one taken over as left behind is another's now.
+            if fs::read_to_string(file).is_ok_and(|text| &text == ours) {
+                let _ = fs::remove_file(file);
+            }
+        }
     }
+}
+
+/// Hold the folder of `file` while the change is made: `flock` on the
+/// folder, as Python's `one_at_a_time` takes it, and then the lock file in
+/// it ([`LOCK_NAME`]), which Python and Node take too. Waits at most
+/// [`LOCK_SECONDS`].
+fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
     let folder = folder_of(file);
-    let Ok(opened) = File::open(&folder) else {
-        return Ok(Locked(None)); // no such folder, or not readable: what follows says so
-    };
     let until = Instant::now() + Duration::from_secs(LOCK_SECONDS);
+    let busy = || {
+        format!(
+            "another program keeps the folder {} locked. Nothing was changed. Try again \
+             when it is done",
+            folder.display()
+        )
+    };
+    let mut held = Locked {
+        folder: None,
+        file: None,
+    };
+    // No such folder, or not readable: what follows says so.
+    if let (true, Ok(opened)) = (cfg!(unix), File::open(&folder)) {
+        loop {
+            match opened.try_lock() {
+                Ok(()) | Err(std::fs::TryLockError::Error(_)) => break, // or no locks there
+                Err(std::fs::TryLockError::WouldBlock) => {}
+            }
+            if Instant::now() >= until {
+                return Err(busy());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        held.folder = Some(opened);
+    }
+    let lock = folder.join(LOCK_NAME);
+    let ours = format!("{}@{}\n", std::process::id(), host_name());
     loop {
-        match opened.try_lock() {
-            Ok(()) => return Ok(Locked(Some(opened))),
-            Err(std::fs::TryLockError::WouldBlock) => {}
-            Err(std::fs::TryLockError::Error(_)) => return Ok(Locked(Some(opened))), // no locks there
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
-        if Instant::now() >= until {
-            return Err(format!(
-                "another program keeps the folder {} locked. Nothing was changed. Try again \
-                 when it is done",
-                folder.display()
-            ));
+        match options.open(&lock) {
+            Ok(mut made) => {
+                let written = made.write_all(ours.as_bytes());
+                held.file = Some((lock.clone(), ours.clone()));
+                written.map_err(|e| cannot_change(&folder, &e))?;
+                return Ok(held);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            // A folder this user may not write, or none: the change says so.
+            Err(_) => return Ok(held),
         }
-        std::thread::sleep(Duration::from_millis(50));
+        if !clear_if_left_behind(&lock) {
+            if Instant::now() >= until {
+                return Err(busy());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Take away a lock file whose change ended without letting go: its
+/// program, on this computer, is gone, or it is older than [`LOCK_STALE`].
+/// It is renamed first, and put back when what was renamed is not what was
+/// judged, so that a lock another change has just taken stays. Whether the
+/// lock may be tried again at once.
+fn clear_if_left_behind(lock: &Path) -> bool {
+    let Ok(info) = fs::symlink_metadata(lock) else {
+        return true; // gone already
+    };
+    let text = fs::read_to_string(lock).unwrap_or_default();
+    let old = info
+        .modified()
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age > LOCK_STALE);
+    if !old && !owner_gone(&text) {
+        return false;
+    }
+    let mut random = [0u8; 8];
+    if getrandom::getrandom(&mut random).is_err() {
+        return false;
+    }
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let aside = lock.with_file_name(format!("{LOCK_NAME}.{hex}.stale"));
+    if fs::rename(lock, &aside).is_err() {
+        return true; // another change moved it first
+    }
+    if fs::read_to_string(&aside).unwrap_or_default() != text {
+        let _ = fs::hard_link(&aside, lock); // not when a new one is there
+    }
+    let _ = fs::remove_file(&aside);
+    true
+}
+
+/// Whether the lock file's text (`pid@host`) names a program on this
+/// computer that has ended.
+fn owner_gone(text: &str) -> bool {
+    let Some((pid, host)) = text.trim_end().split_once('@') else {
+        return false; // still being written, or not ours: only its age counts
+    };
+    let Ok(pid) = pid.parse::<i32>() else {
+        return false;
+    };
+    host == host_name() && !running(pid)
+}
+
+#[cfg(unix)]
+fn running(pid: i32) -> bool {
+    extern "C" {
+        fn kill(pid: i32, signal: i32) -> i32;
+    }
+    if pid <= 0 {
+        return true;
+    }
+    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
+    let answer = unsafe { kill(pid, 0) };
+    answer == 0 || std::io::Error::last_os_error().raw_os_error() != Some(3) // ESRCH
+}
+
+/// Windows: whether a program is there cannot be asked here, so only the
+/// lock's age counts.
+#[cfg(not(unix))]
+fn running(_pid: i32) -> bool {
+    true
+}
+
+/// This computer's name, as Python's `socket.gethostname()` and Node's
+/// `os.hostname()` give it.
+fn host_name() -> String {
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn gethostname(name: *mut core::ffi::c_char, length: usize) -> i32;
+        }
+        let mut buffer = [0u8; 256];
+        // SAFETY: the buffer is as long as the length given, and the call
+        // writes no further.
+        if unsafe { gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0 {
+            let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
+            return String::from_utf8_lossy(&buffer[..end]).into_owned();
+        }
+        String::new()
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default()
     }
 }
 
@@ -448,12 +674,19 @@ fn replace_text(file: &Path, text: &str, like: Option<&Path>) -> core::result::R
         }
         Err(e) => return Err(cannot_change(file, &e)),
     };
-    // What a killed change left. The lock says no other one is at work.
+    // What a killed change left: its exact name, and old.
     if cfg!(unix) {
         if let Ok(entries) = fs::read_dir(&folder) {
             for entry in entries.flatten() {
                 let left = entry.file_name().to_string_lossy().into_owned();
-                if is_left_over(&left, &name) {
+                // A young one may be a change at work in another language.
+                let old = entry
+                    .metadata()
+                    .ok()
+                    .and_then(|info| info.modified().ok())
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age > LOCK_STALE);
+                if old && is_left_over(&left, &name) {
                     let _ = fs::remove_file(entry.path());
                 }
             }

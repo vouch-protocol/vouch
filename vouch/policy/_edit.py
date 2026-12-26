@@ -319,17 +319,45 @@ def _indent_of(text: str) -> Any:
     return found.group(1) if found else 2
 
 
+#: The file that keeps changes to one folder apart, in every language: the
+#: TypeScript SDK in Node cannot take the operating system's lock, and on
+#: Windows nobody can.
+LOCK_NAME = ".vouch-revoked.lock"
+
+#: A lock file older than this, in seconds, was left by a change that never
+#: ended: a change takes milliseconds.
+LOCK_STALE_SECONDS = 60.0
+
+
 @contextlib.contextmanager
 def one_at_a_time(file: str) -> Iterator[None]:
     """Hold the folder of ``file`` while its policy is read and written, so
-    two commands never work from the same old text. The lock is the operating
-    system's: it goes when the command ends, however it ends.
+    two commands never work from the same old text. Two locks are taken: the
+    operating system's (``flock`` on the folder, where there is one), which
+    goes when the command ends however it ends, and the lock file
+    :data:`LOCK_NAME` in the folder, which the Rust core and the TypeScript
+    SDK in Node take too.
 
     Raises:
       PolicyError: something else kept the folder locked for
         :data:`LOCK_SECONDS`.
     """
     folder = os.path.dirname(os.path.realpath(file)) or "."
+    until = time.monotonic() + LOCK_SECONDS
+    with _folder_locked(folder, until), _lock_file(folder, until):
+        yield
+
+
+def _busy(folder: str) -> PolicyError:
+    return PolicyError(
+        f"another program keeps the folder {folder} locked. Nothing was changed. Try again "
+        "when it is done"
+    )
+
+
+@contextlib.contextmanager
+def _folder_locked(folder: str, until: float) -> Iterator[None]:
+    """``flock`` on the folder, where there is one."""
     if os.name != "posix":  # pragma: no cover - a folder cannot be locked there
         yield
         return
@@ -341,16 +369,12 @@ def one_at_a_time(file: str) -> Iterator[None]:
         yield  # no such folder, or not readable: what follows says so
         return
     try:
-        until = time.monotonic() + LOCK_SECONDS
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 if time.monotonic() >= until:
-                    raise PolicyError(
-                        f"another program keeps the folder {folder} locked. Nothing was "
-                        "changed. Try again when it is done"
-                    ) from None
+                    raise _busy(folder) from None
                 time.sleep(0.05)
                 continue
             except OSError:  # a file system without locks
@@ -359,6 +383,89 @@ def one_at_a_time(file: str) -> Iterator[None]:
         yield
     finally:
         os.close(fd)
+
+
+@contextlib.contextmanager
+def _lock_file(folder: str, until: float) -> Iterator[None]:
+    """The lock file in ``folder``, made only when it is not there, holding
+    ``pid@host``. Taken away afterwards, when it is still ours."""
+    import socket
+
+    lock = os.path.join(folder, LOCK_NAME)
+    ours = f"{os.getpid()}@{socket.gethostname()}\n"
+    while True:
+        try:
+            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            if not _clear_if_left_behind(lock) and time.monotonic() >= until:
+                raise _busy(folder) from None
+            time.sleep(0.05)
+            continue
+        except OSError:
+            # A folder this user may not write, or none: the change says so.
+            yield
+            return
+        break
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as made:
+            made.write(ours)
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            with open(lock, encoding="utf-8") as held:
+                mine = held.read() == ours
+            # Only our own: one taken over as left behind is another's now.
+            if mine:
+                os.unlink(lock)
+
+
+def _clear_if_left_behind(lock: str) -> bool:
+    """Take away a lock file whose change ended without letting go: its
+    program, on this computer, is gone, or it is older than
+    :data:`LOCK_STALE_SECONDS`. It is renamed first, and put back when what
+    was renamed is not what was judged, so a lock another change has just
+    taken stays. Whether it was taken away."""
+    try:
+        age = time.time() - os.lstat(lock).st_mtime
+        with open(lock, encoding="utf-8", errors="replace") as held:
+            text = held.read()
+    except OSError:
+        return True  # gone already
+    if age <= LOCK_STALE_SECONDS and not _owner_gone(text):
+        return False
+    aside = f"{lock}.{os.urandom(8).hex()}.stale"
+    try:
+        os.rename(lock, aside)
+    except OSError:
+        return True  # another change moved it first
+    try:
+        with open(aside, encoding="utf-8", errors="replace") as moved:
+            if moved.read() != text:
+                with contextlib.suppress(OSError):
+                    os.link(aside, lock)  # not when a new one is there
+    except OSError:
+        pass
+    with contextlib.suppress(OSError):
+        os.unlink(aside)
+    return True
+
+
+def _owner_gone(text: str) -> bool:
+    """Whether the lock file's text (``pid@host``) names a program on this
+    computer that has ended. Only the lock's age counts on Windows, where
+    asking would end the program."""
+    import socket
+
+    pid, at, host = text.rstrip("\n").partition("@")
+    if not at or not pid.isdigit() or host != socket.gethostname() or os.name != "posix":
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def replace_text(
@@ -376,11 +483,14 @@ def replace_text(
         old = None if like is None else os.stat(like)
         os.makedirs(folder, mode=0o700, exist_ok=True)
     left_over = re.compile(re.escape(name) + r"\.[0-9a-f]{16}\.tmp")
-    # What a killed command left. The lock says no other one is at work.
+    # What a killed command left: its exact name, and old. A young one may be
+    # a change at work in another language.
     for entry in os.listdir(folder) if os.name == "posix" else ():
         if left_over.fullmatch(entry):
             with contextlib.suppress(OSError):
-                os.unlink(os.path.join(folder, entry))
+                gone = os.path.join(folder, entry)
+                if time.time() - os.lstat(gone).st_mtime > LOCK_STALE_SECONDS:
+                    os.unlink(gone)
     temporary = f"{real}.{os.urandom(8).hex()}.tmp"
     try:
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

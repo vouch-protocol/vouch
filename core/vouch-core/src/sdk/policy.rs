@@ -86,11 +86,6 @@ impl Policy {
         self.file.as_deref()
     }
 
-    /// The list `checks.revokedList` names, when it names one.
-    pub(super) fn revoked_list_name(&self) -> Option<String> {
-        self.read.checks.revoked_list.clone()
-    }
-
     /// The policy file that `VOUCH_POLICY` names, else `vouch-policy.json` in
     /// the working directory. The environment variable `VOUCH_REPLAY_STORE`
     /// wins over the store the policy names.
@@ -452,7 +447,7 @@ impl RevokedList {
 
     /// Where the list is. The policy's folder is the one of the file a link
     /// leads to, so `vouch revoke` and the server always mean one place.
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         let folder = |file: &PathBuf| {
             let beside = file.parent().unwrap_or(Path::new("/"));
             match file.canonicalize() {

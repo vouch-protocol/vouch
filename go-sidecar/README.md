@@ -163,12 +163,13 @@ done, err := g.Revoke("did:key:z6Mk...") // stop this agent
 fmt.Println(done.Message)               // what happened, and how to undo it
 g.Unrevoke("did:key:z6Mk...")           // let it in again
 g.Revoked()                             // who is stopped now
+g.Revoke(signer.GrantFile("grant.json")) // stop one grant, from its file
 
 // In a script with no guard:
 signer.Revoke("did:key:z6Mk...", "vouch-policy.json")
 ```
 
-The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself (a map, or its JSON text) or the path of its file. The Rust core writes the file with the same locks as `vouch revoke`, so two programs never lose each other's change.
+The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself (a map, or its JSON text), or its file as a `signer.GrantFile`. Plain text is always a DID, never a file name. A grant must carry its giver's signature, checked with the keys your policy pins, so a copy someone changed is refused. The Rust core writes the file with the same locks as `vouch revoke` in every language, so two programs never lose each other's change.
 
 Only the server's owner makes these calls: no sidecar route reaches them. Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 

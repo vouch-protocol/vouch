@@ -61,6 +61,9 @@ public sealed class GuardRevokeTests : IDisposable
         return document.RootElement.Clone();
     }
 
+    private static string? Named(JsonElement c, string name)
+        => c.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     private static string? ReadOrNull(string file)
     {
         try
@@ -101,15 +104,33 @@ public sealed class GuardRevokeTests : IDisposable
                 string mode = c.TryGetProperty("listMode", out JsonElement m) && m.ValueKind == JsonValueKind.String ? m.GetString()! : "0600";
                 Write(folder, "vouch-revoked.json", c.GetProperty("list").GetString()!, (UnixFileMode)Convert.ToInt32(mode, 8));
             }
+            string? grantFile = Named(c, "grantFile"), textFile = Named(c, "textFile"), folderMode = Named(c, "folderMode");
+            foreach (string? file in new[] { grantFile, textFile })
+                if (file is not null) Write(folder, file, c.GetProperty("grant").GetRawText());
             byte[] request = GuardNative.Request(c.GetProperty("undo").GetBoolean() ? "unrevoke" : "revoke", w =>
             {
                 w.WriteString("policy", policy);
-                w.WritePropertyName("what");
-                c.GetProperty("what").WriteTo(w);
+                // A grant's file goes as a path (grantFile); textFile is its whole path as text.
+                if (grantFile is not null) w.WriteString("grantFile", Path.Combine(folder, grantFile));
+                else if (textFile is not null) w.WriteString("what", Path.Combine(folder, textFile));
+                else
+                {
+                    w.WritePropertyName("what");
+                    c.GetProperty("what").WriteTo(w);
+                }
                 w.WriteBoolean("new", c.GetProperty("new").GetBoolean());
                 w.WriteString("now", vector.GetProperty("now").GetString());
             });
-            JsonElement answer = GuardNative.Parse(GuardNative.RevokedListFile(request));
+            if (folderMode is not null) File.SetUnixFileMode(folder, (UnixFileMode)Convert.ToInt32(folderMode, 8));
+            JsonElement answer;
+            try
+            {
+                answer = GuardNative.Parse(GuardNative.RevokedListFile(request));
+            }
+            finally
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
             JsonElement expect = c.GetProperty("expect");
             if (expect.GetProperty("error").ValueKind == JsonValueKind.String)
             {
@@ -117,7 +138,11 @@ public sealed class GuardRevokeTests : IDisposable
                 {
                     "gone" => "is not there",
                     "link" => "leads nowhere",
-                    _ => "can be changed by other users",
+                    "others" => "can be changed by other users",
+                    "folder" => "other users can change files in this folder",
+                    "unconfirmed" => "could not be confirmed as its issuer signed it",
+                    "text" => "as a path",
+                    string kind => "(an error kind this test does not know: " + kind + ")",
                 };
                 Assert.True(answer.Text("error")?.Contains(words) == true, name + ": " + answer);
             }
@@ -131,7 +156,7 @@ public sealed class GuardRevokeTests : IDisposable
             Assert.True(wanted == ReadOrNull(list), name + ": the list's bytes");
             Assert.True(expect.GetProperty("policy").GetString() == File.ReadAllText(policy), name + ": the policy's bytes");
         }
-        Assert.True(count >= 15);
+        Assert.True(count >= 20);
     }
 
     [Fact]
@@ -167,16 +192,43 @@ public sealed class GuardRevokeTests : IDisposable
         Assert.Contains("give the policy file", Assert.Throws<PolicyException>(() => Revoking.Revoke(_agent.Did, " ")).Message);
     }
 
+    internal static JsonElement Case(string name)
+        => Vector().GetProperty("cases").EnumerateArray().First(c => c.GetProperty("name").GetString() == name);
+
+    /// <summary>A grant: as its JSON text, as a file given as a FileInfo, and never a file given as text. The policy pins the key of the grant's issuer.</summary>
     [Fact]
-    public void AGrantGivenAsItsJsonTextIsSentAsJson()
+    public void AGrantIsItsJsonTextOrItsFileAndNeverAFileAsText()
     {
-        JsonElement grant = Vector().GetProperty("cases").EnumerateArray().First(c => c.GetProperty("name").GetString() == "add a grant");
+        JsonElement good = Case("add a grant");
+        string digest = good.GetProperty("entry").GetProperty("grant").GetString()!;
         string folder = Folder();
-        Guard gate = GuardOf(Write(folder, "vouch-policy.json", PolicyText()));
-        RevokeResult done = gate.Revoke("\n " + grant.GetProperty("what").GetRawText());
-        Assert.Equal(grant.GetProperty("entry").GetProperty("grant").GetString(), done.Entry["grant"]);
-        Assert.Contains("the grant", done.Stopped);
-        Assert.Contains("not JSON", Assert.Throws<PolicyException>(() => gate.Revoke("{\"issuer\": ")).Message);
+        string policy = Write(folder, "vouch-policy.json", good.GetProperty("policy").GetString()!);
+        string empty = good.GetProperty("list").GetString()!;
+        string list = Write(folder, "vouch-revoked.json", empty);
+
+        RevokeResult text = Revoking.Revoke("\n " + good.GetProperty("what").GetRawText(), policy);
+        Assert.True(text.Changed);
+        Assert.Equal(digest, text.Entry["grant"]);
+        Assert.Contains("the grant", text.Stopped);
+        Assert.True(Revoking.Unrevoke(digest, policy).Changed);
+        Assert.Equal(empty, File.ReadAllText(list));
+        Assert.Contains("not JSON", Assert.Throws<PolicyException>(() => Revoking.Revoke("{\"issuer\": ", policy)).Message);
+
+        string file = Write(folder, "grant.json", good.GetProperty("what").GetRawText());
+        Assert.Contains("as a path", Assert.Throws<PolicyException>(() => Revoking.Revoke(file, policy)).Message);
+        Assert.Equal(empty, File.ReadAllText(list));
+        RevokeResult asPath = Revoking.Revoke(new FileInfo(file), policy);
+        Assert.True(asPath.Changed);
+        Assert.Equal(digest, asPath.Entry["grant"]);
+        Assert.True(Revoking.Unrevoke(new FileInfo(file), policy).Changed);
+
+        string notes = Write(folder, "notes.json", "{\"hello\": 1}");
+        Assert.EndsWith("notes.json holds no grant", Assert.Throws<PolicyException>(() => Revoking.Revoke(new FileInfo(notes), policy)).Message);
+
+        string changed = Assert.Throws<PolicyException>(() => Revoking.Revoke(Case("a changed grant is refused").GetProperty("what").GetRawText(), policy)).Message;
+        Assert.Contains("could not be confirmed as its issuer signed it", changed);
+        Assert.Contains("To stop the agent it names: Revoking.Revoke(\"", changed);
+        Assert.Equal(empty, File.ReadAllText(list));
     }
 
     [Fact]
@@ -196,7 +248,8 @@ public sealed class GuardRevokeTests : IDisposable
         Assert.Contains("is not a whole did:key", Assert.Throws<PolicyException>(() => gate.Revoke("did:key:zNotAKey")).Message);
         Assert.Contains("not a DID or a domain name", Assert.Throws<PolicyException>(() => gate.Revoke("")).Message);
         string notes = Write(folder, "notes.json", "{\"hello\": 1}");
-        Assert.EndsWith("notes.json holds no grant", Assert.Throws<PolicyException>(() => gate.Revoke(notes)).Message);
+        Assert.EndsWith("notes.json holds no grant", Assert.Throws<PolicyException>(() => gate.Revoke(new FileInfo(notes))).Message);
+        Assert.Contains("as a path", Assert.Throws<PolicyException>(() => gate.Revoke(notes)).Message);
         Assert.False(File.Exists(Path.Combine(folder, "vouch-revoked.json")));
         Assert.False(gate.Unrevoke("did:web:never.example").Changed);
     }
@@ -258,5 +311,44 @@ public sealed class GuardRevokeTests : IDisposable
         }
         Assert.Equal("cannot change " + folder + ": Permission denied", problem);
         Assert.Equal(list, File.ReadAllText(Path.Combine(folder, "vouch-revoked.json")));
+    }
+}
+
+/// <summary>Tests that change the working folder run by themselves.</summary>
+[CollectionDefinition("working folder", DisableParallelization = true)]
+public sealed class WorkingFolderCollection
+{
+}
+
+/// <summary>A file in the working folder named like a DID is never read: the DID goes on the list.</summary>
+[Collection("working folder")]
+public sealed class GuardRevokeWorkingFolderTests
+{
+    [Fact]
+    public void AFileNamedLikeTheDidIsNotRead()
+    {
+        JsonElement good = GuardRevokeTests.Case("add a grant");
+        string folder = Directory.CreateTempSubdirectory("vouch-revoke-").FullName;
+        string before = Directory.GetCurrentDirectory();
+        try
+        {
+            string policy = Path.Combine(folder, "vouch-policy.json");
+            File.WriteAllText(policy, good.GetProperty("policy").GetString()!);
+            File.SetUnixFileMode(policy, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            string list = Path.Combine(folder, "vouch-revoked.json");
+            File.WriteAllText(list, good.GetProperty("list").GetString()!);
+            File.SetUnixFileMode(list, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            string did = AgentIdentity.Create().Did;
+            File.WriteAllText(Path.Combine(folder, did), good.GetProperty("what").GetRawText());
+            Directory.SetCurrentDirectory(folder);
+            RevokeResult done = Revoking.Revoke(did, policy);
+            Assert.Equal(did, done.Entry["did"]);
+            Assert.False(done.Entry.ContainsKey("grant"));
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(before);
+            Directory.Delete(folder, recursive: true);
+        }
     }
 }

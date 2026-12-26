@@ -11,13 +11,13 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"},\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -25,32 +25,54 @@
       "name": "add a grant",
       "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
       "what": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000041",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
         "issuer": "did:web:company.example",
-        "validFrom": "2026-12-26T09:00:00Z",
-        "validUntil": "2027-01-25T09:00:00Z",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2027-01-25T11:59:00Z",
         "credentialSubject": {
           "id": "did:web:company.example",
+          "vouchVersion": "1.0",
           "intent": {
             "action": "read",
             "resource": "reports/**",
             "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
           }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T11:59:00Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5iC55Jp8jAaKo2jcXjZ95ckaT2SHBR6zNC4bFF223uXve45kQ5ScUDy5Dos2mW3tXBVv1rmEZvDy2TpTHHBrnaY5"
         }
       },
       "entry": {
-        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+        "grant": "uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw",
         "issuer": "did:web:company.example",
         "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
-        "until": "2027-01-25T09:00:00Z",
+        "until": "2027-01-25T11:59:00Z",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": true,
-        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T11:59:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -62,13 +84,13 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -81,29 +103,29 @@
         "at": "2026-12-26T10:00:00Z"
       },
       "undo": true,
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "new": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
     {
       "name": "undo a grant by its digest",
-      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"},\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
-      "what": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T11:59:00Z\", \"at\": \"2026-12-26T10:00:00Z\"},\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "what": "uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw",
       "entry": {
-        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw"
+        "grant": "uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw"
       },
       "undo": true,
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "new": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -115,13 +137,13 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": false,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -134,12 +156,12 @@
         "at": "2026-12-26T10:00:00Z"
       },
       "undo": true,
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "new": false,
       "expect": {
         "changed": false,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -152,12 +174,12 @@
         "at": "2026-12-26T10:00:00Z"
       },
       "new": true,
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
       }
     },
@@ -169,19 +191,19 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": false,
         "list": null,
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": "gone"
       }
     },
     {
       "name": "a policy with no list yet",
-      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}}}\n",
       "list": null,
       "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
       "entry": {
@@ -193,46 +215,68 @@
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}, \"checks\": {\"revokedList\": \"vouch-revoked.json\"}}\n",
+        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}}, \"checks\": {\"revokedList\": \"vouch-revoked.json\"}}\n",
         "error": null
       }
     },
     {
       "name": "a policy with checks and no list yet",
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\n    \"chain\": \"optional\"\n  }\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\n    \"chain\": \"optional\"\n  }\n}\n",
       "list": null,
       "what": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000041",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
         "issuer": "did:web:company.example",
-        "validFrom": "2026-12-26T09:00:00Z",
-        "validUntil": "2027-01-25T09:00:00Z",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2027-01-25T11:59:00Z",
         "credentialSubject": {
           "id": "did:web:company.example",
+          "vouchVersion": "1.0",
           "intent": {
             "action": "read",
             "resource": "reports/**",
             "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
           }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T11:59:00Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5iC55Jp8jAaKo2jcXjZ95ckaT2SHBR6zNC4bFF223uXve45kQ5ScUDy5Dos2mW3tXBVv1rmEZvDy2TpTHHBrnaY5"
         }
       },
       "entry": {
-        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+        "grant": "uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw",
         "issuer": "did:web:company.example",
         "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
-        "until": "2027-01-25T09:00:00Z",
+        "until": "2027-01-25T11:59:00Z",
         "at": "2026-12-26T10:00:00Z"
       },
       "undo": false,
       "new": false,
       "expect": {
         "changed": true,
-        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\n    \"chain\": \"optional\",\n    \"revokedList\": \"vouch-revoked.json\"\n  }\n}\n",
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T11:59:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\n    \"chain\": \"optional\",\n    \"revokedList\": \"vouch-revoked.json\"\n  }\n}\n",
         "error": null
       }
     },
     {
       "name": "undo at a policy with no list yet",
-      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}}}\n",
       "list": null,
       "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
       "entry": {
@@ -244,7 +288,7 @@
       "expect": {
         "changed": false,
         "list": null,
-        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}}}\n",
         "error": null
       }
     },
@@ -257,13 +301,13 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": false,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": "others"
       }
     },
@@ -276,13 +320,13 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": false,
         "list": null,
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": "link"
       }
     },
@@ -296,12 +340,12 @@
         "at": "2026-12-26T10:00:00Z"
       },
       "new": true,
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "expect": {
         "changed": false,
         "list": null,
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": "link"
       }
     },
@@ -314,14 +358,190 @@
         "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         "at": "2026-12-26T10:00:00Z"
       },
-      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
       "undo": false,
       "new": false,
       "expect": {
         "changed": true,
         "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"},\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
-        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
         "error": null
+      }
+    },
+    {
+      "name": "a grant given as its file",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "what": null,
+      "grantFile": "grant.json",
+      "grant": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000041",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:web:company.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2027-01-25T11:59:00Z",
+        "credentialSubject": {
+          "id": "did:web:company.example",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "resource": "reports/**",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T11:59:00Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5iC55Jp8jAaKo2jcXjZ95ckaT2SHBR6zNC4bFF223uXve45kQ5ScUDy5Dos2mW3tXBVv1rmEZvDy2TpTHHBrnaY5"
+        }
+      },
+      "entry": {
+        "grant": "uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw",
+        "issuer": "did:web:company.example",
+        "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "until": "2027-01-25T11:59:00Z",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiB6JfrtBkrZsyxGO2SZa6wibmHh8sIqlX917etu4Ih5kw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T11:59:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "a grant file's path given as text",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "what": null,
+      "textFile": "grant.json",
+      "grant": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000041",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:web:company.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2027-01-25T11:59:00Z",
+        "credentialSubject": {
+          "id": "did:web:company.example",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "resource": "reports/**",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T11:59:00Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5iC55Jp8jAaKo2jcXjZ95ckaT2SHBR6zNC4bFF223uXve45kQ5ScUDy5Dos2mW3tXBVv1rmEZvDy2TpTHHBrnaY5"
+        }
+      },
+      "entry": null,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "text"
+      }
+    },
+    {
+      "name": "a changed grant is refused",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "what": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000041",
+        "type": [
+          "VerifiableCredential",
+          "VouchCredential"
+        ],
+        "issuer": "did:web:company.example",
+        "validFrom": "2026-05-01T11:59:00Z",
+        "validUntil": "2027-01-25T11:59:00Z",
+        "credentialSubject": {
+          "id": "did:web:company.example",
+          "vouchVersion": "1.0",
+          "intent": {
+            "action": "read",
+            "resource": "**",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+          }
+        },
+        "proof": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-05-01T11:59:00Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5iC55Jp8jAaKo2jcXjZ95ckaT2SHBR6zNC4bFF223uXve45kQ5ScUDy5Dos2mW3tXBVv1rmEZvDy2TpTHHBrnaY5"
+        }
+      },
+      "entry": null,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "unconfirmed"
+      }
+    },
+    {
+      "name": "a folder others may change",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "folderMode": "0777",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true, \"keys\": {\"did:web:company.example\": \"z6MkixsGj3MVGKMug2VMC2JbtzX3UjaAcfRs7G1RjbSnZJaH\"}},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "folder"
       }
     }
   ]

@@ -655,8 +655,9 @@ class Guard:
         (new in 4.5.0). The terminal does the same: ``vouch revoke WHAT``.
 
         ``what`` is the agent's DID (it stops the agent and everything under
-        it), or a grant: the object, or the path of its file (it stops that
-        grant and every grant made from it). The change goes to this
+        it), or a grant: the object, or its file as a path such as
+        ``Path("grant.json")`` (it stops that grant and every grant made from
+        it). Text is always a DID, never a file. The change goes to this
         server's revoked list, the file next to its policy or the one
         ``checks.revokedList`` names. Every guard reads it again for each
         call, in every process.
@@ -710,15 +711,17 @@ class Guard:
         return revoking.revoked(policy=file, _named=named)
 
     def _revoked_place(self) -> Tuple[Optional[str], Optional[str]]:
-        """``(policy file, list)``: the policy's file, or the list a policy in
-        memory names."""
+        """``(policy file, list)``: the policy's file, or the whole path of the
+        list a policy in memory names, the one this guard reads."""
         from vouch.policy.revoking import IN_MEMORY
 
         policy = self._policy
         file = policy.file or (None if policy.source.startswith("<") else policy.source)
-        if file is None and policy.checks.revoked_list is None:
+        if file is not None:
+            return file, None
+        if self._revoked is None:
             raise PolicyError(IN_MEMORY)
-        return file, None if file is not None else policy.checks.revoked_list
+        return None, self._revoked.path
 
     # -- the decision --------------------------------------------------------
 

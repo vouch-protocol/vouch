@@ -59,6 +59,11 @@ func (e *RevokeError) Error() string { return e.Text }
 // Is makes a RevokeError an ErrGuardPolicy.
 func (e *RevokeError) Is(target error) bool { return target == ErrGuardPolicy }
 
+// GrantFile is the path of a file that holds a grant, or a grant chain:
+// g.Revoke(signer.GrantFile("grant.json")). Text given as a string is never
+// read as a file: it is always a DID, a web address or a grant's digest.
+type GrantFile string
+
 // revokedListPlace is a revoked list that says where it is
 // (policy.RevokedList): the policy's file, or else the list's own file.
 type revokedListPlace interface {
@@ -68,8 +73,10 @@ type revokedListPlace interface {
 // Revoke stops an agent, or one grant, at this server, from its next call on.
 //
 // what is the agent's DID (it stops the agent and everything under it), or a
-// grant: its JSON value (a map, a chain, or its JSON text), or the path of
-// its file (it stops that grant and every grant made from it).
+// grant: its JSON value (a map, a chain, or its JSON text), or its file as a
+// GrantFile (it stops that grant and every grant made from it). A grant must
+// hold its issuer's signature, checked with the keys the policy pins or the
+// DID itself.
 //
 // It is an error when the policy was given in code and names no list, when
 // what names no agent or grant, or when the list cannot be read or changed.
@@ -94,13 +101,11 @@ func (g *Guard) Revoked() ([]map[string]any, error) {
 }
 
 func (g *Guard) revokedListCall(name string, what any) (RevokeResult, error) {
-	value, err := revokeWhat(what)
-	if err != nil {
+	request := g.revokedPlace()
+	if err := putWhat(request, what); err != nil {
 		return RevokeResult{}, err
 	}
-	request := g.revokedPlace()
 	request["fn"] = name
-	request["what"] = value
 	request["undoCall"] = "g.Unrevoke({})"
 	request["redoCall"] = "g.Revoke({})"
 	return revocation(request)
@@ -146,22 +151,43 @@ func scriptCall(name string, what any, policyFile string) (RevokeResult, error) 
 	if err := namedPolicy(policyFile); err != nil {
 		return RevokeResult{}, err
 	}
-	value, err := revokeWhat(what)
-	if err != nil {
-		return RevokeResult{}, err
-	}
 	shown, _ := core.Marshal(policyFile)
-	return revocation(map[string]any{
-		"fn": name, "policy": policyFile, "what": value,
+	request := map[string]any{
+		"fn": name, "policy": policyFile,
 		"undoCall": fmt.Sprintf("signer.Unrevoke({}, %s)", shown),
 		"redoCall": fmt.Sprintf("signer.Revoke({}, %s)", shown),
-	})
+	}
+	if err := putWhat(request, what); err != nil {
+		return RevokeResult{}, err
+	}
+	return revocation(request)
 }
 
 func namedPolicy(policyFile string) error {
 	if strings.TrimSpace(policyFile) == "" {
 		return &RevokeError{Text: `give the server's policy file, for example "vouch-policy.json"`}
 	}
+	return nil
+}
+
+// putWhat puts what in the request: a GrantFile as "grantFile", the rest as
+// "what".
+func putWhat(request map[string]any, what any) error {
+	switch file := what.(type) {
+	case GrantFile:
+		request["grantFile"] = string(file)
+		return nil
+	case *GrantFile:
+		if file != nil {
+			request["grantFile"] = string(*file)
+			return nil
+		}
+	}
+	value, err := revokeWhat(what)
+	if err != nil {
+		return err
+	}
+	request["what"] = value
 	return nil
 }
 

@@ -47,25 +47,54 @@ KEY = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
 OTHER = "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
 COMPANY = "did:web:company.example"
 
+#: The policy pins the key of the company that gives the grant, so its
+#: signature can be checked with no DID document fetched.
+TRUST = '{"allowAnyIssuer": true, "keys": {"did:web:company.example": "%s"}}'
+
 POLICY_NAMED = (
-    '{\n  "version": 1,\n  "trust": {"allowAnyIssuer": true},\n'
+    '{\n  "version": 1,\n  "trust": ' + TRUST + ",\n"
     '  "checks": {"revokedList": "vouch-revoked.json"}\n}\n'
 )
-POLICY_PLAIN = '{"version": 1, "trust": {"allowAnyIssuer": true}}\n'
+POLICY_PLAIN = '{"version": 1, "trust": ' + TRUST + "}\n"
 POLICY_CHECKS = (
-    '{\n  "version": 1,\n  "trust": {"allowAnyIssuer": true},\n'
+    '{\n  "version": 1,\n  "trust": ' + TRUST + ",\n"
     '  "checks": {\n    "chain": "optional"\n  }\n}\n'
 )
 
-GRANT = {
-    "issuer": COMPANY,
-    "validFrom": "2026-12-26T09:00:00Z",
-    "validUntil": "2027-01-25T09:00:00Z",
-    "credentialSubject": {
-        "id": COMPANY,
-        "intent": {"action": "read", "resource": "reports/**", "delegatee": OTHER},
-    },
+#: What each refusal's message holds, in every SDK.
+WORDS = {
+    "gone": "is not there",
+    "link": "leads nowhere",
+    "others": "can be changed by other users",
+    "folder": "other users can change files in this folder",
+    "unconfirmed": "could not be confirmed as its issuer signed it",
+    "text": "as a path",
 }
+
+
+def _helpers():
+    """Fixed keys and a fixed clock, from the verify-decision generator."""
+    import importlib.util
+
+    path = HERE.parent / "verify-decision" / "generate.py"
+    spec = importlib.util.spec_from_file_location("vouch_verify_decision_vector", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def signed_grant():
+    """The company's grant to OTHER, signed with a fixed key, and its key."""
+    h = _helpers()
+    company = h.Party(31, COMPANY)
+    intent = {"action": "read", "resource": "reports/**", "delegatee": OTHER}
+    made = h.sign(
+        company,
+        intent,
+        seconds=23241600,  # until 2027-01-25
+        credential_id="urn:uuid:00000000-0000-4000-8000-000000000041",
+    )
+    return h.resign(company, made), company.multikey
 
 
 def list_text(*entries):
@@ -75,8 +104,19 @@ def list_text(*entries):
 
 
 def build():
+    import copy
+
     from vouch.delegation.grants import _rule
 
+    grant_signed, key = signed_grant()
+    policies = {
+        "named": POLICY_NAMED % key,
+        "plain": POLICY_PLAIN % key,
+        "checks": POLICY_CHECKS % key,
+    }
+    changed_grant = copy.deepcopy(grant_signed)
+    changed_grant["credentialSubject"]["intent"]["resource"] = "**"
+    GRANT = grant_signed
     digest = _rule("contentDigest", grant=GRANT)
     agent = {"did": KEY, "at": NOW}
     grant = {
@@ -123,21 +163,21 @@ def build():
         {"name": "list missing", "list": None, "what": KEY, "entry": agent},
         {
             "name": "a policy with no list yet",
-            "policy": POLICY_PLAIN,
+            "policy": policies["plain"],
             "list": None,
             "what": KEY,
             "entry": agent,
         },
         {
             "name": "a policy with checks and no list yet",
-            "policy": POLICY_CHECKS,
+            "policy": policies["checks"],
             "list": None,
             "what": GRANT,
             "entry": grant,
         },
         {
             "name": "undo at a policy with no list yet",
-            "policy": POLICY_PLAIN,
+            "policy": policies["plain"],
             "list": None,
             "what": KEY,
             "entry": agent,
@@ -172,9 +212,38 @@ def build():
             "what": KEY,
             "entry": agent,
         },
+        {
+            "name": "a grant given as its file",
+            "list": empty,
+            "what": None,
+            "grantFile": "grant.json",
+            "grant": GRANT,
+            "entry": grant,
+        },
+        {
+            "name": "a grant file's path given as text",
+            "list": empty,
+            "what": None,
+            "textFile": "grant.json",
+            "grant": GRANT,
+            "entry": None,
+        },
+        {
+            "name": "a changed grant is refused",
+            "list": empty,
+            "what": changed_grant,
+            "entry": None,
+        },
+        {
+            "name": "a folder others may change",
+            "list": empty,
+            "folderMode": "0777",
+            "what": KEY,
+            "entry": agent,
+        },
     ]
     for case in cases:
-        case.setdefault("policy", POLICY_NAMED)
+        case.setdefault("policy", policies["named"])
         case.setdefault("undo", False)
         case.setdefault("new", False)
         case["expect"] = run(case)
@@ -187,23 +256,39 @@ def build():
 
 
 def run(case):
-    """What Python's change() does with the case."""
+    """What Python does with the case: its entry (for a refusal of what is
+    named) and then ``change()``."""
     from vouch.exceptions import PolicyError
+    from vouch.policy import load_policy
     from vouch.policy._revoked import RevokedListGone, _SEEN, change
+    from vouch.policy.revoking import RevokeError, calls_in_code, entry_for
 
     with tempfile.TemporaryDirectory() as folder:
         policy, path = set_up(Path(folder), case)
         _SEEN.clear()
+        error, changed = None, False
         try:
+            if case["entry"] is None:
+                what = case["what"] if case.get("textFile") is None else what_of(folder, case)
+                entry_for(
+                    what,
+                    undo=case["undo"],
+                    policy=load_policy(str(policy), env={}),
+                    broken=[],
+                    calls=calls_in_code("guard."),
+                )
+                raise AssertionError("a refusal was expected")
             done = change(str(policy), case["entry"], undo=case["undo"], new=case["new"])
-            error, changed = None, done.changed
+            changed = done.changed
+        except RevokeError as e:
+            error = next(kind for kind, words in WORDS.items() if words in str(e))
         except RevokedListGone as e:
-            error, changed = ("link" if os.path.lexists(e.path) else "gone"), False
+            error = "link" if os.path.lexists(e.path) else "gone"
         except PolicyError as e:
             words = str(e)
-            error = "link" if "leads nowhere" in words else "others"
-            assert error == "link" or "can be changed by other users" in words, words
-            changed = False
+            error = next(kind for kind in ("link", "folder", "others") if WORDS[kind] in words)
+        finally:
+            os.chmod(folder, 0o700)
         listed = path.read_text() if path.exists() else None
         return {
             "changed": changed,
@@ -211,6 +296,11 @@ def run(case):
             "policy": policy.read_text(),
             "error": error,
         }
+
+
+def what_of(folder, case):
+    """The text a case names a file with: its whole path."""
+    return str(Path(folder).resolve() / case["textFile"])
 
 
 def set_up(folder, case):
@@ -229,6 +319,12 @@ def set_up(folder, case):
     elif case["list"] is not None:
         path.write_text(case["list"])
         os.chmod(path, int(case.get("listMode", "0600"), 8))
+    for named in (case.get("grantFile"), case.get("textFile")):
+        if named is not None:
+            (folder / named).write_text(json.dumps(case["grant"]))
+            os.chmod(folder / named, 0o600)
+    if "folderMode" in case:
+        os.chmod(folder, int(case["folderMode"], 8))
     return policy, path
 
 

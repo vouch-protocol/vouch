@@ -39,13 +39,21 @@ public enum Revoking {
     /// Stop an agent, or one grant, at the server of the policy in `policy`.
     ///
     /// - Parameters:
-    ///   - what: the agent's DID, a grant's JSON text, or the path of its file.
+    ///   - what: the agent's DID, or a grant's JSON text. Text is never a file's
+    ///     name: give a grant's file as a file `URL`.
     ///   - policy: the server's policy file.
     /// - Throws: ``PolicyError`` when `what` names no agent or grant, or the list
     ///   cannot be changed. The list is then as it was.
     @discardableResult
     public static func revoke(_ what: String, policy: String) throws -> RevokeResult {
-        try script("revoke", what, policy)
+        try script("revoke", try whatText(what), policy)
+    }
+
+    /// Stop one grant, given as its file, at the server of the policy in
+    /// `policy`: `Revoking.revoke(URL(fileURLWithPath: "grant.json"), policy: ...)`.
+    @discardableResult
+    public static func revoke(_ grantFile: URL, policy: String) throws -> RevokeResult {
+        try script("revoke", try self.grantFile(grantFile), policy)
     }
 
     /// Let an agent or a grant in again: what ``revoke(_:policy:)`` was given,
@@ -53,7 +61,13 @@ public enum Revoking {
     /// not on the list is no error: `changed` is false.
     @discardableResult
     public static func unrevoke(_ what: String, policy: String) throws -> RevokeResult {
-        try script("unrevoke", what, policy)
+        try script("unrevoke", try whatText(what), policy)
+    }
+
+    /// Let a grant in again, given as its file.
+    @discardableResult
+    public static func unrevoke(_ grantFile: URL, policy: String) throws -> RevokeResult {
+        try script("unrevoke", try self.grantFile(grantFile), policy)
     }
 
     /// What the server of the policy has revoked: one entry for each agent
@@ -62,7 +76,7 @@ public enum Revoking {
         try list(policy: policyFile(policy, #"Revoking.revoked(policy: "vouch-policy.json")"#), list: nil)
     }
 
-    private static func script(_ fn: String, _ what: String, _ policy: String) throws -> RevokeResult {
+    private static func script(_ fn: String, _ what: Json.Member, _ policy: String) throws -> RevokeResult {
         let file = try policyFile(policy, "Revoking.\(fn)(what, policy: \"vouch-policy.json\")")
         let more = ", policy: \(Json.string(file).text))"
         return try change(
@@ -80,11 +94,11 @@ public enum Revoking {
     /// Revoke or let in again, at the list `policy` or `list` names. With
     /// neither, the policy is in memory.
     static func change(
-        _ fn: String, policy: String?, list: String?, what: String, undoCall: String, redoCall: String
+        _ fn: String, policy: String?, list: String?, what: Json.Member, undoCall: String, redoCall: String
     ) throws -> RevokeResult {
         let answer = try ask([
             Json.Member("fn", .string(fn)), Json.Member("policy", .text(policy)), Json.Member("list", .text(list)),
-            Json.Member("what", try grantText(what)), Json.Member("undoCall", .string(undoCall)),
+            what, Json.Member("undoCall", .string(undoCall)),
             Json.Member("redoCall", .string(redoCall)),
         ])
         guard case .bool(let changed)? = answer["changed"], let entry = answer["entry"] else {
@@ -107,16 +121,25 @@ public enum Revoking {
         return try entries.map(fields)
     }
 
-    /// A grant's JSON text (it starts with { or [) is read as JSON. Anything
-    /// else goes as text.
-    private static func grantText(_ what: String) throws -> Json {
+    /// What is named as text: a DID, a web address or a grant's digest, sent as
+    /// text, and a grant's JSON text (it starts with { or [), sent as JSON.
+    /// Text is never a file's name.
+    static func whatText(_ what: String) throws -> Json.Member {
         let trimmed = what.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("{") || trimmed.hasPrefix("[") else { return .string(what) }
+        guard trimmed.hasPrefix("{") || trimmed.hasPrefix("[") else { return Json.Member("what", .string(what)) }
         do {
-            return try JsonReader.read(what)
+            return Json.Member("what", try JsonReader.read(what))
         } catch {
             throw PolicyError("that grant is not JSON")
         }
+    }
+
+    /// A grant's file, which the core reads. It must be a file URL.
+    static func grantFile(_ grantFile: URL) throws -> Json.Member {
+        guard grantFile.isFileURL else {
+            throw PolicyError("give a grant's file as a file URL, such as URL(fileURLWithPath: \"grant.json\")")
+        }
+        return Json.Member("grantFile", .string(grantFile.path))
     }
 
     /// One question to the core's writer. A refusal is a ``PolicyError`` with
@@ -159,17 +182,22 @@ extension Guard {
     /// so it counts in every process.
     ///
     /// - Parameter what: the agent's DID (it stops the agent and everything
-    ///   under it), a grant's JSON text, or the path of its file (it stops that
-    ///   grant and every grant made from it).
+    ///   under it), or a grant's JSON text (it stops that grant and every grant
+    ///   made from it). Text is never a file's name: give a grant's file as a
+    ///   file `URL`.
     /// - Throws: ``PolicyError`` when the policy was given in code and names no
     ///   list, when `what` names no agent or grant, or when the list cannot be
     ///   changed. The list is then as it was.
     @discardableResult
     public func revoke(_ what: String) throws -> RevokeResult {
-        let place = revokedPlace
-        return try Revoking.change(
-            "revoke", policy: place.policy, list: place.list, what: what, undoCall: "guard.unrevoke({})",
-            redoCall: "guard.revoke({})")
+        try revokedListCall("revoke", try Revoking.whatText(what))
+    }
+
+    /// Stop one grant, given as its file, from its next call on:
+    /// `gate.revoke(URL(fileURLWithPath: "grant.json"))`.
+    @discardableResult
+    public func revoke(_ grantFile: URL) throws -> RevokeResult {
+        try revokedListCall("revoke", try Revoking.grantFile(grantFile))
     }
 
     /// Let an agent or a grant in again, from its next call on: what
@@ -177,9 +205,19 @@ extension Guard {
     /// Something that is not on the list is no error: `changed` is false.
     @discardableResult
     public func unrevoke(_ what: String) throws -> RevokeResult {
+        try revokedListCall("unrevoke", try Revoking.whatText(what))
+    }
+
+    /// Let a grant in again, given as its file.
+    @discardableResult
+    public func unrevoke(_ grantFile: URL) throws -> RevokeResult {
+        try revokedListCall("unrevoke", try Revoking.grantFile(grantFile))
+    }
+
+    private func revokedListCall(_ fn: String, _ what: Json.Member) throws -> RevokeResult {
         let place = revokedPlace
         return try Revoking.change(
-            "unrevoke", policy: place.policy, list: place.list, what: what, undoCall: "guard.unrevoke({})",
+            fn, policy: place.policy, list: place.list, what: what, undoCall: "guard.unrevoke({})",
             redoCall: "guard.revoke({})")
     }
 

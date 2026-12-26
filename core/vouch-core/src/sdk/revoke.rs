@@ -16,6 +16,7 @@
 //! let done = gate.revoke("did:key:z6Mk...")?; // stop this agent
 //! println!("{}", done.message);
 //! gate.unrevoke("did:key:z6Mk...")?; // let it in again
+//! gate.revoke(std::path::Path::new("grant.json"))?; // stop the grant in a file
 //! # Ok(())
 //! # }
 //! ```
@@ -24,7 +25,7 @@
 //! with the terminal command `vouch revoke` on that computer. These calls
 //! change this server's list only.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
@@ -49,17 +50,87 @@ pub struct RevokeResult {
     pub entry: Map<String, Value>,
 }
 
+/// What to revoke: an agent's DID (text), a grant (its JSON value), or the
+/// file a grant is in (a [`Path`]). Text is never read as a file, so a file
+/// named like an agent's DID cannot stand in for the agent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Revokable(Asked);
+
+#[derive(Debug, Clone, PartialEq)]
+enum Asked {
+    Value(Value),
+    File(PathBuf),
+}
+
+impl From<&str> for Revokable {
+    fn from(text: &str) -> Self {
+        Revokable(Asked::Value(Value::String(text.into())))
+    }
+}
+
+impl From<String> for Revokable {
+    fn from(text: String) -> Self {
+        Revokable(Asked::Value(Value::String(text)))
+    }
+}
+
+impl From<&String> for Revokable {
+    fn from(text: &String) -> Self {
+        Revokable(Asked::Value(Value::String(text.clone())))
+    }
+}
+
+impl From<Value> for Revokable {
+    fn from(value: Value) -> Self {
+        Revokable(Asked::Value(value))
+    }
+}
+
+impl From<&Value> for Revokable {
+    fn from(value: &Value) -> Self {
+        Revokable(Asked::Value(value.clone()))
+    }
+}
+
+impl From<&Path> for Revokable {
+    fn from(file: &Path) -> Self {
+        Revokable(Asked::File(file.to_path_buf()))
+    }
+}
+
+impl From<PathBuf> for Revokable {
+    fn from(file: PathBuf) -> Self {
+        Revokable(Asked::File(file))
+    }
+}
+
+impl From<&PathBuf> for Revokable {
+    fn from(file: &PathBuf) -> Self {
+        Revokable(Asked::File(file.clone()))
+    }
+}
+
+impl Revokable {
+    /// Its members of the core's request: `what`, or `grantFile`.
+    fn request(self, request: &mut Value) {
+        match self.0 {
+            Asked::Value(value) => request["what"] = value,
+            Asked::File(file) => request["grantFile"] = json!(file.display().to_string()),
+        }
+    }
+}
+
 impl Guard {
     /// Stop an agent, or one grant, at this server, from its next call on.
     ///
     /// `what` is the agent's DID (it stops the agent and everything under
-    /// it), or a grant: its JSON value, or the path of its file (it stops
-    /// that grant and every grant made from it).
+    /// it), or a grant: its JSON value, or its file as a [`Path`] (it stops
+    /// that grant and every grant made from it). Text is always a DID.
     ///
     /// Errors when the policy was given in code and names no list, when
     /// `what` names no agent or grant, or when the list cannot be read or
     /// changed. The list is then as it was.
-    pub fn revoke(&self, what: impl Into<Value>) -> Result<RevokeResult, PolicyError> {
+    pub fn revoke(&self, what: impl Into<Revokable>) -> Result<RevokeResult, PolicyError> {
         self.revoked_list_call("revoke", what.into())
     }
 
@@ -67,7 +138,7 @@ impl Guard {
     /// [`Self::revoke`] was given, or the grant's digest that
     /// [`Self::revoked`] shows. Something that is not on the list is no
     /// error: `changed` is false.
-    pub fn unrevoke(&self, what: impl Into<Value>) -> Result<RevokeResult, PolicyError> {
+    pub fn unrevoke(&self, what: impl Into<Revokable>) -> Result<RevokeResult, PolicyError> {
         self.revoked_list_call("unrevoke", what.into())
     }
 
@@ -80,21 +151,25 @@ impl Guard {
         )?)
     }
 
-    fn revoked_list_call(&self, name: &str, what: Value) -> Result<RevokeResult, PolicyError> {
+    fn revoked_list_call(&self, name: &str, what: Revokable) -> Result<RevokeResult, PolicyError> {
         let (policy, list) = self.revoked_place();
-        let request = json!({
-            "fn": name, "policy": policy, "list": list, "what": what,
+        let mut request = json!({
+            "fn": name, "policy": policy, "list": list,
             "undoCall": "guard.unrevoke({})", "redoCall": "guard.revoke({})",
         });
+        what.request(&mut request);
         revocation(file_rule(request)?)
     }
 
-    /// The policy's file, or the list a policy written in code names.
+    /// The policy's file, or the whole path of the list a policy written in
+    /// code names: the one this guard reads.
     fn revoked_place(&self) -> (Option<String>, Option<String>) {
         let file = self.policy_used().file().map(|f| f.display().to_string());
         let list = match file {
             Some(_) => None,
-            None => self.policy_used().revoked_list_name(),
+            None => self
+                .revoked_list_path()
+                .map(|path| path.display().to_string()),
         };
         (file, list)
     }
@@ -103,7 +178,7 @@ impl Guard {
 /// [`Guard::revoke`] for a script with no guard: the server of the policy in
 /// `policy_file`.
 pub fn revoke(
-    what: impl Into<Value>,
+    what: impl Into<Revokable>,
     policy_file: impl AsRef<Path>,
 ) -> Result<RevokeResult, PolicyError> {
     script_call("revoke", what.into(), policy_file.as_ref())
@@ -111,7 +186,7 @@ pub fn revoke(
 
 /// [`Guard::unrevoke`] for a script with no guard.
 pub fn unrevoke(
-    what: impl Into<Value>,
+    what: impl Into<Revokable>,
     policy_file: impl AsRef<Path>,
 ) -> Result<RevokeResult, PolicyError> {
     script_call("unrevoke", what.into(), policy_file.as_ref())
@@ -123,13 +198,18 @@ pub fn revoked(policy_file: impl AsRef<Path>) -> Result<Vec<Map<String, Value>>,
     entries(file_rule(json!({"fn": "revoked", "policy": policy}))?)
 }
 
-fn script_call(name: &str, what: Value, policy_file: &Path) -> Result<RevokeResult, PolicyError> {
+fn script_call(
+    name: &str,
+    what: Revokable,
+    policy_file: &Path,
+) -> Result<RevokeResult, PolicyError> {
     let policy = policy_file.display().to_string();
     let more = format!(", {}", Value::String(policy.clone()));
-    let request = json!({
-        "fn": name, "policy": policy, "what": what,
+    let mut request = json!({
+        "fn": name, "policy": policy,
         "undoCall": format!("unrevoke({{}}{more})"), "redoCall": format!("revoke({{}}{more})"),
     });
+    what.request(&mut request);
     revocation(file_rule(request)?)
 }
 

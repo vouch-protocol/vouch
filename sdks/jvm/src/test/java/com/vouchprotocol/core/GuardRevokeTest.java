@@ -107,7 +107,7 @@ class GuardRevokeTest {
     void theSharedVectorWritesTheSameBytes() throws Exception {
         Map<String, Object> vector = vector();
         List<Map<String, Object>> cases = cases(vector);
-        assertTrue(cases.size() >= 15);
+        assertTrue(cases.size() >= 20);
         for (Map<String, Object> c : cases) {
             String name = (String) c.get("name");
             Path dir = folder();
@@ -124,19 +124,43 @@ class GuardRevokeTest {
                 int bits = listMode instanceof String ? Integer.parseInt((String) listMode, 8) : 0600;
                 write(dir, "vouch-revoked.json", (String) c.get("list"), bits);
             }
+            Object grantFile = c.get("grantFile");
+            Object textFile = c.get("textFile");
+            for (Object file : new Object[] {grantFile, textFile}) {
+                if (file instanceof String) write(dir, (String) file, GuardNative.write(c.get("grant")));
+            }
             Map<String, Object> request = new LinkedHashMap<>();
             request.put("fn", Boolean.TRUE.equals(c.get("undo")) ? "unrevoke" : "revoke");
             request.put("policy", policy.toString());
-            request.put("what", c.get("what"));
+            // A grant's file goes as a path (grantFile); textFile is its whole path as text.
+            if (grantFile instanceof String) {
+                request.put("grantFile", dir.resolve((String) grantFile).toString());
+            } else if (textFile instanceof String) {
+                request.put("what", dir.resolve((String) textFile).toString());
+            } else {
+                request.put("what", c.get("what"));
+            }
             request.put("new", c.get("new"));
             request.put("now", vector.get("now"));
-            Map<String, Object> answer = JsonReader.objectStrict(GuardNative.revokedListFile(GuardNative.write(request)));
+            Object folderMode = c.get("folderMode");
+            if (folderMode instanceof String) {
+                Files.setPosixFilePermissions(dir, mode(Integer.parseInt((String) folderMode, 8)));
+            }
+            Map<String, Object> answer;
+            try {
+                answer = JsonReader.objectStrict(GuardNative.revokedListFile(GuardNative.write(request)));
+            } finally {
+                Files.setPosixFilePermissions(dir, mode(0700));
+            }
             @SuppressWarnings("unchecked")
             Map<String, Object> expect = (Map<String, Object>) c.get("expect");
             Object error = expect.get("error");
             if (error instanceof String) {
-                String words = "gone".equals(error) ? "is not there"
-                        : "link".equals(error) ? "leads nowhere" : "can be changed by other users";
+                Map<String, String> all = Map.of("gone", "is not there", "link", "leads nowhere",
+                        "others", "can be changed by other users",
+                        "folder", "other users can change files in this folder",
+                        "unconfirmed", "could not be confirmed as its issuer signed it", "text", "as a path");
+                String words = all.getOrDefault((String) error, "(an error kind this test does not know: " + error + ")");
                 assertTrue(String.valueOf(answer.get("error")).contains(words), name + ": " + answer);
             } else {
                 assertNull(answer.get("error"), name + ": " + answer);
@@ -184,17 +208,55 @@ class GuardRevokeTest {
                 .contains("give the policy file"));
     }
 
-    @Test
-    void aGrantGivenAsItsJsonTextIsSentAsJson() throws Exception {
-        Map<String, Object> grant = null;
+    private static Map<String, Object> caseNamed(String name) throws Exception {
         for (Map<String, Object> c : cases(vector())) {
-            if ("add a grant".equals(c.get("name"))) grant = c;
+            if (name.equals(c.get("name"))) return c;
         }
-        Guard gate = guardOf(write(folder(), "vouch-policy.json", policyText("")));
-        RevokeResult done = gate.revoke("\n " + GuardNative.write(grant.get("what")));
-        assertEquals(entryOf(grant.get("entry")).get("grant"), done.entry().get("grant"));
-        assertTrue(done.stopped().contains("the grant"), done.stopped());
-        assertTrue(assertThrows(PolicyException.class, () -> gate.revoke("{\"issuer\": ")).getMessage().contains("not JSON"));
+        throw new AssertionError("the vector has no case " + name);
+    }
+
+    /**
+     * A grant: as its JSON text, as a file given as a Path, and never a file
+     * given as text. The policy pins the key of the grant's issuer. Java cannot
+     * change its working folder, so the vector's text-path case covers a file
+     * named like a DID.
+     */
+    @Test
+    void aGrantIsItsJsonTextOrItsFileAndNeverAFileAsText() throws Exception {
+        Map<String, Object> good = caseNamed("add a grant");
+        String digest = entryOf(good.get("entry")).get("grant");
+        Path dir = folder();
+        String policy = write(dir, "vouch-policy.json", (String) good.get("policy")).toString();
+        String empty = (String) good.get("list");
+        Path list = write(dir, "vouch-revoked.json", empty);
+
+        RevokeResult text = Revoking.revoke("\n " + GuardNative.write(good.get("what")), policy);
+        assertTrue(text.changed());
+        assertEquals(digest, text.entry().get("grant"));
+        assertTrue(text.stopped().contains("the grant"), text.stopped());
+        assertTrue(Revoking.unrevoke(digest, policy).changed());
+        assertEquals(empty, read(list));
+        assertTrue(assertThrows(PolicyException.class, () -> Revoking.revoke("{\"issuer\": ", policy)).getMessage()
+                .contains("not JSON"));
+
+        Path file = write(dir, "grant.json", GuardNative.write(good.get("what")));
+        assertTrue(assertThrows(PolicyException.class, () -> Revoking.revoke(file.toString(), policy)).getMessage()
+                .contains("as a path"));
+        assertEquals(empty, read(list));
+        RevokeResult asPath = Revoking.revoke(file, policy);
+        assertTrue(asPath.changed());
+        assertEquals(digest, asPath.entry().get("grant"));
+        assertTrue(Revoking.unrevoke(file, policy).changed());
+
+        Path notes = write(dir, "notes.json", "{\"hello\": 1}");
+        String problem = assertThrows(PolicyException.class, () -> Revoking.revoke(notes, policy)).getMessage();
+        assertTrue(problem.endsWith("notes.json holds no grant"), problem);
+
+        String changed = GuardNative.write(caseNamed("a changed grant is refused").get("what"));
+        String unconfirmed = assertThrows(PolicyException.class, () -> Revoking.revoke(changed, policy)).getMessage();
+        assertTrue(unconfirmed.contains("could not be confirmed as its issuer signed it"), unconfirmed);
+        assertTrue(unconfirmed.contains("To stop the agent it names: Revoking.revoke(\""), unconfirmed);
+        assertEquals(empty, read(list));
     }
 
     @Test
@@ -214,8 +276,9 @@ class GuardRevokeTest {
         assertTrue(assertThrows(PolicyException.class, () -> gate.revoke("")).getMessage()
                 .contains("not a DID or a domain name"));
         Path notes = write(dir, "notes.json", "{\"hello\": 1}");
-        String problem = assertThrows(PolicyException.class, () -> gate.revoke(notes.toString())).getMessage();
+        String problem = assertThrows(PolicyException.class, () -> gate.revoke(notes)).getMessage();
         assertTrue(problem.endsWith("notes.json holds no grant"), problem);
+        assertTrue(assertThrows(PolicyException.class, () -> gate.revoke(notes.toString())).getMessage().contains("as a path"));
         assertFalse(Files.exists(dir.resolve("vouch-revoked.json")));
         assertFalse(gate.unrevoke("did:web:never.example").changed());
     }

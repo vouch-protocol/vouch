@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -43,16 +44,28 @@ public static class Revoking
     private static readonly JavaScriptEncoder Plain = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
 
     /// <summary>Stop an agent, or one grant, at the server of the policy in <paramref name="policyFile"/>.</summary>
-    /// <param name="what">The agent's DID, a grant's JSON text, or the path of its file.</param>
+    /// <param name="what">The agent's DID, or a grant's JSON text. Text is never a file's name: give a grant's file as a <see cref="FileInfo"/>.</param>
     /// <param name="policyFile">The server's policy file.</param>
     /// <exception cref="PolicyException">What names no agent or grant, or the list cannot be changed. The list is then as it was.</exception>
-    public static RevokeResult Revoke(string what, string policyFile) => Script("revoke", what, policyFile);
+    public static RevokeResult Revoke(string what, string policyFile) => Script("revoke", WhatText(what), policyFile);
+
+    /// <summary>Stop one grant, given as its file, at the server of the policy in <paramref name="policyFile"/>.</summary>
+    /// <param name="grantFile">The grant's file: <c>new FileInfo("grant.json")</c>.</param>
+    /// <param name="policyFile">The server's policy file.</param>
+    /// <exception cref="PolicyException">The file holds no grant, or the list cannot be changed. The list is then as it was.</exception>
+    public static RevokeResult Revoke(FileInfo grantFile, string policyFile) => Script("revoke", GrantFile(grantFile), policyFile);
 
     /// <summary>Let an agent or a grant in again. Something that is not on the list is no error: Changed is false.</summary>
     /// <param name="what">What <see cref="Revoke"/> was given, or the grant's digest that <see cref="Revoked"/> shows.</param>
     /// <param name="policyFile">The server's policy file.</param>
     /// <exception cref="PolicyException">The list cannot be changed. It is then as it was.</exception>
-    public static RevokeResult Unrevoke(string what, string policyFile) => Script("unrevoke", what, policyFile);
+    public static RevokeResult Unrevoke(string what, string policyFile) => Script("unrevoke", WhatText(what), policyFile);
+
+    /// <summary>Let a grant in again, given as its file.</summary>
+    /// <param name="grantFile">The grant's file.</param>
+    /// <param name="policyFile">The server's policy file.</param>
+    /// <exception cref="PolicyException">The file holds no grant, or the list cannot be changed.</exception>
+    public static RevokeResult Unrevoke(FileInfo grantFile, string policyFile) => Script("unrevoke", GrantFile(grantFile), policyFile);
 
     /// <summary>What the server of the policy has revoked: one entry for each agent ("did") or grant ("grant").</summary>
     /// <param name="policyFile">The server's policy file.</param>
@@ -60,7 +73,7 @@ public static class Revoking
     public static IReadOnlyList<IReadOnlyDictionary<string, string>> Revoked(string policyFile)
         => List(PolicyFileOf(policyFile, "Revoking.Revoked(\"vouch-policy.json\")"), null);
 
-    private static RevokeResult Script(string fn, string what, string policyFile)
+    private static RevokeResult Script(string fn, Action<Utf8JsonWriter> what, string policyFile)
     {
         string policy = PolicyFileOf(policyFile, "Revoking." + (fn == "revoke" ? "Revoke" : "Unrevoke") + "(what, \"vouch-policy.json\")");
         string more = ", \"" + JsonEncodedText.Encode(policy, Plain).Value + "\")";
@@ -75,23 +88,13 @@ public static class Revoking
     }
 
     /// <summary>Revoke or let in again, at the list <paramref name="policy"/> or <paramref name="list"/> names. With neither, the policy is in memory.</summary>
-    internal static RevokeResult Change(string fn, string? policy, string? list, string what, string undoCall, string redoCall)
+    internal static RevokeResult Change(string fn, string? policy, string? list, Action<Utf8JsonWriter> what, string undoCall, string redoCall)
     {
-        ArgumentNullException.ThrowIfNull(what);
-        JsonElement? grant = GrantText(what);
         JsonElement answer = Ask(fn, w =>
         {
             w.WriteText("policy", policy);
             w.WriteText("list", list);
-            if (grant is JsonElement value)
-            {
-                w.WritePropertyName("what");
-                value.WriteTo(w);
-            }
-            else
-            {
-                w.WriteText("what", what);
-            }
+            what(w);
             w.WriteText("undoCall", undoCall);
             w.WriteText("redoCall", redoCall);
         });
@@ -127,20 +130,38 @@ public static class Revoking
         return entries;
     }
 
-    /// <summary>A grant's JSON text (it starts with { or [), read as JSON. Anything else is sent as text.</summary>
-    private static JsonElement? GrantText(string what)
+    /// <summary>
+    /// What is named as text: a DID, a web address or a grant's digest, sent as text, and a grant's
+    /// JSON text (it starts with { or [), sent as JSON. Text is never a file's name.
+    /// </summary>
+    internal static Action<Utf8JsonWriter> WhatText(string what)
     {
+        ArgumentNullException.ThrowIfNull(what);
         string trimmed = what.TrimStart();
-        if (!trimmed.StartsWith('{') && !trimmed.StartsWith('[')) return null;
+        if (!trimmed.StartsWith('{') && !trimmed.StartsWith('[')) return w => w.WriteText("what", what);
+        JsonElement grant;
         try
         {
             using JsonDocument document = JsonDocument.Parse(what, new JsonDocumentOptions { MaxDepth = 128 });
-            return document.RootElement.Clone();
+            grant = document.RootElement.Clone();
         }
         catch (JsonException e)
         {
             throw new PolicyException("that grant is not JSON (" + e.Message + ")");
         }
+        return w =>
+        {
+            w.WritePropertyName("what");
+            grant.WriteTo(w);
+        };
+    }
+
+    /// <summary>A grant's file, which the core reads.</summary>
+    internal static Action<Utf8JsonWriter> GrantFile(FileInfo grantFile)
+    {
+        ArgumentNullException.ThrowIfNull(grantFile);
+        string path = grantFile.FullName;
+        return w => w.WriteText("grantFile", path);
     }
 
     /// <summary>One question to the core's writer. A refusal is a <see cref="PolicyException"/> with the core's words.</summary>

@@ -13,6 +13,7 @@ import multiprocessing
 import os
 import re
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from test_revoked_list import AGENT, GRANT, LIST, World, run, verdict, world  # 
 from vouch.exceptions import PolicyError
 from vouch.guard import Guard
 from vouch.policy import Policy, _revoked, load_policy
+from vouch.policy import revoking
 from vouch.policy.revoking import IN_MEMORY, RevokeError, RevokeResult
 from vouch.replay import MemoryNonceTracker
 
@@ -62,23 +64,27 @@ def test_the_core_writes_the_same_bytes(case, tmp_path):
     """What every other SDK calls: the core's own file writer."""
     from vouch._corecall import call
 
-    policy, path = _generator().set_up(tmp_path, case)
+    generator = _generator()
+    policy, path = generator.set_up(tmp_path, case)
     request = {
         "fn": "unrevoke" if case["undo"] else "revoke",
         "policy": str(policy),
-        "what": case["what"],
         "new": case["new"],
         "now": VECTOR["now"],
     }
-    answer = call("revoked_list_file", request)
+    if case.get("grantFile"):
+        request["grantFile"] = str(tmp_path / case["grantFile"])
+    elif case.get("textFile"):
+        request["what"] = generator.what_of(tmp_path, case)
+    else:
+        request["what"] = case["what"]
+    try:
+        answer = call("revoked_list_file", request)
+    finally:
+        os.chmod(tmp_path, 0o700)
     expect = case["expect"]
-    words = {
-        "gone": "is not there",
-        "link": "leads nowhere",
-        "others": "can be changed by other users",
-    }
     if expect["error"] is not None:
-        assert words[expect["error"]] in answer["error"], answer
+        assert generator.WORDS[expect["error"]] in answer["error"], answer
     else:
         assert "error" not in answer, answer
         assert answer["changed"] == expect["changed"]
@@ -150,7 +156,7 @@ def test_a_grant_object_a_grant_file_and_a_digest(world):
     assert guard.unrevoke(digest).changed
     assert guard.check(world.by_agent(), world.call).allowed
     name = world.file("grant.json", world.grant)
-    assert guard.revoke(name).changed
+    assert guard.revoke(Path(name)).changed
     assert verdict(guard.check(world.by_agent(), world.call)) == GRANT
     assert guard.unrevoke(Path(name)).changed
     # A chain names its last grant.
@@ -227,9 +233,10 @@ def test_a_policy_with_no_list_yet_is_made_to_name_it(world):
         ("did:key:zNotAKey", "is not a whole did:key"),
         ("did:FOO:x", "cannot go on the revoked list"),
         ("did:web:bad host", "not a DID"),
-        ("example.com", "there is no file example.com"),
-        (42, "give an agent's DID, a grant, or the file its grant is in"),
-        (None, "give an agent's DID, a grant, or the file its grant is in"),
+        ("example.com", "example.com is not a DID"),
+        ("grant.json", "If it is a grant's file, give it as a path, not as text"),
+        (42, "give an agent's DID, a grant, or the grant's file as a path"),
+        (None, "give an agent's DID, a grant, or the grant's file as a path"),
         ({"issuer": "did:key:a"}, "that grant holds no grant"),
     ],
 )
@@ -245,23 +252,47 @@ def test_a_file_that_holds_no_grant(world):
     guard = world.guard()
     (world.folder / "notes.json").write_text('{"hello": 1}')
     with pytest.raises(RevokeError, match="notes.json holds no grant"):
-        guard.revoke("notes.json")
+        guard.revoke(Path("notes.json"))
     (world.folder / "broken.json").write_text("{not json")
     with pytest.raises(RevokeError, match="Error reading broken.json"):
-        guard.revoke("broken.json")
+        guard.revoke(Path("broken.json"))
     with pytest.raises(RevokeError, match="Error reading missing.json"):
-        guard.revoke("missing.json")
+        guard.revoke(Path("missing.json"))
     call = world.by_agent()
     with pytest.raises(RevokeError, match="holds a signed call"):
         guard.revoke(call)
     assert not (world.folder / LIST).exists()
 
 
+@posix
+def test_a_file_named_like_the_agent_does_not_stand_in_for_it(world, monkeypatch):
+    """Someone who may put a file in the server's folder names it like their
+    own DID, with another grant in it. Text is always the DID."""
+    monkeypatch.chdir(world.folder)
+    (world.folder / world.agent).write_text(json.dumps(world.passed_on))
+    guard = world.guard()
+    for done in (guard.revoke(world.agent), revoking.revoke(world.agent, policy=world.policy)):
+        assert done.entry["did"] == world.agent
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+    answer = call_core(world, world.agent)
+    assert answer["entry"]["did"] == world.agent
+
+
+def call_core(world, what):
+    from vouch._corecall import call
+
+    return call("revoked_list_file", {"fn": "revoke", "policy": str(world.policy), "what": what})
+
+
 def test_a_grant_that_was_changed_is_not_the_one_to_stop(world):
     changed = json.loads(json.dumps(world.grant))
     changed["credentialSubject"]["intent"]["resource"] = "everything"
-    with pytest.raises(RevokeError, match="could not be confirmed as its issuer signed it"):
+    with pytest.raises(RevokeError, match="that grant could not be confirmed as its issuer"):
         world.guard().revoke(changed)
+    # The core refuses it in the same words, for every other SDK.
+    answer = call_core(world, changed)
+    assert "nothing was revoked, because that grant could not be confirmed" in answer["error"]
+    assert not (world.folder / LIST).exists()
 
 
 def test_undo_of_what_is_not_on_the_list(world):
@@ -472,3 +503,71 @@ def test_the_mcp_signer_offers_no_tool_that_revokes():
 
     names = [tool.name for tool in mcp_signer.mcp._tool_manager.list_tools()]
     assert names and not [name for name in names if "revok" in name.lower()]
+
+
+# -- the lock every language takes ---------------------------------------------------
+
+
+def _host() -> str:
+    import socket
+
+    return socket.gethostname()
+
+
+@posix
+def test_a_lock_its_program_left_behind_is_taken_away(world):
+    lock = world.folder / ".vouch-revoked.lock"
+    lock.write_text(f"2147483646@{_host()}\n")  # a program here that has ended
+    assert world.guard().revoke(world.agent).changed
+    assert not lock.exists()
+    # One from another computer counts as left behind only when it is old.
+    lock.write_text("1@another-computer\n")
+    old = time.time() - 120
+    os.utime(lock, (old, old))
+    assert world.guard().unrevoke(world.agent).changed
+    assert sorted(p.name for p in world.folder.iterdir()) == ["vouch-policy.json", LIST]
+
+
+@posix
+def test_a_lock_held_by_a_running_program_is_waited_for(world, monkeypatch):
+    from vouch.policy import _edit
+
+    monkeypatch.setattr(_edit, "LOCK_SECONDS", 0.3)
+    lock = world.folder / ".vouch-revoked.lock"
+    lock.write_text(f"{os.getppid()}@{_host()}\n")  # running, and young
+    guard = world.guard()
+    with pytest.raises(PolicyError, match="another program keeps the folder .* locked"):
+        guard.revoke(world.agent)
+    assert lock.exists() and not (world.folder / LIST).exists()
+
+
+@posix
+def test_a_young_temporary_file_of_another_change_stays(world):
+    guard = world.guard()
+    guard.revoke(world.agent)
+    young = world.folder / f"{LIST}.0123456789abcdef.tmp"
+    old = world.folder / f"{LIST}.fedcba9876543210.tmp"
+    other = world.folder / f"{LIST}.notours.tmp"
+    for left in (young, old, other):
+        left.write_text("{}")
+    then = time.time() - 120
+    os.utime(old, (then, then))
+    os.utime(other, (then, then))
+    guard.unrevoke(world.agent)
+    assert young.exists() and other.exists() and not old.exists()
+
+
+def test_a_list_named_from_the_working_folder_stays_the_guards(world, monkeypatch, tmp_path):
+    """A guard built in code with a list named from the working folder changes
+    the list it reads, wherever the program is when it calls revoke."""
+    monkeypatch.chdir(world.folder)
+    document = json.loads(world.policy.read_text())
+    named = {**document, "checks": {"revokedList": "here.json"}}
+    (world.folder / "here.json").write_text('{"version": 1, "revoked": []}')
+    os.chmod(world.folder / "here.json", 0o600)
+    guard = world.guard(Policy.from_dict(named))
+    monkeypatch.chdir(tmp_path)
+    done = guard.revoke(world.agent)
+    assert done.path == str(world.folder / "here.json")
+    assert verdict(guard.check(world.by_agent(), world.call)) == AGENT
+    assert not (tmp_path / "here.json").exists()

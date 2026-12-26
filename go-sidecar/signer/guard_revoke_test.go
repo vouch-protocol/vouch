@@ -38,7 +38,13 @@ type revokeCase struct {
 	Policy   string          `json:"policy"`
 	Undo     bool            `json:"undo"`
 	New      bool            `json:"new"`
-	Expect   struct {
+	// Set up a grant's file, given as a file (GrantFile) or its path as
+	// text (TextFile), and the folder's mode.
+	Grant      json.RawMessage `json:"grant"`
+	GrantFile  string          `json:"grantFile"`
+	TextFile   string          `json:"textFile"`
+	FolderMode string          `json:"folderMode"`
+	Expect     struct {
 		Changed bool    `json:"changed"`
 		List    *string `json:"list"`
 		Policy  string  `json:"policy"`
@@ -61,7 +67,7 @@ func loadRevokeVector(t *testing.T) revokeVector {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Cases) < 15 {
+	if len(v.Cases) < 20 {
 		t.Fatalf("only %d cases", len(v.Cases))
 	}
 	return v
@@ -106,6 +112,11 @@ func setUpRevokeCase(t *testing.T, c revokeCase) (policyFile, list string) {
 			writeMode(t, list, *c.List, os.FileMode(mode))
 		}
 	}
+	for _, name := range []string{c.GrantFile, c.TextFile} {
+		if name != "" {
+			writeMode(t, filepath.Join(dir, name), string(c.Grant), 0o600)
+		}
+	}
 	return policyFile, list
 }
 
@@ -127,7 +138,11 @@ func show(s *string) string {
 
 func TestRevokedListEditVector(t *testing.T) {
 	v := loadRevokeVector(t)
-	words := map[string]string{"gone": "is not there", "link": "leads nowhere", "others": "can be changed by other users"}
+	words := map[string]string{
+		"gone": "is not there", "link": "leads nowhere", "others": "can be changed by other users",
+		"folder": "other users can change files in this folder", "text": "as a path",
+		"unconfirmed": "could not be confirmed as its issuer signed it",
+	}
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			policyFile, list := setUpRevokeCase(t, c)
@@ -135,9 +150,26 @@ func TestRevokedListEditVector(t *testing.T) {
 			if c.Undo {
 				name = "unrevoke"
 			}
-			answer, err := core.RevokedListFile(map[string]any{
-				"fn": name, "policy": policyFile, "what": c.What, "new": c.New, "now": v.Now,
-			})
+			request := map[string]any{"fn": name, "policy": policyFile, "new": c.New, "now": v.Now}
+			dir := filepath.Dir(policyFile)
+			switch {
+			case c.GrantFile != "":
+				request["grantFile"] = filepath.Join(dir, c.GrantFile)
+			case c.TextFile != "":
+				request["what"] = filepath.Join(dir, c.TextFile)
+			default:
+				request["what"] = c.What
+			}
+			if c.FolderMode != "" {
+				mode, _ := strconv.ParseUint(c.FolderMode, 8, 32)
+				if err := os.Chmod(dir, os.FileMode(mode)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			answer, err := core.RevokedListFile(request)
+			if c.FolderMode != "" {
+				_ = os.Chmod(dir, 0o700)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -349,7 +381,7 @@ func TestAGrantIsStoppedByItsValueItsTextOrItsFile(t *testing.T) {
 	}
 	file := filepath.Join(s.dir, "grant.json")
 	writeMode(t, file, string(text), 0o600)
-	if r := mustRevoke(t)(g.Revoke(file)); r.Changed || r.Entry["grant"] != digest {
+	if r := mustRevoke(t)(g.Revoke(signer.GrantFile(file))); r.Changed || r.Entry["grant"] != digest {
 		t.Fatalf("by its file: %+v", r)
 	}
 	if r := mustRevoke(t)(g.Unrevoke(digest)); !r.Changed {
@@ -357,6 +389,57 @@ func TestAGrantIsStoppedByItsValueItsTextOrItsFile(t *testing.T) {
 	}
 	if _, err := g.Revoke("{not json"); err == nil || !strings.Contains(err.Error(), "not JSON") {
 		t.Fatal(err)
+	}
+	list := filepath.Join(s.dir, "vouch-revoked.json")
+	before := readOrNil(list)
+	// A file's path given as text is no file.
+	if _, err := g.Revoke(file); err == nil || !strings.Contains(err.Error(), "as a path") {
+		t.Fatalf("a path as text: %v", err)
+	}
+	// A grant changed after it was signed is another grant.
+	changed := map[string]any{}
+	for k, v := range grant {
+		changed[k] = v
+	}
+	changed["validUntil"] = "2099-01-01T00:00:00Z"
+	_, err = g.Revoke(changed)
+	if err == nil || !strings.Contains(err.Error(), "nothing was revoked, because that grant could not be confirmed as its issuer signed it") {
+		t.Fatalf("a changed grant: %v", err)
+	}
+	if !strings.Contains(err.Error(), "To stop the agent it names: g.Revoke(") {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(changed)
+	writeMode(t, file, string(raw), 0o600)
+	if _, err := g.Revoke(signer.GrantFile(file)); err == nil || !strings.Contains(err.Error(), "the grant in "+file+" could not be confirmed") {
+		t.Fatalf("a changed grant's file: %v", err)
+	}
+	if show(readOrNil(list)) != show(before) {
+		t.Fatal("a refusal changed the list")
+	}
+}
+
+func TestTextIsNeverAFile(t *testing.T) {
+	s := newRevokeServer(t, map[string]any{"revokedList": "vouch-revoked.json"})
+	writeMode(t, filepath.Join(s.dir, "vouch-revoked.json"), "{\"version\": 1, \"revoked\": []}\n", 0o600)
+	g := s.guard()
+	// In the working folder, a file named like the agent's DID holds another grant.
+	other := revokeParty(t)
+	grant, err := other.Sign(signer.SignOptions{ValidSeconds: 600, Intent: map[string]any{
+		"action": "read", "target": "files", "resource": "reports", "delegatee": s.agent.DID(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(grant)
+	t.Chdir(s.dir)
+	writeMode(t, s.agent.DID(), string(raw), 0o600)
+	r := mustRevoke(t)(g.Revoke(s.agent.DID()))
+	if !r.Changed || r.Entry["did"] != s.agent.DID() || r.Entry["grant"] != nil {
+		t.Fatalf("%+v", r)
+	}
+	if got := s.ask(g); got != signer.GuardReasonRevoked {
+		t.Fatal(got)
 	}
 }
 
@@ -451,7 +534,9 @@ func TestWhatNamesNoAgentOrGrantChangesNothing(t *testing.T) {
 		{"did:FOO:x", "cannot go on the revoked list"},
 		{42, "give an agent's DID"},
 		{map[string]any{"issuer": "did:key:a"}, "that grant holds no grant"},
-		{notes, "notes.json holds no grant"},
+		{signer.GrantFile(notes), "notes.json holds no grant"},
+		{notes, "as a path"},
+		{"example.com", "as a path"},
 	} {
 		_, err := g.Revoke(c.what)
 		if err == nil || !strings.Contains(err.Error(), c.words) {
