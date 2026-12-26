@@ -430,7 +430,7 @@ public struct VouchAgent {
 
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
-    private func made(
+    func made(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
         parentCredential: String?, postQuantum: Bool
     ) throws -> String {
