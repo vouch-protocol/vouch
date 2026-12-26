@@ -17,6 +17,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = GuardReason.self
         _ = MemoryReplayStore.self
         _ = Policy.load(_:)
+        _ = Revoking.self
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)

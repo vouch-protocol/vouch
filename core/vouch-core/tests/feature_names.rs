@@ -33,6 +33,8 @@ use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::Guard as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
