@@ -7,6 +7,7 @@ import VouchCore
 
 final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
+        _ = Accountability.commitOutcome(_:)
         _ = AgentIdentity.self
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
@@ -18,6 +19,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.verify(_:)
         _ = AgentIdentity.verify(_:options:)
         _ = Attenuation.validateChain(_:options:)
+        _ = AuditTrail.self
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = Guard.self
         _ = Guard.check(_:_:)
@@ -29,6 +31,9 @@ final class FeatureNamesTests: XCTestCase {
         _ = Policy.checkRules(did:action:target:resource:chain:)
         _ = Policy.load(_:)
         _ = ProtocolTime.parseProtocolTime(_:)
+        _ = Reasoning.commitIntent(_:)
+        _ = Reasoning.signReasonedAction(_:)
+        _ = Reasoning.verifyCapability(_:keyOf:revoked:)
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
         _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
@@ -37,7 +42,6 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
-        _ = Vouch.reasoningRules(_:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
         _ = Vouch.sign(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)

@@ -168,6 +168,20 @@ Fetch a list over https, and only from the website of an issuer you trust. `Agen
 
 `Agent::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```cpp
+#include "vouch_audit.hpp"
+
+vouch::AuditTrail trail("audit.jsonl");
+trail.append("pay", "did:web:agent.example", "invoice-7");
+std::cout << trail.verify(); // {"ok":true, ...}
+```
+
 ## Build the example
 
 With the Makefile (gcc or clang):

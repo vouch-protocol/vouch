@@ -168,6 +168,18 @@ Fetch a list over https, and only from the website of an issuer you trust. `veri
 
 `VouchAgent.load(did:seed:publicKey:)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, every `sign` and `verify` of that agent throws. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's.
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```swift
+let trail = try AuditTrail(path: "audit.jsonl")
+_ = try trail.append("pay", actor: "did:web:agent.example", resource: "invoice-7")
+print(try trail.verify()) // {"ok":true, ...}
+```
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in

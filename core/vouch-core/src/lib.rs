@@ -140,6 +140,8 @@ pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
 pub mod history;
+#[cfg(feature = "trail-file")]
+mod history_files;
 #[cfg(feature = "std")]
 mod host_letters;
 #[cfg(feature = "std")]

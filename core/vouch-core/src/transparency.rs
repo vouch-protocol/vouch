@@ -220,6 +220,59 @@ pub fn verify_tree_head(
     })
 }
 
+/// Why a receipt's inclusion proof does not hold, or None. With no log key,
+/// a did:key log is checked with the key its DID holds; for any other log
+/// the head's form and the proof are checked, and its signature is not: the
+/// caller then says it could not check who signed it.
+pub(crate) fn receipt_problem(
+    entry: &Value,
+    index: i64,
+    head: &Value,
+    proof: &Value,
+    log_public_key: Option<[u8; 32]>,
+) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(REASON_INVALID_STH); entry, head, proof);
+    let subject = head.get("credentialSubject");
+    let tree_size = subject
+        .and_then(|s| s.get("treeSize"))
+        .and_then(merkle::whole_number);
+    let root = subject
+        .and_then(|s| s.get("rootHash"))
+        .and_then(Value::as_str);
+    let issuer = crate::credentials::issuer_did(head);
+    let held = issuer
+        .filter(|i| i.starts_with("did:key:"))
+        .and_then(crate::authority_state::did_key_ed25519);
+    match log_public_key.map(|k| k.to_vec()).or(held) {
+        Some(key) => {
+            if let Err(reason) = verify_tree_head(head, &key, None) {
+                return Some(reason);
+            }
+        }
+        None => {
+            let bound = head.get("proof").is_some_and(|p| {
+                p.get("cryptosuite").and_then(Value::as_str) == Some("eddsa-jcs-2022")
+                    && p.get("proofValue").is_some_and(Value::is_string)
+                    && issuer.is_some_and(|i| crate::credentials::proof_bound_to_issuer(p, i))
+            });
+            if !bound || !is_tree_head_type(head.get("type")) || tree_size.is_none() {
+                return Some(REASON_INVALID_STH);
+            }
+        }
+    }
+    let (Some(tree_size), Some(root)) = (tree_size, root.and_then(merkle::decode_hash)) else {
+        return Some(REASON_INCLUSION_FAILED);
+    };
+    let holds = u64::try_from(index).ok().is_some_and(|index| {
+        let Ok(digest) = record_digest(entry) else {
+            return false;
+        };
+        proof_hashes(proof)
+            .is_some_and(|path| merkle::verify_audit_path(&digest, index, tree_size, &path, &root))
+    });
+    (!holds).then_some(REASON_INCLUSION_FAILED)
+}
+
 /// A proof given as a JSON list of multibase hashes, read strictly. None when
 /// it is not a list, or one item is not an exact 32-byte hash.
 fn proof_hashes(proof: &Value) -> Option<Vec<Hash>> {

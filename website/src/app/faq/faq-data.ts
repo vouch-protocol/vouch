@@ -922,7 +922,9 @@ Each one is an ordinary signed credential.`,
         q: 'How do I keep a log nobody can quietly edit?',
         a: `Use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
 
-A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.`,
+A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift have the same \`AuditTrail\`.`,
         helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
       },
       {

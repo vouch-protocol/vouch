@@ -1,0 +1,211 @@
+// The audit trail, outcomes, history, limits on a permission and actions that
+// wait, against the shared vectors and with damaged input.
+
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  AuditTrail,
+  attestOutcome,
+  buildCapability,
+  buildHistory,
+  checkExecution,
+  checkReasonedAction,
+  commitOutcome,
+  renderTable,
+  signReasonedAction,
+  verifyAttestation,
+  verifyCapability,
+  verifyCommitment,
+  verifyExport,
+  verifyJustification,
+} from '../src';
+
+const DID = 'did:web:agent.example';
+const KEY = '1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=';
+const MULTIKEY = 'z6MktojHN9D8obak7C9wjpTzCRrdE5zC6cxt5ANUFnQskgbs';
+const OTHER_KEY = 'iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=';
+const SIGNER = {
+  did: DID,
+  verificationMethod: `${DID}#key-1`,
+  created: '2026-01-01T00:00:00Z',
+  seed: 'FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU=',
+};
+
+const VECTORS = path.resolve(__dirname, '../../../test-vectors');
+const vectors = (name: string) => JSON.parse(fs.readFileSync(path.join(VECTORS, name), 'utf8'));
+const documentOf = (answer: any): string =>
+  typeof answer.document === 'string' ? answer.document : JSON.stringify(answer.document);
+const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'trail-')), 'audit.jsonl');
+
+describe('history', () => {
+  const folder = path.join(VECTORS, 'agent-history') + '/';
+  const vector = vectors('agent-history/vector.json');
+  const names: Record<string, string> = {
+    audit_trails: 'auditTrails', audit_heads: 'auditHeads', audit_head_key: 'auditHeadKey',
+    flight_recorders: 'flightRecorders', validator_dirs: 'validatorDirs', log_public_key: 'logPublicKey',
+  };
+
+  it.each(vector.cases.map((c: any) => [c.name, c]))('matches the shared vector: %s', (_name, c: any) => {
+    const params: Record<string, unknown> = { did: vector.did };
+    for (const [arg, value] of Object.entries(c.args)) {
+      const paths = !['keys', 'audit_head_key', 'log_public_key'].includes(arg);
+      params[names[arg] ?? arg] = paths ? (value as string[]).map((p) => folder + p) : value;
+    }
+    const got = JSON.parse(JSON.stringify(buildHistory(params)).split(folder).join(''));
+    expect(got).toEqual(c.answer);
+    expect(renderTable({ did: got.did, records: got.records }).table).toBe(c.table);
+  });
+
+  it('refuses a bad request', () => {
+    expect(() => buildHistory({ did: 'nobody' })).toThrow();
+    expect(() => buildHistory({ did: 'did:key:z', fn: 'open' })).toThrow();
+  });
+});
+
+describe('waiting and reasons', () => {
+  it('gives the reference reason for every deliberation case', () => {
+    for (const c of vectors('deliberation/vector.json').cases) {
+      const { fn: _fn, ...request } = c.request;
+      expect(checkExecution(request).reason, c.name).toBe(c.expected);
+    }
+  });
+
+  it('checks a justification as the reference does', async () => {
+    const vector = vectors('justification/vector.json');
+    for (const c of vector.verify) {
+      const answer = await verifyJustification(
+        { justification: c.justification, credential: c.credential, publicKey: vector.public_key_b64 },
+        (ref) => {
+          const record = c.records?.[ref] ?? null;
+          return record === null ? null : typeof record === 'string' ? { text: record } : { json: record };
+        },
+      );
+      expect(answer.reason, c.name).toBe(c.expected_reason);
+    }
+  });
+
+  it('a justification whose evidence cannot be fetched is refused', async () => {
+    const vector = vectors('justification/vector.json');
+    const good = vector.verify.find((c: any) => c.expected_reason === null);
+    const params = { justification: good.justification, credential: good.credential, publicKey: vector.public_key_b64 };
+    expect((await verifyJustification(params)).reason).toBe('evidence_unresolved');
+    const down = await verifyJustification(params, () => {
+      throw new Error('down');
+    });
+    expect(down.reason).toBe('evidence_unresolved');
+    expect((await verifyJustification({ ...params, publicKey: OTHER_KEY })).reason).toBe('invalid_proof');
+  });
+
+  it('signs and checks a reasoned action', () => {
+    const vector = vectors('justification/vector.json');
+    const good = vector.verify.find((c: any) => c.expected_reason === null);
+    const credential = signReasonedAction({
+      seed: SIGNER.seed,
+      issuerDid: DID,
+      verificationMethod: `${DID}#key-1`,
+      intent: good.justification.intent,
+      justification: good.justification,
+      validFrom: '2026-01-01T00:00:00Z',
+      credentialId: 'urn:uuid:1',
+    });
+    expect(checkReasonedAction({ credential, publicKey: KEY })).toBeNull();
+    expect(checkReasonedAction({ credential, publicKey: OTHER_KEY })).toBe('invalid_proof');
+    expect(checkReasonedAction({ credential: { ...credential, id: 'urn:uuid:2' }, publicKey: KEY })).toBe('invalid_proof');
+  });
+});
+
+describe('audit trail', () => {
+  it('matches the shared hashes and shows every change', () => {
+    const file = tmp();
+    const trail = new AuditTrail(file);
+    for (const e of vectors('audit-trail/vectors.json').entries) {
+      const got = trail.append({
+        action: e.action, actor: e.actor, resource: e.resource, decision: e.decision, timestamp: e.timestamp,
+      });
+      expect(got.entryHash).toBe(e.entry_hash);
+    }
+    const before = fs.readFileSync(file, 'utf8');
+    for (const n of [1e20, 2 ** 64, Infinity]) {
+      expect(() => trail.append({ action: 'x', metadata: { n } })).toThrow();
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+
+    const head = documentOf(trail.signedHead(SIGNER));
+    expect(trail.verify(head, KEY).ok).toBe(true);
+    expect(trail.verify(head, OTHER_KEY).ok).toBe(false);
+    expect(new AuditTrail(file, head, KEY).provenCount).toBe(2);
+
+    const exported = documentOf(trail.signedExport(SIGNER));
+    expect(verifyExport({ document: exported, publicKey: KEY }).ok).toBe(true);
+    expect(verifyExport({ document: exported, publicKey: OTHER_KEY }).ok).toBe(false);
+    expect(verifyExport({ document: exported.replace('read_file', 'rm_file'), publicKey: KEY }).ok).toBe(false);
+
+    fs.writeFileSync(file, before.replace('read_file', 'rm_file'));
+    expect(AuditTrail.read(file).ok).toBe(false);
+    expect(() => new AuditTrail(file)).toThrow();
+    expect(() => trail.append({ action: 'x' })).toThrow();
+    fs.writeFileSync(file, before.slice(0, before.indexOf('\n') + 1));
+    expect(AuditTrail.read(file, head, KEY).ok).toBe(false);
+    expect(() => trail.append({ action: 'x' })).toThrow();
+    fs.writeFileSync(file, before.slice(0, -5));
+    expect(() => trail.append({ action: 'x' })).toThrow();
+  });
+
+  it('does not follow a link', () => {
+    const file = tmp();
+    new AuditTrail(file).append({ action: 'x' });
+    const link = `${file}.link`;
+    fs.symlinkSync(file, link);
+    expect(() => new AuditTrail(link)).toThrow();
+  });
+});
+
+describe('outcomes and limits', () => {
+  it('commits and attests an outcome', () => {
+    const commit = commitOutcome({
+      signer: SIGNER, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' },
+    });
+    const commitment = documentOf(commit);
+    expect(verifyCommitment({ commitment, publicKey: KEY }).ok).toBe(true);
+    expect(verifyCommitment({ commitment, publicKey: OTHER_KEY }).ok).toBe(false);
+    expect(verifyCommitment({ commitment: commitment.replace('oracle', 'friend'), publicKey: KEY }).ok).toBe(false);
+
+    const attestation = documentOf(
+      attestOutcome({ signer: SIGNER, commitment, outcome: { price: 11 }, secret: commit.secret }),
+    );
+    const check = (text: string) =>
+      verifyAttestation({ attestation: text, publicKey: KEY, commitment, committerPublicKey: KEY }).ok;
+    expect(check(attestation)).toBe(true);
+    expect(check(attestation.replace('11', '12'))).toBe(false);
+    expect(() => attestOutcome({ signer: SIGNER, commitment, outcome: {}, claim: { price: 99 } })).toThrow();
+  });
+
+  it('a limited permission holds its limits', async () => {
+    const link = documentOf(
+      buildCapability({
+        signer: SIGNER,
+        to: 'did:web:helper.example',
+        attenuation: { action: ['pay'] },
+        caveats: [{ id: 'c1', type: 'value_ceiling', params: { field: 'amount', max: 100 } }],
+        validFrom: '2026-01-01T00:00:00Z',
+        now: '2026-01-01T00:00:00Z',
+      }),
+    );
+    const ask = (text: string, amount: number) => ({
+      chain: [text], context: { action: 'pay', amount }, rootIssuer: DID, now: '2026-01-01T00:10:00Z',
+    });
+    const key = () => MULTIKEY;
+    expect((await verifyCapability(ask(link, 50), key)).ok).toBe(true);
+    expect((await verifyCapability(ask(link, 101), key)).ok).toBe(false);
+    expect((await verifyCapability(ask(link, 50))).ok).toBe(false);
+    expect((await verifyCapability(ask(link.replace('helper.example', 'thief.example'), 50), key)).ok).toBe(false);
+    expect((await verifyCapability(ask(link, 50), key, () => true)).reason).toBe('capability_revoked');
+    const down = await verifyCapability(ask(link, 50), key, () => {
+      throw new Error('down');
+    });
+    expect(down.ok).toBe(false);
+  });
+});
