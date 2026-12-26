@@ -35,6 +35,21 @@
                     <a class="variable" href="#DEFAULT_MAX_LIVE_ENTRIES">DEFAULT_MAX_LIVE_ENTRIES</a>
             </li>
             <li>
+                    <a class="variable" href="#ReplayStore">ReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MemoryReplayStore">MemoryReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#RedisReplayStore">RedisReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ReplayStoreError">ReplayStoreError</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ReplayStoreFullError">ReplayStoreFullError</a>
+            </li>
+            <li>
                     <a class="class" href="#NonceStoreError">NonceStoreError</a>
                             <ul class="memberlist">
                 </ul>
@@ -184,17 +199,31 @@ the largest clock skew any verifier may allow (120 seconds), after which every
 verifier's validity window refuses it anyway. So verifiers that share a store
 agree, whatever clock skew each one allows.</p>
 
-<p>The one call a verifier makes is <code><a href="#NonceTrackerInterface.check_and_mark">NonceTrackerInterface.check_and_mark()</a></code>:
+<p>The one call a verifier makes is <code>ReplayStore.check_and_mark()</code>:
 it checks and records in one atomic step and answers True for a first use and
-False for a replay. Store failures raise <code><a href="#NonceStoreError">NonceStoreError</a></code>; a verifier
+False for a replay. Store failures raise <code><a href="#ReplayStoreError">ReplayStoreError</a></code>; a verifier
 treats that as a refusal (fail closed). A full in-memory store first drops
-expired entries and then refuses new ones rather than forget live ones. When
-the clock is set back to before the end of an entry it dropped, it cannot say
-what was used before, and raises that error until the clock is past that end.</p>
+expired entries and then refuses new ones rather than forget live ones
+(<code><a href="#ReplayStoreFullError">ReplayStoreFullError</a></code>). When the clock is set back to before the end
+of an entry it dropped, it cannot say what was used before, and raises that
+error until the clock is past that end.</p>
 
-<p>Two stores are provided: <code><a href="#MemoryNonceTracker">MemoryNonceTracker</a></code> (one process) and
-<code><a href="#RedisNonceTracker">RedisNonceTracker</a></code> (shared by every verifier instance, using
+<p>Two stores are provided: <code><a href="#MemoryReplayStore">MemoryReplayStore</a></code> (one process) and
+<code><a href="#RedisReplayStore">RedisReplayStore</a></code> (shared by every verifier instance, using
 <code>SET key 1 NX EX ttl</code>).</p>
+
+<p>These are the names every Vouch Protocol SDK uses. Each one is the same
+class as its earlier name, which keeps working:</p>
+
+<p>==========================  ==========================
+Shared name                 Earlier name
+==========================  ==========================
+<code><a href="#ReplayStore">ReplayStore</a></code>             <code><a href="#NonceTrackerInterface">NonceTrackerInterface</a></code>
+<code><a href="#MemoryReplayStore">MemoryReplayStore</a></code>       <code><a href="#MemoryNonceTracker">MemoryNonceTracker</a></code>
+<code><a href="#RedisReplayStore">RedisReplayStore</a></code>        <code><a href="#RedisNonceTracker">RedisNonceTracker</a></code>
+<code><a href="#ReplayStoreError">ReplayStoreError</a></code>        <code><a href="#NonceStoreError">NonceStoreError</a></code>
+<code><a href="#ReplayStoreFullError">ReplayStoreFullError</a></code>    <code><a href="#NonceStoreFullError">NonceStoreFullError</a></code>
+==========================  ==========================</p>
 </div>
 
                 
@@ -209,6 +238,66 @@ what was used before, and raises that error until the clock is past that end.</p
         
     </div>
     <a class="headerlink" href="#DEFAULT_MAX_LIVE_ENTRIES"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStore">
+                    <div class="attr variable">
+            <span class="name">ReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceTrackerInterface">NonceTrackerInterface</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="MemoryReplayStore">
+                    <div class="attr variable">
+            <span class="name">MemoryReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#MemoryNonceTracker">MemoryNonceTracker</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MemoryReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="RedisReplayStore">
+                    <div class="attr variable">
+            <span class="name">RedisReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#RedisNonceTracker">RedisNonceTracker</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RedisReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStoreError">
+                    <div class="attr variable">
+            <span class="name">ReplayStoreError</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceStoreError">NonceStoreError</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStoreError"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStoreFullError">
+                    <div class="attr variable">
+            <span class="name">ReplayStoreFullError</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceStoreFullError">NonceStoreFullError</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStoreFullError"></a>
     
     
 

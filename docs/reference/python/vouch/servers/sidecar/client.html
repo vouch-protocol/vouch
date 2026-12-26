@@ -180,10 +180,20 @@ dot such as <code>vouch-sidecar</code>. A call that would send it over plain
 http to any other host is refused. The saved
 token file is for the sidecar on this machine: it is sent to this
 machine only, and calls to another host are made without it.</li>
-<li><strong>timeout:</strong>  seconds the whole call may take, from finding the sidecar's
-address to the end of the answer. A sidecar started with
-<code>--consent</code> waits for a person, so give it longer. None (or
-<code>math.inf</code>) means no time limit.</li>
+<li><strong>timeout_seconds:</strong>  seconds the whole call may take, from finding the
+sidecar's address to the end of the answer (default 10). A sidecar
+started with <code>--consent</code> waits for a person, so give it longer.
+<code>math.inf</code> means no time limit. This is the name every Vouch
+Protocol SDK uses.</li>
+<li><strong>timeout:</strong>  the earlier name of <code>timeout_seconds</code>, in seconds too. It
+means the same and keeps working; None means no time limit. Give one
+of the two.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>timeout_seconds</code> and <code><a href="#SidecarClient.timeout">timeout</a></code> are both given.</li>
 </ul>
 </div>
 
@@ -191,7 +201,7 @@ address to the end of the answer. A sidecar started with
                             <div id="SidecarClient.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mf">10.0</span></span>)</span>
+        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">timeout_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -237,7 +247,7 @@ address to the end of the answer. A sidecar started with
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -249,13 +259,19 @@ address to the end of the answer. A sidecar started with
 leave <code>parent_credential</code> out. When <code>intent</code> names a <code>delegatee</code>
 it then returns the whole grant chain (a list), ready to hand on.</p>
 
-<p><code>hybrid</code> asks for the post-quantum proof set (<code>/sign/hybrid</code>).</p>
+<p>Without <code>post_quantum</code> the credential carries one signature
+(Ed25519). <code>post_quantum=True</code> asks for post-quantum signatures too
+(<code>/sign/hybrid</code>): a proof set, which is Ed25519 with ML-DSA-44, and
+SLH-DSA too when the sidecar's identity holds that key. <code>hybrid</code> is
+the earlier name of <code>post_quantum</code>. It means the same and keeps
+working. Give one of the two.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>SidecarError:</strong>  the sidecar refused (for example 403 with the reason
 an intent falls outside the grant), or could not be reached.</li>
+<li><strong>TypeError:</strong>  <code>hybrid</code> is true and <code>post_quantum</code> is given too.</li>
 </ul>
 </div>
 

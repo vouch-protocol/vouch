@@ -64,6 +64,12 @@
                 </ul>
 
             </li>
+            <li>
+                    <a class="class" href="#CallNotSent">CallNotSent</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
     </ul>
 
 
@@ -258,6 +264,49 @@ one in this program and its log.</p>
                                 <dl>
                                     <div><dt><a href="#VouchError">VouchError</a></dt>
                                 <dd id="Refused.help" class="variable"><a href="#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="CallNotSent">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">CallNotSent</span><wbr>(<span class="base"><a href="#VouchError">VouchError</a></span>, <span class="base">builtins.PermissionError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#CallNotSent"></a>
+    
+            <div class="docstring"><p>A call to a guarded MCP server was not sent, so the server never saw it.</p>
+
+<p><code>vouch.AgentIdentity.call()</code> raises it when it cannot sign the call for exactly
+what the call does: the server says nothing clear about what to sign for
+the tool, the arguments do not fit what it says, or the call is outside the
+grant the agent holds. The message says why, and what to do.</p>
+
+<p>It is a <code>PermissionError</code> too, as <code><a href="autosign.html#SigningRefusedError">vouch.autosign.SigningRefusedError</a></code> is.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.exceptions</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">CallNotSent</span><span class="p">,</span> <span class="n">VouchError</span>
+
+<span class="n">error</span> <span class="o">=</span> <span class="n">CallNotSent</span><span class="p">(</span><span class="s2">"read_customer was not sent: say which server this is, with target="</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="n">VouchError</span><span class="p">),</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="ne">PermissionError</span><span class="p">))</span>  <span class="c1"># True True</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="#VouchError">VouchError</a></dt>
+                                <dd id="CallNotSent.help" class="variable"><a href="#VouchError.help">help</a></dd>
 
             </div>
                                 </dl>

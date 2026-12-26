@@ -510,7 +510,10 @@ and the issuer cannot edit it (a chain, a notary, a public feed).</li>
                 <span class="s2">"resolutionCriteria"</span><span class="p">:</span> <span class="s2">"price at expiry"</span><span class="p">,</span> <span class="s2">"resolveBy"</span><span class="p">:</span> <span class="s2">"2026-07-01T00:00:00Z"</span><span class="p">},</span>
 <span class="p">)</span>
 <span class="n">attestation</span> <span class="o">=</span> <span class="n">attest_outcome</span><span class="p">(</span><span class="n">signer</span><span class="p">,</span> <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">,</span> <span class="n">outcome</span><span class="o">=</span><span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="s2">"up"</span><span class="p">},</span> <span class="n">secret</span><span class="o">=</span><span class="n">secret</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">subject</span> <span class="o">=</span> <span class="n">verify_attestation</span><span class="p">(</span><span class="n">attestation</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">subject</span> <span class="o">=</span> <span class="n">verify_attestation</span><span class="p">(</span>
+    <span class="n">attestation</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span>
+    <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">,</span> <span class="n">committer_public_key</span><span class="o">=</span><span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">)</span>  <span class="c1"># True</span>
 </code></pre>
   </div>
@@ -540,10 +543,12 @@ publicly shown claim equals the revealed one, and that settlement did not
 precede the commitment. The commitment must carry a proof by its own issuer.
 Always pass <code>committer_public_key</code>, the committer's key as you know it: the
 commitment's proof is then verified with it. Without it, the proof of a
-did:key committer is checked with the key its DID holds, and nothing here can
-check the proof of any other committer. Malformed signed input returns
-<code>(False, None)</code> and never raises. Returns <code>(ok, credentialSubject)</code>; use
-<code><a href="#verify_attestation_reasons">verify_attestation_reasons()</a></code> to get the reasons.</p>
+did:key committer is checked with the key its DID holds. For any other
+committer nothing here can check the proof, so the answer is not ok, with
+the reason <code>committer_public_key_required</code> once everything else holds.
+Malformed signed input returns <code>(False, None)</code> and never raises. Returns
+<code>(ok, credentialSubject)</code>; use <code><a href="#verify_attestation_reasons">verify_attestation_reasons()</a></code> to get
+the reasons.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -560,7 +565,10 @@ check the proof of any other committer. Malformed signed input returns
                 <span class="s2">"resolutionCriteria"</span><span class="p">:</span> <span class="s2">"price at expiry"</span><span class="p">,</span> <span class="s2">"resolveBy"</span><span class="p">:</span> <span class="s2">"2026-07-01T00:00:00Z"</span><span class="p">},</span>
 <span class="p">)</span>
 <span class="n">attestation</span> <span class="o">=</span> <span class="n">attest_outcome</span><span class="p">(</span><span class="n">signer</span><span class="p">,</span> <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">,</span> <span class="n">outcome</span><span class="o">=</span><span class="p">{</span><span class="s2">"result"</span><span class="p">:</span> <span class="s2">"up"</span><span class="p">},</span> <span class="n">secret</span><span class="o">=</span><span class="n">secret</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">subject</span> <span class="o">=</span> <span class="n">verify_attestation</span><span class="p">(</span><span class="n">attestation</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">subject</span> <span class="o">=</span> <span class="n">verify_attestation</span><span class="p">(</span>
+    <span class="n">attestation</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span>
+    <span class="n">commitment</span><span class="o">=</span><span class="n">commitment</span><span class="p">,</span> <span class="n">committer_public_key</span><span class="o">=</span><span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">)</span>  <span class="c1"># True</span>
 </code></pre>
   </div>

@@ -22,6 +22,8 @@ runs, or a provider tool) is passed through, since nothing runs here.</p>
 that same copy. The input must be plain JSON values: one that holds a class
 instance, a URL, a Date, a Map or Set, a typed array or a function is
 refused, and the tool does not run.</p>
+<p>Each call's credential carries one signature, Ed25519, when the signer is
+an <code>AgentIdentity</code> or a <code>Signer</code>.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>
@@ -35,8 +37,8 @@ refused, and the tool does not run.</p>
 <h4 class="tsd-returns-title">Returns <a class="tsd-signature-type tsd-kind-type-parameter" href="#signaisdktoolst">T</a></h4>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
-<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError the record or an entry is not a tool object, or no signer
-is given.</p>
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError the record or an entry is not a tool object, no signer
+is given, or <code>parentCredential</code> and <code>parent</code> are both given.</p>
 </div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">

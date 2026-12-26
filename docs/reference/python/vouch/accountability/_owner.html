@@ -50,7 +50,10 @@
                     <a class="function" href="#proof_holds">proof_holds</a>
             </li>
             <li>
-                    <a class="function" href="#proof_without_key">proof_without_key</a>
+                    <a class="variable" href="#KEY_REQUIRED">KEY_REQUIRED</a>
+            </li>
+            <li>
+                    <a class="function" href="#holds_own_key">holds_own_key</a>
             </li>
             <li>
                     <a class="function" href="#unkeyed_problem">unkeyed_problem</a>
@@ -82,7 +85,8 @@ record only when the proof says so too. This is the rule
 
 <p>A did:key party holds its one key, so no other key signs for it. For any other
 party, which key may sign for it is the caller's to know: check each record
-with the key of the party it names.</p>
+with the key of the party it names. With no key for such a party the answer is
+<code>key_required</code>, never a yes: a signature nobody checked proves nothing.</p>
 </div>
 
                 
@@ -189,20 +193,29 @@ cannot be checked does not.</p>
 
 
                 </section>
-                <section id="proof_without_key">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">proof_without_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">party</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+                <section id="KEY_REQUIRED">
+                    <div class="attr variable">
+            <span class="name">KEY_REQUIRED</span>        =
+<span class="default_value">&#39;key_required&#39;</span>
 
         
     </div>
-    <a class="headerlink" href="#proof_without_key"></a>
+    <a class="headerlink" href="#KEY_REQUIRED"></a>
     
-            <div class="docstring"><p>What can be said of a proof by <code>party</code> when the caller gives no key.
-A did:key holds its key, so the proof is checked with it. For any other
-DID the record and its proof must only be well formed: nothing here can
-check who signed it.</p>
+    
+
+                </section>
+                <section id="holds_own_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">holds_own_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">party</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#holds_own_key"></a>
+    
+            <div class="docstring"><p>True when <code>party</code> is a did:key, which holds its one key.</p>
 </div>
 
 
@@ -217,8 +230,11 @@ check who signed it.</p>
     </div>
     <a class="headerlink" href="#unkeyed_problem"></a>
     
-            <div class="docstring"><p><code><a href="#proof_problem">proof_problem()</a></code> when the caller gives no key: the same reasons,
-with the proof checked as <code><a href="#proof_without_key">proof_without_key()</a></code> says.</p>
+            <div class="docstring"><p><code><a href="#proof_problem">proof_problem()</a></code> when the caller gives no key. A did:key holds its
+key, so the proof is checked with it. For any other party nothing here can
+check the signature, so the answer is never None: <code>key_required</code> when the
+proof is well formed (pass the party's key to check it), else one of the
+reasons of <code><a href="#proof_problem">proof_problem()</a></code>.</p>
 </div>
 
 

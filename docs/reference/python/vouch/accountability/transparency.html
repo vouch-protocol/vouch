@@ -463,10 +463,11 @@ success or a structured reason; a malformed head or proof is a reason, never
 an exception.</p>
 
 <p>Always pass <code>log_public_key</code>, the log's key as you know it. It says that
-this log signed the head. Without it the head must still be a Signed Tree
-Head with a proof by its issuer, and the proof of a did:key issuer is
-checked with the key its DID holds, but for any other issuer an answer of
-None says only that the entry fits the head you were shown.</p>
+this log signed the head. Without it, the proof of a did:key log is checked
+with the key its DID holds. For any other log nothing can check the
+signature, so the answer is never None: it is
+<code>REASON_LOG_KEY_REQUIRED</code> (<code>log_public_key_required</code>) when
+everything else holds, and the reason that fails when something else does.</p>
 </div>
 
 
@@ -486,10 +487,10 @@ did not rewrite or delete history. Returns None on success or a structured
 reason; a malformed head or proof is a reason, never an exception.</p>
 
 <p>Always pass <code>log_public_key</code>, the log's key as you know it, so both heads
-are checked to be this log's. See <code><a href="#check_inclusion">check_inclusion()</a></code> for what a check
-without it says. The two heads must name one issuer and one <code>logId</code>,
-else the answer is <code>sth_mismatch</code>: one key may sign heads for several
-logs.</p>
+are checked to be this log's. Without it the answer for a log that is not a
+did:key is never None: see <code><a href="#check_inclusion">check_inclusion()</a></code>. The two heads must name
+one issuer and one <code>logId</code>, else the answer is <code>sth_mismatch</code>: one key
+may sign heads for several logs.</p>
 </div>
 
 
