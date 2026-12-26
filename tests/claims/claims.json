@@ -5095,11 +5095,14 @@
       "text": "`parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value",
       "tests": [
         "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
-        "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected"
+        "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected",
+        "tests/test_report_codes_and_action_tree.py::test_parent_proof_value_is_the_first_64_characters",
+        "packages/sdk-ts/tests/grant-chain-rules.test.ts::a link binds the first 64 code points of the proof value"
       ],
       "languages": [
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -5814,7 +5817,8 @@
       ],
       "tests": [
         "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
-        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree"
+        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree",
+        "tests/test_report_codes_and_action_tree.py::test_a_python_fleet_chain_has_no_size_budget_as_the_report_says"
       ]
     },
     {
@@ -5856,7 +5860,8 @@
       "tests": [
         "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
         "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree",
-        "tests/test_delegation_size_guard.py::test_a_long_chain_is_not_refused_for_its_length"
+        "tests/test_delegation_size_guard.py::test_a_long_chain_is_not_refused_for_its_length",
+        "tests/test_report_codes_and_action_tree.py::test_a_python_fleet_chain_has_no_size_budget_as_the_report_says"
       ]
     },
     {
@@ -5911,7 +5916,8 @@
         "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
         "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
         "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
-        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified"
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified",
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded"
       ]
     },
     {
@@ -12271,6 +12277,276 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-345-when-section-12-2-refuses-a-second-presentation",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 345,
+      "text": "When Section 12.2 refuses a second presentation, the verifier reports the code `nonce_replay` (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id",
+        "tests/test_report_codes_and_action_tree.py::test_the_id_is_not_what_a_verifier_remembers",
+        "go-sidecar/signer::TestReplayStoreRefusesASecondPresentation",
+        "tests/test_refusal_codes.py::test_a_credential_used_again_is_nonce_replay",
+        "packages/sdk-ts/tests/refusal-codes.test.ts::verify and the guard say nonce_replay, %s",
+        "go-sidecar/signer::TestACredentialUsedAgainHasItsCode",
+        "core/vouch-core/tests/interop_refusal_codes.rs::a_credential_used_again_has_its_code"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "rust",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-785-a-verifier-that-refuses-reports-the-code",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 785,
+      "text": "A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_chain_check_answers_with_the_code_of_the_table",
+        "tests/test_report_codes_and_action_tree.py::test_scope_exceeds_parent_names_the_dimension",
+        "tests/test_report_codes_and_action_tree.py::test_verifier_budget_exceeded_names_the_limit",
+        "tests/test_report_codes_and_action_tree.py::test_every_refused_case_of_the_attenuation_vector_names_a_code_of_the_table",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors",
+        "tests/test_report_codes_and_action_tree.py::test_the_table_is_the_list_every_language_uses",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_malformed_grant_is_the_one_the_report_names",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field",
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_that_does_not_verify_is_link_signature_invalid",
+        "tests/test_report_codes_and_action_tree.py::test_the_relying_party_gets_the_code_the_answer_leaves_out",
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id",
+        "tests/test_refusal_codes.py::test_an_embedded_chain_gives_the_exact_code",
+        "go-sidecar/signer::TestOutcomeCodesMatchTheChainCases",
+        "core/vouch-core/tests/interop_refusal_codes.rs::embedded_chain_codes_match_the_expected_reasons"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-1096-an-agent-must-build-the-action-tree",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1106,
+      "text": "An agent MUST build it as follows, where `||` joins byte strings:",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_steps_of_the_report_give_the_root_the_code_gives",
+        "tests/test_report_codes_and_action_tree.py::test_a_heartbeat_carries_the_tree_of_the_report"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-validator-recomputes-the-root",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator recomputes the root from `actionLeafHashes` and MUST refuse a heartbeat whose `actionMerkleRoot` is not equal to it.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_root_that_is_not_the_one_of_the_leaf_hashes",
+        "tests/test_heartbeat_hardening.py::test_wrong_action_merkle_root_is_rejected"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-heartbeat-without-leaf-hashes",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "The reference validator also refuses, by default, a heartbeat that carries no `actionLeafHashes`, and its service takes at most 10,000 of them in one heartbeat.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_heartbeat_without_leaf_hashes_by_default",
+        "tests/test_validator_server.py::test_too_many_action_leaf_hashes_gets_400"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1120-a-party-shown-an-action-hashes-its-bytes",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A party that is later shown an action MUST compute the leaf hash from the action's own bytes, and not accept a digest in place of them, before it checks the path to the root.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_an_inner_node_is_not_an_action",
+        "tests/test_merkle.py::TestVerificationDefenses::test_second_preimage_attack_blocked_by_domain_separation"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-693-a-parent-proof-value-that-is-missing",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 693,
+      "text": "A `parentProofValue` that is missing or is not a string is refused with `malformed_delegation` too, when the link is bound to its grant (Section 9.3, step 3).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field",
+        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-693-a-link-with-no-signed-grant-object",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 693,
+      "text": "The one required field with another code is `parentCredential`: a link that holds no signed grant object there is refused with `link_signature_invalid` (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_link_without_a_required_field"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-793-suspended-is-not-revoked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 793,
+      "text": "They keep their own reasons, and a verifier MUST NOT report a suspended grant, or a status it cannot establish, as `delegation_revoked`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-370-a-grant-to-itself-and-its-code",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 370,
+      "text": "The verifier reports `delegation_cycle`, except for a grant embedded in a `delegationChain`: there the shape check of Section 9.2 refuses it first, with `malformed_delegation`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded",
+        "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_malformed_grant_is_the_one_the_report_names"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-scope-exceeds-parent-a-child-is-broader",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 777,
+      "text": "`scope_exceeds_parent` | A child is broader than its parent (Section 9.3, steps 6 and 7). Also when a dimension, on the first link too, is written so that it cannot be compared: it is `null`, has the wrong type or cannot be read, or it is a `resource` that step 6 refuses. A verifier SHOULD report the offending dimension with the code: `action`, `target`, `resource`, `time`, `rate` or `policy`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_scope_exceeds_parent_names_the_dimension",
+        "tests/test_report_codes_and_action_tree.py::test_a_dimension_that_cannot_be_compared_is_scope_exceeds_parent_in_the_vector"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-when-a-verifier-rejects-a-chain-for-exce",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 807,
+      "text": "When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` to its relying party, and SHOULD report the specific limit reached (Section 9.3.1).",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_verifier_budget_exceeded_names_the_limit",
+        "tests/test_spec_rules.py::test_a_budget_refusal_names_the_limit_reached"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-verifier-that-encounters-a-revoked-lin",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked",
+        "tests/test_report_codes_and_action_tree.py::test_an_agent_the_registry_revoked_ends_the_chain_below_its_grant"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-for-a-grant-revoked-by-its-status-the-ve",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "For a grant revoked by its status, the verifier MUST report `delegation_revoked`.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_only_a_revoked_grant_is_delegation_revoked"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-the-reference-guard-the-one-reference-co",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 815,
+      "text": "The reference guard, the one reference component that asks a registry while it checks a chain, refuses such a chain with its own reason, `credential revoked`, and gives no code.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_an_agent_the_registry_revoked_ends_the_chain_below_its_grant"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-an-agent-must-write-each-entry-of-action",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "An agent MUST write each entry of `actionLeafHashes` in the spelling of step 5.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_heartbeat_carries_the_tree_of_the_report",
+        "tests/test_report_codes_and_action_tree.py::test_the_example_values_of_the_report_are_the_computed_ones"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-validator-must-refuse-a-heartbeat-with",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator MUST refuse a heartbeat with an entry that does not decode to 32 bytes, such as one that is too short or too long, has no `u` prefix, or holds characters outside ASCII.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_a_validator_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-a-validator-may-also-refuse-an-entry-tha",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1130,
+      "text": "A validator MAY also refuse an entry that decodes to 32 bytes in another spelling.",
+      "tests": [
+        "tests/test_report_codes_and_action_tree.py::test_the_reference_validator_reads_the_same_bytes_in_another_spelling"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "report-attacker-replays-an-unmodified-credentia",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1373,
+      "text": "Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \\ | \\ | 0x00 \\ | \\ | SHA-256(proofValue UTF-8)) in hex, and refuses a second presentation, reporting the code `nonce_replay` (Section 9.3.1). An entry MUST be kept until `validUntil` plus the clock skew, which can be later than the replay window by up to twice the clock skew, because a credential is accepted a little before its `validFrom`. In a proof set, `proofValue` is the one of the Ed25519 proof. The key does not use `id`, so a credential without an `id` is covered too. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers). A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, whatever its `intent` says. A relying party that acts on a credential MUST therefore refuse one whose validity window is longer than its replay window. The reference guards do: `credential.maxLifetime` is at most 12 hours (Section 10.7). The reference fleet chain and identity chain checks (Sections 9.2.1 and 18.2) do not. They accept a last credential whose validity window is longer than the replay window each time it is shown, so a relying party that acts on it refuses such a credential itself. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check",
+        "tests/claims/test_claims_verify.py::test_a_replay_store_that_cannot_answer_refuses",
+        "tests/test_report_codes_and_action_tree.py::test_the_chain_checks_leave_a_long_last_credential_to_the_relying_party",
+        "tests/test_report_codes_and_action_tree.py::test_single_use_ends_at_the_replay_window_and_the_guard_never_goes_past_it",
+        "tests/test_report_codes_and_action_tree.py::test_an_entry_outlasts_the_replay_window_when_the_credential_starts_a_little_later",
+        "tests/test_report_codes_and_action_tree.py::test_a_second_presentation_is_refused_with_or_without_an_id"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
       ]
     }
   ]

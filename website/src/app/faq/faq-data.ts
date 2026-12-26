@@ -105,7 +105,7 @@ It is not affiliated with or endorsed by any employer.`,
       },
       {
         q: 'Where can I read the specification?',
-        a: `Most people never need it. This FAQ and the [Help guides](/help/) cover day-to-day use. If you want the formal version, start with the [executive summary](https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md).`,
+        a: `Most people never need it. This FAQ and the [Help guides](/help/) cover day-to-day use. If you want the formal version, start with the [specifications page](/specs/). It has a short summary and the full report.`,
       },
     ],
   },
