@@ -67,6 +67,18 @@ pub const REASON_BUDGET: &str = "verifier_budget_exceeded";
 pub const REASON_CHAIN_REQUIRED: &str = "delegation_chain_required";
 /// The refusal a host gives when its replay store already holds the key.
 pub const REASON_REPLAYED: &str = "this credential was already used";
+/// The refusal when the credential's validity window has ended.
+pub const REASON_EXPIRED: &str = "the credential expired";
+/// The refusal when the credential's validity window has not started.
+pub const REASON_NOT_YET_VALID: &str = "the credential is not yet valid";
+/// The cause, for the host's log and its help text, of a refusal for the
+/// validity window when the credential's Ed25519 signature holds under a key
+/// already at hand: the window is the one its signer signed.
+pub const CAUSE_SIGNATURE_HOLDS: &str = "the signature holds";
+/// The cause of a refusal for the validity window when the credential's
+/// Ed25519 signature does not hold under a key already at hand: the window may
+/// not be the one its signer signed.
+pub const CAUSE_SIGNATURE_DOES_NOT_HOLD: &str = "the signature does not hold";
 /// Credentials valid this long or less (12 hours) are single use.
 pub const DEFAULT_MAX_REPLAY_WINDOW_SECONDS: f64 = 12.0 * 60.0 * 60.0;
 /// The clock skew the reference verifier allows by default, in seconds.
@@ -493,8 +505,8 @@ pub fn structure_problem_as(
         WindowState::Inverted => {
             return Some("the credential's validity window ends before it starts".into())
         }
-        WindowState::Expired => return Some("the credential expired".into()),
-        WindowState::NotYetValid => return Some("the credential is not yet valid".into()),
+        WindowState::Expired => return Some(REASON_EXPIRED.into()),
+        WindowState::NotYetValid => return Some(REASON_NOT_YET_VALID.into()),
         WindowState::Ok => {}
     }
     grant_chain::binding_fields_problem(&credential["credentialSubject"]).map(String::from)
@@ -1439,6 +1451,65 @@ type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 /// shape, the trusted issuers, every proof's own fields, and for a
 /// delegation chain the size guard and depth budget, the trusted roots and
 /// the link fields. `Ok(Err(reason))` is a refusal.
+/// For a credential refused for its validity window, which is checked before
+/// any signature: whether its Ed25519 signature holds, so a host can say the
+/// window is the one its signer signed ([`CAUSE_SIGNATURE_HOLDS`]) or that the
+/// credential was changed or signed with another key
+/// ([`CAUSE_SIGNATURE_DOES_NOT_HOLD`]). Only a key already at hand is used:
+/// the key handed over, a pinned or resolved key, the did:key itself, or a
+/// document the host already gave. Nothing is fetched for it, and a chain over
+/// the verifier's budget is not read. None for any other refusal, or when no
+/// such key is at hand. The refusal is the same either way.
+fn window_signature_cause(input: &DecisionInput, reason: &str) -> Option<&'static str> {
+    if reason != REASON_EXPIRED && reason != REASON_NOT_YET_VALID {
+        return None;
+    }
+    let cred = &input.credential;
+    let issuer = issuer_did(cred)?;
+    if let Some(chain) = cred["credentialSubject"].get("delegationChain") {
+        if !matches!(
+            crate::attenuation::chain_budget_exceeded(chain, input.max_depth),
+            Ok(None)
+        ) {
+            return None;
+        }
+    }
+    let eddsa = match cred.get("proof") {
+        Some(p @ Value::Object(_)) => p.clone(),
+        Some(Value::Array(items)) => hybrid::set_members(items)?.eddsa.clone(),
+        _ => return None,
+    };
+    if hybrid::Suite::of_proof(&eddsa) != Some(hybrid::Suite::Eddsa) {
+        return None;
+    }
+    let key = match &input.public_key {
+        Some(KeyEntry::Ed25519(k)) => {
+            let pinned = strict_ed25519(k)?;
+            if issuer.starts_with("did:key:") && did_key_key(issuer).as_ref() != Some(&pinned) {
+                return None;
+            }
+            pinned
+        }
+        Some(KeyEntry::Unusable) => return None,
+        None => {
+            let source = KeySource {
+                keys: effective_keys(input),
+                mldsa44: &input.mldsa44_keys,
+                slhdsa128: &input.slhdsa128_keys,
+                documents: &input.documents,
+            };
+            let vm = eddsa.get("verificationMethod").and_then(Value::as_str);
+            source.keys(issuer, vm, None, None).ed25519?
+        }
+    };
+    let mut candidate = without_proof(cred);
+    candidate["proof"] = eddsa;
+    Some(match verify_ed25519_proof(&candidate, &key) {
+        Ok(true) => CAUSE_SIGNATURE_HOLDS,
+        _ => CAUSE_SIGNATURE_DOES_NOT_HOLD,
+    })
+}
+
 fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, String>> {
     let skew = check_clock_skew(input.clock_skew_seconds)?;
     let now = parse_protocol_time_ns(&input.now)?;
@@ -1535,7 +1606,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let input = &at_microseconds(input)?;
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
-        Err(reason) => return Ok(Decision::refuse_early(reason, input)),
+        Err(reason) => {
+            let cause = window_signature_cause(input, &reason);
+            return Ok(Decision {
+                cause,
+                ..Decision::refuse_early(reason, input)
+            });
+        }
     };
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
@@ -1909,6 +1986,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             let (_, chain, _) = match precheck(input)? {
                 Ok(pre) => pre,
                 Err(reason) => {
+                    plan.cause = window_signature_cause(input, &reason);
                     plan.refusal = Some(reason);
                     return Ok(plan);
                 }

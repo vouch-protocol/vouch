@@ -163,6 +163,35 @@ func For(reason, detail string) (string, bool) {
 	return lookupPair(reasonRows, key)
 }
 
+// ForCase is For, with the help for one case of the reason, such as which
+// check failed, when the caller knows the case (VerifierCase). The case's help
+// is used when the table has it for this exact reason and detail; otherwise
+// the case changes nothing.
+func ForCase(reason, detail, name string) (string, bool) {
+	if name != "" && !strings.ContainsRune(reason, 0) {
+		for _, r := range caseRows {
+			if r.reason == reason && r.name == name && (r.detail == "" || r.detail == detail) {
+				return r.help, true
+			}
+		}
+	}
+	return For(reason, detail)
+}
+
+// VerifierCase is the case of "credential did not verify" that fits what the
+// verifier found: its refusal text, and its cause (for the log) when it gave
+// one. It reports false when no case fits, so the general help stays. A
+// refusal for the validity window has a case only when the signature was
+// checked too, because only then are the times the signer's.
+func VerifierCase(reason, cause string) (string, bool) {
+	for _, r := range verifierCaseRows {
+		if r.reason == reason && r.cause == cause {
+			return r.name, true
+		}
+	}
+	return "", false
+}
+
 // CodeFor is the fixed code for a refusal reason, and its detail when there is
 // one: one of RefusalCodes, spelled the same in every language, such as
 // "scope_exceeds_parent" or "nonce_replay". It reports false when the refusal

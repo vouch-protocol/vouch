@@ -112,7 +112,9 @@ from vouch.guard._engine import (
     Decision,
     Guard,
     short_resource,
+    with_help_case,
 )
+from vouch.policy.rules import REASON_NO_MATCHING_RULE
 from vouch.guard._peer import check_peer_reader
 from vouch.guard.function import ALREADY_GUARDED
 from vouch.guard._resource import (
@@ -450,6 +452,87 @@ def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
 
 #: The most the text below may take of a server's instructions.
 _MAX_INSTRUCTIONS = 512
+
+
+#: The help case for a tool the caller sees in this server's tool list.
+HELP_CASE_LISTED = "tool_listed"
+
+#: The most tool names the owner is told about, once each, per guard.
+_MAX_TOLD = 1000
+
+#: The tools the owner was told about, per guard.
+_TOLD: "weakref.WeakKeyDictionary[Any, Set[str]]" = weakref.WeakKeyDictionary()
+
+
+async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
+    """True when ``name`` is in the answer this server's own ``tools/list``
+    handler gives the caller of this request (asked with its context, page
+    by page, at most 100 pages). Any failure, or no handler: False."""
+    table = _handlers(lowlevel) if lowlevel is not None else None
+    if not table:
+        return False
+    try:
+        import mcp.types as types
+
+        if _by_method(lowlevel):  # mcp 2.x
+            entry = table.get("tools/list")
+            if entry is None or context is None:
+                return False
+
+            def ask(cursor: Any) -> Any:
+                return entry.handler(context, types.PaginatedRequestParams(cursor=cursor))
+
+        else:  # mcp 1.x
+            handler = table.get(types.ListToolsRequest)
+            if handler is None:
+                return False
+
+            def ask(cursor: Any) -> Any:
+                params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
+                return handler(types.ListToolsRequest(method="tools/list", params=params))
+
+        cursor = None
+        for _ in range(100):
+            result = await ask(cursor)
+            answer = getattr(result, "root", result)
+            for tool in getattr(answer, "tools", None) or ():
+                if getattr(tool, "name", None) == name:
+                    return True
+            cursor = _field(answer, "next_cursor", "nextCursor")
+            if not isinstance(cursor, str) or not cursor:
+                return False
+    except Exception:  # noqa: BLE001 - the server's own listing failed: not known
+        return False
+    return False
+
+
+async def _say_listed(
+    decision: Decision, guard: Guard, name: str, lowlevel: Any, context: Any
+) -> Decision:
+    """``decision``, with help that says the tool exists, when it was refused
+    for having no rule and the caller sees the tool in this server's tool
+    list. A tool that is not in that list (none by that name, or one the
+    server hides) keeps the general help, so the refusal says no more than
+    the list does. The owner's log says, once per tool, which policy file and
+    action to change."""
+    if decision.allowed or decision.reason != REASON_NO_MATCHING_RULE:
+        return decision
+    if not await _listed(lowlevel, name, context):
+        return decision
+    told = _TOLD.setdefault(guard, set())
+    if name not in told and len(told) < _MAX_TOLD:
+        told.add(name)
+        policy = guard.policy
+        where = policy.file or policy.source
+        logger.warning(
+            "Vouch Protocol: a call to the listed tool %r was refused: no rule in the policy "
+            "(%s) allows it for the caller. If it should be allowed, add the action %r to a "
+            "rule for that identity there",
+            name,
+            "given in code" if where == "<memory>" else where,
+            name,
+        )
+    return with_help_case(decision, HELP_CASE_LISTED)
 
 
 def _quotable(name: str) -> bool:
@@ -1122,6 +1205,9 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
             defaults = _schema_defaults(getattr(tool, "parameters", None))
             decision = await _RAW_CHECKS[fn](arguments, meta, context, defaults)
         if not decision.allowed:
+            decision = await _say_listed(
+                decision, self._vouch_guard, name, self._vouch_lowlevel, context
+            )
             return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
@@ -2532,6 +2618,7 @@ def guard_server(
         credential, call = await call_for(name, arguments, meta, context)
         decision = await guard.acheck(credential, call)
         if not decision.allowed:
+            decision = await _say_listed(decision, guard, name, lowlevel, context)
             return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
@@ -2576,6 +2663,7 @@ def guard_server(
             credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
+                decision = await _say_listed(decision, guard, name, lowlevel, context)
                 raise _tool_error(_round_note(decision, context), name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)

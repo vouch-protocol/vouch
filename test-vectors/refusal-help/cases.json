@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the refusal help and code lookups. Every language must give exactly this help and this code for each reason and detail, and this help for each message. grantCodes is the code when the reason refuses a grant inside a chain of credentials. null means none. Made by scripts/reference/gen_help.py.",
+  "about": "Shared cases for the refusal help and code lookups. Every language must give exactly this help and this code for each reason and detail, and this help for each message. grantCodes is the code when the reason refuses a grant inside a chain of credentials. caseLookups is the help for a reason, detail and case. verifierCases is the case that fits a verifier's refusal text and cause. null means none. Made by scripts/reference/gen_help.py.",
   "maxLookupBytes": 8192,
   "refusalCodes": [
     "link_signature_invalid",
@@ -5212,6 +5212,278 @@
     {
       "reason": 5,
       "code": null
+    }
+  ],
+  "caseLookups": [
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "the case's own help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "signature",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "another detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "case": "signature",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "SIGNATURE",
+      "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+      "why": "case matters"
+    },
+    {
+      "reason": "REJECTED: credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "only the exact reason has cases"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "the case's own help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "expired",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "another detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "case": "expired",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "EXPIRED",
+      "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+      "why": "case matters"
+    },
+    {
+      "reason": "REJECTED: credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "only the exact reason has cases"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "the case's own help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "not_yet_valid",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "another detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "case": "not_yet_valid",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "NOT_YET_VALID",
+      "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+      "why": "case matters"
+    },
+    {
+      "reason": "REJECTED: credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "only the exact reason has cases"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "the case's own help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "key_not_signers",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "another detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "case": "key_not_signers",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no detail: no case help"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "KEY_NOT_SIGNERS",
+      "help": "The credential's signature, signer or time window did not check out. Sign a fresh credential with your current key and send it unchanged.",
+      "why": "case matters"
+    },
+    {
+      "reason": "REJECTED: credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "only the exact reason has cases"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "the case's own help"
+    },
+    {
+      "reason": "no matching rule",
+      "detail": "a detail with no row of its own",
+      "case": "tool_listed",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "another detail: no case help"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "TOOL_LISTED",
+      "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
+      "why": "case matters"
+    },
+    {
+      "reason": "REJECTED: no matching rule",
+      "case": "tool_listed",
+      "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
+      "why": "only the exact reason has cases"
+    },
+    {
+      "reason": "no credential",
+      "case": "signature",
+      "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
+      "why": "a case the reason does not have"
+    },
+    {
+      "reason": "no matching rule",
+      "case": null,
+      "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
+      "why": "no case"
+    },
+    {
+      "reason": "no matching rule",
+      "case": 5,
+      "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
+      "why": "case not text"
+    },
+    {
+      "reason": "no matching rule\u0000",
+      "case": "tool_listed",
+      "help": null,
+      "why": "a zero byte"
+    }
+  ],
+  "verifierCases": [
+    {
+      "reason": "the signature does not verify",
+      "case": "signature",
+      "why": "a row"
+    },
+    {
+      "reason": "the signature does not verify",
+      "cause": "the signature holds",
+      "case": null,
+      "why": "a cause the row does not name"
+    },
+    {
+      "reason": "a proof's verificationMethod does not belong to the issuer",
+      "case": "key_not_signers",
+      "why": "a row"
+    },
+    {
+      "reason": "a proof's verificationMethod does not belong to the issuer",
+      "cause": "the signature holds",
+      "case": null,
+      "why": "a cause the row does not name"
+    },
+    {
+      "reason": "the credential expired",
+      "cause": "the signature holds",
+      "case": "expired",
+      "why": "a row"
+    },
+    {
+      "reason": "the credential expired",
+      "case": null,
+      "why": "no cause: the signature was not checked"
+    },
+    {
+      "reason": "the credential expired",
+      "cause": "a proof whose key is not known",
+      "case": null,
+      "why": "another cause"
+    },
+    {
+      "reason": "the credential expired",
+      "cause": "the signature does not hold",
+      "case": "signature",
+      "why": "a row"
+    },
+    {
+      "reason": "the credential is not yet valid",
+      "cause": "the signature holds",
+      "case": "not_yet_valid",
+      "why": "a row"
+    },
+    {
+      "reason": "the credential is not yet valid",
+      "case": null,
+      "why": "no cause: the signature was not checked"
+    },
+    {
+      "reason": "the credential is not yet valid",
+      "cause": "a proof whose key is not known",
+      "case": null,
+      "why": "another cause"
+    },
+    {
+      "reason": "the credential is not yet valid",
+      "cause": "the signature does not hold",
+      "case": "signature",
+      "why": "a row"
+    },
+    {
+      "reason": "no key to check the signature with",
+      "case": null,
+      "why": "no row"
+    },
+    {
+      "reason": "",
+      "case": null,
+      "why": "empty"
+    },
+    {
+      "reason": null,
+      "case": null,
+      "why": "not text"
     }
   ]
 }

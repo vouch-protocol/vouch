@@ -129,6 +129,24 @@
         "a delegating grant has expired": "outside_validity_window",
         "a delegating grant is not valid yet": "outside_validity_window",
         "validity window reaches outside the delegating grant's": "scope_exceeds_parent"
+      },
+      "cases": {
+        "signature": {
+          "detail": "signature, issuer binding, or validity window failed",
+          "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged."
+        },
+        "expired": {
+          "detail": "signature, issuer binding, or validity window failed",
+          "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call."
+        },
+        "not_yet_valid": {
+          "detail": "signature, issuer binding, or validity window failed",
+          "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again."
+        },
+        "key_not_signers": {
+          "detail": "signature, issuer binding, or validity window failed",
+          "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key."
+        }
       }
     },
     "credential does not match request": {
@@ -230,7 +248,12 @@
     },
     "no matching rule": {
       "help": "This server's rules do not allow this action on this target for this identity. Check that the action and target are spelled right, or ask the owner of this server to decide whether to allow it.",
-      "area": "guard"
+      "area": "guard",
+      "cases": {
+        "tool_listed": {
+          "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."
+        }
+      }
     },
     "resource outside scope": {
       "help": "The rules allow this action, but not on this resource. Ask only for a resource you are allowed, or ask the owner of this server to decide whether to allow this one.",
@@ -2124,6 +2147,40 @@
       "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
       "area": "cli"
     }
+  },
+  "verifierCases": {
+    "about": "Which case of a reason's help fits what the verifier found: its refusal text, and its cause when the row names one. A guard uses it for the detail named under the case. A window refusal names a case only when the signature was checked too, because the times are the signer's only when it holds.",
+    "guardReason": "credential did not verify",
+    "rows": [
+      {
+        "reason": "the signature does not verify",
+        "case": "signature"
+      },
+      {
+        "reason": "a proof's verificationMethod does not belong to the issuer",
+        "case": "key_not_signers"
+      },
+      {
+        "reason": "the credential expired",
+        "cause": "the signature holds",
+        "case": "expired"
+      },
+      {
+        "reason": "the credential expired",
+        "cause": "the signature does not hold",
+        "case": "signature"
+      },
+      {
+        "reason": "the credential is not yet valid",
+        "cause": "the signature holds",
+        "case": "not_yet_valid"
+      },
+      {
+        "reason": "the credential is not yet valid",
+        "cause": "the signature does not hold",
+        "case": "signature"
+      }
+    ]
   },
   "groups": {
     "bad-arguments": {

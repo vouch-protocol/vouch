@@ -1,0 +1,287 @@
+"""Help that says which check failed, and that a listed tool exists.
+
+Two refusals keep their reason, detail and code, and only their help gets
+more exact:
+
+- "credential did not verify" (signature, issuer binding, or validity window
+  failed): the help says which check failed. A time is reported only when the
+  signature holds, because the times could have been changed too.
+- "no matching rule": when the caller sees the tool in the server's tool
+  list, the help says the tool exists. A hidden tool and a tool that does not
+  exist keep the general help. The owner's log says what to change.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import pickle
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict
+
+import pytest
+
+from vouch import Agent, Call, Guard, Policy
+from vouch._help import help_for, verifier_help_case
+from vouch.crypto.data_integrity import build_proof
+
+CASES = json.loads(
+    (
+        Path(__file__).resolve().parents[1] / "test-vectors" / "refusal-help" / "cases.json"
+    ).read_text(encoding="utf-8")
+)
+
+REASON = "credential did not verify"
+DETAIL = "signature, issuer binding, or validity window failed"
+
+
+def case_help(name: str) -> str:
+    text = help_for(REASON, DETAIL, name)
+    assert text is not None
+    return text
+
+
+# ---------------------------------------------------------------------------
+# The shared cases
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("case", CASES["caseLookups"], ids=[c["why"] for c in CASES["caseLookups"]])
+def test_every_case_lookup_gets_its_help(case):
+    assert help_for(case["reason"], case.get("detail"), case["case"]) == case["help"]
+
+
+@pytest.mark.parametrize(
+    "case", CASES["verifierCases"], ids=[c["why"] for c in CASES["verifierCases"]]
+)
+def test_every_verifier_answer_picks_its_case(case):
+    assert verifier_help_case(case["reason"], case.get("cause")) == case["case"]
+
+
+def test_a_window_refusal_with_no_signature_check_keeps_the_general_help():
+    assert verifier_help_case("the credential expired") is None
+    assert verifier_help_case("the credential is not yet valid", None) is None
+
+
+# ---------------------------------------------------------------------------
+# The guard: which check failed
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def world() -> Dict[str, Any]:
+    a = Agent(persist=False)
+    b = Agent(persist=False)
+    now = datetime.now(timezone.utc)
+
+    def guard(shift: float = 0) -> Guard:
+        policy = Policy.from_dict(
+            {
+                "version": 1,
+                "target": "ledger",
+                "trust": {"issuers": [a.did]},
+                "rules": [
+                    {"did": a.did, "allow": [{"action": "transfer", "resource": "accounts/**"}]}
+                ],
+            }
+        )
+        return Guard(policy, clock=lambda: now + timedelta(seconds=shift))
+
+    cred = a.sign(action="transfer", target="ledger", resource="accounts/7", valid_seconds=60)
+    return {"a": a, "b": b, "now": now, "guard": guard, "cred": cred}
+
+
+CALL = Call(action="transfer", resource="accounts/7")
+
+
+def _resign(credential: Dict[str, Any], signer: Agent, method: str) -> Dict[str, Any]:
+    out = copy.deepcopy(credential)
+    del out["proof"]
+    out["proof"] = build_proof(out, signer._signer._raw_priv, method)
+    return out
+
+
+def _cases(world: Dict[str, Any]):
+    cred, b = world["cred"], world["b"]
+    changed = copy.deepcopy(cred)
+    changed["credentialSubject"]["intent"]["resource"] = "accounts/8"
+    # Signed by another key, with a proof that names this signer's key.
+    wrong_key = _resign(cred, b, cred["proof"]["verificationMethod"])
+    # Signed by another key, with a proof that names that other key.
+    other_method = b.did + "#" + b.did.split(":")[-1]
+    not_signers = _resign(cred, b, other_method)
+    # The end time moved by 30 seconds: still a short credential, now expired,
+    # and its signature does not hold, so no time is reported as fact.
+    moved = copy.deepcopy(cred)
+    end = datetime.strptime(cred["validUntil"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    moved["validUntil"] = (end + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [
+        (
+            "changed request",
+            changed,
+            Call(action="transfer", resource="accounts/8"),
+            0,
+            "signature",
+        ),
+        ("wrong key", wrong_key, CALL, 0, "signature"),
+        ("key not the signer's", not_signers, CALL, 0, "key_not_signers"),
+        ("expired", cred, CALL, 3600, "expired"),
+        ("not yet valid", cred, CALL, -3600, "not_yet_valid"),
+        ("expired and changed", moved, CALL, 3600, "signature"),
+    ]
+
+
+def test_the_help_says_which_check_failed(world, caplog):
+    for name, sent, call, shift, case in _cases(world):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+            decision = world["guard"](shift).check(sent, call)
+        # What is allowed or refused, and the words people match on, are as before.
+        assert (decision.allowed, decision.reason, decision.detail, decision.code) == (
+            False,
+            REASON,
+            DETAIL,
+            None,
+        ), name
+        assert decision.help == case_help(case), name
+        refusal = decision.refusal("transfer")
+        assert list(refusal) == ["error", "reason", "tool", "detail", "help"], name
+        assert refusal["help"] == case_help(case), name
+        # A time is never told as fact unless the signature holds.
+        if case in ("expired", "not_yet_valid"):
+            assert "[the signature holds]" in caplog.text, name
+        if name == "expired and changed":
+            assert "[the signature does not hold]" in caplog.text, name
+
+
+def test_an_in_time_credential_is_still_allowed(world):
+    assert world["guard"]().check(world["cred"], CALL).allowed
+
+
+def test_the_case_stays_with_its_words(world):
+    decision = world["guard"](3600).check(world["cred"], CALL)
+    assert decision.help == case_help("expired")
+    # copy and pickle keep it.
+    assert copy.copy(decision).help == case_help("expired")
+    assert pickle.loads(pickle.dumps(decision)).help == case_help("expired")
+    # Other words read their own help: the case is for these words only.
+    import dataclasses
+
+    other = dataclasses.replace(decision, detail="no issuer")
+    assert other.help == help_for(REASON, "no issuer")
+    # How a decision prints, and what it equals, are as before.
+    assert "expired" not in repr(decision)
+    assert "_case" not in vars(decision)
+
+
+# ---------------------------------------------------------------------------
+# The MCP adapter: a listed tool
+# ---------------------------------------------------------------------------
+
+LISTED = help_for("no matching rule", None, "tool_listed")
+GENERAL = help_for("no matching rule")
+
+
+def _policy(did: str) -> Policy:
+    return Policy.from_dict(
+        {
+            "version": 1,
+            "target": "files",
+            "trust": {"issuers": [did]},
+            "rules": [{"did": did, "allow": [{"action": "read", "resource": "**"}]}],
+        }
+    )
+
+
+def _answer(result: Any) -> Dict[str, Any]:
+    from tests._mcp_kit import is_error
+
+    text = "".join(getattr(c, "text", "") for c in result.content)
+    if not is_error(result):
+        return {"text": text}
+    return json.loads(text[text.index("{") :])
+
+
+async def _call(client: Any, agent: Agent, name: str) -> Dict[str, Any]:
+    from vouch.guard._resource import CREDENTIAL_META_KEY
+
+    credential = agent.sign(action=name, target="files", resource='{"path":"a"}')
+    result = await client.call_tool(name, {"path": "a"}, meta={CREDENTIAL_META_KEY: credential})
+    return _answer(result)
+
+
+async def test_fastmcp_a_listed_tool_and_no_such_tool(caplog):
+    from tests._mcp_kit import connect
+    from vouch.guard.mcp import FastMCP
+
+    agent = Agent(persist=False)
+    server = FastMCP("files", guard=Guard(_policy(agent.did)))
+
+    @server.tool()
+    def read(path: str) -> str:
+        return "ran"
+
+    @server.tool()
+    def delete(path: str) -> str:
+        return "ran"
+
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        async with connect(server) as client:
+            assert (await _call(client, agent, "read"))["text"] == "ran"
+            listed = await _call(client, agent, "delete")
+            nothing = await _call(client, agent, "nothing_here")
+            again = await _call(client, agent, "delete")
+    assert listed == {
+        "error": "refused",
+        "reason": "no matching rule",
+        "tool": "delete",
+        "help": LISTED,
+    }
+    assert again == listed
+    assert nothing == {
+        "error": "refused",
+        "reason": "no matching rule",
+        "tool": "nothing_here",
+        "help": GENERAL,
+    }
+    # The owner hears once which file and action to change; the caller never does.
+    told = [r.getMessage() for r in caplog.records if "listed tool" in r.getMessage()]
+    assert len(told) == 1 and "'delete'" in told[0] and "given in code" in told[0]
+    assert "given in code" not in json.dumps(listed)
+
+
+async def test_guard_server_a_tool_the_list_hides():
+    import mcp.types as types
+
+    from tests._mcp_kit import connect, lowlevel_server
+    from vouch.guard.mcp import guard_server
+
+    agent = Agent(persist=False)
+    schema = {"type": "object", "properties": {"path": {"type": "string"}}}
+
+    async def tools():
+        return [
+            types.Tool(name="read", inputSchema=schema),
+            types.Tool(name="delete", inputSchema=schema),
+        ]
+
+    async def call(name: str, arguments: dict) -> Any:
+        return "ran"
+
+    server = lowlevel_server("files", tools=tools, call=call)
+    guard_server(server, guard=Guard(_policy(agent.did)))
+    async with connect(server) as client:
+        assert (await _call(client, agent, "read"))["text"] == "ran"
+        assert (await _call(client, agent, "delete"))["help"] == LISTED
+        hidden = await _call(client, agent, "secret")
+        nothing = await _call(client, agent, "nothing_here")
+    # Served by the call handler but not listed, or not there at all: the same answer.
+    assert hidden == {
+        "error": "refused",
+        "reason": "no matching rule",
+        "tool": "secret",
+        "help": GENERAL,
+    }
+    assert nothing["help"] == GENERAL and nothing["reason"] == "no matching rule"

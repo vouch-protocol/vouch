@@ -27,6 +27,8 @@ import {
   logDigest,
   PeerSpiffe,
   SpiffeError,
+  REASON_NO_MATCHING_RULE,
+  helpFor,
   refusalPayload,
   resolvePolicy,
   resourceProblem,
@@ -647,6 +649,65 @@ function refusalResult(decision: Decision, tool: string): Obj {
   return { content: [{ type: 'text', text: JSON.stringify(refusalPayload(decision, tool)) }], isError: true };
 }
 
+/** The help case for a tool the caller sees in this server's tool list. */
+const HELP_CASE_LISTED = 'tool_listed';
+/** The most tool names the owner is told about, once each, per guard. */
+const MAX_TOLD = 1000;
+const toldOwner = new WeakMap<object, Set<string>>();
+
+/**
+ * True when `name` is in the answer this server's own `tools/list` handler
+ * gives the caller of this request (asked with its `extra`, page by page, at
+ * most 100 pages). Any failure, or no handler: false.
+ */
+async function listedToCaller(low: Obj, name: string, extra: unknown): Promise<boolean> {
+  const handlers = low._requestHandlers;
+  const list = handlers instanceof Map ? (handlers.get('tools/list') as Handler | undefined) : undefined;
+  if (!list) return false;
+  let cursor: unknown;
+  try {
+    for (let page = 0; page < 100; page++) {
+      const params = cursor === undefined ? {} : { cursor };
+      const result = asObj(await list({ method: 'tools/list', params }, extra));
+      const tools = result?.tools;
+      if (Array.isArray(tools) && tools.some((tool) => asObj(tool)?.name === name)) return true;
+      cursor = result?.nextCursor;
+      if (typeof cursor !== 'string' || !cursor) return false;
+    }
+  } catch {
+    // The server's own listing failed: nothing is known of the tool.
+  }
+  return false;
+}
+
+/**
+ * `decision`, with help that says the tool exists, when it was refused for
+ * having no rule and the caller sees the tool in this server's tool list. A
+ * tool that is not in that list (none by that name, or one the server hides)
+ * keeps the general help, so the refusal says no more than the list does. The
+ * owner's log says, once per tool, which policy file and action to change.
+ */
+async function sayListed(decision: Decision, guard: Guard, low: Obj, name: string, extra: unknown): Promise<Decision> {
+  if (decision.allowed || decision.reason !== REASON_NO_MATCHING_RULE) return decision;
+  if (!(await listedToCaller(low, name, extra))) return decision;
+  let told = toldOwner.get(guard);
+  if (!told) toldOwner.set(guard, (told = new Set()));
+  if (!told.has(name) && told.size < MAX_TOLD) {
+    told.add(name);
+    const policy = guard.policy;
+    const where = policy.file ?? (policy.source === '<memory>' ? 'given in code' : policy.source);
+    // eslint-disable-next-line no-console
+    console.error(
+      `Vouch Protocol: a call to the listed tool ${JSON.stringify(name)} was refused: no rule in the policy ` +
+        `(${where}) allows it for the caller. If it should be allowed, add the action ${JSON.stringify(name)} ` +
+        'to a rule for that identity there',
+    );
+  }
+  // A copy: the code sent is read again from the reason and detail, which say the same.
+  const help = helpFor(decision.reason, decision.detail, HELP_CASE_LISTED) ?? decision.help;
+  return { ...decision, help, helpCase: HELP_CASE_LISTED };
+}
+
 function notProtected(tool: string): never {
   // eslint-disable-next-line no-console
   console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
@@ -1069,7 +1130,9 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
               };
               if (!check) return original!(forward(), extra);
               const [decision, passed] = await check(asObj(params?.arguments) ?? {}, extra);
-              if (!decision.allowed) return refusalResult(decision, tool as string);
+              if (!decision.allowed) {
+                return refusalResult(await sayListed(decision, this.vouchGuard, low, tool as string, extra), tool as string);
+              }
               if (!still()) return notProtectedResult(tool as string);
               const call = callOf(extra);
               if (call && body !== undefined) this.#checked.set(call, body);
@@ -1815,7 +1878,7 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
         settings.namesNone = fixedResourceProblem(settings.resource, tool, names) !== undefined;
       }
       const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
-      if (!decision.allowed) return refusalResult(decision, tool);
+      if (!decision.allowed) return refusalResult(await sayListed(decision, guard, low, tool, extra), tool);
       // The defaults that were counted are the ones the tool gets.
       const passed = { ...(request as Obj), params: { ...params, arguments: { ...settings.defaults, ...withoutCredential(args) } } };
       return original(passed, extra);

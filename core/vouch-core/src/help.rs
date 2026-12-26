@@ -33,6 +33,10 @@
 //! exact detail only.
 //!
 //! Steps 2 to 5 run only on texts of at most `MAX_LOOKUP_BYTES` bytes of UTF-8.
+//!
+//! A few reasons also have help for one case, such as which check failed
+//! ([`help_for_case`], [`verifier_help_case`]). The reason, detail and code
+//! stay as they are.
 
 use crate::help_data as d;
 use crate::prelude::*;
@@ -305,6 +309,47 @@ pub fn help_for_message(text: &str, exit_code: Option<i32>) -> &'static str {
         .unwrap_or("")
 }
 
+/// The help for one case of a refusal reason, such as which check failed,
+/// when the caller knows the case ([`verifier_help_case`]). The case's help is
+/// used when the table has it for this exact reason and detail; otherwise it is
+/// [`help_for`]. An empty detail counts as none.
+pub fn help_for_case(
+    reason: &str,
+    detail: Option<&str>,
+    case: Option<&str>,
+) -> Option<&'static str> {
+    let given = detail.filter(|d| !d.is_empty());
+    if let Some(case) = case {
+        if !reason.contains('\0') {
+            let found = d::CASES
+                .iter()
+                .find(|(r, c, _, _)| *r == reason && *c == case);
+            if let Some((_, _, wanted, text)) = found {
+                if wanted.is_none() || *wanted == given {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    help_for(reason, detail)
+}
+
+/// The case of `credential did not verify` that fits what the verifier found:
+/// its refusal text, and its cause (for the log) when it gave one. `None`
+/// when no case fits, so the general help stays. A refusal for the validity
+/// window has a case only when the signature was checked too, because only
+/// then are the times the signer's.
+pub fn verifier_help_case(reason: &str, cause: Option<&str>) -> Option<&'static str> {
+    let cause = cause.filter(|c| !c.is_empty());
+    d::VERIFIER_CASES
+        .iter()
+        .find(|(r, c, _)| *r == reason && *c == cause)
+        .map(|(_, _, case)| *case)
+}
+
+/// The reason whose case [`verifier_help_case`] picks.
+pub const VERIFIER_REASON: &str = d::VERIFIER_REASON;
+
 /// The help for a message group, for code that knows its group already (for
 /// example from the type of the error it caught).
 pub fn help_for_group(name: &str) -> Option<&'static str> {
@@ -359,6 +404,45 @@ mod tests {
                 "reason {:?} detail {:?}",
                 reason,
                 detail
+            );
+        }
+    }
+
+    #[test]
+    fn shared_case_lookups() {
+        let c = cases();
+        let rows = c["caseLookups"].as_array().unwrap();
+        assert!(rows.len() >= d::CASES.len());
+        for row in rows {
+            let (Some(reason), Some(case)) = (row["reason"].as_str(), row["case"].as_str()) else {
+                // A case that is not text is no case.
+                if let Some(reason) = row["reason"].as_str() {
+                    assert_eq!(
+                        help_for_case(reason, None, None),
+                        row["help"].as_str(),
+                        "{row}"
+                    );
+                }
+                continue;
+            };
+            let detail = row.get("detail").and_then(|v| v.as_str());
+            assert_eq!(
+                help_for_case(reason, detail, Some(case)),
+                row["help"].as_str(),
+                "{row}"
+            );
+        }
+        let rows = c["verifierCases"].as_array().unwrap();
+        assert!(rows.len() >= d::VERIFIER_CASES.len());
+        for row in rows {
+            let Some(reason) = row["reason"].as_str() else {
+                continue;
+            };
+            let cause = row.get("cause").and_then(|v| v.as_str());
+            assert_eq!(
+                verifier_help_case(reason, cause),
+                row["case"].as_str(),
+                "{row}"
             );
         }
     }

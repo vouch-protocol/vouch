@@ -70,7 +70,7 @@ from typing import (
 )
 
 from vouch import _forksafe, timefmt
-from vouch._help import _KeepsCode, code_for, help_for
+from vouch._help import _KeepsCode, code_for, help_for, verifier_help_case
 from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.net.hosts import check_list_url, check_plain_https, did_host, host_listed
@@ -145,6 +145,9 @@ NOTE_ENDED = "the credential ended while it was being checked"
 NOTE_LIST_ENDED = "a status list stopped counting while the call was being checked"
 #: What the verifier says when a credential, a proof or a grant has ended.
 _END_REASONS = frozenset({"the credential expired", "a proof expired", "delegation_expired"})
+# The verifier's causes for a refusal over the validity window: whether the
+# signature holds. A credential that ended during the check keeps its own note.
+_WINDOW_CAUSES = frozenset({"the signature holds", "the signature does not hold"})
 DETAIL_CHAIN_REQUIRED = "delegation chain required"
 DETAIL_CHAIN_UNTRUSTED = "delegation chain is not trusted"
 DETAIL_SCOPE = "scope exceeds the delegating grant"
@@ -390,13 +393,15 @@ class Decision(_KeepsCode):
         """What to do next, in one or two plain sentences, for a refusal.
 
         The text comes from the help table for ``reason`` (and ``detail``,
-        when it has a row of its own). It is fixed text, so it never repeats
+        when it has a row of its own). When the guard or its adapter knows
+        more, such as which check failed or that the tool is in the list the
+        caller sees, the table's help for that case is used. It is fixed text, so it never repeats
         anything the caller sent. None when the call was allowed, or when the
         table has no help for this reason.
         """
         if self.allowed:
             return None
-        return help_for(self.reason, self.detail)
+        return help_for(self.reason, self.detail, self._case_of(self.reason, self.detail))
 
     def _sent_code(self) -> Optional[str]:
         """The code that goes with the reason and detail as they are worded."""
@@ -1190,9 +1195,14 @@ class Guard:
         is_valid, passport = outcome
         if not is_valid or passport is None:
             # The exact code stays with the decision, for this server and its log.
+            # The help says which check failed when the verifier's answer shows
+            # it (a window refusal only when the signature was checked too).
             refusal = _with(
                 _verify_refusal(getattr(outcome, "reason", None)),
                 code=getattr(outcome, "code", None),
+                help_case=verifier_help_case(
+                    getattr(outcome, "reason", None), getattr(outcome, "cause", None)
+                ),
             )
             from vouch.delegation.replica import replica_chain_problem
 
@@ -1216,7 +1226,7 @@ class Guard:
             # The log says it ended during the check only when that is why
             # it was refused.
             if (
-                note is None
+                (note is None or note in _WINDOW_CAUSES)
                 and getattr(outcome, "reason", None) in _END_REASONS
                 and not v._has_ended(credential, started, p.credential.clock_skew)
             ):
@@ -1716,6 +1726,8 @@ def _validator_keys(policy: Policy) -> Dict[str, Any]:
 
 
 def _with(decision: Decision, **extra: Any) -> Decision:
+    case = extra.pop("help_case", None)
+    kept = decision._case_of(decision.reason, decision.detail)
     values = {
         "allowed": decision.allowed,
         "reason": decision.reason,
@@ -1729,7 +1741,17 @@ def _with(decision: Decision, **extra: Any) -> Decision:
     for key, value in extra.items():
         if value is not None and values.get(key) is None:
             values[key] = value
-    return Decision(**values)
+    out = Decision(**values)
+    out._keep_case(kept if kept is not None else case, out.reason, out.detail)
+    return out
+
+
+def with_help_case(decision: Decision, case: str) -> Decision:
+    """``decision`` with the help for ``case`` (see :func:`vouch._help.help_for`),
+    for an adapter that knows more than the guard, such as that the tool is
+    in the list the caller sees. Reason, detail, code and note stay as they
+    are, and so does a case the decision already has."""
+    return _with(decision, help_case=case)
 
 
 #: The refusals over a status list that was not used, and what the log says
@@ -1758,6 +1780,10 @@ _FIXED_NOTES = frozenset(
         # Which proof of a grant was refused (the core's causes).
         "a proof whose key is not known",
         "a post-quantum proof is missing",
+        # Whether the signature of a credential refused for its time window
+        # holds (the core's causes).
+        "the signature holds",
+        "the signature does not hold",
     )
 )
 

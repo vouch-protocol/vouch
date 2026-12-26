@@ -844,6 +844,27 @@ mod data {
         ("revoked_list_unavailable", None),
         ("this server revoked the agent, or one above it (<entry>)", None),
     ];
+
+    /// Help for one case of a reason: (reason, case, the detail it is for or None for any, help).
+    pub static CASES: &[(&str, &str, Option<&str>, &str)] = &[
+        ("credential did not verify", "signature", Some("signature, issuer binding, or validity window failed"), "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged."),
+        ("credential did not verify", "expired", Some("signature, issuer binding, or validity window failed"), "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call."),
+        ("credential did not verify", "not_yet_valid", Some("signature, issuer binding, or validity window failed"), "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again."),
+        ("credential did not verify", "key_not_signers", Some("signature, issuer binding, or validity window failed"), "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key."),
+        ("no matching rule", "tool_listed", None, "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."),
+    ];
+
+    /// The reason whose case VERIFIER_CASES picks.
+    pub const VERIFIER_REASON: &str = "credential did not verify";
+    /// The case that fits what the verifier found: (its refusal text, its cause or None, case).
+    pub static VERIFIER_CASES: &[(&str, Option<&str>, &str)] = &[
+        ("the signature does not verify", None, "signature"),
+        ("a proof's verificationMethod does not belong to the issuer", None, "key_not_signers"),
+        ("the credential expired", Some("the signature holds"), "expired"),
+        ("the credential expired", Some("the signature does not hold"), "signature"),
+        ("the credential is not yet valid", Some("the signature holds"), "not_yet_valid"),
+        ("the credential is not yet valid", Some("the signature does not hold"), "signature"),
+    ];
 }
 
 pub(crate) use data::*;

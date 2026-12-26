@@ -197,7 +197,9 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "valid": outcome.valid,
         "reason": outcome.reason,
-        # For a host's log: which proof a grant or a status list was refused over.
+        # For a host's log: which proof a grant or a status list was refused
+        # over, or whether the signature of a credential refused for its time
+        # window holds.
         **({"cause": outcome.cause} if outcome.cause else {}),
         "passport": _passport(outcome.passport),
         "replay": replay,
