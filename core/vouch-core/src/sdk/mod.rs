@@ -39,6 +39,8 @@ mod replay;
 pub mod audit_trail;
 pub mod budget;
 pub mod calls;
+pub mod capability;
+pub mod deliberation;
 pub mod governor;
 pub mod heartbeat;
 pub mod heartbeat_store;

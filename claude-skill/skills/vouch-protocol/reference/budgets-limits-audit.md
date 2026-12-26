@@ -246,6 +246,8 @@ agent did that nobody can quietly edit.
 Each entry holds the hash (a fingerprint) of the entry before it. So if someone
 changes or removes an entry in the middle, the chain breaks.
 
+TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. In TypeScript, give each file one writer at a time, because Node cannot lock the file.
+
 ```python
 import os, tempfile
 from vouch import Signer
