@@ -2338,8 +2338,9 @@ char *vouch_policy_rules(const char *request_json, char **err_out);
 char *vouch_guard_rules(const char *request_json, char **err_out);
 
 /**
- * The accountability rules (vouch_core::accountability_json::rules_json), one
- * JSON request with the rule's name in "fn":
+ * The accountability rules
+ * (vouch_core::accountability_json::rules_json_text), one JSON request with
+ * the rule's name in "fn":
  *
  * - the audit trail: "trailAppend", "trailRead", "signedHead",
  *   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
@@ -2357,7 +2358,7 @@ char *vouch_guard_rules(const char *request_json, char **err_out);
 char *vouch_accountability_rules(const char *request_json, char **err_out);
 
 /**
- * The audit trail's file (vouch_core::trail_file::rules_json): {"fn": "open" |
+ * The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
  * "append" | "read" | "truncateTornTail", ...}. This is the one function of
  * the library that opens a file. NULL (with *err_out set) means nothing was
  * written.

@@ -2772,7 +2772,7 @@ pub fn accountability_rules(request_json: String) -> Result<String, CoreError> {
 
 /// The audit trail's file (see `vouch_trail_file`).
 pub fn trail_file(request_json: String) -> Result<String, CoreError> {
-    json_rule(request_json, vouch_core::trail_file::rules_json)
+    secret_json_rule(request_json, vouch_core::trail_file::rules_json_text)
 }
 
 /// The identity rules (see `vouch_identity_rules`).

@@ -1,0 +1,360 @@
+{
+  "description": "Signed audit records, all Ed25519 (eddsa-jcs-2022). Builds: the signer's seed, DID, verificationMethod and time in, the document out (compare as JSON values). The head's signedAt, the export's exportedAt and every proof's created are the signer's created time. Checks: a document as text and a Multikey (or null) in, Python's answer out.",
+  "heads": [
+    {
+      "name": "head_of_five",
+      "state": {
+        "count": 5,
+        "head": "2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3"
+      },
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "expected": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailHead\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"signedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"signedAt\": \"2026-12-24T09:30:00Z\", \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z125YZHQpCfBtnbPYD4GygSgaHqDptRoaeoX9rNpLNQDnRSTeJrSFLVZRcEiCw5Sk8A8UqtKnYuPRQnz8KEoum2yH\"}}"
+    },
+    {
+      "name": "head_of_three",
+      "state": {
+        "count": 3,
+        "head": "4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840"
+      },
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "expected": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailHead\", \"count\": 3, \"head\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"signedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"signedAt\": \"2026-12-24T09:30:00Z\", \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zh3x41t9xNJzDNNuBd49X5RinYDUTKTzYAHoETQWp9PksBCo2cZwDDf8gUwA682S6FwaRtCZkgkWbm1HXSw1RDtF\"}}"
+    },
+    {
+      "name": "head_of_empty",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "expected": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailHead\", \"count\": 0, \"head\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"signedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"signedAt\": \"2026-12-24T09:30:00Z\", \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2LRUPaRVTL8uWTz3mHZzDHhGivdfCGisEnq6meoTod1mhpZXdEpB8U3BdMSpchptJQtwdyAdjFgPhDKWUwVN5FGv\"}}"
+    }
+  ],
+  "exports": [
+    {
+      "name": "export_of_five",
+      "text": "{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}\n{\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}\n{\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}\n{\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}\n{\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}\n",
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "expected": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}"
+    },
+    {
+      "name": "export_of_empty",
+      "text": "",
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "expected": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 0, \"head\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zZn6ve3R1czMwRGLJMYUeBn6vSQoWm3yayTtoH9Zt5qRWTsgz9efKNDeFir24rbyzmkA6hy1eLtNCnyBfMiBw2Yv\"}}"
+    }
+  ],
+  "exportChecks": [
+    {
+      "name": "whole",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": true,
+        "reasons": []
+      }
+    },
+    {
+      "name": "empty",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 0, \"head\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"zZn6ve3R1czMwRGLJMYUeBn6vSQoWm3yayTtoH9Zt5qRWTsgz9efKNDeFir24rbyzmkA6hy1eLtNCnyBfMiBw2Yv\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": true,
+        "reasons": []
+      }
+    },
+    {
+      "name": "wrong_key",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid"
+        ]
+      }
+    },
+    {
+      "name": "no_key",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": null,
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid"
+        ]
+      }
+    },
+    {
+      "name": "key_not_a_key",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "zNotAKey",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid"
+        ]
+      }
+    },
+    {
+      "name": "entry_edited",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge_more\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid",
+          "chain_broken_at_seq:1"
+        ]
+      }
+    },
+    {
+      "name": "entry_edited_then_signed",
+      "note": "The signature holds and the chain does not.",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge_more\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"ztuig7xhCTLpD7s3tK4NcetuHAukWauVEzeKVp3qvT3NdosvVWtL3MaWkukPtSXQT9vvsivggighWccNASYFY2Jr\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "chain_broken_at_seq:1"
+        ]
+      }
+    },
+    {
+      "name": "head_changed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid",
+          "head_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "head_changed_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4RYwtyLpKkKnSH1gmprLTYW7NXXnuyU3AfegWqbkYitkxHGBSFJqGpEZJ4L2YXkWB6speJBJjBbWBbLdSyCwRcet\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "head_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "count_changed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 4, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "proof_invalid",
+          "count_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "count_changed_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 6, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5QDjYfokKfijUNQczpzuZqrXjGRC9q3Kw7BKafNpQqBmRJghiKEaLHnBDv8sykgYrP3K6uFUqBdG5M24hmEQPFzb\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "count_mismatch"
+        ]
+      }
+    },
+    {
+      "name": "entries_swapped_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4RKxh6CpyggtJpCLTsHkVy5Ew73xaof8drbvQoaZDR3E8yLEGMWoBnmKfKa2Ad2BXLGmHuWv6gUjqFzgqjrxaaS7\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "chain_broken_at_seq:1"
+        ]
+      }
+    },
+    {
+      "name": "entry_not_object_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, \"x\", {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z42WHPtzzYJk5ysN4kGMYqCqenQoipDW3F5jQ3vfhsh6XDxgh6jf28TVNCRsfW9iqsWPWfsNkQdMDREQbTCqfq9Kz\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "entry_malformed:2"
+        ]
+      }
+    },
+    {
+      "name": "entry_seq_true_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": true, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"ztvWpTFdk1STnCZ42WhebB2McDin4hkqvMeNDNSrJGs8h7Tkakgqajms2UG4NNhBnHS3UVM4JcqtG5ZUR3cpMzoe\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "entry_malformed:0"
+        ]
+      }
+    },
+    {
+      "name": "entry_hash_missing_then_signed",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}, {\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"session_end\", \"actor\": \"did:web:agent.example.com\", \"metadata\": {\"entries\": 5}, \"prev_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"entry_hash\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2tz1hGJ9x55niGc5nYx8SNAd5yDx91qjVaDXoAfqt9SEXjcQPFPZo616krVg5zcYAVhXv42CqS4BcY8ByphJ8gCh\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "chain_broken_at_seq:0"
+        ]
+      }
+    },
+    {
+      "name": "last_entry_dropped_then_signed",
+      "note": "A shorter export, signed again with its own count and head, is a whole export.",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 4, \"head\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": [{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"session_start\", \"actor\": \"did:web:agent.example.com\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\"}, {\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"61bb4c5425192ed483b5fed68391d624282dd7a35a4bc36b4bb439bce001f698\", \"entry_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\"}, {\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"refund\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"denied\", \"metadata\": {\"limit\": 1000.5}, \"prev_hash\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"entry_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\"}, {\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"read\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"files/report caf\\u00e9.pdf\", \"decision\": \"allowed\", \"prev_hash\": \"4dc075008a88dc8de46c2c4642e4663a1b1610a1636f0bb0391f9d6f26f5a840\", \"entry_hash\": \"a518c1b004cb8f9425f4e12105d425b97ba58d310750b41e65dfb0fbf85001dd\"}], \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4oHjyvzTHGMg5uq4R4sdvRoXEkr1jFiYPsJ9oyptrr2wwjwLRt6VKzDdyJsTy9i1rWhHyydy5coitRGCSDCvHaFC\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": true,
+        "reasons": []
+      }
+    },
+    {
+      "name": "entries_not_list",
+      "note": "",
+      "document": "{\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"VouchAuditTrailExport\", \"count\": 5, \"head\": \"2bb2d61a195c0e32651c0426c89eb9c5517e2b6ebaad9cdb34fa67862eabafb3\", \"exportedBy\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"exportedAt\": \"2026-12-24T09:30:00Z\", \"entries\": {}, \"proof\": {\"@context\": \"https://vouch-protocol.com/audit/v1\", \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5zoBQ6zgGnUg9qtZNjakDJZ2ymVcqDYrSByrjxK4rZe93Hf5TxEapTQixFvGkwyDGH5uYMwk5MzU6i5NHmdmeHyP\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "manifest_malformed"
+        ]
+      }
+    },
+    {
+      "name": "not_object",
+      "note": "",
+      "document": "[]",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false,
+        "reasons": [
+          "manifest_malformed"
+        ]
+      }
+    }
+  ],
+  "oversight": [
+    {
+      "name": "with_note",
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "reviewer": "did:web:alice.example",
+      "actionRef": "0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e",
+      "decision": "approved",
+      "note": "Checked the invoice.",
+      "reviewedAt": "2026-12-24T09:10:00Z",
+      "expected": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"approved\", \"note\": \"Checked the invoice.\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4GPduhkFTCB7o6tVHbvWoZZd8ybcrei4hj7XMjL12Jnftj1QW1qJUocpQNGpSa8dPbp2pcf4ZJmMm8WzSPnAMzAi\"}}"
+    },
+    {
+      "name": "no_note",
+      "signer": {
+        "did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "verificationMethod": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+        "created": "2026-12-24T09:30:00Z",
+        "seed": "ERERERERERERERERERERERERERERERERERERERERERE="
+      },
+      "reviewer": "did:web:bob.example",
+      "actionRef": "urn:uuid:00000000-0000-4000-8000-000000000042",
+      "decision": "rejected",
+      "note": null,
+      "reviewedAt": "2026-12-24T09:11:00Z",
+      "expected": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:11:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:bob.example\", \"actionRef\": \"urn:uuid:00000000-0000-4000-8000-000000000042\", \"decision\": \"rejected\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z2i5pncxwzzeYY7iRNkngUpmFamTPdCRMrwFW3pfqHB48A63qvasGvvuZYbZe8CtZBnH8FRFBvp5DyTb2Hnpg2Srk\"}}"
+    }
+  ],
+  "oversightChecks": [
+    {
+      "name": "signed",
+      "document": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"approved\", \"note\": \"Checked the invoice.\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4GPduhkFTCB7o6tVHbvWoZZd8ybcrei4hj7XMjL12Jnftj1QW1qJUocpQNGpSa8dPbp2pcf4ZJmMm8WzSPnAMzAi\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "wrong_key",
+      "document": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"approved\", \"note\": \"Checked the invoice.\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4GPduhkFTCB7o6tVHbvWoZZd8ybcrei4hj7XMjL12Jnftj1QW1qJUocpQNGpSa8dPbp2pcf4ZJmMm8WzSPnAMzAi\"}}",
+      "publicKey": "z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK",
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "no_key",
+      "document": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"approved\", \"note\": \"Checked the invoice.\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4GPduhkFTCB7o6tVHbvWoZZd8ybcrei4hj7XMjL12Jnftj1QW1qJUocpQNGpSa8dPbp2pcf4ZJmMm8WzSPnAMzAi\"}}",
+      "publicKey": null,
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "decision_changed",
+      "document": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"rejected\", \"note\": \"Checked the invoice.\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T09:30:00Z\", \"verificationMethod\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S#z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z4GPduhkFTCB7o6tVHbvWoZZd8ybcrei4hj7XMjL12Jnftj1QW1qJUocpQNGpSa8dPbp2pcf4ZJmMm8WzSPnAMzAi\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false
+      }
+    },
+    {
+      "name": "proof_removed",
+      "document": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/audit/v1\"], \"type\": [\"VerifiableCredential\", \"VouchHumanOversightAttestation\"], \"issuer\": \"did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S\", \"validFrom\": \"2026-12-24T09:10:00Z\", \"credentialSubject\": {\"reviewer\": \"did:web:alice.example\", \"actionRef\": \"0f9dcadcd55cb70fdc7aee7b651b90ca809d0ca85c7b3fc736a7696626eed08e\", \"decision\": \"approved\", \"note\": \"Checked the invoice.\"}}",
+      "publicKey": "z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
+      "expected": {
+        "ok": false
+      }
+    }
+  ]
+}

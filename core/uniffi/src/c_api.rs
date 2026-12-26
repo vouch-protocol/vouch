@@ -6256,8 +6256,9 @@ pub extern "C" fn vouch_guard_rules(
     json_entry(request_json, err_out, vouch_core::guard::rules_json)
 }
 
-/// The accountability rules (vouch_core::accountability_json::rules_json), one
-/// JSON request with the rule's name in "fn":
+/// The accountability rules
+/// (vouch_core::accountability_json::rules_json_text), one JSON request with
+/// the rule's name in "fn":
 ///
 /// - the audit trail: "trailAppend", "trailRead", "signedHead",
 ///   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
@@ -6283,7 +6284,7 @@ pub extern "C" fn vouch_accountability_rules(
     )
 }
 
-/// The audit trail's file (vouch_core::trail_file::rules_json): {"fn": "open" |
+/// The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
 /// "append" | "read" | "truncateTornTail", ...}. This is the one function of
 /// the library that opens a file. NULL (with *err_out set) means nothing was
 /// written.
@@ -6292,7 +6293,11 @@ pub extern "C" fn vouch_trail_file(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::trail_file::rules_json)
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::trail_file::rules_json_text,
+    )
 }
 
 /// The identity rules (vouch_core::identity::rules_json), one JSON request

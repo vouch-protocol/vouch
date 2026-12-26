@@ -254,6 +254,8 @@ pub mod session_voucher;
 #[cfg(feature = "std")]
 pub mod sign_request;
 #[cfg(feature = "std")]
+mod signed_record;
+#[cfg(feature = "std")]
 pub mod signed_tool;
 pub mod slh;
 #[cfg(feature = "std")]

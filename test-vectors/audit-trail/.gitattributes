@@ -1,0 +1,2 @@
+# trail.jsonl is compared byte for byte: keep its line ends as they are.
+trail.jsonl -text

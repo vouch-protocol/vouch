@@ -15,7 +15,12 @@ There are two families of vectors in this directory:
   DID, and every proof of a set names a key of it), `require-suites/` (the verifier's
   `requireSuites` setting, written by the Rust core), `spiffe/` (a binding of an
   agent to its SPIFFE ID, and which methods may sign it),
-  `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
+  `bitstring-status-list/`, `audit-trail/` (the exact line each entry is
+  written as, every refusal when a trail is read, and signed heads, exports
+  and oversight records: `lines.json`, `trail.jsonl`, `checks.json`,
+  `signed.json`), `transparency/` (log roots, inclusion and consistency
+  proofs, signed tree heads, and the two checks a reader makes),
+  `flight-recorder/` (the recorder's plain line), `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
   string an HTTP request binds to: method, URL and body digest),

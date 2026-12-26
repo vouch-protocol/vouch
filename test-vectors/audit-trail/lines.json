@@ -1,0 +1,984 @@
+{
+  "description": "Audit trail lines. Each case gives where the chain stands (state: count and head), one entry as JSON text, and the exact line a writer writes (no newline), its entry_hash and the state after it. The cases chain one after another, and trail.jsonl holds every line, each followed by a newline. Read each entry with a reader that keeps member order and tells 1 from 1.0.",
+  "rules": [
+    "The line holds seq, timestamp, action, actor, resource, decision, metadata, prev_hash, entry_hash in that order; a member that is null or not given is left out.",
+    "seq is the state's count, prev_hash the state's head (64 zeros at the start).",
+    "entry_hash is the lowercase hex SHA-256 of the RFC 8785 canonical JSON of every member but entry_hash; whole numbers are written exactly.",
+    "The line is JSON with ', ' between members and items and ': ' after a name, no other space.",
+    "metadata keeps the caller's member order at every level.",
+    "Text escapes \" and \\, writes \\b \\f \\n \\r \\t, writes every other character below U+0020 and every character above U+007E as \\u with four lowercase hex digits (a surrogate pair above U+FFFF). Nothing else is escaped.",
+    "A whole number is written in digits. A float is written as Python's repr writes it: the shortest digits that read back to the same double; an exponent when the decimal exponent is below -4 or 16 and above, written e-05, e+16 (sign, at least two digits); otherwise plain digits, with .0 when the value is whole."
+  ],
+  "genesis": "0000000000000000000000000000000000000000000000000000000000000000",
+  "cases": [
+    {
+      "name": "minimal",
+      "note": "Only the two members every entry has.",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"start\"}",
+      "expected": {
+        "line": "{\"seq\": 0, \"timestamp\": \"2026-12-24T09:00:00Z\", \"action\": \"start\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"8c385f040ff9e265966bd35ff991a5ace46d2bbc3af4723b623db1de4fc5183a\"}",
+        "entryHash": "8c385f040ff9e265966bd35ff991a5ace46d2bbc3af4723b623db1de4fc5183a",
+        "state": {
+          "count": 1,
+          "head": "8c385f040ff9e265966bd35ff991a5ace46d2bbc3af4723b623db1de4fc5183a"
+        }
+      }
+    },
+    {
+      "name": "all_fields",
+      "note": "Every member, in the line's fixed order.",
+      "state": {
+        "count": 1,
+        "head": "8c385f040ff9e265966bd35ff991a5ace46d2bbc3af4723b623db1de4fc5183a"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}}",
+      "expected": {
+        "line": "{\"seq\": 1, \"timestamp\": \"2026-12-24T09:00:01Z\", \"action\": \"charge\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"invoices/42\", \"decision\": \"allowed\", \"metadata\": {\"amount\": 1250, \"currency\": \"EUR\"}, \"prev_hash\": \"8c385f040ff9e265966bd35ff991a5ace46d2bbc3af4723b623db1de4fc5183a\", \"entry_hash\": \"ac3a3114bf935cffad7ab44e04d43c485934f4760e654a7160a64c6212d24d52\"}",
+        "entryHash": "ac3a3114bf935cffad7ab44e04d43c485934f4760e654a7160a64c6212d24d52",
+        "state": {
+          "count": 2,
+          "head": "ac3a3114bf935cffad7ab44e04d43c485934f4760e654a7160a64c6212d24d52"
+        }
+      }
+    },
+    {
+      "name": "null_fields_left_out",
+      "note": "A member given as null is left out of the line and the hash.",
+      "state": {
+        "count": 2,
+        "head": "ac3a3114bf935cffad7ab44e04d43c485934f4760e654a7160a64c6212d24d52"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"noop\", \"actor\": null, \"resource\": null, \"decision\": null, \"metadata\": null}",
+      "expected": {
+        "line": "{\"seq\": 2, \"timestamp\": \"2026-12-24T09:00:02Z\", \"action\": \"noop\", \"prev_hash\": \"ac3a3114bf935cffad7ab44e04d43c485934f4760e654a7160a64c6212d24d52\", \"entry_hash\": \"b730cf455f27eb946a60926871d40cf25d279bd0deb04563bbcf4129df8ade1e\"}",
+        "entryHash": "b730cf455f27eb946a60926871d40cf25d279bd0deb04563bbcf4129df8ade1e",
+        "state": {
+          "count": 3,
+          "head": "b730cf455f27eb946a60926871d40cf25d279bd0deb04563bbcf4129df8ade1e"
+        }
+      }
+    },
+    {
+      "name": "empty_texts_kept",
+      "note": "An empty text is a value and stays.",
+      "state": {
+        "count": 3,
+        "head": "b730cf455f27eb946a60926871d40cf25d279bd0deb04563bbcf4129df8ade1e"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"\", \"actor\": \"\", \"resource\": \"\", \"decision\": \"\"}",
+      "expected": {
+        "line": "{\"seq\": 3, \"timestamp\": \"2026-12-24T09:00:03Z\", \"action\": \"\", \"actor\": \"\", \"resource\": \"\", \"decision\": \"\", \"prev_hash\": \"b730cf455f27eb946a60926871d40cf25d279bd0deb04563bbcf4129df8ade1e\", \"entry_hash\": \"a6c913212489094946b341c2138c5d0fffe335bf4a0d91671207adaa563eae42\"}",
+        "entryHash": "a6c913212489094946b341c2138c5d0fffe335bf4a0d91671207adaa563eae42",
+        "state": {
+          "count": 4,
+          "head": "a6c913212489094946b341c2138c5d0fffe335bf4a0d91671207adaa563eae42"
+        }
+      }
+    },
+    {
+      "name": "empty_metadata_kept",
+      "note": "An empty object stays.",
+      "state": {
+        "count": 4,
+        "head": "a6c913212489094946b341c2138c5d0fffe335bf4a0d91671207adaa563eae42"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"tag\", \"metadata\": {}}",
+      "expected": {
+        "line": "{\"seq\": 4, \"timestamp\": \"2026-12-24T09:00:04Z\", \"action\": \"tag\", \"metadata\": {}, \"prev_hash\": \"a6c913212489094946b341c2138c5d0fffe335bf4a0d91671207adaa563eae42\", \"entry_hash\": \"58f23b9e74c79f35bf95abac4f4173e83c2b6f65c06af923d27762182e072ec5\"}",
+        "entryHash": "58f23b9e74c79f35bf95abac4f4173e83c2b6f65c06af923d27762182e072ec5",
+        "state": {
+          "count": 5,
+          "head": "58f23b9e74c79f35bf95abac4f4173e83c2b6f65c06af923d27762182e072ec5"
+        }
+      }
+    },
+    {
+      "name": "metadata_order_kept",
+      "note": "The line keeps the caller's order; the hash sorts the members.",
+      "state": {
+        "count": 5,
+        "head": "58f23b9e74c79f35bf95abac4f4173e83c2b6f65c06af923d27762182e072ec5"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:05Z\", \"action\": \"order\", \"metadata\": {\"zeta\": 1, \"alpha\": 2, \"Mid\": 3, \"_\": 4, \"10\": 5, \"9\": 6}}",
+      "expected": {
+        "line": "{\"seq\": 5, \"timestamp\": \"2026-12-24T09:00:05Z\", \"action\": \"order\", \"metadata\": {\"zeta\": 1, \"alpha\": 2, \"Mid\": 3, \"_\": 4, \"10\": 5, \"9\": 6}, \"prev_hash\": \"58f23b9e74c79f35bf95abac4f4173e83c2b6f65c06af923d27762182e072ec5\", \"entry_hash\": \"2ee6bd39ae0c384fd15cb0e52c60132a7a01c5f268d9e7d4492dc85e85dec0e3\"}",
+        "entryHash": "2ee6bd39ae0c384fd15cb0e52c60132a7a01c5f268d9e7d4492dc85e85dec0e3",
+        "state": {
+          "count": 6,
+          "head": "2ee6bd39ae0c384fd15cb0e52c60132a7a01c5f268d9e7d4492dc85e85dec0e3"
+        }
+      }
+    },
+    {
+      "name": "nested_order_kept",
+      "note": "Order is kept at every level.",
+      "state": {
+        "count": 6,
+        "head": "2ee6bd39ae0c384fd15cb0e52c60132a7a01c5f268d9e7d4492dc85e85dec0e3"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:06Z\", \"action\": \"order\", \"metadata\": {\"b\": {\"d\": 1, \"c\": 2}, \"a\": [{\"y\": 1, \"x\": 2}]}}",
+      "expected": {
+        "line": "{\"seq\": 6, \"timestamp\": \"2026-12-24T09:00:06Z\", \"action\": \"order\", \"metadata\": {\"b\": {\"d\": 1, \"c\": 2}, \"a\": [{\"y\": 1, \"x\": 2}]}, \"prev_hash\": \"2ee6bd39ae0c384fd15cb0e52c60132a7a01c5f268d9e7d4492dc85e85dec0e3\", \"entry_hash\": \"92426d0235a5b62a16ec83aef90d372007c36af761ed0c33c51a74afba78b6c5\"}",
+        "entryHash": "92426d0235a5b62a16ec83aef90d372007c36af761ed0c33c51a74afba78b6c5",
+        "state": {
+          "count": 7,
+          "head": "92426d0235a5b62a16ec83aef90d372007c36af761ed0c33c51a74afba78b6c5"
+        }
+      }
+    },
+    {
+      "name": "hash_sorts_by_utf16",
+      "note": "The hash sorts names by UTF-16 code units, so the emoji sorts before U+E000.",
+      "state": {
+        "count": 7,
+        "head": "92426d0235a5b62a16ec83aef90d372007c36af761ed0c33c51a74afba78b6c5"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:07Z\", \"action\": \"sort\", \"metadata\": {\"\ue000\": 1, \"\ud83d\ude00\": 2, \"a\": 3, \"\u00e9\": 4}}",
+      "expected": {
+        "line": "{\"seq\": 7, \"timestamp\": \"2026-12-24T09:00:07Z\", \"action\": \"sort\", \"metadata\": {\"\\ue000\": 1, \"\\ud83d\\ude00\": 2, \"a\": 3, \"\\u00e9\": 4}, \"prev_hash\": \"92426d0235a5b62a16ec83aef90d372007c36af761ed0c33c51a74afba78b6c5\", \"entry_hash\": \"d0435e6a006d782c02c3643d85271edfb010165f3cd56d87b3131b29f766a197\"}",
+        "entryHash": "d0435e6a006d782c02c3643d85271edfb010165f3cd56d87b3131b29f766a197",
+        "state": {
+          "count": 8,
+          "head": "d0435e6a006d782c02c3643d85271edfb010165f3cd56d87b3131b29f766a197"
+        }
+      }
+    },
+    {
+      "name": "null_true_false",
+      "note": "",
+      "state": {
+        "count": 8,
+        "head": "d0435e6a006d782c02c3643d85271edfb010165f3cd56d87b3131b29f766a197"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:08Z\", \"action\": \"literals\", \"metadata\": {\"n\": null, \"t\": true, \"f\": false}}",
+      "expected": {
+        "line": "{\"seq\": 8, \"timestamp\": \"2026-12-24T09:00:08Z\", \"action\": \"literals\", \"metadata\": {\"n\": null, \"t\": true, \"f\": false}, \"prev_hash\": \"d0435e6a006d782c02c3643d85271edfb010165f3cd56d87b3131b29f766a197\", \"entry_hash\": \"731918378cfa2e8549f4b5de3e525a33cec616983c7eeca09b1f99a9e4cc5734\"}",
+        "entryHash": "731918378cfa2e8549f4b5de3e525a33cec616983c7eeca09b1f99a9e4cc5734",
+        "state": {
+          "count": 9,
+          "head": "731918378cfa2e8549f4b5de3e525a33cec616983c7eeca09b1f99a9e4cc5734"
+        }
+      }
+    },
+    {
+      "name": "lists",
+      "note": "",
+      "state": {
+        "count": 9,
+        "head": "731918378cfa2e8549f4b5de3e525a33cec616983c7eeca09b1f99a9e4cc5734"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:09Z\", \"action\": \"lists\", \"metadata\": {\"empty\": [], \"mixed\": [1, \"two\", 3.5, null, true, [], {}]}}",
+      "expected": {
+        "line": "{\"seq\": 9, \"timestamp\": \"2026-12-24T09:00:09Z\", \"action\": \"lists\", \"metadata\": {\"empty\": [], \"mixed\": [1, \"two\", 3.5, null, true, [], {}]}, \"prev_hash\": \"731918378cfa2e8549f4b5de3e525a33cec616983c7eeca09b1f99a9e4cc5734\", \"entry_hash\": \"bcec2776a458ba75611f5b1fc9f110b04c23bbe04ae7f87ff664298ebcca64c3\"}",
+        "entryHash": "bcec2776a458ba75611f5b1fc9f110b04c23bbe04ae7f87ff664298ebcca64c3",
+        "state": {
+          "count": 10,
+          "head": "bcec2776a458ba75611f5b1fc9f110b04c23bbe04ae7f87ff664298ebcca64c3"
+        }
+      }
+    },
+    {
+      "name": "small_whole_numbers",
+      "note": "",
+      "state": {
+        "count": 10,
+        "head": "bcec2776a458ba75611f5b1fc9f110b04c23bbe04ae7f87ff664298ebcca64c3"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:10Z\", \"action\": \"ints\", \"metadata\": {\"zero\": 0, \"neg\": -1, \"one\": 1}}",
+      "expected": {
+        "line": "{\"seq\": 10, \"timestamp\": \"2026-12-24T09:00:10Z\", \"action\": \"ints\", \"metadata\": {\"zero\": 0, \"neg\": -1, \"one\": 1}, \"prev_hash\": \"bcec2776a458ba75611f5b1fc9f110b04c23bbe04ae7f87ff664298ebcca64c3\", \"entry_hash\": \"3ee329c22d5ac0c876ebc348b030292b1b3195fdd674dca3f09bc02303fe4e15\"}",
+        "entryHash": "3ee329c22d5ac0c876ebc348b030292b1b3195fdd674dca3f09bc02303fe4e15",
+        "state": {
+          "count": 11,
+          "head": "3ee329c22d5ac0c876ebc348b030292b1b3195fdd674dca3f09bc02303fe4e15"
+        }
+      }
+    },
+    {
+      "name": "minus_zero_whole",
+      "note": "-0 in the text is the whole number 0.",
+      "state": {
+        "count": 11,
+        "head": "3ee329c22d5ac0c876ebc348b030292b1b3195fdd674dca3f09bc02303fe4e15"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"z\", \"metadata\": {\"z\": -0}}",
+      "expected": {
+        "line": "{\"seq\": 11, \"timestamp\": \"t\", \"action\": \"z\", \"metadata\": {\"z\": 0}, \"prev_hash\": \"3ee329c22d5ac0c876ebc348b030292b1b3195fdd674dca3f09bc02303fe4e15\", \"entry_hash\": \"5167753f288da89c5f94d7c9d35263924da3c45fb110f81deee970ef3436f586\"}",
+        "entryHash": "5167753f288da89c5f94d7c9d35263924da3c45fb110f81deee970ef3436f586",
+        "state": {
+          "count": 12,
+          "head": "5167753f288da89c5f94d7c9d35263924da3c45fb110f81deee970ef3436f586"
+        }
+      }
+    },
+    {
+      "name": "whole_2_53",
+      "note": "Whole numbers are written exactly in the line and in the hash.",
+      "state": {
+        "count": 12,
+        "head": "5167753f288da89c5f94d7c9d35263924da3c45fb110f81deee970ef3436f586"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:12Z\", \"action\": \"ints\", \"metadata\": {\"a\": 9007199254740992, \"b\": 9007199254740993}}",
+      "expected": {
+        "line": "{\"seq\": 12, \"timestamp\": \"2026-12-24T09:00:12Z\", \"action\": \"ints\", \"metadata\": {\"a\": 9007199254740992, \"b\": 9007199254740993}, \"prev_hash\": \"5167753f288da89c5f94d7c9d35263924da3c45fb110f81deee970ef3436f586\", \"entry_hash\": \"2b5abb5e3175180d68fe30e5b1247b829e626ff3b1e82ff8a0cf6db314ea7e4d\"}",
+        "entryHash": "2b5abb5e3175180d68fe30e5b1247b829e626ff3b1e82ff8a0cf6db314ea7e4d",
+        "state": {
+          "count": 13,
+          "head": "2b5abb5e3175180d68fe30e5b1247b829e626ff3b1e82ff8a0cf6db314ea7e4d"
+        }
+      }
+    },
+    {
+      "name": "whole_64_bit_edges",
+      "note": "The largest and smallest whole numbers an entry may hold.",
+      "state": {
+        "count": 13,
+        "head": "2b5abb5e3175180d68fe30e5b1247b829e626ff3b1e82ff8a0cf6db314ea7e4d"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:13Z\", \"action\": \"ints\", \"metadata\": {\"i64max\": 9223372036854775807, \"i64min\": -9223372036854775808, \"two63\": 9223372036854775808, \"u64max\": 18446744073709551615}}",
+      "expected": {
+        "line": "{\"seq\": 13, \"timestamp\": \"2026-12-24T09:00:13Z\", \"action\": \"ints\", \"metadata\": {\"i64max\": 9223372036854775807, \"i64min\": -9223372036854775808, \"two63\": 9223372036854775808, \"u64max\": 18446744073709551615}, \"prev_hash\": \"2b5abb5e3175180d68fe30e5b1247b829e626ff3b1e82ff8a0cf6db314ea7e4d\", \"entry_hash\": \"d420d7efe180762a926296dd3725531936f790fa53a00b1b0dfe975ea158b3db\"}",
+        "entryHash": "d420d7efe180762a926296dd3725531936f790fa53a00b1b0dfe975ea158b3db",
+        "state": {
+          "count": 14,
+          "head": "d420d7efe180762a926296dd3725531936f790fa53a00b1b0dfe975ea158b3db"
+        }
+      }
+    },
+    {
+      "name": "float_one_point_zero",
+      "note": "The line writes 1.0, the hash writes 1.",
+      "state": {
+        "count": 14,
+        "head": "d420d7efe180762a926296dd3725531936f790fa53a00b1b0dfe975ea158b3db"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:14Z\", \"action\": \"f\", \"metadata\": {\"x\": 1.0}}",
+      "expected": {
+        "line": "{\"seq\": 14, \"timestamp\": \"2026-12-24T09:00:14Z\", \"action\": \"f\", \"metadata\": {\"x\": 1.0}, \"prev_hash\": \"d420d7efe180762a926296dd3725531936f790fa53a00b1b0dfe975ea158b3db\", \"entry_hash\": \"40ac165d18ef84862f09cdf538251a2c36ad9d64c610e59ee66a9231b6a30e5f\"}",
+        "entryHash": "40ac165d18ef84862f09cdf538251a2c36ad9d64c610e59ee66a9231b6a30e5f",
+        "state": {
+          "count": 15,
+          "head": "40ac165d18ef84862f09cdf538251a2c36ad9d64c610e59ee66a9231b6a30e5f"
+        }
+      }
+    },
+    {
+      "name": "float_minus_zero",
+      "note": "The line writes -0.0, the hash writes 0.",
+      "state": {
+        "count": 15,
+        "head": "40ac165d18ef84862f09cdf538251a2c36ad9d64c610e59ee66a9231b6a30e5f"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:15Z\", \"action\": \"f\", \"metadata\": {\"x\": -0.0}}",
+      "expected": {
+        "line": "{\"seq\": 15, \"timestamp\": \"2026-12-24T09:00:15Z\", \"action\": \"f\", \"metadata\": {\"x\": -0.0}, \"prev_hash\": \"40ac165d18ef84862f09cdf538251a2c36ad9d64c610e59ee66a9231b6a30e5f\", \"entry_hash\": \"e9dcbf76f5d4315beca7af3c0beb965fe297a478982087b878265de6bcb89b81\"}",
+        "entryHash": "e9dcbf76f5d4315beca7af3c0beb965fe297a478982087b878265de6bcb89b81",
+        "state": {
+          "count": 16,
+          "head": "e9dcbf76f5d4315beca7af3c0beb965fe297a478982087b878265de6bcb89b81"
+        }
+      }
+    },
+    {
+      "name": "float_tenths",
+      "note": "",
+      "state": {
+        "count": 16,
+        "head": "e9dcbf76f5d4315beca7af3c0beb965fe297a478982087b878265de6bcb89b81"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:16Z\", \"action\": \"f\", \"metadata\": {\"a\": 0.1, \"b\": 0.2, \"c\": 0.30000000000000004}}",
+      "expected": {
+        "line": "{\"seq\": 16, \"timestamp\": \"2026-12-24T09:00:16Z\", \"action\": \"f\", \"metadata\": {\"a\": 0.1, \"b\": 0.2, \"c\": 0.30000000000000004}, \"prev_hash\": \"e9dcbf76f5d4315beca7af3c0beb965fe297a478982087b878265de6bcb89b81\", \"entry_hash\": \"7d4cc01eb420ea2dbe6e5aaacb0eedea20de94cd64a171718c37268efefe71e2\"}",
+        "entryHash": "7d4cc01eb420ea2dbe6e5aaacb0eedea20de94cd64a171718c37268efefe71e2",
+        "state": {
+          "count": 17,
+          "head": "7d4cc01eb420ea2dbe6e5aaacb0eedea20de94cd64a171718c37268efefe71e2"
+        }
+      }
+    },
+    {
+      "name": "float_small",
+      "note": "Below 1e-4 the line uses an exponent of two or more digits.",
+      "state": {
+        "count": 17,
+        "head": "7d4cc01eb420ea2dbe6e5aaacb0eedea20de94cd64a171718c37268efefe71e2"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:17Z\", \"action\": \"f\", \"metadata\": {\"a\": 1e-07, \"b\": 1e-05, \"c\": 0.0001, \"d\": 1e-06, \"e\": 0.00012}}",
+      "expected": {
+        "line": "{\"seq\": 17, \"timestamp\": \"2026-12-24T09:00:17Z\", \"action\": \"f\", \"metadata\": {\"a\": 1e-07, \"b\": 1e-05, \"c\": 0.0001, \"d\": 1e-06, \"e\": 0.00012}, \"prev_hash\": \"7d4cc01eb420ea2dbe6e5aaacb0eedea20de94cd64a171718c37268efefe71e2\", \"entry_hash\": \"3dbfd27ec42f441bac9afb71bf781d2e4cb1f80190d5c24d17bc89dce44aca05\"}",
+        "entryHash": "3dbfd27ec42f441bac9afb71bf781d2e4cb1f80190d5c24d17bc89dce44aca05",
+        "state": {
+          "count": 18,
+          "head": "3dbfd27ec42f441bac9afb71bf781d2e4cb1f80190d5c24d17bc89dce44aca05"
+        }
+      }
+    },
+    {
+      "name": "float_large",
+      "note": "From 1e16 the line uses an exponent; the hash writes digits up to 1e21.",
+      "state": {
+        "count": 18,
+        "head": "3dbfd27ec42f441bac9afb71bf781d2e4cb1f80190d5c24d17bc89dce44aca05"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:18Z\", \"action\": \"f\", \"metadata\": {\"a\": 1000000000000000.0, \"b\": 1e+16, \"c\": 1e+20, \"d\": 1e+21, \"e\": 1e+22, \"f\": 1.5e+300}}",
+      "expected": {
+        "line": "{\"seq\": 18, \"timestamp\": \"2026-12-24T09:00:18Z\", \"action\": \"f\", \"metadata\": {\"a\": 1000000000000000.0, \"b\": 1e+16, \"c\": 1e+20, \"d\": 1e+21, \"e\": 1e+22, \"f\": 1.5e+300}, \"prev_hash\": \"3dbfd27ec42f441bac9afb71bf781d2e4cb1f80190d5c24d17bc89dce44aca05\", \"entry_hash\": \"983ee68acbce2cd6cb2fdb12b610a961d2b00c7ff0711944c9c3b61552f324d9\"}",
+        "entryHash": "983ee68acbce2cd6cb2fdb12b610a961d2b00c7ff0711944c9c3b61552f324d9",
+        "state": {
+          "count": 19,
+          "head": "983ee68acbce2cd6cb2fdb12b610a961d2b00c7ff0711944c9c3b61552f324d9"
+        }
+      }
+    },
+    {
+      "name": "float_extremes",
+      "note": "",
+      "state": {
+        "count": 19,
+        "head": "983ee68acbce2cd6cb2fdb12b610a961d2b00c7ff0711944c9c3b61552f324d9"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:19Z\", \"action\": \"f\", \"metadata\": {\"min\": 5e-324, \"normal\": 2.2250738585072014e-308, \"max\": 1.7976931348623157e+308}}",
+      "expected": {
+        "line": "{\"seq\": 19, \"timestamp\": \"2026-12-24T09:00:19Z\", \"action\": \"f\", \"metadata\": {\"min\": 5e-324, \"normal\": 2.2250738585072014e-308, \"max\": 1.7976931348623157e+308}, \"prev_hash\": \"983ee68acbce2cd6cb2fdb12b610a961d2b00c7ff0711944c9c3b61552f324d9\", \"entry_hash\": \"287175c871d49d3840b1e0f7c1b5b7abf0ef5716f94ad0bafbb9ec817ae6aba7\"}",
+        "entryHash": "287175c871d49d3840b1e0f7c1b5b7abf0ef5716f94ad0bafbb9ec817ae6aba7",
+        "state": {
+          "count": 20,
+          "head": "287175c871d49d3840b1e0f7c1b5b7abf0ef5716f94ad0bafbb9ec817ae6aba7"
+        }
+      }
+    },
+    {
+      "name": "float_whole_valued",
+      "note": "A float keeps its float form even when it is whole.",
+      "state": {
+        "count": 20,
+        "head": "287175c871d49d3840b1e0f7c1b5b7abf0ef5716f94ad0bafbb9ec817ae6aba7"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:20Z\", \"action\": \"f\", \"metadata\": {\"a\": 9007199254740992.0, \"b\": 1.2345678901234568e+17, \"c\": 100.0, \"d\": 12345.0}}",
+      "expected": {
+        "line": "{\"seq\": 20, \"timestamp\": \"2026-12-24T09:00:20Z\", \"action\": \"f\", \"metadata\": {\"a\": 9007199254740992.0, \"b\": 1.2345678901234568e+17, \"c\": 100.0, \"d\": 12345.0}, \"prev_hash\": \"287175c871d49d3840b1e0f7c1b5b7abf0ef5716f94ad0bafbb9ec817ae6aba7\", \"entry_hash\": \"02885d4cde8b1ff59cac1a13e3c81431d15cff9a2267727e89d9e4a0fc24f943\"}",
+        "entryHash": "02885d4cde8b1ff59cac1a13e3c81431d15cff9a2267727e89d9e4a0fc24f943",
+        "state": {
+          "count": 21,
+          "head": "02885d4cde8b1ff59cac1a13e3c81431d15cff9a2267727e89d9e4a0fc24f943"
+        }
+      }
+    },
+    {
+      "name": "float_input_forms",
+      "note": "How the number is spelled in the input does not matter; a float is written one way.",
+      "state": {
+        "count": 21,
+        "head": "02885d4cde8b1ff59cac1a13e3c81431d15cff9a2267727e89d9e4a0fc24f943"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"f\", \"metadata\": {\"a\": 1E16, \"b\": 1e+16, \"c\": 10000000000000000.0, \"d\": 100e-2, \"e\": 0.5E1, \"f\": 1E-7}}",
+      "expected": {
+        "line": "{\"seq\": 21, \"timestamp\": \"t\", \"action\": \"f\", \"metadata\": {\"a\": 1e+16, \"b\": 1e+16, \"c\": 1e+16, \"d\": 1.0, \"e\": 5.0, \"f\": 1e-07}, \"prev_hash\": \"02885d4cde8b1ff59cac1a13e3c81431d15cff9a2267727e89d9e4a0fc24f943\", \"entry_hash\": \"ec22fa2cdb9997e893feb1a501ea7c993251dcee17b9e7e3df528a73338611c2\"}",
+        "entryHash": "ec22fa2cdb9997e893feb1a501ea7c993251dcee17b9e7e3df528a73338611c2",
+        "state": {
+          "count": 22,
+          "head": "ec22fa2cdb9997e893feb1a501ea7c993251dcee17b9e7e3df528a73338611c2"
+        }
+      }
+    },
+    {
+      "name": "float_negative",
+      "note": "",
+      "state": {
+        "count": 22,
+        "head": "ec22fa2cdb9997e893feb1a501ea7c993251dcee17b9e7e3df528a73338611c2"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:22Z\", \"action\": \"f\", \"metadata\": {\"a\": -2.5, \"b\": -1e-07, \"c\": -1e+16, \"d\": -0.5}}",
+      "expected": {
+        "line": "{\"seq\": 22, \"timestamp\": \"2026-12-24T09:00:22Z\", \"action\": \"f\", \"metadata\": {\"a\": -2.5, \"b\": -1e-07, \"c\": -1e+16, \"d\": -0.5}, \"prev_hash\": \"ec22fa2cdb9997e893feb1a501ea7c993251dcee17b9e7e3df528a73338611c2\", \"entry_hash\": \"6c7a2a8ec3d8e89dd6179e44f46854ed6b5b6ec0ed152799e26e1254df5b6c27\"}",
+        "entryHash": "6c7a2a8ec3d8e89dd6179e44f46854ed6b5b6ec0ed152799e26e1254df5b6c27",
+        "state": {
+          "count": 23,
+          "head": "6c7a2a8ec3d8e89dd6179e44f46854ed6b5b6ec0ed152799e26e1254df5b6c27"
+        }
+      }
+    },
+    {
+      "name": "text_quote_backslash_slash",
+      "note": "A slash is not escaped.",
+      "state": {
+        "count": 23,
+        "head": "6c7a2a8ec3d8e89dd6179e44f46854ed6b5b6ec0ed152799e26e1254df5b6c27"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:23Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\\"quote\\\" \\\\back\\\\ /slash/\"}}",
+      "expected": {
+        "line": "{\"seq\": 23, \"timestamp\": \"2026-12-24T09:00:23Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\\"quote\\\" \\\\back\\\\ /slash/\"}, \"prev_hash\": \"6c7a2a8ec3d8e89dd6179e44f46854ed6b5b6ec0ed152799e26e1254df5b6c27\", \"entry_hash\": \"bfb394032098dfa8a22a4687099e9d007919f96d3763235dc5dd5e68466a61a8\"}",
+        "entryHash": "bfb394032098dfa8a22a4687099e9d007919f96d3763235dc5dd5e68466a61a8",
+        "state": {
+          "count": 24,
+          "head": "bfb394032098dfa8a22a4687099e9d007919f96d3763235dc5dd5e68466a61a8"
+        }
+      }
+    },
+    {
+      "name": "text_short_escapes",
+      "note": "Five control characters have short escapes.",
+      "state": {
+        "count": 24,
+        "head": "bfb394032098dfa8a22a4687099e9d007919f96d3763235dc5dd5e68466a61a8"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:24Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\b\\f\\n\\r\\t\"}}",
+      "expected": {
+        "line": "{\"seq\": 24, \"timestamp\": \"2026-12-24T09:00:24Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\b\\f\\n\\r\\t\"}, \"prev_hash\": \"bfb394032098dfa8a22a4687099e9d007919f96d3763235dc5dd5e68466a61a8\", \"entry_hash\": \"c0396d72dfe4e9edfb428ed1aa95594ebb07e13c2e95f4dab0f1f257e18b4adc\"}",
+        "entryHash": "c0396d72dfe4e9edfb428ed1aa95594ebb07e13c2e95f4dab0f1f257e18b4adc",
+        "state": {
+          "count": 25,
+          "head": "c0396d72dfe4e9edfb428ed1aa95594ebb07e13c2e95f4dab0f1f257e18b4adc"
+        }
+      }
+    },
+    {
+      "name": "text_control_characters",
+      "note": "The others, and DEL, are \\u00XX with lowercase hex.",
+      "state": {
+        "count": 25,
+        "head": "c0396d72dfe4e9edfb428ed1aa95594ebb07e13c2e95f4dab0f1f257e18b4adc"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:25Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\u0000\\u0001\\u001f\u007f\"}}",
+      "expected": {
+        "line": "{\"seq\": 25, \"timestamp\": \"2026-12-24T09:00:25Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\u0000\\u0001\\u001f\\u007f\"}, \"prev_hash\": \"c0396d72dfe4e9edfb428ed1aa95594ebb07e13c2e95f4dab0f1f257e18b4adc\", \"entry_hash\": \"1d4eb67a4a15d9bbf9b8bb3c51f26401fe4d3f3315bfc4154bbf0f2675fd401a\"}",
+        "entryHash": "1d4eb67a4a15d9bbf9b8bb3c51f26401fe4d3f3315bfc4154bbf0f2675fd401a",
+        "state": {
+          "count": 26,
+          "head": "1d4eb67a4a15d9bbf9b8bb3c51f26401fe4d3f3315bfc4154bbf0f2675fd401a"
+        }
+      }
+    },
+    {
+      "name": "text_latin",
+      "note": "Every character outside ASCII is escaped in the line.",
+      "state": {
+        "count": 26,
+        "head": "1d4eb67a4a15d9bbf9b8bb3c51f26401fe4d3f3315bfc4154bbf0f2675fd401a"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:26Z\", \"action\": \"text\", \"metadata\": {\"t\": \"caf\u00e9 na\u00efve\"}}",
+      "expected": {
+        "line": "{\"seq\": 26, \"timestamp\": \"2026-12-24T09:00:26Z\", \"action\": \"text\", \"metadata\": {\"t\": \"caf\\u00e9 na\\u00efve\"}, \"prev_hash\": \"1d4eb67a4a15d9bbf9b8bb3c51f26401fe4d3f3315bfc4154bbf0f2675fd401a\", \"entry_hash\": \"71966e82c8237500e80f2c24134f9dd2bbba63edde3f2176d3faab61f8e69d0f\"}",
+        "entryHash": "71966e82c8237500e80f2c24134f9dd2bbba63edde3f2176d3faab61f8e69d0f",
+        "state": {
+          "count": 27,
+          "head": "71966e82c8237500e80f2c24134f9dd2bbba63edde3f2176d3faab61f8e69d0f"
+        }
+      }
+    },
+    {
+      "name": "text_line_separators",
+      "note": "",
+      "state": {
+        "count": 27,
+        "head": "71966e82c8237500e80f2c24134f9dd2bbba63edde3f2176d3faab61f8e69d0f"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:27Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\u2028\u2029\"}}",
+      "expected": {
+        "line": "{\"seq\": 27, \"timestamp\": \"2026-12-24T09:00:27Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\u2028\\u2029\"}, \"prev_hash\": \"71966e82c8237500e80f2c24134f9dd2bbba63edde3f2176d3faab61f8e69d0f\", \"entry_hash\": \"12888c453d8c607621e08241f8eda45641c2ebe403c8b537eb032eb5ea0a1993\"}",
+        "entryHash": "12888c453d8c607621e08241f8eda45641c2ebe403c8b537eb032eb5ea0a1993",
+        "state": {
+          "count": 28,
+          "head": "12888c453d8c607621e08241f8eda45641c2ebe403c8b537eb032eb5ea0a1993"
+        }
+      }
+    },
+    {
+      "name": "text_emoji",
+      "note": "Outside the first 65,536 code points: two escapes, a surrogate pair.",
+      "state": {
+        "count": 28,
+        "head": "12888c453d8c607621e08241f8eda45641c2ebe403c8b537eb032eb5ea0a1993"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:28Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\ud83d\ude00 \ud83e\uddd1\ud83c\udffd\u200d\ud83d\udcbb\"}}",
+      "expected": {
+        "line": "{\"seq\": 28, \"timestamp\": \"2026-12-24T09:00:28Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\ud83d\\ude00 \\ud83e\\uddd1\\ud83c\\udffd\\u200d\\ud83d\\udcbb\"}, \"prev_hash\": \"12888c453d8c607621e08241f8eda45641c2ebe403c8b537eb032eb5ea0a1993\", \"entry_hash\": \"a422e02686551ec9dfbf3ff33feb3adaa46087e3e8a1c48a70a925f815d14f63\"}",
+        "entryHash": "a422e02686551ec9dfbf3ff33feb3adaa46087e3e8a1c48a70a925f815d14f63",
+        "state": {
+          "count": 29,
+          "head": "a422e02686551ec9dfbf3ff33feb3adaa46087e3e8a1c48a70a925f815d14f63"
+        }
+      }
+    },
+    {
+      "name": "text_bmp_edges",
+      "note": "",
+      "state": {
+        "count": 29,
+        "head": "a422e02686551ec9dfbf3ff33feb3adaa46087e3e8a1c48a70a925f815d14f63"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:29Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\uffff\ufeff\ue000\"}}",
+      "expected": {
+        "line": "{\"seq\": 29, \"timestamp\": \"2026-12-24T09:00:29Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\uffff\\ufeff\\ue000\"}, \"prev_hash\": \"a422e02686551ec9dfbf3ff33feb3adaa46087e3e8a1c48a70a925f815d14f63\", \"entry_hash\": \"4ea1e00578f2aaed10824434ad0d7df6462075db8eb21e22b54fcd803826c0a0\"}",
+        "entryHash": "4ea1e00578f2aaed10824434ad0d7df6462075db8eb21e22b54fcd803826c0a0",
+        "state": {
+          "count": 30,
+          "head": "4ea1e00578f2aaed10824434ad0d7df6462075db8eb21e22b54fcd803826c0a0"
+        }
+      }
+    },
+    {
+      "name": "text_astral_edges",
+      "note": "",
+      "state": {
+        "count": 30,
+        "head": "4ea1e00578f2aaed10824434ad0d7df6462075db8eb21e22b54fcd803826c0a0"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:30Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\ud800\udc00\udbff\udfff\"}}",
+      "expected": {
+        "line": "{\"seq\": 30, \"timestamp\": \"2026-12-24T09:00:30Z\", \"action\": \"text\", \"metadata\": {\"t\": \"\\ud800\\udc00\\udbff\\udfff\"}, \"prev_hash\": \"4ea1e00578f2aaed10824434ad0d7df6462075db8eb21e22b54fcd803826c0a0\", \"entry_hash\": \"002e5ad9a11cec9194c67146992e705eafe8efe89e2c6aad45dd1e518530e69a\"}",
+        "entryHash": "002e5ad9a11cec9194c67146992e705eafe8efe89e2c6aad45dd1e518530e69a",
+        "state": {
+          "count": 31,
+          "head": "002e5ad9a11cec9194c67146992e705eafe8efe89e2c6aad45dd1e518530e69a"
+        }
+      }
+    },
+    {
+      "name": "text_html",
+      "note": "",
+      "state": {
+        "count": 31,
+        "head": "002e5ad9a11cec9194c67146992e705eafe8efe89e2c6aad45dd1e518530e69a"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:31Z\", \"action\": \"text\", \"metadata\": {\"t\": \"<script>&amp;</script>\"}}",
+      "expected": {
+        "line": "{\"seq\": 31, \"timestamp\": \"2026-12-24T09:00:31Z\", \"action\": \"text\", \"metadata\": {\"t\": \"<script>&amp;</script>\"}, \"prev_hash\": \"002e5ad9a11cec9194c67146992e705eafe8efe89e2c6aad45dd1e518530e69a\", \"entry_hash\": \"06b3f365590d54a5d438f2076f5330e1c85f07172a585bd24abec4a4ad2a3a8d\"}",
+        "entryHash": "06b3f365590d54a5d438f2076f5330e1c85f07172a585bd24abec4a4ad2a3a8d",
+        "state": {
+          "count": 32,
+          "head": "06b3f365590d54a5d438f2076f5330e1c85f07172a585bd24abec4a4ad2a3a8d"
+        }
+      }
+    },
+    {
+      "name": "non_ascii_fields",
+      "note": "",
+      "state": {
+        "count": 32,
+        "head": "06b3f365590d54a5d438f2076f5330e1c85f07172a585bd24abec4a4ad2a3a8d"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:32Z\", \"action\": \"lire\", \"actor\": \"did:web:ag\u00e9nt.example\", \"resource\": \"\u0444\u0430\u0439\u043b/42\", \"decision\": \"\u8a31\u53ef\"}",
+      "expected": {
+        "line": "{\"seq\": 32, \"timestamp\": \"2026-12-24T09:00:32Z\", \"action\": \"lire\", \"actor\": \"did:web:ag\\u00e9nt.example\", \"resource\": \"\\u0444\\u0430\\u0439\\u043b/42\", \"decision\": \"\\u8a31\\u53ef\", \"prev_hash\": \"06b3f365590d54a5d438f2076f5330e1c85f07172a585bd24abec4a4ad2a3a8d\", \"entry_hash\": \"34db1d086abe874d0b43f4d15c2fd23a90fce1b38a137409b3bae335ad02fc91\"}",
+        "entryHash": "34db1d086abe874d0b43f4d15c2fd23a90fce1b38a137409b3bae335ad02fc91",
+        "state": {
+          "count": 33,
+          "head": "34db1d086abe874d0b43f4d15c2fd23a90fce1b38a137409b3bae335ad02fc91"
+        }
+      }
+    },
+    {
+      "name": "non_ascii_names",
+      "note": "",
+      "state": {
+        "count": 33,
+        "head": "34db1d086abe874d0b43f4d15c2fd23a90fce1b38a137409b3bae335ad02fc91"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:33Z\", \"action\": \"names\", \"metadata\": {\"cl\u00e9\": 1, \"\u043a\u043b\u044e\u0447\": 2, \"\ud83d\ude00\": 3}}",
+      "expected": {
+        "line": "{\"seq\": 33, \"timestamp\": \"2026-12-24T09:00:33Z\", \"action\": \"names\", \"metadata\": {\"cl\\u00e9\": 1, \"\\u043a\\u043b\\u044e\\u0447\": 2, \"\\ud83d\\ude00\": 3}, \"prev_hash\": \"34db1d086abe874d0b43f4d15c2fd23a90fce1b38a137409b3bae335ad02fc91\", \"entry_hash\": \"eb6b0b6752c148d58d785308adbe81830736aea69c7b26621537e9082dba8731\"}",
+        "entryHash": "eb6b0b6752c148d58d785308adbe81830736aea69c7b26621537e9082dba8731",
+        "state": {
+          "count": 34,
+          "head": "eb6b0b6752c148d58d785308adbe81830736aea69c7b26621537e9082dba8731"
+        }
+      }
+    },
+    {
+      "name": "timestamp_with_fraction_and_offset",
+      "note": "The timestamp is text the writer gives. It is not read as a time.",
+      "state": {
+        "count": 34,
+        "head": "eb6b0b6752c148d58d785308adbe81830736aea69c7b26621537e9082dba8731"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T14:30:00.123456+05:30\", \"action\": \"t\"}",
+      "expected": {
+        "line": "{\"seq\": 34, \"timestamp\": \"2026-12-24T14:30:00.123456+05:30\", \"action\": \"t\", \"prev_hash\": \"eb6b0b6752c148d58d785308adbe81830736aea69c7b26621537e9082dba8731\", \"entry_hash\": \"3ba0e131d4ab29bb363f54d0dc5121c4fbaa337541f8cc57bd03ae8b1dd43081\"}",
+        "entryHash": "3ba0e131d4ab29bb363f54d0dc5121c4fbaa337541f8cc57bd03ae8b1dd43081",
+        "state": {
+          "count": 35,
+          "head": "3ba0e131d4ab29bb363f54d0dc5121c4fbaa337541f8cc57bd03ae8b1dd43081"
+        }
+      }
+    },
+    {
+      "name": "timestamp_free_text",
+      "note": "",
+      "state": {
+        "count": 35,
+        "head": "3ba0e131d4ab29bb363f54d0dc5121c4fbaa337541f8cc57bd03ae8b1dd43081"
+      },
+      "entry": "{\"timestamp\": \"not a time\", \"action\": \"t\"}",
+      "expected": {
+        "line": "{\"seq\": 35, \"timestamp\": \"not a time\", \"action\": \"t\", \"prev_hash\": \"3ba0e131d4ab29bb363f54d0dc5121c4fbaa337541f8cc57bd03ae8b1dd43081\", \"entry_hash\": \"35fb44a59e546fa52cd99c883bdb62f38ccdb08caf9a02a319b1baf51dda3be5\"}",
+        "entryHash": "35fb44a59e546fa52cd99c883bdb62f38ccdb08caf9a02a319b1baf51dda3be5",
+        "state": {
+          "count": 36,
+          "head": "35fb44a59e546fa52cd99c883bdb62f38ccdb08caf9a02a319b1baf51dda3be5"
+        }
+      }
+    },
+    {
+      "name": "long_text",
+      "note": "",
+      "state": {
+        "count": 36,
+        "head": "35fb44a59e546fa52cd99c883bdb62f38ccdb08caf9a02a319b1baf51dda3be5"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:36Z\", \"action\": \"long\", \"metadata\": {\"t\": \"abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00abc\u00e9\ud83d\ude00\"}}",
+      "expected": {
+        "line": "{\"seq\": 36, \"timestamp\": \"2026-12-24T09:00:36Z\", \"action\": \"long\", \"metadata\": {\"t\": \"abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00abc\\u00e9\\ud83d\\ude00\"}, \"prev_hash\": \"35fb44a59e546fa52cd99c883bdb62f38ccdb08caf9a02a319b1baf51dda3be5\", \"entry_hash\": \"78464bef9c1e5f70b8de02c48b7c9bb7be84952182b4d806b4dd51c5ccbab4de\"}",
+        "entryHash": "78464bef9c1e5f70b8de02c48b7c9bb7be84952182b4d806b4dd51c5ccbab4de",
+        "state": {
+          "count": 37,
+          "head": "78464bef9c1e5f70b8de02c48b7c9bb7be84952182b4d806b4dd51c5ccbab4de"
+        }
+      }
+    },
+    {
+      "name": "deep_metadata_124_objects",
+      "note": "The deepest metadata a writer takes: 124 levels of objects.",
+      "state": {
+        "count": 37,
+        "head": "78464bef9c1e5f70b8de02c48b7c9bb7be84952182b4d806b4dd51c5ccbab4de"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:37Z\", \"action\": \"deep\", \"metadata\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": 1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+      "expected": {
+        "line": "{\"seq\": 37, \"timestamp\": \"2026-12-24T09:00:37Z\", \"action\": \"deep\", \"metadata\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": {\"a\": 1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}, \"prev_hash\": \"78464bef9c1e5f70b8de02c48b7c9bb7be84952182b4d806b4dd51c5ccbab4de\", \"entry_hash\": \"90c75e7b50fc0dc373e3014b8d81e80e67e615a3ba5b47e0f50e191126c455af\"}",
+        "entryHash": "90c75e7b50fc0dc373e3014b8d81e80e67e615a3ba5b47e0f50e191126c455af",
+        "state": {
+          "count": 38,
+          "head": "90c75e7b50fc0dc373e3014b8d81e80e67e615a3ba5b47e0f50e191126c455af"
+        }
+      }
+    },
+    {
+      "name": "deep_metadata_arrays",
+      "note": "One object around 123 levels of arrays.",
+      "state": {
+        "count": 38,
+        "head": "90c75e7b50fc0dc373e3014b8d81e80e67e615a3ba5b47e0f50e191126c455af"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:38Z\", \"action\": \"deep\", \"metadata\": {\"a\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}",
+      "expected": {
+        "line": "{\"seq\": 38, \"timestamp\": \"2026-12-24T09:00:38Z\", \"action\": \"deep\", \"metadata\": {\"a\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}, \"prev_hash\": \"90c75e7b50fc0dc373e3014b8d81e80e67e615a3ba5b47e0f50e191126c455af\", \"entry_hash\": \"696454649850d4403ee77b0dab6432a1bc98b143cf9b406f303aad1bca453686\"}",
+        "entryHash": "696454649850d4403ee77b0dab6432a1bc98b143cf9b406f303aad1bca453686",
+        "state": {
+          "count": 39,
+          "head": "696454649850d4403ee77b0dab6432a1bc98b143cf9b406f303aad1bca453686"
+        }
+      }
+    },
+    {
+      "name": "wide_metadata",
+      "note": "",
+      "state": {
+        "count": 39,
+        "head": "696454649850d4403ee77b0dab6432a1bc98b143cf9b406f303aad1bca453686"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:39Z\", \"action\": \"wide\", \"metadata\": {\"k200\": 200, \"k199\": 199, \"k198\": 198, \"k197\": 197, \"k196\": 196, \"k195\": 195, \"k194\": 194, \"k193\": 193, \"k192\": 192, \"k191\": 191, \"k190\": 190, \"k189\": 189, \"k188\": 188, \"k187\": 187, \"k186\": 186, \"k185\": 185, \"k184\": 184, \"k183\": 183, \"k182\": 182, \"k181\": 181, \"k180\": 180, \"k179\": 179, \"k178\": 178, \"k177\": 177, \"k176\": 176, \"k175\": 175, \"k174\": 174, \"k173\": 173, \"k172\": 172, \"k171\": 171, \"k170\": 170, \"k169\": 169, \"k168\": 168, \"k167\": 167, \"k166\": 166, \"k165\": 165, \"k164\": 164, \"k163\": 163, \"k162\": 162, \"k161\": 161, \"k160\": 160, \"k159\": 159, \"k158\": 158, \"k157\": 157, \"k156\": 156, \"k155\": 155, \"k154\": 154, \"k153\": 153, \"k152\": 152, \"k151\": 151, \"k150\": 150, \"k149\": 149, \"k148\": 148, \"k147\": 147, \"k146\": 146, \"k145\": 145, \"k144\": 144, \"k143\": 143, \"k142\": 142, \"k141\": 141, \"k140\": 140, \"k139\": 139, \"k138\": 138, \"k137\": 137, \"k136\": 136, \"k135\": 135, \"k134\": 134, \"k133\": 133, \"k132\": 132, \"k131\": 131, \"k130\": 130, \"k129\": 129, \"k128\": 128, \"k127\": 127, \"k126\": 126, \"k125\": 125, \"k124\": 124, \"k123\": 123, \"k122\": 122, \"k121\": 121, \"k120\": 120, \"k119\": 119, \"k118\": 118, \"k117\": 117, \"k116\": 116, \"k115\": 115, \"k114\": 114, \"k113\": 113, \"k112\": 112, \"k111\": 111, \"k110\": 110, \"k109\": 109, \"k108\": 108, \"k107\": 107, \"k106\": 106, \"k105\": 105, \"k104\": 104, \"k103\": 103, \"k102\": 102, \"k101\": 101, \"k100\": 100, \"k099\": 99, \"k098\": 98, \"k097\": 97, \"k096\": 96, \"k095\": 95, \"k094\": 94, \"k093\": 93, \"k092\": 92, \"k091\": 91, \"k090\": 90, \"k089\": 89, \"k088\": 88, \"k087\": 87, \"k086\": 86, \"k085\": 85, \"k084\": 84, \"k083\": 83, \"k082\": 82, \"k081\": 81, \"k080\": 80, \"k079\": 79, \"k078\": 78, \"k077\": 77, \"k076\": 76, \"k075\": 75, \"k074\": 74, \"k073\": 73, \"k072\": 72, \"k071\": 71, \"k070\": 70, \"k069\": 69, \"k068\": 68, \"k067\": 67, \"k066\": 66, \"k065\": 65, \"k064\": 64, \"k063\": 63, \"k062\": 62, \"k061\": 61, \"k060\": 60, \"k059\": 59, \"k058\": 58, \"k057\": 57, \"k056\": 56, \"k055\": 55, \"k054\": 54, \"k053\": 53, \"k052\": 52, \"k051\": 51, \"k050\": 50, \"k049\": 49, \"k048\": 48, \"k047\": 47, \"k046\": 46, \"k045\": 45, \"k044\": 44, \"k043\": 43, \"k042\": 42, \"k041\": 41, \"k040\": 40, \"k039\": 39, \"k038\": 38, \"k037\": 37, \"k036\": 36, \"k035\": 35, \"k034\": 34, \"k033\": 33, \"k032\": 32, \"k031\": 31, \"k030\": 30, \"k029\": 29, \"k028\": 28, \"k027\": 27, \"k026\": 26, \"k025\": 25, \"k024\": 24, \"k023\": 23, \"k022\": 22, \"k021\": 21, \"k020\": 20, \"k019\": 19, \"k018\": 18, \"k017\": 17, \"k016\": 16, \"k015\": 15, \"k014\": 14, \"k013\": 13, \"k012\": 12, \"k011\": 11, \"k010\": 10, \"k009\": 9, \"k008\": 8, \"k007\": 7, \"k006\": 6, \"k005\": 5, \"k004\": 4, \"k003\": 3, \"k002\": 2, \"k001\": 1}}",
+      "expected": {
+        "line": "{\"seq\": 39, \"timestamp\": \"2026-12-24T09:00:39Z\", \"action\": \"wide\", \"metadata\": {\"k200\": 200, \"k199\": 199, \"k198\": 198, \"k197\": 197, \"k196\": 196, \"k195\": 195, \"k194\": 194, \"k193\": 193, \"k192\": 192, \"k191\": 191, \"k190\": 190, \"k189\": 189, \"k188\": 188, \"k187\": 187, \"k186\": 186, \"k185\": 185, \"k184\": 184, \"k183\": 183, \"k182\": 182, \"k181\": 181, \"k180\": 180, \"k179\": 179, \"k178\": 178, \"k177\": 177, \"k176\": 176, \"k175\": 175, \"k174\": 174, \"k173\": 173, \"k172\": 172, \"k171\": 171, \"k170\": 170, \"k169\": 169, \"k168\": 168, \"k167\": 167, \"k166\": 166, \"k165\": 165, \"k164\": 164, \"k163\": 163, \"k162\": 162, \"k161\": 161, \"k160\": 160, \"k159\": 159, \"k158\": 158, \"k157\": 157, \"k156\": 156, \"k155\": 155, \"k154\": 154, \"k153\": 153, \"k152\": 152, \"k151\": 151, \"k150\": 150, \"k149\": 149, \"k148\": 148, \"k147\": 147, \"k146\": 146, \"k145\": 145, \"k144\": 144, \"k143\": 143, \"k142\": 142, \"k141\": 141, \"k140\": 140, \"k139\": 139, \"k138\": 138, \"k137\": 137, \"k136\": 136, \"k135\": 135, \"k134\": 134, \"k133\": 133, \"k132\": 132, \"k131\": 131, \"k130\": 130, \"k129\": 129, \"k128\": 128, \"k127\": 127, \"k126\": 126, \"k125\": 125, \"k124\": 124, \"k123\": 123, \"k122\": 122, \"k121\": 121, \"k120\": 120, \"k119\": 119, \"k118\": 118, \"k117\": 117, \"k116\": 116, \"k115\": 115, \"k114\": 114, \"k113\": 113, \"k112\": 112, \"k111\": 111, \"k110\": 110, \"k109\": 109, \"k108\": 108, \"k107\": 107, \"k106\": 106, \"k105\": 105, \"k104\": 104, \"k103\": 103, \"k102\": 102, \"k101\": 101, \"k100\": 100, \"k099\": 99, \"k098\": 98, \"k097\": 97, \"k096\": 96, \"k095\": 95, \"k094\": 94, \"k093\": 93, \"k092\": 92, \"k091\": 91, \"k090\": 90, \"k089\": 89, \"k088\": 88, \"k087\": 87, \"k086\": 86, \"k085\": 85, \"k084\": 84, \"k083\": 83, \"k082\": 82, \"k081\": 81, \"k080\": 80, \"k079\": 79, \"k078\": 78, \"k077\": 77, \"k076\": 76, \"k075\": 75, \"k074\": 74, \"k073\": 73, \"k072\": 72, \"k071\": 71, \"k070\": 70, \"k069\": 69, \"k068\": 68, \"k067\": 67, \"k066\": 66, \"k065\": 65, \"k064\": 64, \"k063\": 63, \"k062\": 62, \"k061\": 61, \"k060\": 60, \"k059\": 59, \"k058\": 58, \"k057\": 57, \"k056\": 56, \"k055\": 55, \"k054\": 54, \"k053\": 53, \"k052\": 52, \"k051\": 51, \"k050\": 50, \"k049\": 49, \"k048\": 48, \"k047\": 47, \"k046\": 46, \"k045\": 45, \"k044\": 44, \"k043\": 43, \"k042\": 42, \"k041\": 41, \"k040\": 40, \"k039\": 39, \"k038\": 38, \"k037\": 37, \"k036\": 36, \"k035\": 35, \"k034\": 34, \"k033\": 33, \"k032\": 32, \"k031\": 31, \"k030\": 30, \"k029\": 29, \"k028\": 28, \"k027\": 27, \"k026\": 26, \"k025\": 25, \"k024\": 24, \"k023\": 23, \"k022\": 22, \"k021\": 21, \"k020\": 20, \"k019\": 19, \"k018\": 18, \"k017\": 17, \"k016\": 16, \"k015\": 15, \"k014\": 14, \"k013\": 13, \"k012\": 12, \"k011\": 11, \"k010\": 10, \"k009\": 9, \"k008\": 8, \"k007\": 7, \"k006\": 6, \"k005\": 5, \"k004\": 4, \"k003\": 3, \"k002\": 2, \"k001\": 1}, \"prev_hash\": \"696454649850d4403ee77b0dab6432a1bc98b143cf9b406f303aad1bca453686\", \"entry_hash\": \"09019797840a48e2cc680ea75b7c951c71102ac4e317a7933989db0a9420da24\"}",
+        "entryHash": "09019797840a48e2cc680ea75b7c951c71102ac4e317a7933989db0a9420da24",
+        "state": {
+          "count": 40,
+          "head": "09019797840a48e2cc680ea75b7c951c71102ac4e317a7933989db0a9420da24"
+        }
+      }
+    },
+    {
+      "name": "number_like_names",
+      "note": "",
+      "state": {
+        "count": 40,
+        "head": "09019797840a48e2cc680ea75b7c951c71102ac4e317a7933989db0a9420da24"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:40Z\", \"action\": \"names\", \"metadata\": {\"1\": 1, \"01\": 2, \"1.0\": 3, \"-1\": 4, \"\": 5}}",
+      "expected": {
+        "line": "{\"seq\": 40, \"timestamp\": \"2026-12-24T09:00:40Z\", \"action\": \"names\", \"metadata\": {\"1\": 1, \"01\": 2, \"1.0\": 3, \"-1\": 4, \"\": 5}, \"prev_hash\": \"09019797840a48e2cc680ea75b7c951c71102ac4e317a7933989db0a9420da24\", \"entry_hash\": \"ecbaa09293962e9e114f04e6729ddd06071404f622955cdf300dbeeba706a13d\"}",
+        "entryHash": "ecbaa09293962e9e114f04e6729ddd06071404f622955cdf300dbeeba706a13d",
+        "state": {
+          "count": 41,
+          "head": "ecbaa09293962e9e114f04e6729ddd06071404f622955cdf300dbeeba706a13d"
+        }
+      }
+    },
+    {
+      "name": "names_with_escapes",
+      "note": "",
+      "state": {
+        "count": 41,
+        "head": "ecbaa09293962e9e114f04e6729ddd06071404f622955cdf300dbeeba706a13d"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:41Z\", \"action\": \"names\", \"metadata\": {\"a\\\"b\": 1, \"c\\\\d\": 2, \"e\\nf\": 3}}",
+      "expected": {
+        "line": "{\"seq\": 41, \"timestamp\": \"2026-12-24T09:00:41Z\", \"action\": \"names\", \"metadata\": {\"a\\\"b\": 1, \"c\\\\d\": 2, \"e\\nf\": 3}, \"prev_hash\": \"ecbaa09293962e9e114f04e6729ddd06071404f622955cdf300dbeeba706a13d\", \"entry_hash\": \"75a42dc4d1e343bbbaaf653a1a1bb14729b2a8aa0f617303ac99369600106ad2\"}",
+        "entryHash": "75a42dc4d1e343bbbaaf653a1a1bb14729b2a8aa0f617303ac99369600106ad2",
+        "state": {
+          "count": 42,
+          "head": "75a42dc4d1e343bbbaaf653a1a1bb14729b2a8aa0f617303ac99369600106ad2"
+        }
+      }
+    },
+    {
+      "name": "spaces_kept",
+      "note": "",
+      "state": {
+        "count": 42,
+        "head": "75a42dc4d1e343bbbaaf653a1a1bb14729b2a8aa0f617303ac99369600106ad2"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:42Z\", \"action\": \"text\", \"metadata\": {\"t\": \"  two spaces  \", \"nbsp\": \"\u00a0\"}}",
+      "expected": {
+        "line": "{\"seq\": 42, \"timestamp\": \"2026-12-24T09:00:42Z\", \"action\": \"text\", \"metadata\": {\"t\": \"  two spaces  \", \"nbsp\": \"\\u00a0\"}, \"prev_hash\": \"75a42dc4d1e343bbbaaf653a1a1bb14729b2a8aa0f617303ac99369600106ad2\", \"entry_hash\": \"9ba6aee74cb67e4087c2f744a8ec12a5b5d217b8f21c259a31f9db10e87fc17d\"}",
+        "entryHash": "9ba6aee74cb67e4087c2f744a8ec12a5b5d217b8f21c259a31f9db10e87fc17d",
+        "state": {
+          "count": 43,
+          "head": "9ba6aee74cb67e4087c2f744a8ec12a5b5d217b8f21c259a31f9db10e87fc17d"
+        }
+      }
+    },
+    {
+      "name": "surrogate_escapes_in_input",
+      "note": "An escaped surrogate pair in the input is one character.",
+      "state": {
+        "count": 43,
+        "head": "9ba6aee74cb67e4087c2f744a8ec12a5b5d217b8f21c259a31f9db10e87fc17d"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"e\", \"metadata\": {\"t\": \"\\ud83d\\ude00\"}}",
+      "expected": {
+        "line": "{\"seq\": 43, \"timestamp\": \"t\", \"action\": \"e\", \"metadata\": {\"t\": \"\\ud83d\\ude00\"}, \"prev_hash\": \"9ba6aee74cb67e4087c2f744a8ec12a5b5d217b8f21c259a31f9db10e87fc17d\", \"entry_hash\": \"dc56f87210c4075a9b90d65b424c6f009caf0139ed3365c24b1f8c68721c61af\"}",
+        "entryHash": "dc56f87210c4075a9b90d65b424c6f009caf0139ed3365c24b1f8c68721c61af",
+        "state": {
+          "count": 44,
+          "head": "dc56f87210c4075a9b90d65b424c6f009caf0139ed3365c24b1f8c68721c61af"
+        }
+      }
+    },
+    {
+      "name": "decision_only",
+      "note": "",
+      "state": {
+        "count": 44,
+        "head": "dc56f87210c4075a9b90d65b424c6f009caf0139ed3365c24b1f8c68721c61af"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:44Z\", \"action\": \"check\", \"decision\": \"denied\"}",
+      "expected": {
+        "line": "{\"seq\": 44, \"timestamp\": \"2026-12-24T09:00:44Z\", \"action\": \"check\", \"decision\": \"denied\", \"prev_hash\": \"dc56f87210c4075a9b90d65b424c6f009caf0139ed3365c24b1f8c68721c61af\", \"entry_hash\": \"e26a5e1dbdab417bbe311528c30cbc9396dbd586ca46571dd5fbdf0cf3a3dcba\"}",
+        "entryHash": "e26a5e1dbdab417bbe311528c30cbc9396dbd586ca46571dd5fbdf0cf3a3dcba",
+        "state": {
+          "count": 45,
+          "head": "e26a5e1dbdab417bbe311528c30cbc9396dbd586ca46571dd5fbdf0cf3a3dcba"
+        }
+      }
+    },
+    {
+      "name": "resource_only",
+      "note": "",
+      "state": {
+        "count": 45,
+        "head": "e26a5e1dbdab417bbe311528c30cbc9396dbd586ca46571dd5fbdf0cf3a3dcba"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:45Z\", \"action\": \"check\", \"resource\": \"db/users\"}",
+      "expected": {
+        "line": "{\"seq\": 45, \"timestamp\": \"2026-12-24T09:00:45Z\", \"action\": \"check\", \"resource\": \"db/users\", \"prev_hash\": \"e26a5e1dbdab417bbe311528c30cbc9396dbd586ca46571dd5fbdf0cf3a3dcba\", \"entry_hash\": \"2454a6692daebb1069c0817548f236fc87952f77e0bdb410ddf686391b51584f\"}",
+        "entryHash": "2454a6692daebb1069c0817548f236fc87952f77e0bdb410ddf686391b51584f",
+        "state": {
+          "count": 46,
+          "head": "2454a6692daebb1069c0817548f236fc87952f77e0bdb410ddf686391b51584f"
+        }
+      }
+    },
+    {
+      "name": "mixed_nesting",
+      "note": "",
+      "state": {
+        "count": 46,
+        "head": "2454a6692daebb1069c0817548f236fc87952f77e0bdb410ddf686391b51584f"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:46Z\", \"action\": \"mix\", \"metadata\": {\"a\": [{\"b\": [1, {\"c\": [null, 2.5]}]}], \"d\": {\"e\": []}}}",
+      "expected": {
+        "line": "{\"seq\": 46, \"timestamp\": \"2026-12-24T09:00:46Z\", \"action\": \"mix\", \"metadata\": {\"a\": [{\"b\": [1, {\"c\": [null, 2.5]}]}], \"d\": {\"e\": []}}, \"prev_hash\": \"2454a6692daebb1069c0817548f236fc87952f77e0bdb410ddf686391b51584f\", \"entry_hash\": \"1a7f7973fd02f50c4e931bda0e726aae451135f118a546d3fdbb3c1b32ee709f\"}",
+        "entryHash": "1a7f7973fd02f50c4e931bda0e726aae451135f118a546d3fdbb3c1b32ee709f",
+        "state": {
+          "count": 47,
+          "head": "1a7f7973fd02f50c4e931bda0e726aae451135f118a546d3fdbb3c1b32ee709f"
+        }
+      }
+    },
+    {
+      "name": "floats_in_lists",
+      "note": "",
+      "state": {
+        "count": 47,
+        "head": "1a7f7973fd02f50c4e931bda0e726aae451135f118a546d3fdbb3c1b32ee709f"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:47Z\", \"action\": \"f\", \"metadata\": {\"l\": [1.0, 2.5, 1e+16, -0.0, 1e-07, 3]}}",
+      "expected": {
+        "line": "{\"seq\": 47, \"timestamp\": \"2026-12-24T09:00:47Z\", \"action\": \"f\", \"metadata\": {\"l\": [1.0, 2.5, 1e+16, -0.0, 1e-07, 3]}, \"prev_hash\": \"1a7f7973fd02f50c4e931bda0e726aae451135f118a546d3fdbb3c1b32ee709f\", \"entry_hash\": \"bbec035f1bfd8c446f6466eacfc63891af2f7e30c4958f0df8515405266b45d0\"}",
+        "entryHash": "bbec035f1bfd8c446f6466eacfc63891af2f7e30c4958f0df8515405266b45d0",
+        "state": {
+          "count": 48,
+          "head": "bbec035f1bfd8c446f6466eacfc63891af2f7e30c4958f0df8515405266b45d0"
+        }
+      }
+    },
+    {
+      "name": "ascii_printable",
+      "note": "",
+      "state": {
+        "count": 48,
+        "head": "bbec035f1bfd8c446f6466eacfc63891af2f7e30c4958f0df8515405266b45d0"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:48Z\", \"action\": \"text\", \"metadata\": {\"t\": \" !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\"}}",
+      "expected": {
+        "line": "{\"seq\": 48, \"timestamp\": \"2026-12-24T09:00:48Z\", \"action\": \"text\", \"metadata\": {\"t\": \" !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\"}, \"prev_hash\": \"bbec035f1bfd8c446f6466eacfc63891af2f7e30c4958f0df8515405266b45d0\", \"entry_hash\": \"552bca88079277a64ca7356b60feefc2d917c9e55437817047a719274e276484\"}",
+        "entryHash": "552bca88079277a64ca7356b60feefc2d917c9e55437817047a719274e276484",
+        "state": {
+          "count": 49,
+          "head": "552bca88079277a64ca7356b60feefc2d917c9e55437817047a719274e276484"
+        }
+      }
+    },
+    {
+      "name": "event_name_from_recorder",
+      "note": "",
+      "state": {
+        "count": 49,
+        "head": "552bca88079277a64ca7356b60feefc2d917c9e55437817047a719274e276484"
+      },
+      "entry": "{\"timestamp\": \"2026-12-24T09:00:49Z\", \"action\": \"ALLOWED\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"read_file\"}",
+      "expected": {
+        "line": "{\"seq\": 49, \"timestamp\": \"2026-12-24T09:00:49Z\", \"action\": \"ALLOWED\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"read_file\", \"prev_hash\": \"552bca88079277a64ca7356b60feefc2d917c9e55437817047a719274e276484\", \"entry_hash\": \"c8e51fcd5c425d5288e9e3d7e6846818fa22e75ee9f9ee0dd0a2f5797a3f3e9a\"}",
+        "entryHash": "c8e51fcd5c425d5288e9e3d7e6846818fa22e75ee9f9ee0dd0a2f5797a3f3e9a",
+        "state": {
+          "count": 50,
+          "head": "c8e51fcd5c425d5288e9e3d7e6846818fa22e75ee9f9ee0dd0a2f5797a3f3e9a"
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "nan",
+      "note": "NaN is not a JSON number.",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"metadata\": {\"v\": NaN}}"
+    },
+    {
+      "name": "infinity",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"metadata\": {\"v\": Infinity}}"
+    },
+    {
+      "name": "float_overflow",
+      "note": "1e400 has no double.",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"metadata\": {\"v\": 1e400}}"
+    },
+    {
+      "name": "lone_surrogate_value",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"metadata\": {\"v\": \"\\ud800\"}}"
+    },
+    {
+      "name": "lone_surrogate_name",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"metadata\": {\"\\udc00\": 1}}"
+    },
+    {
+      "name": "lone_surrogate_action",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"\\ud800\"}"
+    },
+    {
+      "name": "unknown_member",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"note\": \"n\"}"
+    },
+    {
+      "name": "no_action",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"actor\": \"a\"}"
+    },
+    {
+      "name": "seq_given",
+      "note": "The writer sets seq.",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"seq\": 0}"
+    },
+    {
+      "name": "prev_hash_given",
+      "note": "The writer sets prev_hash.",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "{\"timestamp\": \"t\", \"action\": \"x\", \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\"}"
+    },
+    {
+      "name": "not_an_object",
+      "note": "",
+      "state": {
+        "count": 0,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "entry": "[1]"
+    }
+  ],
+  "fromFlightRecorder": {
+    "note": "AuditTrail.from_flight_recorder: action is event (else action), actor is did (else actor, when did is empty or missing), resource is tool (else resource), decision is reason, metadata and timestamp are copied, args are dropped.",
+    "records": "[{\"timestamp\": \"2026-12-24T08:00:00Z\", \"event\": \"SESSION_START\", \"metadata\": {\"session\": \"s1\"}}, {\"timestamp\": \"2026-12-24T08:00:01Z\", \"event\": \"ALLOWED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"read_file\", \"args\": {\"path\": \"/data\"}}, {\"timestamp\": \"2026-12-24T08:00:02Z\", \"event\": \"BLOCKED\", \"did\": \"did:web:agent.example.com\", \"tool\": \"run_command\", \"reason\": \"DID not trusted\", \"args\": {\"cmd\": \"rm\"}}, {\"timestamp\": \"2026-12-24T08:00:03Z\", \"event\": \"ERROR\", \"reason\": \"disk full\", \"metadata\": {\"code\": 28}}, {\"timestamp\": \"2026-12-24T08:00:04Z\", \"action\": \"custom\", \"actor\": \"did:web:b.example\", \"resource\": \"r\", \"did\": \"\"}, {\"timestamp\": \"2026-12-24T08:00:05Z\", \"event\": \"SESSION_END\"}]",
+    "expected": {
+      "lines": [
+        "{\"seq\": 0, \"timestamp\": \"2026-12-24T08:00:00Z\", \"action\": \"SESSION_START\", \"metadata\": {\"session\": \"s1\"}, \"prev_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\", \"entry_hash\": \"908263d289b98225215e54b482402220c9caf717c6efeb12ecbd6a736a985693\"}",
+        "{\"seq\": 1, \"timestamp\": \"2026-12-24T08:00:01Z\", \"action\": \"ALLOWED\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"read_file\", \"prev_hash\": \"908263d289b98225215e54b482402220c9caf717c6efeb12ecbd6a736a985693\", \"entry_hash\": \"95867c2e89acd275c2cde5c2ca11c81c83b64f4328c0eaaf5ffd95b6d6717eed\"}",
+        "{\"seq\": 2, \"timestamp\": \"2026-12-24T08:00:02Z\", \"action\": \"BLOCKED\", \"actor\": \"did:web:agent.example.com\", \"resource\": \"run_command\", \"decision\": \"DID not trusted\", \"prev_hash\": \"95867c2e89acd275c2cde5c2ca11c81c83b64f4328c0eaaf5ffd95b6d6717eed\", \"entry_hash\": \"307045bea6e05c73b095af1fb62476cbdcd359acb0e64a2b7944e7e8a043631c\"}",
+        "{\"seq\": 3, \"timestamp\": \"2026-12-24T08:00:03Z\", \"action\": \"ERROR\", \"decision\": \"disk full\", \"metadata\": {\"code\": 28}, \"prev_hash\": \"307045bea6e05c73b095af1fb62476cbdcd359acb0e64a2b7944e7e8a043631c\", \"entry_hash\": \"59c1cc823ec8b07a6ca338087ff58917752ac34de87e7a12caaf3e1f6b55224e\"}",
+        "{\"seq\": 4, \"timestamp\": \"2026-12-24T08:00:04Z\", \"action\": \"custom\", \"actor\": \"did:web:b.example\", \"resource\": \"r\", \"prev_hash\": \"59c1cc823ec8b07a6ca338087ff58917752ac34de87e7a12caaf3e1f6b55224e\", \"entry_hash\": \"a7bd14e0e46ca44a7103c0392c1fc8d48a95596633136e074748cc6836b3df00\"}",
+        "{\"seq\": 5, \"timestamp\": \"2026-12-24T08:00:05Z\", \"action\": \"SESSION_END\", \"prev_hash\": \"a7bd14e0e46ca44a7103c0392c1fc8d48a95596633136e074748cc6836b3df00\", \"entry_hash\": \"ee84c08d078c7a48f4b452a8b3584db68535c20c8733dd5a236a3307ee970ff7\"}"
+      ],
+      "state": {
+        "count": 6,
+        "head": "ee84c08d078c7a48f4b452a8b3584db68535c20c8733dd5a236a3307ee970ff7"
+      }
+    }
+  }
+}

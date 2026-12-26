@@ -139,9 +139,8 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
 ///   commitmentLevel?, now, credentialId, includeReasoning?} to the
 ///   credential;
-/// - with `std`: "verifyJustification", "commitIntent", "verifyIntent",
-///   "vetoIntent", "execute", "checkExecution", "buildCapability",
-///   "verifyCapability", "evaluateCaveat" and "chainCaveats".
+/// - with `std`: the justification, deliberation and capability rules. Their
+///   one list is `REASONING_RULES` in `accountability_json.rs`.
 #[cfg(feature = "std")]
 pub fn rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
@@ -351,10 +350,18 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
         }
         #[cfg(feature = "std")]
         other => crate::accountability_json::reasoning_rule(request)
-            .unwrap_or_else(|| Err(format!("unknown reasoning function {other:?}"))),
+            .unwrap_or_else(|| Err(unknown_function(other))),
         #[cfg(not(feature = "std"))]
-        other => Err(format!("unknown reasoning function {other:?}")),
+        other => Err(unknown_function(other)),
     }
+}
+
+/// The refusal for a name that is no reasoning function. The name came from
+/// outside, so only its first 40 characters are shown.
+fn unknown_function(name: &str) -> String {
+    let shown: String = name.chars().take(40).collect();
+    let more = if shown.len() < name.len() { "..." } else { "" };
+    format!("unknown reasoning function {shown:?}{more}")
 }
 
 /// A true-or-false member, false when absent.
@@ -457,6 +464,13 @@ pub fn rules_json_text_at(
     // Read as deep as the reference canonicalizes: a receipt or credential
     // nested a few hundred levels is checked like any other.
     let mut value = crate::jcs::parse_deep(&request)?;
+    // The accountability rules read their requests strictly: a name given
+    // twice, or a whole number outside 64 bits, is refused.
+    #[cfg(feature = "std")]
+    if crate::accountability_json::reads_strictly(&value) {
+        crate::jcs::wipe_strings(&mut value);
+        value = crate::rule_request::read_json_text(&request)?;
+    }
     // A refusal that is already a core error's text keeps one kind prefix.
     let out = rules_at(&value, host_now).map_err(|text| {
         crate::error::CoreError::Json(

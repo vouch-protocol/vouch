@@ -18,7 +18,9 @@
 //!
 //! The reference is `vouch/crypto/merkle.py` for the step proof and
 //! `vouch/accountability/transparency.py` for the audit path and the
-//! consistency proof.
+//! consistency proof. Python's `merkle.verify_inclusion` checks a step proof:
+//! here that is [`verify_merkle_proof`]. The audit path check is
+//! [`verify_audit_path`].
 
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -384,18 +386,18 @@ pub fn inclusion_proof<T: AsRef<[u8]>>(index: usize, entries: &[T]) -> Option<Ve
 /// Whether `leaf` is the entry at `index` of a tree of `tree_size` entries
 /// whose root is `root`, by the RFC 6962 audit path `proof`. Take the size
 /// from the same signed head as the root.
-pub fn verify_inclusion(
+pub fn verify_audit_path(
     leaf: &[u8],
     index: u64,
     tree_size: u64,
     proof: &[Hash],
     root: &Hash,
 ) -> bool {
-    verify_inclusion_of_hash(&hash_leaf(leaf), index, tree_size, proof, root)
+    verify_audit_path_of_hash(&hash_leaf(leaf), index, tree_size, proof, root)
 }
 
-/// [`verify_inclusion`] for a leaf that is already hashed.
-pub fn verify_inclusion_of_hash(
+/// [`verify_audit_path`] for a leaf that is already hashed.
+pub fn verify_audit_path_of_hash(
     leaf_hash: &Hash,
     index: u64,
     tree_size: u64,
@@ -544,14 +546,14 @@ pub(crate) fn whole_member(members: &Map<String, Value>, name: &str) -> Result<u
     members
         .get(name)
         .and_then(whole_number)
-        .ok_or_else(|| CoreError::Json(format!("\"{name}\" must be a whole number from 0 to 2^53")))
+        .ok_or_else(|| CoreError::Json(format!("{name} must be a whole number from 0 to 2^53")))
 }
 
 /// A member that must be a list of exact multibase hashes.
 pub(crate) fn hash_list_member(members: &Map<String, Value>, name: &str) -> Result<Vec<Hash>> {
     let refused = || {
         CoreError::Json(format!(
-            "\"{name}\" must be a list of 32-byte hashes in multibase base64url (\"u...\")"
+            "{name} must be a list of 32-byte hashes in multibase base64url (\"u...\")"
         ))
     };
     members
@@ -571,7 +573,7 @@ pub(crate) fn hash_member(members: &Map<String, Value>, name: &str) -> Result<Ha
         .and_then(decode_hash)
         .ok_or_else(|| {
             CoreError::Json(format!(
-                "\"{name}\" must be a 32-byte hash in multibase base64url (\"u...\")"
+                "{name} must be a 32-byte hash in multibase base64url (\"u...\")"
             ))
         })
 }
@@ -582,7 +584,7 @@ fn request_leaf_hashes(members: &Map<String, Value>) -> Result<Vec<Hash>> {
     match (members.get("leaves"), members.get("leafHashes")) {
         (Some(leaves), None) => {
             let refused =
-                || CoreError::Json("\"leaves\" must be a list of standard base64 texts".into());
+                || CoreError::Json("leaves must be a list of standard base64 texts".into());
             leaves
                 .as_array()
                 .ok_or_else(refused)?
@@ -596,7 +598,7 @@ fn request_leaf_hashes(members: &Map<String, Value>) -> Result<Vec<Hash>> {
         }
         (None, Some(_)) => hash_list_member(members, "leafHashes"),
         _ => Err(CoreError::Json(
-            "give exactly one of \"leaves\" and \"leafHashes\"".into(),
+            "give exactly one of leaves and leafHashes".into(),
         )),
     }
 }
@@ -620,7 +622,7 @@ pub(crate) fn merkle_tree_json(request: &Value) -> Result<Value> {
         None => None,
         Some(_) => Some(whole_member(members, "index")?),
     };
-    let past_the_end = || CoreError::Json("\"index\" is past the last leaf".into());
+    let past_the_end = || CoreError::Json("index is past the last leaf".into());
     let Some(tree) = MerkleTree::from_leaf_hashes(hashes) else {
         if index.is_some() {
             return Err(past_the_end());
@@ -639,38 +641,47 @@ pub(crate) fn merkle_tree_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"leaf": base64, "proof": {"leaf_index", "steps"}, "root": "u...",
-/// "treeSize"}` to `{"valid", "leafIndex"}`.
+/// "treeSize", "leafIndex"?}` to `{"ok", "leafIndex"}`.
 ///
-/// `valid` is true only when the leaf sits at the proof's place in a tree of
-/// that size with that root. A proof that cannot be read is `valid: false`.
-/// A request without its leaf, proof, root or size is an error, never a yes.
+/// The proof is the record a heartbeat carries, written as the reference
+/// writes it ([`StepProof::to_json`]), so its member names stay as they are.
+/// `ok` is true only when the leaf sits at the proof's place in a tree of
+/// that size with that root. With `leafIndex`, that place must also be the
+/// one given: a proof for the same leaf at another place is `ok: false`.
+/// A proof that cannot be read is `ok: false`. A request without its leaf,
+/// proof, root or size is an error, never a yes.
 pub(crate) fn verify_merkle_proof_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
-    let members = object(request, &["fn", "leaf", "proof", "root", "treeSize"])?;
+    let members = object(
+        request,
+        &["fn", "leaf", "proof", "root", "treeSize", "leafIndex"],
+    )?;
+    let wanted = match members.get("leafIndex") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(whole_member(members, "leafIndex")?),
+    };
     let leaf = members
         .get("leaf")
         .and_then(Value::as_str)
         .and_then(|text| STANDARD.decode(text).ok())
-        .ok_or_else(|| CoreError::Json("\"leaf\" must be standard base64".into()))?;
+        .ok_or_else(|| CoreError::Json("leaf must be standard base64".into()))?;
     let root = hash_member(members, "root")?;
     let tree_size = whole_member(members, "treeSize")?;
     let proof = match members.get("proof") {
-        None | Some(Value::Null) => return Err(CoreError::Json("\"proof\" is required".into())),
+        None | Some(Value::Null) => return Err(CoreError::Json("proof is required".into())),
         Some(proof) => StepProof::from_json(proof),
     };
     let leaf_index = proof
         .filter(|proof| verify_merkle_proof(&leaf, proof, tree_size, &root))
-        .map(|proof| proof.leaf_index);
-    Ok(json!({"valid": leaf_index.is_some(), "leafIndex": leaf_index}))
+        .map(|proof| proof.leaf_index)
+        .filter(|&at| wanted.is_none_or(|wanted| at == wanted));
+    Ok(json!({"ok": leaf_index.is_some(), "leafIndex": leaf_index}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
+    use crate::audit_trail::hex;
 
     fn b64(bytes: &[u8]) -> String {
         STANDARD.encode(bytes)
@@ -830,11 +841,11 @@ mod tests {
             let all = leaves(n as usize);
             let tree = MerkleTree::new(&all).unwrap();
             let root = tree.root();
-            for i in 0..n as usize {
+            for (i, leaf) in all.iter().enumerate() {
                 let proof = tree.proof(i).unwrap();
-                assert!(verify_merkle_proof(&all[i], &proof, n, &root), "{i} of {n}");
+                assert!(verify_merkle_proof(leaf, &proof, n, &root), "{i} of {n}");
                 assert!(verify_merkle_proof_of_hash(
-                    &hash_leaf(&all[i]),
+                    &hash_leaf(leaf),
                     &proof,
                     n,
                     &root
@@ -847,7 +858,7 @@ mod tests {
                             steps: proof.steps.clone(),
                         };
                         assert!(
-                            !verify_merkle_proof(&all[i], &moved, n, &root),
+                            !verify_merkle_proof(leaf, &moved, n, &root),
                             "{i} as {j} of {n}"
                         );
                     }
@@ -855,11 +866,11 @@ mod tests {
                 // Another leaf, a changed sibling, a flipped side, a step
                 // more or less: all refused.
                 assert!(!verify_merkle_proof(b"another", &proof, n, &root));
-                assert!(!verify_merkle_proof(&all[i], &proof, 0, &root));
+                assert!(!verify_merkle_proof(leaf, &proof, 0, &root));
                 for s in 0..proof.steps.len() {
                     let mut bent = proof.clone();
                     bent.steps[s].sibling[0] ^= 1;
-                    assert!(!verify_merkle_proof(&all[i], &bent, n, &root));
+                    assert!(!verify_merkle_proof(leaf, &bent, n, &root));
                     let mut flipped = proof.clone();
                     flipped.steps[s].is_right = !flipped.steps[s].is_right;
                     assert!(!verify_merkle_proof(&all[i], &flipped, n, &root));
@@ -927,8 +938,8 @@ mod tests {
             for i in 0..n {
                 let leaf = &all[i as usize];
                 let path = inclusion_proof(i as usize, &all).unwrap();
-                assert!(verify_inclusion(leaf, i, n, &path, &root), "{i} of {n}");
-                assert!(verify_inclusion_of_hash(
+                assert!(verify_audit_path(leaf, i, n, &path, &root), "{i} of {n}");
+                assert!(verify_audit_path_of_hash(
                     &hash_leaf(leaf),
                     i,
                     n,
@@ -938,29 +949,29 @@ mod tests {
                 for j in 0..n + 2 {
                     if j != i {
                         assert!(
-                            !verify_inclusion(leaf, j, n, &path, &root),
+                            !verify_audit_path(leaf, j, n, &path, &root),
                             "{i} as {j} of {n}"
                         );
                     }
                 }
-                assert!(!verify_inclusion(b"another", i, n, &path, &root));
+                assert!(!verify_audit_path(b"another", i, n, &path, &root));
                 for s in 0..path.len() {
                     let mut bent = path.clone();
                     bent[s][31] ^= 0x80;
-                    assert!(!verify_inclusion(leaf, i, n, &bent, &root));
+                    assert!(!verify_audit_path(leaf, i, n, &bent, &root));
                     let mut short = path.clone();
                     short.remove(s);
-                    assert!(!verify_inclusion(leaf, i, n, &short, &root));
+                    assert!(!verify_audit_path(leaf, i, n, &short, &root));
                 }
                 let mut long = path.clone();
                 long.push(root);
-                assert!(!verify_inclusion(leaf, i, n, &long, &root));
+                assert!(!verify_audit_path(leaf, i, n, &long, &root));
             }
             assert!(inclusion_proof(n as usize, &all).is_none());
         }
-        assert!(verify_inclusion(b"x", 0, 1, &[], &hash_leaf(b"x")));
-        assert!(!verify_inclusion(b"x", 0, 0, &[], &hash_leaf(b"x")));
-        assert!(!verify_inclusion(
+        assert!(verify_audit_path(b"x", 0, 1, &[], &hash_leaf(b"x")));
+        assert!(!verify_audit_path(b"x", 0, 0, &[], &hash_leaf(b"x")));
+        assert!(!verify_audit_path(
             b"x",
             0,
             MAX_TREE_SIZE + 1,
@@ -1181,14 +1192,29 @@ mod tests {
             }))
             .unwrap()
         };
-        let no = json!({"valid": false, "leafIndex": null});
+        let no = json!({"ok": false, "leafIndex": null});
         assert_eq!(
             check(&all[6], answer["proof"].clone(), 7),
-            json!({"valid": true, "leafIndex": 6})
+            json!({"ok": true, "leafIndex": 6})
         );
         assert_eq!(check(&all[5], answer["proof"].clone(), 7), no);
         assert_eq!(check(&all[6], answer["proof"].clone(), 8), no);
         assert_eq!(check(&all[6], json!({"leaf_index": 6}), 7), no);
+        // The place the caller expects must be the proof's place.
+        let at = |place: Value| {
+            verify_merkle_proof_json(&json!({
+                "fn": "verifyMerkleProof", "leaf": b64(&all[6]), "proof": answer["proof"],
+                "root": tree.root_multibase(), "treeSize": 7, "leafIndex": place,
+            }))
+        };
+        assert_eq!(at(json!(6)).unwrap(), json!({"ok": true, "leafIndex": 6}));
+        assert_eq!(
+            at(json!(null)).unwrap(),
+            json!({"ok": true, "leafIndex": 6})
+        );
+        assert_eq!(at(json!(5)).unwrap(), no);
+        assert!(at(json!(-1)).is_err());
+        assert!(at(json!("6")).is_err());
         assert_eq!(check(&all[6], json!("x"), 7), no);
         let mut moved = answer["proof"].clone();
         moved["leaf_index"] = json!(5);
@@ -1204,7 +1230,7 @@ mod tests {
             "proof": tree.proof(0).unwrap().to_json(),
             "root": tree.root_multibase(), "treeSize": 3,
         });
-        assert_eq!(verify_merkle_proof_json(&good).unwrap()["valid"], true);
+        assert_eq!(verify_merkle_proof_json(&good).unwrap()["ok"], true);
         for (name, bad) in [
             ("leaf", json!(null)),
             ("leaf", json!("not base64!")),
