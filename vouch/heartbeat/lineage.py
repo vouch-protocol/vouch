@@ -407,6 +407,24 @@ class LineageRegistry:
             text = opening_text(opening) if opening is not None else None
             return self._evict_plan(did, len(text or ""))[1]
 
+    def touch_head(self, did: str, session_id: str, seen: str) -> None:
+        """Record that `did`'s head session `session_id` was still beating at
+        `seen` (ISO text), so a restart knows it was alive then."""
+        with self._lock:
+            head = self._heads.get(did)
+            if head is None or head.get("session") != session_id:
+                return
+            self._write([{"op": "head", "did": did, "entry": dict(head, seen=seen)}])
+
+    def unlisted_heads(self) -> List[Tuple[str, Dict[str, Any]]]:
+        """The heads of agents not in `exempt`, as (did, head) pairs."""
+        with self._lock:
+            return [(d, dict(h)) for d, h in self._heads.items() if d not in self._exempt]
+
+    def lists(self, did: str) -> bool:
+        """Whether `did` is one of this registry's listed agents (`exempt`)."""
+        return did in self._exempt
+
     def drop_head(self, did: str, session_id: str) -> bool:
         """The operator's reset of `did`'s head when it is `session_id`: the
         agent's next session is then a first use. Returns True when it was."""

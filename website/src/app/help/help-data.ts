@@ -5608,7 +5608,7 @@ The validator keeps its limits small:
 - At most 100 sessions per agent.
 - An idle session is kept for at least 10 intervals, and long enough that an old heartbeat can't be replayed into it. Then it's forgotten (10 minutes with the defaults).
 
-A lapsed or broken session is never forgotten that way. For a listed agent, it waits for \`POST /reset\`. For an agent that isn't listed, it's let go a day after it latched, or sooner when such latches fill their share (below). With \`--lapse-requires-reset\` (and \`--session-lineage enforce\`), a session quiet for too long counts as lapsed even with no late heartbeat, and it waits for \`POST /reset\` for every agent, also after a restart. When the room for agents you didn't list is full of such sessions, new agents you didn't list are turned away. Reset their sessions with \`POST /reset\`, or list the agents you trust in \`heartbeat.validator.agents\`.
+A lapsed or broken session is never forgotten that way. For a listed agent, it waits for \`POST /reset\`. For an agent that isn't listed, it's let go a day after it latched, or sooner when such latches fill their share (below). With \`--lapse-requires-reset\` (and \`--session-lineage enforce\`), a session quiet for too long counts as lapsed even with no late heartbeat, and it waits for \`POST /reset\` for every agent, also after a restart. A session that was still beating when the validator restarted goes on as before. When the room for agents you didn't list is full of lapsed sessions, new agents you didn't list are turned away (agents you listed never are). Clear them all at once with \`POST /reset {"unlisted_lapsed": true}\`, or list the agents you trust in \`heartbeat.validator.agents\`.
 
 ### Sharing room on an open validator
 

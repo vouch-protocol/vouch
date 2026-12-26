@@ -401,3 +401,216 @@ def test_report_mode_keeps_the_usual_rules():
         other = did_key_signer()
         s = HeartbeatSession(subject_did=other.did, signer=other)
         open_and_lapse(v, s, clock)
+
+
+# ---------------------------------------------------------------------------
+# A restart keeps healthy sessions going
+# ---------------------------------------------------------------------------
+
+
+def restarted(v: HeartbeatValidator, clock: Clock, path: str, keys: Optional[Keys] = None):
+    """The same validator after a restart: a new session store, the same
+    lineage file."""
+    store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
+    return validator(
+        clock,
+        store=store,
+        lineage=LineageRegistry(path=path, background_compaction=False),
+        keys=keys,
+    )
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_restart_keeps_a_long_healthy_session_going(tmp_path, listed):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    keys = Keys() if listed else None
+    agent = keys.add(named_signer("did:web:a.example")) if keys else did_key_signer()
+    store = MemoryHeartbeatStore(exempt=list(keys.keys) if keys else ())
+    lineage = LineageRegistry(path=path, background_compaction=False)
+    v = validator(clock, store=store, lineage=lineage, keys=keys)
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(20):
+        clock.advance(v.interval_seconds)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    again = restarted(v, clock, path, keys)
+    clock.advance(1)
+    assert again.validate(session.build_request(now=clock()).to_dict()).ok
+    assert follow(again, session, clock) == []
+
+
+def test_a_session_that_had_lapsed_before_a_restart_stays_lapsed(tmp_path):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    for _ in range(10):
+        clock.advance(v.interval_seconds)
+        assert v.validate(session.build_request(now=clock()).to_dict()).ok
+    clock.advance(v._lapse_seconds())  # quiet: lapsed, with no late heartbeat
+    again = restarted(v, clock, path)
+    clock.advance(1)
+    assert again.validate(session.build_request(now=clock()).to_dict()).reasons == [
+        "session_lapsed"
+    ]
+    assert follow(again, session, clock) == ["predecessor_lapsed"]
+
+
+def test_after_a_restart_a_quiet_session_lapses_a_lapse_time_later(tmp_path):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    clock.advance(v.interval_seconds)
+    again = restarted(v, clock, path)
+    clock.advance(again._lapse_seconds())
+    assert follow(again, session, clock) == ["predecessor_lapsed"]
+
+
+# ---------------------------------------------------------------------------
+# Listed agents always have room, and one reset clears the rest
+# ---------------------------------------------------------------------------
+
+
+def fill_with_lapsed(v: HeartbeatValidator, clock: Clock, n: int) -> None:
+    for _ in range(n):
+        other = did_key_signer()
+        assert v.validate(opening(HeartbeatSession(subject_did=other.did, signer=other), clock)).ok
+    clock.advance(v._lapse_seconds() + 1)
+
+
+def test_a_listed_agent_is_never_turned_away_by_a_full_room():
+    clock = Clock()
+    keys = Keys()
+    listed = keys.add(named_signer("did:web:listed.example"))
+    # Listed to the session store only: the lineage was not told.
+    v = validator(
+        clock,
+        store=MemoryHeartbeatStore(exempt=[listed.did]),
+        lineage=LineageRegistry(max_heads=3),
+        keys=keys,
+    )
+    fill_with_lapsed(v, clock, 3)
+    stranger = did_key_signer()
+    s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
+    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
+    mine = HeartbeatSession(subject_did=listed.did, signer=listed)
+    assert v.validate(opening(mine, clock)).ok
+    clock.advance(v.interval_seconds)
+    assert v.validate(mine.build_request(now=clock()).to_dict()).ok
+
+
+def test_one_reset_clears_every_unlisted_lapse_and_nothing_else():
+    clock = Clock()
+    keys = Keys()
+    listed = keys.add(named_signer("did:web:listed.example"))
+    lineage = LineageRegistry(max_heads=3, exempt=[listed.did])
+    v = validator(clock, lineage=lineage, keys=keys)
+    mine = HeartbeatSession(subject_did=listed.did, signer=listed)
+    assert v.validate(opening(mine, clock)).ok
+    fill_with_lapsed(v, clock, 2)
+    beating = did_key_signer()
+    bs = HeartbeatSession(subject_did=beating.did, signer=beating)
+    assert v.validate(opening(bs, clock)).ok
+    cleared = v.reset_unlisted_lapsed()
+    assert len(cleared) == 2
+    assert {did for did, _ in cleared}.isdisjoint({listed.did, beating.did})
+    assert lineage.head(listed.did) is not None  # the listed agent's lapse waits
+    assert lineage.head(beating.did) is not None  # a session still beating stays
+    assert follow(v, mine, clock) == ["predecessor_lapsed"]
+    # The room is free again for new agents.
+    for _ in range(2):
+        other = did_key_signer()
+        assert v.validate(opening(HeartbeatSession(subject_did=other.did, signer=other), clock)).ok
+
+
+def test_a_full_room_takes_new_agents_again_after_the_bulk_reset():
+    clock = Clock()
+    v = validator(clock, lineage=LineageRegistry(max_heads=2))
+    fill_with_lapsed(v, clock, 2)
+    stranger = did_key_signer()
+    s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
+    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
+    assert len(v.reset_unlisted_lapsed()) == 2
+    clock.advance(1)
+    assert v.validate(s.retry_request(now=clock()).to_dict()).ok
+
+
+def test_the_bulk_reset_does_nothing_without_the_setting():
+    clock = Clock()
+    v = validator(clock, requires_reset=False)
+    lapsed_target(v, clock)
+    assert v.reset_unlisted_lapsed() == []
+
+
+# ---------------------------------------------------------------------------
+# Over HTTP
+# ---------------------------------------------------------------------------
+
+TOKEN = "test-only-operator-token"  # test value, not a secret
+
+
+def http_validator(tmp_path, monkeypatch, *flags):
+    from fastapi.testclient import TestClient
+
+    from _validator_args import parse_validator_args
+    from vouch.keys import KeyManager
+    from vouch.servers.validator import server as validator_server
+
+    keys_dir = tmp_path / "keys"
+    keys_dir.mkdir()
+    orig = KeyManager.__init__
+    monkeypatch.setattr(
+        KeyManager, "__init__", lambda self, key_dir=str(keys_dir): orig(self, str(keys_dir))
+    )
+    for name in (
+        "VOUCH_ED25519_SEED",
+        "VOUCH_PRIVATE_KEY",
+        "VOUCH_KEY_PASSPHRASE",
+        "VOUCH_DID",
+        validator_server.VALIDATOR_HOST_ENV,
+        validator_server.VALIDATOR_DATA_DIR_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(validator_server.VALIDATOR_REVOKE_TOKEN_ENV, TOKEN)
+    args = parse_validator_args(
+        validator_server.add_arguments,
+        ["--dev", "--did", "did:web:v.example", "--data-dir", str(tmp_path / "data"), *flags],
+    )
+    app, _ = validator_server.build_validator(args)
+    clock = Clock()
+    app.state.coordinator.clock = clock
+    return TestClient(app, base_url="http://127.0.0.1:8088"), app, clock
+
+
+def test_the_bulk_reset_over_http(tmp_path, monkeypatch, caplog):
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="vouch.validator")
+    client, app, clock = http_validator(
+        tmp_path, monkeypatch, "--session-lineage", "enforce", "--lapse-requires-reset"
+    )
+    assert "list the agents you trust" in caplog.text
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent, audience="did:web:v.example")
+    assert client.post("/heartbeat", json=session.build_request(now=clock()).to_dict()).json()["ok"]
+    clock.advance(300)
+    session.start_new_session()
+    clock.advance(1)
+    refused = client.post("/heartbeat", json=session.build_request(now=clock()).to_dict())
+    assert refused.json()["reasons"] == ["predecessor_lapsed"]
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    body = {"unlisted_lapsed": True}
+    assert client.post("/reset", json=body).status_code == 401
+    for bad in ({"unlisted_lapsed": 1}, {"unlisted_lapsed": True, "did": agent.did}):
+        assert client.post("/reset", json=bad, headers=auth).status_code == 400
+    ok = client.post("/reset", json=body, headers=auth)
+    assert ok.status_code == 200 and ok.json() == {"reset": True, "unlisted_lapsed": 1}
+    clock.advance(1)
+    again = client.post("/heartbeat", json=session.retry_request(now=clock()).to_dict())
+    assert again.json()["ok"], again.json()

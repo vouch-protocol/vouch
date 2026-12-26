@@ -107,10 +107,10 @@ def add_arguments(parser: Any) -> None:
         help="Refuse a new session that follows a lapsed one until POST /reset clears the "
         "lapsed session (off by default: a lapse is no sign of a copy). Works with "
         "--session-lineage enforce. A session quiet for too long counts as lapsed, also "
-        "after a restart. When the room for agents you did not list is full of such "
-        "sessions, new agents you did not list are turned away: reset their sessions with "
-        'POST /reset {"did": ..., "session_id": ...}, or list the agents you trust in '
-        "heartbeat.validator.agents",
+        "after a restart. When the room for agents you did not list is full of lapsed "
+        "sessions, new agents you did not list are turned away (listed agents never are): "
+        'clear them all with POST /reset {"unlisted_lapsed": true}, or list the agents you '
+        "trust in heartbeat.validator.agents",
     )
     parser.add_argument(
         "--data-dir",

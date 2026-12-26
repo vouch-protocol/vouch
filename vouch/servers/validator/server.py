@@ -20,7 +20,9 @@ Endpoints:
   GET  /vouchers/{did}/{session_id}   the last issued voucher while it is current
   POST /revoke                        revoke a DID (requires the configured credential)
   POST /reset                         clear one session, a lapse or a broken chain
-                                      included (requires the same credential)
+                                      included (requires the same credential);
+                                      {"unlisted_lapsed": true} clears every lapsed
+                                      session of agents that are not listed
   GET  /healthz                       liveness: the validator's DID, its
                                       quorum members and max_missed
 
@@ -896,6 +898,20 @@ def create_validator_app(
             return JSONResponse({"error": "body_not_json"}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"error": "body_not_object"}, status_code=400)
+        if "unlisted_lapsed" in body:
+            # Every lapsed session of an agent that is not listed, at once
+            # (with --lapse-requires-reset). Listed agents are left alone.
+            if body.get("unlisted_lapsed") is not True or len(body) != 1:
+                return JSONResponse({"error": "unlisted_lapsed_must_be_true"}, status_code=400)
+            cleared: List[Tuple[str, str]] = []
+            for v in _validators_of(coordinator):
+                reset_all = getattr(v, "reset_unlisted_lapsed", None)
+                if callable(reset_all):
+                    cleared.extend(await run_in_threadpool(reset_all))
+            for cleared_did, cleared_session in cleared:
+                voucher_store.delete(cleared_did, cleared_session)
+            logger.warning("lapsed sessions of unlisted agents reset: %d", len(cleared))
+            return JSONResponse({"reset": True, "unlisted_lapsed": len(cleared)}, status_code=200)
         did = body.get("did")
         session_id = body.get("session_id")
         if not isinstance(did, str) or not did or len(did) > MAX_DID_LENGTH:
@@ -2054,6 +2070,14 @@ def build_validator(args: Any) -> Tuple[FastAPI, str]:
         raise ValidatorSetupError(str(e)) from None
     validator.accepted = tuple(agents)
     validator.accept_any_did_key = any_did_key
+    if validator.lapse_requires_reset and validator.session_lineage == "enforce" and any_did_key:
+        logger.warning(
+            "--lapse-requires-reset with any did:key accepted: a lapsed session waits for "
+            "POST /reset, and when lapsed sessions of agents you did not list fill their room, "
+            "new agents you did not list are turned away until you reset them. Reset them all "
+            'with POST /reset {"unlisted_lapsed": true}. To avoid it, list the agents you trust '
+            "in heartbeat.validator.agents; listed agents are never turned away"
+        )
     vouchers = VoucherStore()
     validator.store = _SessionStore(
         # Forget a session only once it has been quiet for 10 intervals, after

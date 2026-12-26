@@ -6440,10 +6440,15 @@ trust if session status is sensitive.
   it latched, or sooner when such latches fill their share (below).
 - With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
   that stays quiet for too long counts as lapsed, even with no late heartbeat,
-  and stays lapsed until `POST /reset`, for every agent, also after a restart.
-  When the room for agents you didn't list is full of such sessions, new agents
-  you didn't list are turned away (`too_many_sessions`). Reset their sessions
-  with `POST /reset {"did": ..., "session_id": ...}`, or list the agents you
+  and stays lapsed until `POST /reset`, for every agent. A restart doesn't
+  clear it. A session that was still beating when the validator restarted
+  goes on as before.
+- When the room for agents you didn't list is full of lapsed sessions, new
+  agents you didn't list are turned away (`too_many_sessions`), and the
+  validator says so in its log. Agents you listed are never turned away. Clear
+  one session with `POST /reset {"did": ..., "session_id": ...}`, or every
+  lapsed session of unlisted agents at once with
+  `POST /reset {"unlisted_lapsed": true}`. To avoid it, list the agents you
   trust in `heartbeat.validator.agents`.
 
 **Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
@@ -8471,7 +8476,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
-- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When such sessions fill the room for agents you did not list, new ones are turned away: reset those sessions, or list your agents in heartbeat.validator.agents.
+- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {"unlisted_lapsed": true}, or list your agents in heartbeat.validator.agents.
 - `--data-dir DATA_DIR`: Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations.
 
 ### vouch onboard

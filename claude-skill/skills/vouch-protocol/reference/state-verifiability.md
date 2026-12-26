@@ -919,10 +919,15 @@ trust if session status is sensitive.
   it latched, or sooner when such latches fill their share (below).
 - With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
   that stays quiet for too long counts as lapsed, even with no late heartbeat,
-  and stays lapsed until `POST /reset`, for every agent, also after a restart.
-  When the room for agents you didn't list is full of such sessions, new agents
-  you didn't list are turned away (`too_many_sessions`). Reset their sessions
-  with `POST /reset {"did": ..., "session_id": ...}`, or list the agents you
+  and stays lapsed until `POST /reset`, for every agent. A restart doesn't
+  clear it. A session that was still beating when the validator restarted
+  goes on as before.
+- When the room for agents you didn't list is full of lapsed sessions, new
+  agents you didn't list are turned away (`too_many_sessions`), and the
+  validator says so in its log. Agents you listed are never turned away. Clear
+  one session with `POST /reset {"did": ..., "session_id": ...}`, or every
+  lapsed session of unlisted agents at once with
+  `POST /reset {"unlisted_lapsed": true}`. To avoid it, list the agents you
   trust in `heartbeat.validator.agents`.
 
 **Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
