@@ -12689,6 +12689,9 @@
       "tests": [
         "tests/test_refusal_help_cases.py::test_fastmcp_a_listed_tool_and_no_such_tool",
         "tests/test_refusal_help_cases.py::test_guard_server_a_tool_the_list_hides",
+        "tests/test_refusal_help_cases.py::test_a_direct_call_gets_the_general_help",
+        "tests/test_refusal_help_cases.py::test_a_tool_the_list_hides_keeps_the_general_help_both_ways",
+        "tests/test_refusal_help_cases.py::test_a_hidden_tool_with_its_own_credential_is_refused_like_a_missing_one",
         "packages/vouch-mcp-ts/src/listed-tool-help.test.ts::guardServer on a low-level server: no such tool, and a tool its list hides"
       ],
       "languages": [
