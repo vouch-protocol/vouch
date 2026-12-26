@@ -2649,6 +2649,14 @@ fn json_rule(
     Ok(rule(&parse(&request_json)?)?.to_string())
 }
 
+/// [`json_rule`] for a rule whose request or answer may hold a secret.
+fn secret_json_rule(
+    request_json: String,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, CoreError> {
+    Ok(vouch_core::jcs::secret_json_text(rule(request_json)?))
+}
+
 /// A credential's shape, dates and proof fields, with no signature checked
 /// (see `vouch_check_structure_only`).
 pub fn check_structure_only(request_json: String) -> Result<String, CoreError> {
@@ -2747,6 +2755,24 @@ pub fn policy_rules(request_json: String) -> Result<String, CoreError> {
 /// The guard rules (see `vouch_guard_rules`).
 pub fn guard_rules(request_json: String) -> Result<String, CoreError> {
     json_rule(request_json, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules (see `vouch_accountability_rules`).
+pub fn accountability_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (see `vouch_trail_file`).
+pub fn trail_file(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::trail_file::rules_json)
+}
+
+/// The identity rules (see `vouch_identity_rules`).
+pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity::rules_json_text)
 }
 
 uniffi::include_scaffolding!("vouch_core");

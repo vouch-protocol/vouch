@@ -3056,6 +3056,21 @@ signed = signer.sign_post_quantum(
 # proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
 ```
 
+With an `Agent`, the short way is one call. `agent.add_post_quantum_key()` adds
+a post-quantum key to an identity that has none, saves it where the identity is
+saved and keeps the DID. A new `Agent` holds its ML-DSA-44 key from the start.
+
+```python
+agent = Agent()
+agent.add_post_quantum_key("slhdsa128-jcs-2024")
+signed = agent.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
+ok, passport = agent.verify(signed, require_post_quantum=True)
+```
+
+`Agent.from_backend(did, public_key, sign)` is an identity whose Ed25519 key stays
+in a cloud key service or a hardware key. Each credential is checked against
+`public_key` before it is handed out.
+
 In other languages:
 
 - **TypeScript:** pass `slhdsa128SecretKey` to the `Signer`. To choose suites,
@@ -12855,7 +12870,7 @@ ok, passport = vouch.verify(
 ```
 
 An `Agent` signs with the post-quantum key its identity holds, so every run signs
-with the same key: `agent.signer.sign_hybrid(...)`. `agent.verify(...)` checks what
+with the same key: `agent.sign_post_quantum(...)`. `agent.verify(...)` checks what
 the agent signed itself. A new `Agent` holds its post-quantum key from the start, and
 saves it with the identity. An identity loaded without one says how to get one and
 keep its DID. In the Windows Credential Manager a new `Agent` is saved with its

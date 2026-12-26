@@ -329,7 +329,8 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
 
 /// Run one rule entry whose request may carry a secret (a seed, an ML-DSA-44
 /// secret key, recovery shares): `call_secret("proof_rules", text)`, also
-/// "recovery_rules" and "reasoning_rules". The core wipes its copy of the
+/// "recovery_rules", "reasoning_rules" and the entries of the newer areas, such
+/// as "accountability_rules". The core wipes its copy of the
 /// request once it is parsed. Answers in JSON text.
 #[pyfunction]
 fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyString>> {
@@ -337,6 +338,8 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "proof_rules" => vouch_core::proof_json::rules_json_text,
         "recovery_rules" => vouch_core::recovery_json::rules_json_text,
         "reasoning_rules" => vouch_core::reasoning_json::rules_json_text,
+        "accountability_rules" => vouch_core::accountability_json::rules_json_text,
+        "identity_rules" => vouch_core::identity::rules_json_text,
         other => return Err(refused(format!("no core entry point named {other:?}"))),
     };
     // The answer may hold a secret: its text is wiped once Python has its

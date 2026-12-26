@@ -92,6 +92,9 @@ pub const REASON_NOT_PROTECTED: &str = "tool is not protected";
 pub const REASON_BUSY: &str = "too many credential checks in progress";
 pub const REASON_BUSY_ISSUER: &str = "too many credential checks in progress for this issuer";
 pub const REASON_INTENT: &str = "intent not fresh";
+/// The verifier's reason when a DID document was handed over but is not one
+/// JSON object the core can read.
+pub const REASON_DOCUMENT_NOT_READ: &str = "the DID document could not be read";
 
 // Details under "credential not readable".
 pub const DETAIL_NOT_JSON: &str = "not valid JSON";
@@ -710,7 +713,7 @@ pub(crate) fn verify_credential(
         host.answers.ask(vec![(kind, did.to_string())])?;
         let document = match kind {
             "logs" => host.log_state(did),
-            _ => host.answers.get(kind, did).and_then(object_or_text),
+            _ => read_document(host.answers.get(kind, did))?,
         };
         if let Some(document) = document {
             request["documents"][did] = document;
@@ -837,7 +840,11 @@ impl Host<'_> {
             let again = fresh.contains(url);
             let kind = if again { FRESH } else { "statusLists" };
             let answer = self.answers.get(kind, url);
-            let (list, was_kept) = answer.map_or((None, false), kept_list);
+            // A list asked for again must be one fetched just now.
+            let (list, was_kept) = match again {
+                true => (answer.and_then(plain_list), false),
+                false => answer.map_or((None, false), kept_list),
+            };
             let problem = url_problem(url, self.hosts).or_else(|| match &list {
                 None => Some("the status list could not be fetched"),
                 Some(list) => max_age.and_then(|max| self.age_problem(list, max)),
@@ -1723,6 +1730,21 @@ fn object_or_text(fetched: &Value) -> Option<Value> {
     .filter(Value::is_object)
 }
 
+/// The DID document in an answer. Null means the fetch failed, so there is
+/// no document. Anything else must be one JSON object, or the text of one,
+/// under the core's strict reading. An answer that is there but cannot be
+/// read refuses: taking it as not fetched would drop a post-quantum key the
+/// document may publish.
+fn read_document(answer: Option<&Value>) -> core::result::Result<Option<Value>, NotVerified> {
+    match answer {
+        None | Some(Value::Null) => Ok(None),
+        Some(given) => object_or_text(given).map(Some).ok_or_else(|| NotVerified {
+            reason: REASON_DOCUMENT_NOT_READ.into(),
+            note: None,
+        }),
+    }
+}
+
 /// Whether the credential says that its status is in the list at `url`.
 fn names_list(credential: &Value, url: &str) -> bool {
     let named = |entry: &Value| entry["statusListCredential"] == url;
@@ -1732,15 +1754,24 @@ fn names_list(credential: &Value, url: &str) -> bool {
     }
 }
 
+/// A status list that was fetched just now: an object, or the text of one,
+/// that holds no "kept" member. None for anything else, which counts as a
+/// failed fetch.
+pub(crate) fn plain_list(answer: &Value) -> Option<Value> {
+    object_or_text(answer).filter(|list| !list.as_object().is_some_and(|m| m.contains_key("kept")))
+}
+
 /// The status list in an answer, and whether the host had it from before:
-/// `{"kept": true, "list": the list}`.
+/// `{"kept": true, "list": the list}`. Any other answer that says "kept" is
+/// read as a failed fetch: the host wrote something it should not have.
 fn kept_list(answer: &Value) -> (Option<Value>, bool) {
-    match answer.get("kept") {
-        None => (object_or_text(answer), false),
-        Some(kept) => {
-            let list = answer.get("list").and_then(object_or_text);
-            (list, kept == &Value::Bool(true))
-        }
+    let Some(members) = answer.as_object().filter(|m| m.contains_key("kept")) else {
+        return (plain_list(answer), false);
+    };
+    let wrapped = members.len() == 2 && members.get("kept") == Some(&Value::Bool(true));
+    match wrapped {
+        true => (members.get("list").and_then(plain_list), true),
+        false => (None, false),
     }
 }
 
@@ -1963,28 +1994,33 @@ fn host_listed(host: &str, hosts: &[String]) -> bool {
 }
 
 /// Why a status list is not fetched from `url`, or None: it must be https with
-/// no user name or password, and on one of `hosts` when there are any.
+/// no user name or password, on one of `hosts` when there are any, and an
+/// address `fetchUrl` would fetch (no local name, no address that is not
+/// public, a plain host name, a visible path). A host is never asked for a
+/// URL that `fetchUrl` refuses: such a list counts as one that could not be
+/// fetched.
 fn url_problem(url: &str, hosts: &[String]) -> Option<&'static str> {
-    let rest = match url.get(..8) {
-        Some(scheme) if scheme.eq_ignore_ascii_case("https://") => &url[8..],
-        _ => "",
+    let host = match crate::fetch_rules::list_authority(url) {
+        Ok(host) => host,
+        Err(why) => return Some(why),
     };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    if host.is_empty() || host.contains(|c| c == '@' || c == '\\' || py_space(c)) {
-        return Some("a status list URL is https with no user name or password");
+    // fetchHosts is judged the way the reference's `check_list_url` reads
+    // the port (any digits, so 0443 is 443), and before the rules of what
+    // is fetched, as the reference does.
+    if !hosts.is_empty() {
+        let (name, port) = host.split_once(':').unwrap_or((host, ""));
+        let named = match port.parse::<u16>() {
+            _ if port.is_empty() => Some(name.to_string()),
+            Ok(n) if port.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{name}:{n}")),
+            _ => None,
+        };
+        if !named.is_some_and(|h| host_listed(&h, hosts)) {
+            return Some("the status list host is not in network.fetchHosts");
+        }
     }
-    if hosts.is_empty() {
-        return None;
-    }
-    let (name, port) = host.split_once(':').unwrap_or((host, ""));
-    let named = match port.parse::<u16>() {
-        _ if port.is_empty() => Some(name.to_string()),
-        Ok(n) if port.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{name}:{n}")),
-        _ => None,
-    };
-    match named.is_some_and(|h| host_listed(&h, hosts)) {
-        true => None,
-        false => Some("the status list host is not in network.fetchHosts"),
+    match crate::fetch_rules::list_target(url) {
+        Ok(_) => None,
+        Err(_) => Some("the status list URL is not one that is fetched"),
     }
 }
 
@@ -2006,8 +2042,9 @@ fn loggable(text: &str, limit: usize) -> String {
     }
 }
 
-/// A DID for a refusal or a log line, or None when it is not a plain one.
-fn printable_did(did: &str) -> Option<String> {
+/// A DID for a refusal, a log line or an outcome, or None when it is not a
+/// plain one.
+pub(crate) fn printable_did(did: &str) -> Option<String> {
     let plain = did.chars().all(|c| is_printable(c) && !py_space(c));
     (did.chars().count() <= 256 && plain).then(|| did.into())
 }
@@ -2128,10 +2165,12 @@ mod tests {
         }
         for (url, fine) in [
             ("https://company.example/list", true),
-            ("HTTPS://COMPANY.example/list", true),
+            // fetchUrl takes "https://" only as written, and a port only
+            // as plain digits with no zero in front.
+            ("HTTPS://COMPANY.example/list", false),
             ("https://company.example:443", true),
-            ("https://company.example:0443/", true),
-            ("https://company.example:/", true),
+            ("https://company.example:0443/", false),
+            ("https://company.example:/", false),
             ("https://company.example?x", true),
             ("https://company.example:8443/", false),
             ("https://company.example:44x/", false),
@@ -2152,6 +2191,19 @@ mod tests {
         }
         assert!(url_problem("https://anywhere.example/", &[]).is_none());
         assert!(url_problem("http://anywhere.example/", &[]).is_some());
+        // What fetchUrl refuses is never named to the host.
+        for inside in [
+            "https://169.254.169.254/latest",
+            "https://127.0.0.1/status/1",
+            "https://[::1]/status/1",
+            "https://[::ffff:10.0.0.1]/status/1",
+            "https://localhost/status/1",
+            "https://status.localhost/status/1",
+            "https://10.0.0.5/status/1",
+            "https://example.com/a\u{e9}",
+        ] {
+            assert!(url_problem(inside, &[]).is_some(), "{inside}");
+        }
     }
 
     #[test]

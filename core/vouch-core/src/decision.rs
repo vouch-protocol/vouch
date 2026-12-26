@@ -81,7 +81,7 @@ const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
 const REQUIRED_TYPES: [&str; 2] = ["VerifiableCredential", "VouchCredential"];
 const SUPPORTED_VOUCH_VERSIONS: [&str; 1] = ["1.0"];
 const ASSERTION: &str = "assertionMethod";
-const ROOT_PLACEHOLDER: &str = "<root DID>";
+pub(crate) const ROOT_PLACEHOLDER: &str = "<root DID>";
 const VALUE_ERROR: &str = "ValueError";
 const WEAK_KEY_ERROR: &str = "WeakKeyError";
 const NS_PER_SECOND: i128 = 1_000_000_000;
@@ -353,7 +353,9 @@ pub fn untrusted_root_reason(root: Option<&str>, roots_given: bool) -> String {
     }
 }
 
-fn showable_did(s: &str) -> bool {
+/// Whether a DID is plain enough to print: `did:[a-z0-9]+:` and then 1 to
+/// 200 of `A-Za-z0-9._:%-`.
+pub(crate) fn showable_did(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("did:") else {
         return false;
     };
@@ -375,9 +377,12 @@ fn showable_did(s: &str) -> bool {
 pub(crate) fn shown_did(did: Option<&Value>) -> String {
     match did.and_then(Value::as_str) {
         Some(s) if showable_did(s) => crate::grant_chain::py_repr_str(s),
-        _ => "a DID with unusual characters (not shown)".into(),
+        _ => DID_NOT_SHOWN.into(),
     }
 }
+
+/// What a refusal says in place of a DID it does not repeat.
+pub(crate) const DID_NOT_SHOWN: &str = "a DID with unusual characters (not shown)";
 
 /// The issuer DID the reference reads: a string, or the `id` of an issuer
 /// object, that starts with "did:" and is longer than "did:".

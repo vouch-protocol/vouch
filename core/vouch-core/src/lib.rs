@@ -46,22 +46,34 @@ pub mod collections {
 }
 
 #[cfg(feature = "std")]
+pub mod accountability_json;
+#[cfg(feature = "std")]
 pub mod agent_card;
 pub mod attenuation;
+#[cfg(feature = "std")]
+pub mod audit_trail;
 pub mod authority_state;
 #[cfg(feature = "std")]
 pub mod call_text;
+#[cfg(feature = "std")]
+pub mod capability;
 pub mod credentials;
 pub mod data_integrity;
 pub mod decision;
 pub mod delegation;
+#[cfg(feature = "std")]
+pub mod deliberation;
 pub mod did_document;
 #[cfg(feature = "std")]
 pub mod did_registry;
 pub mod did_web;
 pub mod did_webvh;
 pub mod error;
+#[cfg(feature = "std")]
+pub mod fetch_rules;
 pub mod fleet;
+#[cfg(feature = "std")]
+pub mod flight_recorder;
 mod float;
 pub mod grant_chain;
 #[cfg(feature = "std")]
@@ -69,23 +81,43 @@ pub mod guard;
 pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
+pub mod history;
+#[cfg(feature = "std")]
 mod host_letters;
+#[cfg(feature = "std")]
+pub mod http_answer;
 pub mod hybrid;
+#[cfg(feature = "std")]
+pub mod identity;
+#[cfg(feature = "std")]
+pub mod identity_file;
 pub mod issuance;
 pub mod jcs;
+#[cfg(feature = "std")]
+pub mod justification;
 pub mod keys;
 pub mod lineage;
+#[cfg(feature = "std")]
+mod locked_box;
+#[cfg(feature = "std")]
+pub mod mcp_listing;
+#[cfg(feature = "std")]
+pub mod merkle;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
 #[cfg(feature = "std")]
 pub mod other_calls;
 #[cfg(feature = "std")]
+pub mod outcomes;
+#[cfg(feature = "std")]
 pub mod policy;
 #[cfg(feature = "std")]
 mod policy_text;
 pub mod pq;
 pub mod proof_json;
+#[cfg(feature = "std")]
+mod py_json_line;
 mod py_printable;
 mod random;
 pub mod reasoning;
@@ -111,10 +143,16 @@ pub mod rules;
 #[cfg(feature = "sdk")]
 pub mod sdk;
 pub mod session_voucher;
+#[cfg(feature = "std")]
+pub mod sign_request;
 pub mod slh;
 #[cfg(feature = "std")]
 pub mod span;
 pub mod status_list;
+#[cfg(feature = "std")]
+mod text_form;
+#[cfg(feature = "std")]
+mod text_form_data;
 #[cfg(feature = "std")]
 pub mod threshold;
 #[cfg(feature = "std")]
@@ -123,7 +161,13 @@ pub mod time;
 pub mod time_json;
 #[cfg(feature = "std")]
 pub mod tool_listing;
+#[cfg(feature = "trail-file")]
+pub mod trail_file;
+#[cfg(feature = "std")]
+pub mod transparency;
 pub mod verification_method;
+#[cfg(feature = "std")]
+pub mod verify_steps;
 #[cfg(feature = "std")]
 mod web_address;
 pub mod zdeflate;

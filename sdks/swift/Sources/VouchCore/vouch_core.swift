@@ -1382,6 +1382,13 @@ fileprivate struct FfiConverterDictionaryStringData: FfiConverterRustBuffer {
         return dict
     }
 }
+public func accountabilityRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_accountability_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func attenuationRules(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_attenuation_rules(
@@ -1626,6 +1633,13 @@ public func helpForMessage(text: String, exitCode: Int32?) -> String {
     uniffi_vouch_core_uniffi_fn_func_help_for_message(
         FfiConverterString.lower(text),
         FfiConverterOptionInt32.lower(exitCode),$0
+    )
+})
+}
+public func identityRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_identity_rules(
+        FfiConverterString.lower(requestJson),$0
     )
 })
 }
@@ -3491,6 +3505,13 @@ public func timeRules(requestJson: String)throws  -> String {
     )
 })
 }
+public func trailFile(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_trail_file(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func validateDelegationChain(requestJson: String) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(
@@ -3698,6 +3719,9 @@ private var initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_accountability_rules() != 46738) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_attenuation_rules() != 60062) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3795,6 +3819,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_help_for_message() != 62961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_identity_rules() != 24713) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {
@@ -4497,6 +4524,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_trail_file() != 59736) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950) {

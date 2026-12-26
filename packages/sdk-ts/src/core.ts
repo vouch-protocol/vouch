@@ -141,7 +141,9 @@ export type RuleEntry =
   | 'rootOfTrustRules'
   | 'recoveryRules'
   | 'reasoningRules'
-  | 'statusListRules';
+  | 'statusListRules'
+  | 'accountabilityRules'
+  | 'identityRules';
 
 /**
  * Run one rule entry of the core (`{op, ...}` in, JSON out; bytes as standard
@@ -153,7 +155,9 @@ export function ruleCall<T = Record<string, unknown>>(entry: RuleEntry, request:
   const text = toJsonText(request);
   let answer: string;
   try {
-    answer = (core()[entry] as (request: string) => string)(text);
+    const rule = (core() as unknown as Record<string, unknown>)[entry];
+    if (typeof rule !== 'function') throw new Error(`the installed core has no ${entry}`);
+    answer = (rule as (request: string) => string)(text);
   } catch (e) {
     throw new Error(stripKind(coreMessage(e)));
   }

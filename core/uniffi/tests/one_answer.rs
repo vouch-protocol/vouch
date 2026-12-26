@@ -202,6 +202,52 @@ fn vouchers() {
     assert!(!authority["refusal"].is_null());
 }
 
+/// The first case of RFC 8032, section 7.1, and a message of our own.
+#[test]
+fn loose_bytes_signed_with_ed25519() {
+    let sign = |seed: &str, message: &str| {
+        let (seed, message) = (CString::new(seed).unwrap(), CString::new(message).unwrap());
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = c::vouch_ed25519_sign(seed.as_ptr(), message.as_ptr(), &mut err);
+        let take = |p: *mut c_char| {
+            let text = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            c::vouch_string_free(p);
+            text
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(take(out))
+        }
+    };
+    let hex = |text: &str| -> Vec<u8> {
+        (0..text.len() / 2)
+            .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+            .collect()
+    };
+    let seed = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+    let expected = hex(concat!(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155",
+        "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+    ));
+    let seed_b64 = STANDARD.encode(&seed);
+    assert_eq!(sign(&seed_b64, "").unwrap(), STANDARD.encode(expected));
+
+    let message = b"loose bytes".to_vec();
+    let signature = sign(&seed_b64, &STANDARD.encode(&message)).unwrap();
+    let theirs = uniffi_side::ed25519_sign(seed.clone(), message.clone()).unwrap();
+    assert_eq!(signature, STANDARD.encode(&theirs));
+    let key = vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed).unwrap();
+    let public = key.public_key().to_vec();
+    assert!(uniffi_side::ed25519_verify(public.clone(), message, theirs.clone()).unwrap());
+    assert!(!uniffi_side::ed25519_verify(public, b"other bytes".to_vec(), theirs).unwrap());
+
+    for bad in ["", "AAAA", "not base64!", &STANDARD.encode([1u8; 33])] {
+        assert!(sign(bad, "").is_err(), "{bad:?} was taken as a seed");
+    }
+    assert!(sign(&seed_b64, "not base64!").is_err());
+}
+
 #[test]
 fn a_key_named_twice() {
     let check = uniffi_side::check_json_no_duplicates;

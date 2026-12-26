@@ -138,7 +138,10 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   rules, `created` as documented on each builder);
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
 ///   commitmentLevel?, now, credentialId, includeReasoning?} to the
-///   credential.
+///   credential;
+/// - with `std`: "verifyJustification", "commitIntent", "verifyIntent",
+///   "vetoIntent", "execute", "checkExecution", "buildCapability",
+///   "verifyCapability", "evaluateCaveat" and "chainCaveats".
 #[cfg(feature = "std")]
 pub fn rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
@@ -346,6 +349,10 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
             )
             .map_err(e)?}))
         }
+        #[cfg(feature = "std")]
+        other => crate::accountability_json::reasoning_rule(request)
+            .unwrap_or_else(|| Err(format!("unknown reasoning function {other:?}"))),
+        #[cfg(not(feature = "std"))]
         other => Err(format!("unknown reasoning function {other:?}")),
     }
 }

@@ -251,6 +251,11 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureStr
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ACCOUNTABILITY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ACCOUNTABILITY_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_accountability_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ATTENUATION_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ATTENUATION_RULES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_attenuation_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -417,6 +422,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for(RustBuffer reason, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR_MESSAGE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for_message(RustBuffer text, RustBuffer exit_code, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_IDENTITY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_IDENTITY_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
@@ -1590,6 +1600,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(RustBuffer mess
 RustBuffer uniffi_vouch_core_uniffi_fn_func_time_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRAIL_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TRAIL_FILE
+RustBuffer uniffi_vouch_core_uniffi_fn_func_trail_file(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VALIDATE_DELEGATION_CHAIN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VALIDATE_DELEGATION_CHAIN
 RustBuffer uniffi_vouch_core_uniffi_fn_func_validate_delegation_chain(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -1986,6 +2001,12 @@ void ffi_vouch_core_uniffi_rust_future_free_void(uint64_t handle
 void ffi_vouch_core_uniffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ACCOUNTABILITY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ACCOUNTABILITY_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_accountability_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ATTENUATION_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ATTENUATION_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_attenuation_rules(void
@@ -2181,6 +2202,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR_MESSAGE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_identity_rules(void
     
 );
 #endif
@@ -3585,6 +3612,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TIME_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TIME_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_time_rules(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRAIL_FILE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TRAIL_FILE
+uint16_t uniffi_vouch_core_uniffi_checksum_func_trail_file(void
     
 );
 #endif

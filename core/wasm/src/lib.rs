@@ -3465,3 +3465,32 @@ pub fn guard_rules(request_json: &str) -> Result<String, JsError> {
         .map(|v| v.to_string())
         .map_err(jerr)
 }
+
+/// Run a rule whose request may hold a secret. The library wipes its own
+/// copies. JavaScript keeps the ones it has.
+fn secret_rule(
+    request_json: &str,
+    rule: fn(String) -> vouch_core::Result<Value>,
+) -> Result<String, JsError> {
+    rule(request_json.to_string())
+        .map(vouch_core::jcs::secret_json_text)
+        .map_err(jerr)
+}
+
+/// The accountability rules as one entry (see
+/// `vouch_core::accountability_json::rules_json`): the audit trail, the public
+/// log, outcomes and history. An error means no.
+#[wasm_bindgen(js_name = accountabilityRules)]
+pub fn accountability_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(
+        request_json,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The identity rules as one entry (see `vouch_core::identity::rules_json`).
+/// An error means no.
+#[wasm_bindgen(js_name = identityRules)]
+pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::identity::rules_json_text)
+}

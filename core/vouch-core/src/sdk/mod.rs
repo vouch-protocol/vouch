@@ -35,6 +35,15 @@ mod identity;
 mod policy;
 mod replay;
 
+// Entry points that later work fills in. Each holds only its doc line now.
+pub mod audit_trail;
+pub mod calls;
+pub mod keystore;
+pub mod outcomes;
+pub mod sidecar;
+pub mod transparency;
+pub mod trust;
+
 pub use crate::rules::RuleDecision;
 pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
 pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
