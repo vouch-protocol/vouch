@@ -297,6 +297,10 @@ func (s *Signer) SignToken(req SignRequest) ([]byte, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: the composite JWS Sign needs the raw key and is not available for a backend Signer")
 	}
+	if s.mldsaPrivate == nil {
+		return nil, errors.New("vouch: the composite JWS Sign needs an ML-DSA-65 key, and this identity holds none. " +
+			"Use Sign, or SignPostQuantum with a saved ML-DSA-44 key")
+	}
 	// 1. Build the composite JWS
 	jwsBytes, err := s.buildCompositeJWS(req)
 	if err != nil {

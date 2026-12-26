@@ -3,6 +3,7 @@ package signer
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,25 +34,30 @@ import (
 // agent signs under that grant, unless the code gives another.
 type AgentIdentity struct {
 	signer *Signer
-	// held is the post-quantum keys this identity was given or saved with, as
-	// Save writes them. The Signer makes keys of its own when given none, and
-	// those are not the identity's, so they are never saved.
+	// held is the post-quantum keys of this identity, as Save writes them. It
+	// signs with these and with no other: a key that is neither saved nor
+	// published is one nobody can check.
 	held map[string]any
 }
 
-// NewAgentIdentity makes a new identity. With a domain it is
+// NewAgentIdentity makes a new identity, with its Ed25519 key and its ML-DSA-44
+// post-quantum key. With a domain it is
 // did:web:<domain>; with "" it is a did:key, which anyone can check with
 // nothing to look up.
 //
-// It is held in memory only, and is gone when the program ends. To keep one,
-// make it with GenerateIdentity, store its DID and Seed where your secrets are,
-// and open it with LoadAgentIdentity.
+// It is held in memory only, and is gone when the program ends. To keep it,
+// call Save, and open it with LoadAgentIdentity(Config{}).
 func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 	made, err := GenerateIdentity(domain)
 	if err != nil {
 		return nil, err
 	}
-	return LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed})
+	// The identity holds its post-quantum key from the start, so Save keeps it.
+	_, postQuantum, err := mldsa44.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+	}
+	return LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed, MLDSA44PrivateKey: postQuantum})
 }
 
 // LoadAgentIdentity opens an identity from the DID and the 32 byte seed you
@@ -85,6 +91,14 @@ func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
 		if err != nil || !bytes.Equal(named, s.PublicKeyEd25519()) {
 			return nil, errors.New("vouch: the did:key does not belong to this private key")
 		}
+	}
+	// New makes keys of its own for the ones it is not given. An identity signs
+	// with its own keys only, so those are dropped.
+	if cfg.MLDSAPrivateKey == nil {
+		s.mldsaPrivate, s.mldsaPublic = nil, nil
+	}
+	if cfg.MLDSA44PrivateKey == nil {
+		s.mldsa44Private, s.mldsa44Public = nil, nil
 	}
 	held := map[string]any{}
 	if cfg.MLDSA44PrivateKey != nil {
