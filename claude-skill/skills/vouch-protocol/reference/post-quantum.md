@@ -196,10 +196,10 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-`sign_post_quantum` always makes the Ed25519 proof and the ML-DSA-44 proof. A
+`sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) always makes the Ed25519 proof and the ML-DSA-44 proof. A
 signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
 earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
-choose the post-quantum proofs by name with `post_quantum_suites=` (earlier
+choose the post-quantum proofs by name with `post_quantum_suites=` (new in 4.5.0; on 4.4.1 use `suites=`) (earlier
 name `suites=`):
 
 ```python

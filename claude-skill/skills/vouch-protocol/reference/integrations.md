@@ -363,6 +363,8 @@ Offline examples for each are `examples/05_integrations/11_agent_framework.py` t
 
 Verification is one line too. It's the other half of `sign_tools`.
 
+(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
+
 ```python
 import vouch
 
@@ -385,7 +387,7 @@ vouch policy check
 
 - `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
 - `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
-- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below).
+- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below). (`except` and `--except` are new in 4.5.0; not in 4.4.1)
 - `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
 - `vouch policy check [FILE]` loads the file and lists every problem with its place in the file. `--show` also prints the policy as it was read.
 
@@ -429,6 +431,8 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - How fresh a caller's authority must be is set in the policy's `freshness` section (tiers `routine`, `sensitive` and `critical`), with the trusted validators in `heartbeat.trustedValidators` and `heartbeat.quorum`.
 
 ### Guard a plain function
+
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 import json
@@ -541,6 +545,8 @@ A person or supervisor (the principal) grants an agent narrow authority. Every a
 
 The protocol makes sure a worker can only narrow the authority, never widen it. A call outside the grant doesn't run: it raises `SigningRefusedError`.
 
+(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
+
 ```python
 import vouch
 
@@ -602,6 +608,8 @@ Anything that doesn't match a rule is refused, and so is a policy file that does
 ### Keep part of it out
 
 An entry can leave part of what it allows out, with an `except` list. Say an agent may read the `reports` folder, but two files in it hold salaries and passwords:
+
+(`except` and `--except` are new in 4.5.0; not in 4.4.1.)
 
 ```json
 {
@@ -746,6 +754,8 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 In Python, one line signs a call and sends it:
 
+(new in 4.5.0: `AgentIdentity` and `call`; on 4.4.1 use `Agent`, and there is no `call`)
+
 ```python
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
 ```
@@ -801,7 +811,7 @@ A server reads these settings from the policy file:
 | `checks.chain` | `"auto"` (the default) or `"required"`. |
 | `checks.revocation` | `false` skips status-list lookups. Default: on. |
 | `credential.maxLifetime` | Longest validity a credential may have. Default 1 hour, never more than 12. |
-| `credential.maxGrantLifetime` | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
+| `credential.maxGrantLifetime` (new in 4.5.0; not in 4.4.1) | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
 | `network.replayStore` | `"memory"`, or a `redis://...` address that shares the replay store between replicas. It's checked once at start, and the server refuses to start when it doesn't answer. If the store can't answer during a call, the call is refused with `replay store unavailable`. Needs the `redis` extra. |
 
 Each credential works once. That memory is per process unless you set `network.replayStore` (or `VOUCH_REPLAY_STORE`). So run several replicas with a shared store.

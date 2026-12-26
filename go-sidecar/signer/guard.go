@@ -1094,6 +1094,11 @@ const noteListEnded = "a status list stopped counting while the call was being c
 // grant has ended.
 var endReasons = map[string]bool{reasonExpired: true, "a proof expired": true, "delegation_expired": true}
 
+// windowCauses are the verifier's causes for a refusal over the validity
+// window: whether the signature holds. A credential that ended during the
+// check keeps its own note.
+var windowCauses = map[string]bool{"the signature holds": true, "the signature does not hold": true}
+
 // verified checks a credential without marking it used: the refusal, or its
 // passport and the Ed25519 key it was checked with.
 //
@@ -1244,6 +1249,12 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		d := guardVerifyRefusal(reason)
 		// The exact code stays with the decision, for this server and its log.
 		d.Code = outcome.Code
+		// The help says which check failed when the verifier's answer shows it
+		// (a window refusal only when the signature was checked too).
+		if name, found := help.VerifierCase(reason, outcome.Cause); found {
+			// The signed time, which the core gives only when the signature holds.
+			d.Help, _ = help.ForCaseAt(d.Reason, d.Detail, name, outcome.WindowTime)
+		}
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
@@ -1259,7 +1270,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}
 		// The log says it ended during the check only when that is why it
 		// was refused.
-		if d.Note == "" && endReasons[reason] && !hasEnded(credential, g.skew, started) {
+		if (d.Note == "" || windowCauses[d.Note]) && endReasons[reason] && !hasEnded(credential, g.skew, started) {
 			d.Note = noteEnded
 		}
 		return &d, nil, nil

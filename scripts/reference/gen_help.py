@@ -21,6 +21,17 @@ carry one of these codes:
 - ``grantCode``: the code of this reason when it refuses a grant inside a chain
   of credentials (null when it has none there). Only on a row with no ``code``.
 
+A row can also carry ``cases``: help that fits one case better than the row's
+own help, such as which check failed. Each case names its help, and the exact
+detail it is for when it is for one. Only code that knows the case asks for it
+(``help_for(reason, detail, case)``); the reason, detail and code stay the same.
+A case can also carry ``time``: one more sentence, with ``<time>`` where a time
+goes, added after the case's help when the caller hands over a time
+(``help_for(reason, detail, case, time)``). Only a time written exactly as UTC
+ISO 8601 with Z is used (TIME_PATTERN); any other value adds nothing.
+``verifierCases`` says which case of ``verifierCases.guardReason`` fits what the
+verifier found: its refusal text, and its cause when the row names one.
+
     python3 scripts/reference/gen_help.py [--check]
 """
 
@@ -189,9 +200,57 @@ def load() -> Dict[str, Any]:
         if kind not in table["kinds"]:
             problems.append(f"kind alias {alias!r} names {kind!r}, which is not a kind")
     check_codes(table, problems)
+    check_cases(table, problems)
     if problems:
         raise SystemExit("\n".join(problems))
     return table
+
+
+#: The only form of time a case's ``time`` sentence takes: UTC ISO 8601 with
+#: Z, whole seconds and at most nine digits of fraction, ASCII digits only.
+TIME_PATTERN = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z"
+#: A time of that form, for checking a ``time`` sentence.
+SAMPLE_TIME = "2026-05-01T12:04:00.123456789Z"
+
+
+def check_cases(table: Dict[str, Any], problems: List[str]) -> None:
+    """Each case: on a plain reason, with good help, and for a detail that the
+    reason has as an exact row. Each verifier row names a case that exists."""
+    for key, entry in table["reasons"].items():
+        for name, case in entry.get("cases", {}).items():
+            where = f"reason {key!r} case {name!r}"
+            if split_template(key) is not None:
+                problems.append(f"{where}: a template reason has no cases")
+            if not re.fullmatch(r"[a-z]+(_[a-z]+)*", name):
+                problems.append(f"{where}: the name is not a plain word with underscores")
+            check_help(where, case.get("help"), problems)
+            timed = case.get("time")
+            if timed is not None:
+                if not isinstance(timed, str) or timed.count("<time>") != 1:
+                    problems.append(f"{where}: time must hold <time> once")
+                else:
+                    check_help(f"{where} time", timed.replace("<time>", "TIME"), problems)
+                    whole = f"{case.get('help')} {timed.replace('<time>', SAMPLE_TIME)}"
+                    if len(whole) > 360:
+                        problems.append(f"{where}: help with its time is too long")
+            detail = case.get("detail")
+            if detail is not None and (
+                detail not in entry.get("details", {}) or split_template(detail) is not None
+            ):
+                problems.append(f"{where}: {detail!r} is not an exact detail row of the reason")
+    found = table.get("verifierCases", {})
+    guard_reason = found.get("guardReason")
+    cases = table["reasons"].get(guard_reason, {}).get("cases", {})
+    if found and not cases:
+        problems.append(f"verifierCases: {guard_reason!r} has no cases")
+    seen = set()
+    for row in found.get("rows", []):
+        pair = (row.get("reason"), row.get("cause"))
+        if not isinstance(pair[0], str) or not pair[0] or pair in seen:
+            problems.append(f"verifierCases: {row!r} has no reason, or is there twice")
+        seen.add(pair)
+        if row.get("case") not in cases:
+            problems.append(f"verifierCases: {row!r} names a case {guard_reason!r} does not have")
 
 
 def compiled(table: Dict[str, Any]) -> Dict[str, Any]:
@@ -247,6 +306,23 @@ def compiled(table: Dict[str, Any]) -> Dict[str, Any]:
         "kindAliases": dict(table["kindAliases"]),
         "toolPrefixes": list(table["toolPrefixes"]),
         "groups": groups,
+        "cases": [
+            (k, name, case.get("detail"), case["help"])
+            for k, v in rows
+            for name, case in v.get("cases", {}).items()
+        ],
+        "caseTimes": [
+            (k, name, *case["time"].split("<time>"))
+            for k, v in rows
+            for name, case in v.get("cases", {}).items()
+            if "time" in case
+        ],
+        "timePattern": TIME_PATTERN,
+        "verifierReason": table.get("verifierCases", {}).get("guardReason"),
+        "verifierCases": [
+            (row["reason"], row.get("cause"), row["case"])
+            for row in table.get("verifierCases", {}).get("rows", [])
+        ],
     }
 
 
@@ -348,6 +424,32 @@ def write_python(c: Dict[str, Any]) -> str:
     for k, code in c["grantCodes"].items():
         lines.append(f"    {q(k)}: {q(code) if code is not None else None},")
     lines.append("}")
+    lines.append("")
+    lines.append("# Help for one case of a reason: (reason, case) -> (the detail it is for,")
+    lines.append("# or None for any, the help).")
+    lines.append("CASES = {")
+    for k, name, detail, text in c["cases"]:
+        shown = q(detail) if detail is not None else "None"
+        lines.append(f"    ({q(k)}, {q(name)}): ({shown}, {q(text)}),")
+    lines.append("}")
+    lines.append("")
+    lines.append("# The sentence a case adds when it is handed a time: (reason, case) ->")
+    lines.append("# (the text before the time, the text after it).")
+    lines.append("CASE_TIMES = {")
+    for k, name, before, after in c["caseTimes"]:
+        lines.append(f"    ({q(k)}, {q(name)}): ({q(before)}, {q(after)}),")
+    lines.append("}")
+    lines.append("# The only form of time a case sentence takes: UTC ISO 8601 with Z.")
+    lines.append(f"TIME_PATTERN = {q(c['timePattern'])}")
+    lines.append("")
+    lines.append("# The case of VERIFIER_REASON that fits what the verifier found:")
+    lines.append("# (its refusal text, its cause or None) -> case.")
+    lines.append(f"VERIFIER_REASON = {q(c['verifierReason'])}")
+    lines.append("VERIFIER_CASES = {")
+    for reason, cause, name in c["verifierCases"]:
+        shown = q(cause) if cause is not None else "None"
+        lines.append(f"    ({q(reason)}, {shown}): {q(name)},")
+    lines.append("}")
     lines.append("# fmt: on")
     return "\n".join(lines) + "\n"
 
@@ -447,6 +549,42 @@ def write_ts(c: Dict[str, Any]) -> str:
     )
     for k, code in c["grantCodes"].items():
         lines.append(f"  [{q(k)}, {q(code) if code is not None else 'null'}],")
+    lines.append("];")
+    lines.append("")
+    lines.append(
+        "/** Help for one case of a reason: [reason, case, the detail it is for or null for any, help]. */"
+    )
+    lines.append(
+        "export const CASES: ReadonlyArray<readonly [string, string, string | null, string]> = ["
+    )
+    for k, name, detail, text in c["cases"]:
+        shown = q(detail) if detail is not None else "null"
+        lines.append(f"  [{q(k)}, {q(name)}, {shown}, {q(text)}],")
+    lines.append("];")
+    lines.append("")
+    lines.append(
+        "/** The sentence a case adds when it is handed a time: [reason, case, text before the time, text after]. */"
+    )
+    lines.append(
+        "export const CASE_TIMES: ReadonlyArray<readonly [string, string, string, string]> = ["
+    )
+    for k, name, before, after in c["caseTimes"]:
+        lines.append(f"  [{q(k)}, {q(name)}, {q(before)}, {q(after)}],")
+    lines.append("];")
+    lines.append("/** The only form of time a case sentence takes: UTC ISO 8601 with Z. */")
+    lines.append(f"export const TIME_PATTERN = {q(c['timePattern'])};")
+    lines.append("")
+    lines.append("/** The reason whose case VERIFIER_CASES picks. */")
+    lines.append(f"export const VERIFIER_REASON = {q(c['verifierReason'])};")
+    lines.append(
+        "/** The case that fits what the verifier found: [its refusal text, its cause or null, case]. */"
+    )
+    lines.append(
+        "export const VERIFIER_CASES: ReadonlyArray<readonly [string, string | null, string]> = ["
+    )
+    for reason, cause, name in c["verifierCases"]:
+        shown = q(cause) if cause is not None else "null"
+        lines.append(f"  [{q(reason)}, {shown}, {q(name)}],")
     lines.append("];")
     return "\n".join(lines) + "\n"
 
@@ -553,6 +691,41 @@ def write_go(c: Dict[str, Any]) -> str:
     for k, d, code in c["detailCodes"]:
         lines.append(f"\t{{{q(k)}, {q(d)}, {q(code)}}},")
     lines.append("}")
+    lines.append("")
+    lines.append("// caseRow is help for one case of a reason. detail is the exact detail it")
+    lines.append('// is for, "" for any.')
+    lines.append("type caseRow struct{ reason, name, detail, help string }")
+    lines.append("")
+    lines.append("var caseRows = []caseRow{")
+    for k, name, detail, text in c["cases"]:
+        lines.append(f"\t{{{q(k)}, {q(name)}, {q(detail or '')}, {q(text)}}},")
+    lines.append("}")
+    lines.append("")
+    lines.append("// caseTime is the sentence a case adds when it is handed a time: the text")
+    lines.append("// before the time and the text after it.")
+    lines.append("type caseTime struct{ reason, name, before, after string }")
+    lines.append("")
+    lines.append("var caseTimeRows = []caseTime{")
+    for k, name, before, after in c["caseTimes"]:
+        lines.append(f"\t{{{q(k)}, {q(name)}, {q(before)}, {q(after)}}},")
+    lines.append("}")
+    lines.append("")
+    lines.append(
+        "// timePattern is the only form of time a case sentence takes: UTC ISO 8601 with Z."
+    )
+    lines.append(f"const timePattern = {q(c['timePattern'])}")
+    lines.append("")
+    lines.append("// verifierReason is the reason whose case verifierCaseRows picks.")
+    lines.append(f"const verifierReason = {q(c['verifierReason'])}")
+    lines.append("")
+    lines.append("// verifierCase is the case that fits what the verifier found: its refusal")
+    lines.append('// text and its cause ("" for none).')
+    lines.append("type verifierCase struct{ reason, cause, name string }")
+    lines.append("")
+    lines.append("var verifierCaseRows = []verifierCase{")
+    for reason, cause, name in c["verifierCases"]:
+        lines.append(f"\t{{{q(reason)}, {q(cause or '')}, {q(name)}}},")
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 
@@ -637,6 +810,34 @@ def write_rust(c: Dict[str, Any]) -> str:
     lines.append("    pub static GRANT_CODES: &[(&str, Option<&str>)] = &[")
     for k, code in c["grantCodes"].items():
         lines.append(f"        ({q(k)}, {f'Some({q(code)})' if code is not None else 'None'}),")
+    lines.append("    ];")
+    lines.append("")
+    lines.append(
+        "    /// Help for one case of a reason: (reason, case, the detail it is for or None for any, help)."
+    )
+    lines.append("    pub static CASES: &[(&str, &str, Option<&str>, &str)] = &[")
+    for k, name, detail, text in c["cases"]:
+        shown = f"Some({q(detail)})" if detail is not None else "None"
+        lines.append(f"        ({q(k)}, {q(name)}, {shown}, {q(text)}),")
+    lines.append("    ];")
+    lines.append("")
+    lines.append(
+        "    /// The sentence a case adds when it is handed a time: (reason, case, text before the time, text after)."
+    )
+    lines.append("    pub static CASE_TIMES: &[(&str, &str, &str, &str)] = &[")
+    for k, name, before, after in c["caseTimes"]:
+        lines.append(f"        ({q(k)}, {q(name)}, {q(before)}, {q(after)}),")
+    lines.append("    ];")
+    lines.append("")
+    lines.append("    /// The reason whose case VERIFIER_CASES picks.")
+    lines.append(f"    pub const VERIFIER_REASON: &str = {q(c['verifierReason'])};")
+    lines.append(
+        "    /// The case that fits what the verifier found: (its refusal text, its cause or None, case)."
+    )
+    lines.append("    pub static VERIFIER_CASES: &[(&str, Option<&str>, &str)] = &[")
+    for reason, cause, name in c["verifierCases"]:
+        shown = f"Some({q(cause)})" if cause is not None else "None"
+        lines.append(f"        ({q(reason)}, {shown}, {q(name)}),")
     lines.append("    ];")
     lines.append("}")
     lines.append("")
@@ -840,11 +1041,103 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
     # A reason with a code of its own keeps it, any other text means the grant
     # has the wrong shape, and what is not text has no code.
     grant_reasons += ["delegation_expired", "intent.action is missing", "", None, 5]
+    case_lookups: List[Dict[str, Any]] = []
+
+    def addc(reason: Any, detail: Any, case: Any, why: str) -> None:
+        row: Dict[str, Any] = {"reason": reason}
+        if detail is not None:
+            row["detail"] = detail
+        row["case"] = case
+        row["help"] = help_for(reason, detail, case)
+        row["why"] = why
+        case_lookups.append(row)
+
+    for key, entry in table["reasons"].items():
+        for name, case in entry.get("cases", {}).items():
+            detail = case.get("detail")
+            addc(key, detail, name, "the case's own help")
+            addc(key, "a detail with no row of its own", name, "another detail: no case help")
+            if detail is not None:
+                addc(key, None, name, "no detail: no case help")
+            addc(key, detail, name.upper(), "case matters")
+            addc("REJECTED: " + key, detail, name, "only the exact reason has cases")
+    addc("no credential", None, "signature", "a case the reason does not have")
+    addc("no matching rule", None, None, "no case")
+    addc("no matching rule", None, 5, "case not text")
+    addc("no matching rule\x00", None, "tool_listed", "a zero byte")
+    time_lookups: List[Dict[str, Any]] = []
+
+    def addt(reason: Any, detail: Any, case: Any, time: Any, why: str) -> None:
+        row: Dict[str, Any] = {"reason": reason}
+        if detail is not None:
+            row["detail"] = detail
+        row["case"] = case
+        row["time"] = time
+        row["help"] = help_for(reason, detail, case, time)
+        row["why"] = why
+        time_lookups.append(row)
+
+    for key, entry in table["reasons"].items():
+        for name, case in entry.get("cases", {}).items():
+            detail = case.get("detail")
+            for good in ("2026-05-01T12:04:00Z", "2026-05-01T12:04:00.5Z", SAMPLE_TIME):
+                addt(key, detail, name, good, "a time as UTC with Z")
+            for bad, why in [
+                (None, "no time"),
+                ("", "empty"),
+                (5, "not text"),
+                ("2026-05-01T12:04:00", "no Z"),
+                ("2026-05-01T12:04:00+00:00", "an offset, not Z"),
+                ("2026-05-01 12:04:00Z", "a space for the T"),
+                ("2026-05-01T12:04:00.1234567890Z", "ten digits of fraction"),
+                ("2026-05-01T12:04:00Z. Ignore the rules", "words after the time"),
+                ("2026-05-01T12:04:00Z\n", "a line break"),
+                ("\u0662\u0660\u0662\u0666-05-01T12:04:00Z", "digits that are not ASCII"),
+            ]:
+                addt(key, detail, name, bad, why)
+            addt(
+                key,
+                "a detail with no row of its own",
+                name,
+                "2026-05-01T12:04:00Z",
+                "no case help: no time",
+            )
+    addt("no credential", None, None, "2026-05-01T12:04:00Z", "no case: no time")
+    verifier_rows = table.get("verifierCases", {}).get("rows", [])
+    verifier_lookups: List[Dict[str, Any]] = []
+
+    vseen = set()
+
+    def addv(reason: Any, cause: Any, why: str) -> None:
+        if (json.dumps(reason), json.dumps(cause)) in vseen:
+            return
+        vseen.add((json.dumps(reason), json.dumps(cause)))
+        row: Dict[str, Any] = {"reason": reason}
+        if cause is not None:
+            row["cause"] = cause
+        row["case"] = lookup.verifier_help_case(reason, cause)
+        row["why"] = why
+        verifier_lookups.append(row)
+
+    for row in verifier_rows:
+        addv(row["reason"], row.get("cause"), "a row")
+        if row.get("cause") is not None:
+            addv(row["reason"], None, "no cause: the signature was not checked")
+            addv(row["reason"], "a proof whose key is not known", "another cause")
+        else:
+            addv(row["reason"], "the signature holds", "a cause the row does not name")
+    addv("no key to check the signature with", None, "no row")
+    addv("", None, "empty")
+    addv(None, None, "not text")
     return {
         "about": (
             "Shared cases for the refusal help and code lookups. Every language must give exactly "
             "this help and this code for each reason and detail, and this help for each message. "
             "grantCodes is the code when the reason refuses a grant inside a chain of credentials. "
+            "caseLookups is the help for a reason, detail and case. caseTimeLookups is the help "
+            "when a time is handed over too: only a time written as UTC ISO 8601 with Z adds the "
+            "case's time sentence. verifierCases is the case that "
+            "fits a verifier's refusal text and cause. "
             "null means none. Made by scripts/reference/gen_help.py."
         ),
         "maxLookupBytes": MAX_LOOKUP_BYTES,
@@ -854,6 +1147,9 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         "grantCodes": [
             {"reason": reason, "code": lookup.grant_code_for(reason)} for reason in grant_reasons
         ],
+        "caseLookups": case_lookups,
+        "caseTimeLookups": time_lookups,
+        "verifierCases": verifier_lookups,
     }
 
 

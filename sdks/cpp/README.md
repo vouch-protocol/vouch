@@ -25,7 +25,7 @@ JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
 BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
-`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working.
+`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working. (`vouch::AgentIdentity` is new in 4.5.0; on 4.4.1 use `vouch::Agent`)
 `AgentIdentity::verify` decides on the Rust core and accepts the agent's own
 credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
@@ -85,6 +85,8 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 ## Names shared with the other SDKs
 
 In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.
+
+(The options form, with `VerifyOptions` and `trusted_root`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verify_with_roots` for trusted roots.)
 
 - `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names. The positional `verify_with_keys`, `verify_with_roots` and `verify_with_root_keys` are the earlier forms.
 - `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.

@@ -536,14 +536,17 @@ function withSharedNames(out: CredentialVerificationResult): CredentialVerificat
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   const out: CredentialVerificationResult = withSharedNames({ isValid: false, passport: null, error });
   // A budget refusal names the limit reached ("size" or "depth").
-  const { limit, cause, revokedEntry } = (answer && typeof answer === 'object' ? answer : {}) as {
+  const { limit, cause, revokedEntry, windowTime } = (answer && typeof answer === 'object' ? answer : {}) as {
     limit?: unknown;
     cause?: unknown;
     revokedEntry?: unknown;
+    windowTime?: unknown;
   };
   if (typeof limit === 'string') out.limit = limit;
   // Which proof a grant or a status list was refused over.
   if (typeof cause === 'string') out.cause = cause;
+  // The signed time of a window refusal, only when its signature holds.
+  if (typeof windowTime === 'string') out.windowTime = windowTime;
   // What the server's own revoked list names.
   if (typeof revokedEntry === 'string') out.revokedEntry = revokedEntry;
   // What to do next: fixed text from the table, never built from the credential.
