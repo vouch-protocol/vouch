@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -256,9 +257,12 @@ class StatusList:
             status_list_id=state["status_list_id"],
             status_purpose=state["status_purpose"],
         )
-        if lst.length != state["length"]:
+        declared = state["length"]
+        # Only a whole JSON number counts: 131072.0 or true is refused, as in
+        # every other language.
+        if isinstance(declared, bool) or not isinstance(declared, int) or declared != lst.length:
             raise StatusListError(
-                f"length mismatch: state declares {state['length']}, "
+                f"length mismatch: state declares {json.dumps(declared, default=repr)}, "
                 f"decoded bitstring has {lst.length}"
             )
 

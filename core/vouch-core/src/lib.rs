@@ -140,6 +140,8 @@ pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
 pub mod history;
+#[cfg(feature = "trail-file")]
+mod history_files;
 #[cfg(feature = "std")]
 mod host_letters;
 #[cfg(feature = "std")]
@@ -149,6 +151,8 @@ pub mod hybrid;
 pub mod identity;
 #[cfg(feature = "std")]
 pub mod identity_file;
+#[cfg(feature = "identity-store")]
+pub mod identity_store;
 #[cfg(feature = "std")]
 pub mod integration_proof;
 pub mod issuance;

@@ -273,6 +273,30 @@ Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-D
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```ts
+import { AuditTrail, checkExecution, verifyCapability } from '@vouch-protocol-official/sdk';
+
+const trail = new AuditTrail('audit.jsonl');
+trail.append({ action: 'pay', actor: 'did:web:agent.example', resource: 'invoice-7' });
+console.log(trail.verify().ok); // true
+```
+
+Writers take turns: each append holds a lock file next to the trail,
+`audit.jsonl.lock`, and removes it when done. Python and every other SDK take
+the same file, so writers in different languages can share one trail. A lock
+left by another computer stops the writer at once and says which program holds
+it. Containers that share a computer name but not process numbers cannot tell
+whose lock it is, so give each trail one writer process, or keep its writers in
+one container.
+Node has no system file lock to fall back on, so two Node programs that write
+the same trail should share one writer process.
+
 ## One name in every SDK
 
 The same thing has the same name in every Vouch Protocol SDK. This page uses those shared names. Each one stands beside an earlier TypeScript name, which keeps working and gives the same answer:
