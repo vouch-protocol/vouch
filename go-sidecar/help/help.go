@@ -11,6 +11,7 @@
 package help
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -168,14 +169,40 @@ func For(reason, detail string) (string, bool) {
 // is used when the table has it for this exact reason and detail; otherwise
 // the case changes nothing.
 func ForCase(reason, detail, name string) (string, bool) {
+	return ForCaseAt(reason, detail, name, "")
+}
+
+// timeForm is the only form of time a case's time sentence takes.
+var timeForm = regexp.MustCompile(`^(?:` + timePattern + `)$`)
+
+// ForCaseAt is ForCase, with a time the case's help may name, such as when a
+// request stopped being valid. The table's sentence for it is added only after
+// the case's own help, and only when time is written exactly as UTC ISO 8601
+// with Z. A caller hands over only a time it has checked: one from a signature
+// that holds.
+func ForCaseAt(reason, detail, name, time string) (string, bool) {
 	if name != "" && !strings.ContainsRune(reason, 0) {
 		for _, r := range caseRows {
 			if r.reason == reason && r.name == name && (r.detail == "" || r.detail == detail) {
-				return r.help, true
+				return timed(reason, name, r.help, time), true
 			}
 		}
 	}
 	return For(reason, detail)
+}
+
+// timed is text with the case's time sentence, when the case has one and
+// time is written exactly as UTC ISO 8601 with Z; else text.
+func timed(reason, name, text, time string) string {
+	if !timeForm.MatchString(time) {
+		return text
+	}
+	for _, t := range caseTimeRows {
+		if t.reason == reason && t.name == name {
+			return text + " " + t.before + time + t.after
+		}
+	}
+	return text
 }
 
 // VerifierCase is the case of "credential did not verify" that fits what the

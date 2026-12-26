@@ -284,6 +284,13 @@ pub struct Decision {
     /// [`hybrid::CAUSE_PROOF_MISSING`]). For the host's log: `reason` is the
     /// same with and without it.
     pub cause: Option<&'static str>,
+    /// For a refusal over the validity window whose signature holds
+    /// ([`CAUSE_SIGNATURE_HOLDS`]): the signed end time (the credential
+    /// expired) or start time (it is not yet valid), as the verifier read it,
+    /// in UTC ISO 8601 with `Z`. None on every other path, and always None
+    /// when the signature does not hold or was not checked, since the times
+    /// could have been changed too.
+    pub window_time: Option<String>,
     /// The DID or the grant digest on the server's revoked list that refused
     /// the credential ([`crate::revoked_list`]), or what is wrong with the
     /// list. For the host's log.
@@ -312,6 +319,7 @@ impl Decision {
             issuer_key: None,
             limit: None,
             cause: None,
+            window_time: None,
             revoked_entry: None,
         }
     }
@@ -1460,7 +1468,10 @@ type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 /// document the host already gave. Nothing is fetched for it, and a chain over
 /// the verifier's budget is not read. None for any other refusal, or when no
 /// such key is at hand. The refusal is the same either way.
-fn window_signature_cause(input: &DecisionInput, reason: &str) -> Option<&'static str> {
+fn window_signature_cause(
+    input: &DecisionInput,
+    reason: &str,
+) -> Option<(&'static str, Option<String>)> {
     if reason != REASON_EXPIRED && reason != REASON_NOT_YET_VALID {
         return None;
     }
@@ -1504,10 +1515,39 @@ fn window_signature_cause(input: &DecisionInput, reason: &str) -> Option<&'stati
     };
     let mut candidate = without_proof(cred);
     candidate["proof"] = eddsa;
-    Some(match verify_ed25519_proof(&candidate, &key) {
-        Ok(true) => CAUSE_SIGNATURE_HOLDS,
-        _ => CAUSE_SIGNATURE_DOES_NOT_HOLD,
-    })
+    if verify_ed25519_proof(&candidate, &key) != Ok(true) {
+        return Some((CAUSE_SIGNATURE_DOES_NOT_HOLD, None));
+    }
+    // The signature holds, so the times are the signed ones: the end of the
+    // window for an expired credential, its start for one not yet valid.
+    let field = if reason == REASON_EXPIRED {
+        "validUntil"
+    } else {
+        "validFrom"
+    };
+    let time = cred
+        .get(field)
+        .and_then(Value::as_str)
+        .and_then(|t| parse_protocol_time_ns(t).ok())
+        .map(protocol_time_ns_to_iso);
+    Some((CAUSE_SIGNATURE_HOLDS, time))
+}
+
+/// A protocol time in nanoseconds as UTC ISO 8601 with `Z`: whole seconds,
+/// and the fraction only when there is one, without trailing zeros.
+fn protocol_time_ns_to_iso(ns: i128) -> String {
+    let seconds = ns.div_euclid(1_000_000_000) as i64;
+    let fraction = ns.rem_euclid(1_000_000_000);
+    let whole = crate::time::epoch_seconds_to_iso(seconds);
+    if fraction == 0 {
+        return whole;
+    }
+    let digits = alloc::format!("{fraction:09}");
+    alloc::format!(
+        "{}.{}Z",
+        whole.trim_end_matches('Z'),
+        digits.trim_end_matches('0')
+    )
 }
 
 fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, String>> {
@@ -1607,9 +1647,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
         Err(reason) => {
-            let cause = window_signature_cause(input, &reason);
+            let (cause, window_time) = match window_signature_cause(input, &reason) {
+                Some((cause, time)) => (Some(cause), time),
+                None => (None, None),
+            };
             return Ok(Decision {
                 cause,
+                window_time,
                 ..Decision::refuse_early(reason, input)
             });
         }
@@ -1882,6 +1926,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         issuer_key: keys.ed25519.clone(),
         limit: None,
         cause: None,
+        window_time: None,
         revoked_entry: None,
     })
 }
@@ -1915,6 +1960,9 @@ pub struct FetchPlan {
     /// For the host's log: why a grant's proofs were refused, as [`decide`]
     /// gives it.
     pub cause: Option<&'static str>,
+    /// The signed time of a window refusal whose signature holds, as
+    /// [`decide`] gives it.
+    pub window_time: Option<String>,
     /// DIDs whose DID document (did:web) or log (did:webvh) to fetch.
     pub dids: Vec<String>,
     /// Status list URLs to fetch.
@@ -1986,7 +2034,10 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             let (_, chain, _) = match precheck(input)? {
                 Ok(pre) => pre,
                 Err(reason) => {
-                    plan.cause = window_signature_cause(input, &reason);
+                    if let Some((cause, time)) = window_signature_cause(input, &reason) {
+                        plan.cause = Some(cause);
+                        plan.window_time = time;
+                    }
                     plan.refusal = Some(reason);
                     return Ok(plan);
                 }
@@ -2021,6 +2072,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             if !decision.valid {
                 plan.refusal = decision.reason;
                 plan.cause = decision.cause;
+                plan.window_time = decision.window_time;
                 return Ok(plan);
             }
             if !input.check_status {
@@ -2052,6 +2104,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                 if !decision.valid {
                     plan.refusal = decision.reason;
                     plan.cause = decision.cause;
+                    plan.window_time = decision.window_time;
                 }
             }
         }
@@ -2388,6 +2441,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     if let Some(cause) = decision.cause {
         out["cause"] = json!(cause);
     }
+    if let Some(time) = &decision.window_time {
+        out["windowTime"] = json!(time);
+    }
     if let Some(entry) = &decision.revoked_entry {
         out["revokedEntry"] = json!(entry);
     }
@@ -2600,6 +2656,9 @@ pub fn fetch_plan_json_with_clock(
     if let Some(cause) = plan.cause {
         out["cause"] = json!(cause);
     }
+    if let Some(time) = &plan.window_time {
+        out["windowTime"] = json!(time);
+    }
     Ok(out)
 }
 
@@ -2797,6 +2856,18 @@ crate::nesting::nested_fields!(Proofs; eddsa, mldsa, slhdsa);
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_time_is_utc_with_z() {
+        let at = |t: &str| protocol_time_ns_to_iso(parse_protocol_time_ns(t).unwrap());
+        assert_eq!(at("2026-05-01T12:04:00Z"), "2026-05-01T12:04:00Z");
+        assert_eq!(at("2026-05-01T12:04:00.500Z"), "2026-05-01T12:04:00.5Z");
+        assert_eq!(
+            at("2026-05-01T12:04:00.000001Z"),
+            "2026-05-01T12:04:00.000001Z"
+        );
+        assert_eq!(at("2026-05-01T14:04:00+02:00"), "2026-05-01T12:04:00Z");
+    }
+
     use super::*;
 
     #[test]

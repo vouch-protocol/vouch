@@ -401,7 +401,12 @@ class Decision(_KeepsCode):
         """
         if self.allowed:
             return None
-        return help_for(self.reason, self.detail, self._case_of(self.reason, self.detail))
+        return help_for(
+            self.reason,
+            self.detail,
+            self._case_of(self.reason, self.detail),
+            self._case_time_of(self.reason, self.detail),
+        )
 
     def _sent_code(self) -> Optional[str]:
         """The code that goes with the reason and detail as they are worded."""
@@ -1203,6 +1208,9 @@ class Guard:
                 help_case=verifier_help_case(
                     getattr(outcome, "reason", None), getattr(outcome, "cause", None)
                 ),
+                # The signed time, which the core gives only when the
+                # signature holds.
+                help_time=getattr(outcome, "window_time", None),
             )
             from vouch.delegation.replica import replica_chain_problem
 
@@ -1727,7 +1735,10 @@ def _validator_keys(policy: Policy) -> Dict[str, Any]:
 
 def _with(decision: Decision, **extra: Any) -> Decision:
     case = extra.pop("help_case", None)
+    time = extra.pop("help_time", None)
     kept = decision._case_of(decision.reason, decision.detail)
+    if kept is not None:
+        time = decision._case_time_of(decision.reason, decision.detail)
     values = {
         "allowed": decision.allowed,
         "reason": decision.reason,
@@ -1742,7 +1753,7 @@ def _with(decision: Decision, **extra: Any) -> Decision:
         if value is not None and values.get(key) is None:
             values[key] = value
     out = Decision(**values)
-    out._keep_case(kept if kept is not None else case, out.reason, out.detail)
+    out._keep_case(kept if kept is not None else case, out.reason, out.detail, time)
     return out
 
 

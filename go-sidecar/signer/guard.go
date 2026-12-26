@@ -1252,7 +1252,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// The help says which check failed when the verifier's answer shows it
 		// (a window refusal only when the signature was checked too).
 		if name, found := help.VerifierCase(reason, outcome.Cause); found {
-			d.Help, _ = help.ForCase(d.Reason, d.Detail, name)
+			// The signed time, which the core gives only when the signature holds.
+			d.Help, _ = help.ForCaseAt(d.Reason, d.Detail, name, outcome.WindowTime)
 		}
 		// Which proof a grant or a status list was refused over, for the log
 		// only.

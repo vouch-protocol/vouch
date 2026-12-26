@@ -854,6 +854,12 @@ mod data {
         ("no matching rule", "tool_listed", None, "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."),
     ];
 
+    /// The sentence a case adds when it is handed a time: (reason, case, text before the time, text after).
+    pub static CASE_TIMES: &[(&str, &str, &str, &str)] = &[
+        ("credential did not verify", "expired", "It was valid until ", "."),
+        ("credential did not verify", "not_yet_valid", "It is valid from ", "."),
+    ];
+
     /// The reason whose case VERIFIER_CASES picks.
     pub const VERIFIER_REASON: &str = "credential did not verify";
     /// The case that fits what the verifier found: (its refusal text, its cause or None, case).

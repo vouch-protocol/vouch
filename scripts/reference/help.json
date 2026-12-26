@@ -137,11 +137,13 @@
         },
         "expired": {
           "detail": "signature, issuer binding, or validity window failed",
-          "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call."
+          "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+          "time": "It was valid until <time>."
         },
         "not_yet_valid": {
           "detail": "signature, issuer binding, or validity window failed",
-          "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again."
+          "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+          "time": "It is valid from <time>."
         },
         "key_not_signers": {
           "detail": "signature, issuer binding, or validity window failed",

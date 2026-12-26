@@ -860,6 +860,14 @@ export const CASES: ReadonlyArray<readonly [string, string, string | null, strin
   ["no matching rule", "tool_listed", null, "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."],
 ];
 
+/** The sentence a case adds when it is handed a time: [reason, case, text before the time, text after]. */
+export const CASE_TIMES: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["credential did not verify", "expired", "It was valid until ", "."],
+  ["credential did not verify", "not_yet_valid", "It is valid from ", "."],
+];
+/** The only form of time a case sentence takes: UTC ISO 8601 with Z. */
+export const TIME_PATTERN = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z";
+
 /** The reason whose case VERIFIER_CASES picks. */
 export const VERIFIER_REASON = "credential did not verify";
 /** The case that fits what the verifier found: [its refusal text, its cause or null, case]. */

@@ -33,9 +33,9 @@ fn answer(req: &Value) -> (Value, Value) {
 
 #[test]
 fn a_window_refusal_says_whether_the_signature_holds() {
-    for (name, reason) in [
-        ("expired", REASON_EXPIRED),
-        ("not yet valid", REASON_NOT_YET_VALID),
+    for (name, reason, field) in [
+        ("expired", REASON_EXPIRED, "validUntil"),
+        ("not yet valid", REASON_NOT_YET_VALID, "validFrom"),
     ] {
         let req = request(name);
         let (decided, plan) = answer(&req);
@@ -44,6 +44,11 @@ fn a_window_refusal_says_whether_the_signature_holds() {
         assert_eq!(decided["cause"], CAUSE_SIGNATURE_HOLDS, "{name}");
         assert_eq!(plan["refusal"], reason, "{name}");
         assert_eq!(plan["cause"], CAUSE_SIGNATURE_HOLDS, "{name}");
+        // The signature holds, so the signed time is given, exactly as signed.
+        let signed = req["credential"][field].clone();
+        assert!(signed.is_string());
+        assert_eq!(decided["windowTime"], signed, "{name}");
+        assert_eq!(plan["windowTime"], signed, "{name}");
 
         // Changed after signing: the same refusal, and the signature does not hold.
         let mut changed = req.clone();
@@ -52,6 +57,8 @@ fn a_window_refusal_says_whether_the_signature_holds() {
         assert_eq!(decided["reason"], reason);
         assert_eq!(decided["cause"], CAUSE_SIGNATURE_DOES_NOT_HOLD, "{name}");
         assert_eq!(plan["cause"], CAUSE_SIGNATURE_DOES_NOT_HOLD, "{name}");
+        assert!(decided.get("windowTime").is_none(), "{decided}");
+        assert!(plan.get("windowTime").is_none(), "{plan}");
 
         // A changed time is caught the same way: the times are not the signer's.
         let mut moved = req.clone();
@@ -59,7 +66,16 @@ fn a_window_refusal_says_whether_the_signature_holds() {
         let (decided, _) = answer(&moved);
         assert_eq!(decided["valid"], false);
         assert_eq!(decided["cause"], CAUSE_SIGNATURE_DOES_NOT_HOLD, "{name}");
+        // A time that is not the signer's is never given.
+        assert!(decided.get("windowTime").is_none(), "{decided}");
     }
+}
+
+#[test]
+fn the_signed_time_is_utc_with_z() {
+    let req = request("expired");
+    let decided = decide_json(&req).unwrap();
+    assert_eq!(decided["windowTime"], "2026-05-01T12:04:00Z");
 }
 
 #[test]
@@ -71,6 +87,7 @@ fn no_key_at_hand_means_no_cause() {
     let decided = decide_json(&req).unwrap();
     assert_eq!(decided["valid"], false);
     assert!(decided.get("cause").is_none(), "{decided}");
+    assert!(decided.get("windowTime").is_none(), "{decided}");
 }
 
 #[test]

@@ -29,7 +29,8 @@ func copyCredential(c map[string]any) map[string]any {
 	return out
 }
 
-// A refused credential's help says which check failed. The reason, detail and
+// A refused credential's help says which check failed, and for a window
+// refusal whose signature holds, the signed time. The reason, detail and
 // code stay as they were, and so does whether the call is allowed.
 func TestTheHelpSaysWhichCheckFailed(t *testing.T) {
 	a, b := didKeySigner(t), didKeySigner(t)
@@ -66,6 +67,16 @@ func TestTheHelpSaysWhichCheckFailed(t *testing.T) {
 	movedEnd := copyCredential(cred)
 	movedEnd["validUntil"] = start.Add(90 * time.Second).UTC().Format("2006-01-02T15:04:05Z")
 
+	// The signed times, shown only when the signature holds.
+	until, _ := cred["validUntil"].(string)
+	from, _ := cred["validFrom"].(string)
+	timed := func(name, at string) string {
+		h, ok := help.ForCaseAt(GuardReasonDidNotVerify, GuardDetailFailed, name, at)
+		if !ok || h == helpOf(t, name) {
+			t.Fatalf("no time in the help for case %q at %q", name, at)
+		}
+		return h
+	}
 	for _, tc := range []struct {
 		name string
 		cred map[string]any
@@ -77,8 +88,8 @@ func TestTheHelpSaysWhichCheckFailed(t *testing.T) {
 		{"changed request", changed, GuardCall{Action: "read", Resource: "db/y"}, start, helpOf(t, "signature"), ""},
 		{"wrong key", wrongKey, call, start, helpOf(t, "signature"), ""},
 		{"key not the signer's", notSigners, call, start, helpOf(t, "key_not_signers"), ""},
-		{"expired", cred, call, start.Add(time.Hour), helpOf(t, "expired"), "the signature holds"},
-		{"not yet valid", cred, call, start.Add(-time.Hour), helpOf(t, "not_yet_valid"), "the signature holds"},
+		{"expired", cred, call, start.Add(time.Hour), timed("expired", until), "the signature holds"},
+		{"not yet valid", cred, call, start.Add(-time.Hour), timed("not_yet_valid", from), "the signature holds"},
 		{"expired and changed", movedEnd, call, start.Add(time.Hour), helpOf(t, "signature"), "the signature does not hold"},
 	} {
 		lines = nil
@@ -88,6 +99,14 @@ func TestTheHelpSaysWhichCheckFailed(t *testing.T) {
 		}
 		if d.Help != tc.want {
 			t.Errorf("%s: help %q, want %q", tc.name, d.Help, tc.want)
+		}
+		// A time is named only when the signature holds, and it is the signed one.
+		named := strings.Contains(d.Help, "valid until") || strings.Contains(d.Help, "valid from")
+		if named != (tc.note == "the signature holds") {
+			t.Errorf("%s: help %q names a time: %v", tc.name, d.Help, named)
+		}
+		if tc.name == "expired and changed" && strings.Contains(d.Help, movedEnd["validUntil"].(string)) {
+			t.Errorf("%s: help names the changed end time: %q", tc.name, d.Help)
 		}
 		if tc.note != "" && (len(lines) != 1 || !strings.Contains(lines[0], "["+tc.note+"]")) {
 			t.Errorf("%s: log %q, want the note %q", tc.name, lines, tc.note)

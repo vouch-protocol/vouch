@@ -358,6 +358,11 @@ export interface Decision {
    * it as a hidden key, as `code` is.
    */
   helpCase?: string;
+  /**
+   * A time the help of `helpCase` names, such as when the request stopped being
+   * valid: only a time from a signature that holds. A hidden key, as `code` is.
+   */
+  helpTime?: string;
 }
 
 /**
@@ -447,7 +452,7 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
   const code = codeFor(decision.reason, decision.detail);
   if (code !== undefined) out.code = code;
   // Last, so every existing key keeps its place. Fixed text, never built from the call.
-  const help = helpFor(decision.reason, decision.detail, decision.helpCase);
+  const help = helpFor(decision.reason, decision.detail, decision.helpCase, decision.helpTime);
   if (help !== undefined) out.help = help;
   return out;
 }
@@ -541,12 +546,15 @@ export function argsDigest(args: Record<string, unknown>): string {
 // The exact code is kept as a hidden key, so `decision.code` reads it, while
 // JSON.stringify or a spread of the decision leaves it out (as in Python). A
 // decision sent whole to a caller then says no more than its reason and detail.
-function withCode(out: Decision, code: RefusalCode | undefined, helpCase?: string): Decision {
+function withCode(out: Decision, code: RefusalCode | undefined, helpCase?: string, helpTime?: string): Decision {
   if (code !== undefined) {
     Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
   }
   if (typeof helpCase === 'string') {
     Object.defineProperty(out, 'helpCase', { value: helpCase, enumerable: false, writable: true, configurable: true });
+    if (typeof helpTime === 'string') {
+      Object.defineProperty(out, 'helpTime', { value: helpTime, enumerable: false, writable: true, configurable: true });
+    }
   }
   return out;
 }
@@ -584,21 +592,22 @@ function fenceNotes(rules: RuleSet): Set<string> {
 }
 
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
-  const { code, helpCase, ...rest } = extra;
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
-  return withCode({ ...out, ...rest }, code, helpCase);
+  return withCode({ ...out, ...rest }, code, helpCase, helpTime);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
-  const { code, helpCase, ...rest } = extra;
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out = { ...decision };
   for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && (out as Record<string, unknown>)[key] === undefined) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
-  return withCode(out, decision.code ?? code, decision.helpCase ?? helpCase);
+  const kept = decision.helpCase !== undefined;
+  return withCode(out, decision.code ?? code, kept ? decision.helpCase : helpCase, kept ? decision.helpTime : helpTime);
 }
 
 /**
@@ -756,7 +765,10 @@ export class Guard {
     if (!decision.allowed) {
       const { reason, detail } = decision;
       // A code from the verifier is the exact one, and is kept.
-      decision = withExtra(decision, { help: helpFor(reason, detail, decision.helpCase), code: codeFor(reason, detail) });
+      decision = withExtra(decision, {
+        help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
+        code: codeFor(reason, detail),
+      });
     }
     this.log(decision, call);
     return decision;
@@ -1130,7 +1142,9 @@ export class Guard {
       // The help says which check failed when the verifier's answer shows it
       // (a window refusal only when the signature was checked too).
       const helpCase = verifierHelpCase(result.error, result.cause);
-      return [withExtra(refusal, { note, code: result.code, helpCase }), undefined, undefined];
+      // The signed time, which the core gives only when the signature holds.
+      const helpTime = result.windowTime;
+      return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];

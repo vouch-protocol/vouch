@@ -23,6 +23,14 @@ type casesFile struct {
 		Help   *string `json:"help"`
 		Why    string  `json:"why"`
 	} `json:"caseLookups"`
+	CaseTimeLookups []struct {
+		Reason any     `json:"reason"`
+		Detail any     `json:"detail"`
+		Case   any     `json:"case"`
+		Time   any     `json:"time"`
+		Help   *string `json:"help"`
+		Why    string  `json:"why"`
+	} `json:"caseTimeLookups"`
 	VerifierCases []struct {
 		Reason any     `json:"reason"`
 		Cause  *string `json:"cause"`
@@ -221,6 +229,26 @@ func TestSharedCaseLookups(t *testing.T) {
 		}
 		if found != (tc.Help != nil) || got != want {
 			t.Errorf("%q %q case %v (%s): got %q, want %q", reason, detail, tc.Case, tc.Why, got, want)
+		}
+	}
+	if len(c.CaseTimeLookups) < 2*len(caseTimeRows) {
+		t.Fatalf("too few shared time cases: %d", len(c.CaseTimeLookups))
+	}
+	for _, tc := range c.CaseTimeLookups {
+		reason, ok := tc.Reason.(string)
+		if !ok {
+			continue
+		}
+		detail, _ := tc.Detail.(string)
+		name, _ := tc.Case.(string)
+		at, _ := tc.Time.(string) // a time that is not text is no time
+		got, found := ForCaseAt(reason, detail, name, at)
+		want := ""
+		if tc.Help != nil {
+			want = *tc.Help
+		}
+		if found != (tc.Help != nil) || got != want {
+			t.Errorf("%q case %v time %v (%s): got %q, want %q", reason, tc.Case, tc.Time, tc.Why, got, want)
 		}
 	}
 	for _, tc := range c.VerifierCases {

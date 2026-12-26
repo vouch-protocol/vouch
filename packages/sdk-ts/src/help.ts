@@ -185,7 +185,10 @@ function rowOf(reason: unknown, detail?: unknown): Row | undefined {
  *
  * `helpCase` names one case of the reason, such as which check failed, when the
  * caller knows it. Its help is used when the table has it for this exact reason
- * and detail; otherwise the case changes nothing.
+ * and detail; otherwise the case changes nothing. `time` is a time the case's
+ * help may name, such as when a request stopped being valid: it is added, in the
+ * table's sentence, only after the case's own help and only when it is written
+ * exactly as UTC ISO 8601 with Z.
  *
  * Returns `undefined` when the table has no help for the text. A refusal is
  * never held back for want of help.
@@ -198,12 +201,25 @@ function rowOf(reason: unknown, detail?: unknown): Row | undefined {
  * console.log(helpFor('something unknown')); // undefined
  * ```
  */
-export function helpFor(reason: unknown, detail?: unknown, helpCase?: unknown): string | undefined {
+export function helpFor(reason: unknown, detail?: unknown, helpCase?: unknown, time?: unknown): string | undefined {
   const fromCase = caseHelp(reason, detail, helpCase);
-  if (fromCase !== undefined) return fromCase;
+  if (fromCase !== undefined) return timed(reason, helpCase, fromCase, time);
   const row = rowOf(reason, detail);
   if (row === undefined) return undefined;
   return (row.detail === undefined ? undefined : detailHelp(row.key, row.detail)) ?? REASON_HELP.get(row.key);
+}
+
+const TIME = new RegExp(`^(?:${d.TIME_PATTERN})$`);
+
+/**
+ * `text` with the case's time sentence, when the case has one and `time` is
+ * written exactly as UTC ISO 8601 with Z; else `text`. A caller hands over
+ * only a time it has checked: one from a signature that holds.
+ */
+function timed(reason: unknown, helpCase: unknown, text: string, time: unknown): string {
+  if (typeof time !== 'string' || !TIME.test(time)) return text;
+  const row = d.CASE_TIMES.find(([key, name]) => key === reason && name === helpCase);
+  return row === undefined ? text : `${text} ${row[2]}${time}${row[3]}`;
 }
 
 /** The help for `helpCase` of the exact `reason`, when it is for `detail`. */
@@ -350,5 +366,16 @@ export function isTableText(text: unknown): boolean {
     }
     TABLE_TEXTS = texts;
   }
-  return typeof text === 'string' && TABLE_TEXTS.has(text);
+  if (typeof text !== 'string') return false;
+  if (TABLE_TEXTS.has(text)) return true;
+  // A case's help with its time sentence, the time written as UTC with Z.
+  for (const [reason, name, before, after] of d.CASE_TIMES) {
+    const row = d.CASES.find(([key, caseName]) => key === reason && caseName === name);
+    if (row === undefined) continue;
+    const lead = `${row[3]} ${before}`;
+    if (text.startsWith(lead) && text.endsWith(after) && TIME.test(text.slice(lead.length, text.length - after.length))) {
+      return true;
+    }
+  }
+  return false;
 }

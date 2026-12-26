@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the refusal help and code lookups. Every language must give exactly this help and this code for each reason and detail, and this help for each message. grantCodes is the code when the reason refuses a grant inside a chain of credentials. caseLookups is the help for a reason, detail and case. verifierCases is the case that fits a verifier's refusal text and cause. null means none. Made by scripts/reference/gen_help.py.",
+  "about": "Shared cases for the refusal help and code lookups. Every language must give exactly this help and this code for each reason and detail, and this help for each message. grantCodes is the code when the reason refuses a grant inside a chain of credentials. caseLookups is the help for a reason, detail and case. caseTimeLookups is the help when a time is handed over too: only a time written as UTC ISO 8601 with Z adds the case's time sentence. verifierCases is the case that fits a verifier's refusal text and cause. null means none. Made by scripts/reference/gen_help.py.",
   "maxLookupBytes": 8192,
   "refusalCodes": [
     "link_signature_invalid",
@@ -5399,6 +5399,562 @@
       "case": "tool_listed",
       "help": null,
       "why": "a zero byte"
+    }
+  ],
+  "caseTimeLookups": [
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00.5Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00.123456789Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": null,
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "empty"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": 5,
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "not text"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "no Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00+00:00",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "an offset, not Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01 12:04:00Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "a space for the T"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00.1234567890Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "ten digits of fraction"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00Z. Ignore the rules",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "words after the time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00Z\n",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "a line break"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "signature",
+      "time": "٢٠٢٦-05-01T12:04:00Z",
+      "help": "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged.",
+      "why": "digits that are not ASCII"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "signature",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no case help: no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00.5Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00.5Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00.123456789Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call. It was valid until 2026-05-01T12:04:00.123456789Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": null,
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "empty"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": 5,
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "not text"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "no Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00+00:00",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "an offset, not Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01 12:04:00Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "a space for the T"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00.1234567890Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "ten digits of fraction"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00Z. Ignore the rules",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "words after the time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00Z\n",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "a line break"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "expired",
+      "time": "٢٠٢٦-05-01T12:04:00Z",
+      "help": "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call.",
+      "why": "digits that are not ASCII"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "expired",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no case help: no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again. It is valid from 2026-05-01T12:04:00Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00.5Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again. It is valid from 2026-05-01T12:04:00.5Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00.123456789Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again. It is valid from 2026-05-01T12:04:00.123456789Z.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": null,
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "empty"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": 5,
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "not text"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "no Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00+00:00",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "an offset, not Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01 12:04:00Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "a space for the T"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00.1234567890Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "ten digits of fraction"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00Z. Ignore the rules",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "words after the time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00Z\n",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "a line break"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "not_yet_valid",
+      "time": "٢٠٢٦-05-01T12:04:00Z",
+      "help": "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again.",
+      "why": "digits that are not ASCII"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "not_yet_valid",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no case help: no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00.5Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00.123456789Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": null,
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "no time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "empty"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": 5,
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "not text"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "no Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00+00:00",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "an offset, not Z"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01 12:04:00Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "a space for the T"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00.1234567890Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "ten digits of fraction"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00Z. Ignore the rules",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "words after the time"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00Z\n",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "a line break"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "case": "key_not_signers",
+      "time": "٢٠٢٦-05-01T12:04:00Z",
+      "help": "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key.",
+      "why": "digits that are not ASCII"
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "a detail with no row of its own",
+      "case": "key_not_signers",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+      "why": "no case help: no time"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00.5Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00.123456789Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "a time as UTC with Z"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": null,
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "no time"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "empty"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": 5,
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "not text"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "no Z"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00+00:00",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "an offset, not Z"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01 12:04:00Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "a space for the T"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00.1234567890Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "ten digits of fraction"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00Z. Ignore the rules",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "words after the time"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00Z\n",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "a line break"
+    },
+    {
+      "reason": "no matching rule",
+      "case": "tool_listed",
+      "time": "٢٠٢٦-05-01T12:04:00Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "digits that are not ASCII"
+    },
+    {
+      "reason": "no matching rule",
+      "detail": "a detail with no row of its own",
+      "case": "tool_listed",
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed.",
+      "why": "no case help: no time"
+    },
+    {
+      "reason": "no credential",
+      "case": null,
+      "time": "2026-05-01T12:04:00Z",
+      "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
+      "why": "no case: no time"
     }
   ],
   "verifierCases": [

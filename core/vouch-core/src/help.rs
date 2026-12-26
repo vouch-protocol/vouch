@@ -334,6 +334,61 @@ pub fn help_for_case(
     help_for(reason, detail)
 }
 
+/// [`help_for_case`], with a time the case's help may name, such as when a
+/// request stopped being valid. The table's sentence for it is added only after
+/// the case's own help, and only when `time` is written exactly as UTC ISO 8601
+/// with Z. A caller hands over only a time it has checked: one from a signature
+/// that holds.
+pub fn help_for_case_at(
+    reason: &str,
+    detail: Option<&str>,
+    case: Option<&str>,
+    time: Option<&str>,
+) -> Option<alloc::string::String> {
+    let found = help_for_case(reason, detail, case)?;
+    let given = detail.filter(|d| !d.is_empty());
+    let own = case.and_then(|case| {
+        d::CASES.iter().find(|(r, c, wanted, _)| {
+            *r == reason && *c == case && (wanted.is_none() || *wanted == given)
+        })
+    });
+    let sentence = case.and_then(|case| {
+        d::CASE_TIMES
+            .iter()
+            .find(|(r, c, _, _)| *r == reason && *c == case)
+    });
+    match (own, sentence, time.filter(|t| is_utc_time(t))) {
+        (Some(_), Some((_, _, before, after)), Some(time)) => {
+            Some(alloc::format!("{found} {before}{time}{after}"))
+        }
+        _ => Some(found.into()),
+    }
+}
+
+/// True when `text` is UTC ISO 8601 with Z, as the help names a time:
+/// `YYYY-MM-DDTHH:MM:SS`, at most nine ASCII digits of fraction, then `Z`.
+fn is_utc_time(text: &str) -> bool {
+    let b = text.as_bytes();
+    let digits =
+        |r: core::ops::Range<usize>| b.get(r).is_some_and(|s| s.iter().all(u8::is_ascii_digit));
+    if b.len() < 20 || !digits(0..4) || b[4] != b'-' || !digits(5..7) || b[7] != b'-' {
+        return false;
+    }
+    if !digits(8..10) || b[10] != b'T' || !digits(11..13) || b[13] != b':' {
+        return false;
+    }
+    if !digits(14..16) || b[16] != b':' || !digits(17..19) {
+        return false;
+    }
+    match &b[19..] {
+        [b'Z'] => true,
+        [b'.', rest @ .., b'Z'] => {
+            (1..=9).contains(&rest.len()) && rest.iter().all(u8::is_ascii_digit)
+        }
+        _ => false,
+    }
+}
+
 /// The case of `credential did not verify` that fits what the verifier found:
 /// its refusal text, and its cause (for the log) when it gave one. `None`
 /// when no case fits, so the general help stays. A refusal for the validity
@@ -428,6 +483,20 @@ mod tests {
             let detail = row.get("detail").and_then(|v| v.as_str());
             assert_eq!(
                 help_for_case(reason, detail, Some(case)),
+                row["help"].as_str(),
+                "{row}"
+            );
+        }
+        let rows = c["caseTimeLookups"].as_array().unwrap();
+        assert!(rows.len() >= 2 * d::CASE_TIMES.len());
+        for row in rows {
+            let Some(reason) = row["reason"].as_str() else {
+                continue;
+            };
+            let detail = row.get("detail").and_then(|v| v.as_str());
+            assert_eq!(
+                help_for_case_at(reason, detail, row["case"].as_str(), row["time"].as_str())
+                    .as_deref(),
                 row["help"].as_str(),
                 "{row}"
             );

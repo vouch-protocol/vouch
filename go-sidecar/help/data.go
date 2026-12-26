@@ -839,6 +839,18 @@ var caseRows = []caseRow{
 	{"no matching rule", "tool_listed", "", "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."},
 }
 
+// caseTime is the sentence a case adds when it is handed a time: the text
+// before the time and the text after it.
+type caseTime struct{ reason, name, before, after string }
+
+var caseTimeRows = []caseTime{
+	{"credential did not verify", "expired", "It was valid until ", "."},
+	{"credential did not verify", "not_yet_valid", "It is valid from ", "."},
+}
+
+// timePattern is the only form of time a case sentence takes: UTC ISO 8601 with Z.
+const timePattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z"
+
 // verifierReason is the reason whose case verifierCaseRows picks.
 const verifierReason = "credential did not verify"
 
