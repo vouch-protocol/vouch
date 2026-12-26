@@ -96,7 +96,9 @@ Flags and settings:
 | `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
 | `--verbose` | | Log every request |
 
-With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`.
+With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`. At start it logs which policy file it read and how it found it. It does not read your own `~/.vouch/policy.json` (the one the MCP signer reads) unless you name it; when it finds no policy and that file exists, it says how to use it. To have both read one file, name it with `VOUCH_POLICY`.
+
+Every `POST` needs the header `Content-Type: application/json`. Without it the answer is 415, which keeps a web page's form posts out. The answer's first line is `Content-Type must be application/json`, and the lines after it show a `curl` example with the header.
 
 A few rules about keys and old settings:
 

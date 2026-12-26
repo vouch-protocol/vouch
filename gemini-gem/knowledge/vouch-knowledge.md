@@ -313,30 +313,65 @@ Agent SDK have their own `sign_tools` under `vouch.integrations`. See
 
 ### Python: sign a single credential by hand
 
-Use this when you want to see each step: make keys, sign one intent, verify it.
+Use this when you want to see each step: make an identity, sign one intent,
+verify it. An `Agent` holds the identity and signs with it, so one object does
+both.
 
 ```python
-from vouch import generate_identity, Signer, Verifier
+from vouch import Agent
 
-keys = generate_identity("agent.example.com")  # returns a KeyPair
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+agent = Agent(persist=False)  # a new did:key identity, kept in memory only
 
 # sign takes the intent directly (action, target, resource required).
-signed = signer.sign(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = agent.sign(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
 
-# verify returns a (is_valid, passport) tuple.
-outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+# verify returns a (is_valid, passport) tuple. The agent knows its own key.
+outcome = agent.verify(signed)
 is_valid, passport = outcome
 assert is_valid
 # When it is not valid, outcome.reason says why, for example "this credential
 # was already used" on a second check of the same credential.
 ```
 
-### TypeScript
+The lower-level way, with `generate_identity` and `Signer`, is in
+`python-sdk.md`.
+
+## Python: your first protected MCP server
+
+`docs/lessons/first-protected-mcp-server.md` in the repository builds one in
+about ten minutes, and runs as a Colab notebook beside it. The short version:
+
+1. `pip install "vouch-protocol[mcp]"`. `[mcp]` is an extra that also installs
+   the MCP software a server needs. Without it the server stops with
+   `No module named 'mcp'`.
+2. Make the owner's identity with `Agent(store=EncryptedFileKeyStore())`
+   (`from vouch.keys.store import EncryptedFileKeyStore`), so it is saved.
+3. Write the rules with one command:
+   `vouch policy init --root <owner DID> --target customers --action read_customer --resource customers`.
+4. In the server, `from vouch.guard.mcp import FastMCP` takes the place of the
+   MCP SDK's server, and `@mcp.tool(resource="customers/{customer_id}")` says
+   what each call acts on.
+5. The client signs each call with `owner.sign(action=<tool>, target="customers", resource="customers/42")`
+   and sends it in the call's `meta` under `com.vouch-protocol/credential`.
+6. `owner.delegate(action=..., target=..., resource="customers/42", to=helper.did)`
+   shares a smaller permission. The helper signs with `parent_credential=grant`.
+
+Two things beginners trip on:
+
+- The rules are an allow-list for every caller, roots included. A root says
+  whose signature counts. It does not lift the allow-list, and a grant can only
+  make a permission smaller.
+- The server reads the rules only when it starts. Restart it after a change.
+
+A refusal names its reason: `no credential` (no signature), `no matching rule`
+(signed, but the rules do not allow it), `untrusted issuer` (no grant from a
+root), `credential does not match request` (signed for another call).
+
+## TypeScript
 
 The same steps in TypeScript.
 
@@ -482,7 +517,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ### Next steps
 
-- New to this? Run the first lesson, a notebook: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+- With Vouch Protocol 4.5.0 or newer, you can also run the notebook lesson: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.
@@ -1583,6 +1618,10 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
+- The first `vouch revoke` makes the list and prints the file it made and
+  where it is. If you had a revoked list before, keep using it with
+  `vouch revoke --list OLD-LIST.json` (that list's place). The new entry moves
+  into it.
 - Several servers can read one list. In the folder of the first server's
   policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
   which makes the file. For each other server, run it in that server's folder,
@@ -12399,7 +12438,9 @@ Flags and settings:
 | `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
 | `--verbose` | | Log every request |
 
-With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`.
+With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`. At start it logs which policy file it read and how it found it. It does not read your own `~/.vouch/policy.json` (the one the MCP signer reads) unless you name it; when it finds no policy and that file exists, it says how to use it. To have both read one file, name it with `VOUCH_POLICY`.
+
+Every `POST` needs the header `Content-Type: application/json`. Without it the answer is 415, which keeps a web page's form posts out. The answer's first line is `Content-Type must be application/json`, and the lines after it show a `curl` example with the header.
 
 A few rules about keys and old settings:
 
@@ -12792,7 +12833,8 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 For everyday use, `AgentIdentity` keeps the identity for you:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
-- `AgentIdentity.load(private_key_jwk, did)` loads one back.
+- `AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
+- Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
@@ -13169,7 +13211,7 @@ What a span leaves out:
 - For a refused call, the claimed issuer is left off, because before verification it's only a claim.
 - On a refused call, the trace shows no text the caller chose: the action is `<action>`, and the credential and session ids stay off.
 
-The guard's log line keeps to the same rule. A refused line shows a short digest (`sha256:` and 16 hex digits) of the issuer, the tool name and the resource, and its detail in fixed words. An issuer your policy names is shown as written. To find refusals for one tool, search for its digest: `printf '%s' 'read_file' | sha256sum | cut -c1-16`.
+Allowed calls log at INFO and refused calls at WARNING. In a program that sets up no logging at all (no handler, no level), a guarded function prints its first allowed call once, with how to see every one (`logging.basicConfig(level=logging.INFO)`); a program that adds a handler or sets a level sees no change. A FastMCP server sets up INFO logging itself, so its allowed lines show already. The guard's log line keeps to the same rule. A refused line shows a short digest (`sha256:` and 16 hex digits) of the issuer, the tool name and the resource, and its detail in fixed words. An issuer your policy names is shown as written. To find refusals for one tool, search for its digest: `printf '%s' 'read_file' | sha256sum | cut -c1-16`.
 
 To see refusals from partners you know, name them: `enable(record_refused_issuers=["did:web:partner.example.com"])`. A refused credential whose claimed issuer is exactly one of those DIDs then carries `vouch.refusal.issuer`. Any other issuer is still left off.
 
@@ -14217,6 +14259,8 @@ vouch init -y                  # an identity in ~/.vouch
 vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
+
+The MCP signer reads the policy `--policy` names, else `VOUCH_POLICY`, else your own `~/.vouch/policy.json`. It never reads a `vouch-policy.json` only because it is in the folder it starts in, since that folder can be someone else's project. At start it prints which file it read; when it sees a `vouch-policy.json` it did not read, it names it with the `--policy` line that uses it.
 
 For the Antigravity CLI, install the same folder as a plugin:
 
