@@ -536,6 +536,27 @@ def _caller_key(
     return None, None
 
 
+def _request_behind(lowlevel: Any, context: Any) -> Any:
+    """The request context of the client request a call came in, for asking
+    the tool list as that caller. None for a call with no request behind it,
+    such as ``server.call_tool(...)`` from a notebook: no client asked, so
+    nothing says which tools the caller may see, and a list asked with no
+    request could show tools the server hides from its callers.
+
+    Args:
+      lowlevel: the server's low-level server.
+      context: the request context a check was given, an SDK ``Context``, or None.
+    """
+    if _by_method(lowlevel):  # mcp 2.x: the context the request was handed
+        try:
+            inner = getattr(context, "request_context", context)
+        except Exception:  # noqa: BLE001 - an SDK Context outside a request
+            return None
+        return inner if getattr(inner, "session", None) is not None else None
+    var = _sdk_request_ctx()  # mcp 1.x: the request the SDK is serving now
+    return None if var is None else var.get(None)
+
+
 async def _listed(
     lowlevel: Any,
     name: str,
@@ -546,10 +567,14 @@ async def _listed(
     """True when ``name`` is in the answer this server's own ``tools/list``
     handler gives the caller of this request (asked with its context, at most
     ``_LIST_PAGES`` pages within ``_LIST_SECONDS``). The names are kept for
-    that caller a few seconds, so refusals in a row ask once. Any failure, a
-    list that takes too long, or no handler: False."""
+    that caller a few seconds, so refusals in a row ask once. A call with no
+    client request behind it, any failure, a list that takes too long, or no
+    handler: False."""
     import time
 
+    context = _request_behind(lowlevel, context)
+    if context is None:
+        return False
     key, session = _caller_key(lowlevel, context, identity, peer)
     now = time.monotonic()
     try:
@@ -642,8 +667,9 @@ async def _say_listed(
     for having no rule and the caller sees the tool in this server's tool
     list. A tool that is not in that list (none by that name, or one the
     server hides) keeps the general help, so the refusal says no more than
-    the list does. The owner's log says, once per tool, which policy file and
-    action to change."""
+    the list does. So does a call with no client request behind it, such as
+    ``server.call_tool(...)`` from a notebook. The owner's log says, once per
+    tool, which policy file and action to change."""
     if decision.allowed or decision.reason != REASON_NO_MATCHING_RULE:
         return decision
     # The identity the guard verified for this call, for keeping the names.

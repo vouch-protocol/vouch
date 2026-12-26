@@ -478,3 +478,142 @@ def test_two_sessions_on_mcp_1_never_share():
     b = key(one, asked(session=second), "did:key:a")
     assert a[0] is not None and b[0] is not None and a[0] != b[0]
     assert a[1] is first and b[1] is second
+
+
+# ---------------------------------------------------------------------------
+# A direct call, with no client
+# ---------------------------------------------------------------------------
+
+#: The exact words of each help, as a person reads them.
+LISTED_WORDS = (
+    "This tool exists, but the server's policy does not allow this identity to use it "
+    "on this target. Ask the owner of this server whether it should be allowed."
+)
+GENERAL_WORDS = (
+    "This server's rules do not allow this action on this target for this identity. "
+    "Check that the action and target are spelled right, or ask the owner of this "
+    "server to decide whether to allow it."
+)
+
+
+def test_the_exact_help_text():
+    assert LISTED == LISTED_WORDS
+    assert GENERAL == GENERAL_WORDS
+
+
+def _files_server(kind: str) -> Any:
+    """A server with ``read``, ``delete`` and ``secret``, guarded as ``kind``
+    says: this package's FastMCP, or the SDK's own server under guard_server."""
+    from tests._mcp_kit import SdkFastMCP
+    from vouch.guard.mcp import FastMCP, guard_server
+
+    agent = Agent(persist=False)
+    guard = Guard(_policy(agent.did))
+    server = FastMCP("files", guard=guard) if kind == "fastmcp" else SdkFastMCP("files")
+    for name in ("read", "delete", "secret"):
+
+        def tool(path: str) -> str:
+            return "ran"
+
+        server.add_tool(tool, name=name)
+    if kind == "guard_server":
+        guard_server(server, guard=guard)
+    return server, agent
+
+
+async def _direct(server: Any, agent: Agent, name: str, *context: Any) -> Dict[str, Any]:
+    """Call ``server.call_tool(...)`` itself, as a notebook can, with the
+    credential in the ``credential`` argument. The answer, or the refusal."""
+    credential = agent.sign(action=name, target="files", resource='{"path":"a"}')
+    arguments = {"path": "a", "credential": json.dumps(credential)}
+    try:
+        await server.call_tool(name, arguments, *context)
+    except Exception as exc:  # noqa: BLE001 - the refusal is what is checked
+        text = str(exc)
+        return json.loads(text[text.index("{") :]) if "{" in text else {"error": text}
+    return {"text": "ran"}
+
+
+@pytest.mark.parametrize("kind", ["fastmcp", "guard_server"])
+async def test_a_direct_call_gets_the_general_help(kind):
+    pytest.importorskip("mcp")
+    from tests._mcp_kit import V2, Context, connect
+
+    server, agent = _files_server(kind)
+    # Through a client, the caller sees the tool listed, so the help says it exists.
+    async with connect(server) as client:
+        assert (await _call(client, agent, "delete"))["help"] == LISTED
+        assert (await _call(client, agent, "nothing_here"))["help"] == GENERAL
+    # Called directly, no client asked, so nothing says what the caller may
+    # see: the general help, with the same reason and fields.
+    direct = await _direct(server, agent, "delete")
+    assert direct == {
+        "error": "refused",
+        "reason": "no matching rule",
+        "tool": "delete",
+        "help": GENERAL,
+    }
+    assert (await _direct(server, agent, "read")) == {"text": "ran"}
+    missing = await _direct(server, agent, "nothing_here")
+    assert missing.get("help") != LISTED and "This tool exists" not in json.dumps(missing)
+    if V2:
+        # An SDK Context made outside a request carries no caller either.
+        outside = Context(mcp_server=server)
+        assert (await _direct(server, agent, "delete", outside)) == direct
+
+
+def _owner_only_list(server: Any) -> None:
+    """Give ``server`` a tool list that hides ``secret`` from every caller
+    that asks in a request, and shows it only when asked with no request (the
+    owner's own view). It stands for a list that filters by who asks."""
+    import mcp.types as types
+
+    from tests._mcp_kit import V2
+
+    everything = server.list_tools  # the server's whole list
+    if V2:
+
+        async def listed(ctx: Any, params: Any) -> Any:
+            tools = list(await everything())
+            if getattr(ctx, "session", None) is not None:
+                tools = [t for t in tools if t.name != "secret"]
+            return types.ListToolsResult(tools=tools)
+
+        server._lowlevel_server.add_request_handler(
+            "tools/list", types.PaginatedRequestParams, listed
+        )
+        return
+
+    lowlevel = server._mcp_server
+
+    @lowlevel.list_tools()
+    async def listed_v1() -> List[Any]:
+        tools = list(await everything())
+        try:
+            asking = lowlevel.request_context.session is not None
+        except LookupError:  # no request: the owner's view
+            asking = False
+        return [t for t in tools if not asking or t.name != "secret"]
+
+
+@pytest.mark.parametrize("kind", ["fastmcp", "guard_server"])
+async def test_a_tool_the_list_hides_keeps_the_general_help_both_ways(kind):
+    pytest.importorskip("mcp")
+    from tests._mcp_kit import connect
+
+    server, agent = _files_server(kind)
+    _owner_only_list(server)
+    hidden = {
+        "error": "refused",
+        "reason": "no matching rule",
+        "tool": "secret",
+        "help": GENERAL,
+    }
+    async with connect(server) as client:
+        names = [t.name for t in (await client.list_tools()).tools]
+        assert "secret" not in names and "delete" in names
+        assert (await _call(client, agent, "secret")) == hidden
+        assert (await _call(client, agent, "delete"))["help"] == LISTED
+    # The owner's view of the list shows it, but a direct call never asks it.
+    assert "secret" in [t.name for t in await server.list_tools()]
+    assert (await _direct(server, agent, "secret")) == hidden

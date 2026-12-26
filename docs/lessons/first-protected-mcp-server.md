@@ -281,6 +281,10 @@ How to read it:
 - Call 3 is signed, by the owner, and is still refused. The reason is `no matching rule`: the signature was fine, and the rules do not allow deleting. So the reason tells you which one went wrong.
 - Call 4 shows customer 42 is still there.
 
+From Vouch Protocol 4.5.0, a refusal also has a `help` line in plain words. For call 3 it says: "This tool exists, but the server's policy does not allow this identity to use it on this target." The server can say that because a client asked, as `client.py` does, and that client can see `delete_customer` in the server's tool list.
+
+If your own code calls the server object directly, as `mcp.call_tool(...)`, no client asks. The server cannot tell which tools the caller may see, so it gives the general help instead. The reason, `no matching rule`, is the same both ways.
+
 ## Step 6: Share a smaller permission
 
 The owner can let a helper agent do part of what the owner may do. This is called a grant. Here the owner shares one thing: reading customer 42. Save this as `helper.py`:
