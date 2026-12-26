@@ -1389,7 +1389,17 @@
       "code": "malformed_delegation"
     },
     "Delegation refused: the parent grant has expired": {
-      "help": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "area": "signing",
+      "code": "outside_validity_window"
+    },
+    "Delegation refused: the parent grant has expired. This permission ended at <time>. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": {
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+      "area": "signing",
+      "code": "outside_validity_window"
+    },
+    "Delegation refused: the parent grant has expired. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": {
+      "help": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
       "area": "signing",
       "code": "outside_validity_window"
     },
