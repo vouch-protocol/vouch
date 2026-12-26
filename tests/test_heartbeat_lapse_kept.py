@@ -1,12 +1,14 @@
 """
-With `lapse_requires_reset` in enforce mode, a lapsed session is kept until
-an operator resets it, for every agent.
+With `lapse_requires_reset` in enforce mode, a lapsed session stays lapsed
+until an operator resets it, for every agent.
 
-Someone who holds the key of a lapsed agent must not get a new session for
-it without that reset: not by filling the validator's room with other
-agents that lapse, not by waiting, and not by piling up the agent's own
-sessions. A validator under that pressure refuses new sessions of agents
-that are not listed instead. Listed agents keep working as before.
+A session lapses by the clock: once it has been quiet for too long, whether
+or not a late heartbeat came. Someone who holds the key of a lapsed agent
+must not get a new session for it without that reset: not by staying quiet,
+not by waiting for the validator to forget, not across a restart, not by
+filling the validator's room with other agents, and not through another
+validator that shares its store or lineage. Interval numbers alone never
+lapse a session, so they cannot fill the room. Listed agents keep working.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import pytest
 from vouch import Signer, generate_identity
 from vouch.crypto import multikey
 from vouch.heartbeat.lineage import LineageRegistry
-from vouch.heartbeat.session import HeartbeatSession, SessionLimitError
+from vouch.heartbeat.session import HeartbeatSession
 from vouch.heartbeat.validator import (
     HeartbeatValidator,
     MemoryHeartbeatStore,
@@ -121,7 +123,6 @@ def lapsed_target(v: HeartbeatValidator, clock: Clock):
 
 
 def assert_needs_reset(v, agent, session, lapsed, clock) -> None:
-    assert v.session_state(agent.did, lapsed)["lapsed"] is True
     assert follow(v, session, clock) == ["predecessor_lapsed"]
     assert v.reset_session(agent.did, lapsed) is True
     clock.advance(1)
@@ -130,64 +131,72 @@ def assert_needs_reset(v, agent, session, lapsed, clock) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Other agents that lapse never push the lapse out
+# A session lapses by the clock
 # ---------------------------------------------------------------------------
 
 
-def test_throwaway_agents_cannot_push_out_a_lapse():
+def test_a_quiet_session_needs_a_reset_without_a_late_heartbeat():
     clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=3)
-    v = validator(clock, store=store)
-    agent, session, lapsed = lapsed_target(v, clock)
-    refused = []
-    for _ in range(6):
-        other = did_key_signer()
-        s = HeartbeatSession(subject_did=other.did, signer=other)
-        result = v.validate(opening(s, clock))
-        if not result.ok:
-            refused.append(result.reasons)
-            continue
-        clock.advance(300)
-        v.validate(s.build_request(now=clock()).to_dict())
-    # Two more lapses fill the room; every later new session is refused.
-    assert refused == [["too_many_sessions"]] * 4
-    assert session_key(agent.did, lapsed) in store.latched_sessions()
-    assert_needs_reset(v, agent, session, lapsed, clock)
+    v = validator(clock)
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    quiet = session.session_id
+    clock.advance(v._lapse_seconds())
+    assert_needs_reset(v, agent, session, quiet, clock)
 
 
-def test_a_full_room_still_takes_listed_agents():
+def test_a_session_still_beating_may_be_followed():
     clock = Clock()
-    keys = Keys()
-    listed = keys.add(named_signer("did:web:listed.example"))
-    store = MemoryHeartbeatStore(max_unlisted_latched=2, exempt=[listed.did])
-    v = validator(clock, store=store, keys=keys)
-    lapsed_target(v, clock)
-    lapsed_target(v, clock)
-    stranger = did_key_signer()
-    s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
-    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
-    mine = HeartbeatSession(subject_did=listed.did, signer=listed)
-    assert v.validate(opening(mine, clock)).ok
-    clock.advance(60)
-    assert v.validate(mine.build_request(now=clock()).to_dict()).ok
+    v = validator(clock)
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    clock.advance(v._lapse_seconds() - 2)
+    assert follow(v, session, clock) == []
 
 
-def test_a_reset_makes_room_again():
+def test_a_forgotten_session_needs_a_reset():
     clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=1)
-    v = validator(clock, store=store)
-    agent, _, lapsed = lapsed_target(v, clock)
-    stranger = did_key_signer()
-    s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
-    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
-    v.reset_session(agent.did, lapsed)
+    v = validator(clock)
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    first = session.session_id
+    clock.advance(v.session_idle_seconds() + 10)
+    assert v.session_state(agent.did, first) is None  # the store let it go
+    # Neither the same session nor a next one goes on without a reset.
+    resumed = v.validate(session.build_request(now=clock()).to_dict())
+    assert resumed.reasons == ["session_lapsed"]
+    assert follow(v, session, clock) == ["predecessor_lapsed"]
+    assert v.reset_session(agent.did, first) is True
     clock.advance(1)
-    assert v.validate(s.retry_request(now=clock()).to_dict()).ok
+    assert v.validate(session.retry_request(now=clock()).to_dict()).ok
 
 
-# ---------------------------------------------------------------------------
-# Waiting never clears a lapse
-# ---------------------------------------------------------------------------
+def test_a_restart_never_clears_a_lapse(tmp_path):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    agent, session, lapsed = lapsed_target(v, clock)
+    # The validator restarts: its session store is gone, its lineage file is not.
+    again = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    assert follow(again, session, clock) == ["predecessor_lapsed"]
+    again.reset_session(agent.did, lapsed)
+    clock.advance(1)
+    assert again.validate(session.retry_request(now=clock()).to_dict()).ok
+
+
+def test_a_restart_lets_a_young_session_go_on(tmp_path):
+    clock = Clock()
+    path = str(tmp_path / "lineage.jsonl")
+    v = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    clock.advance(60)
+    again = validator(clock, lineage=LineageRegistry(path=path, background_compaction=False))
+    assert again.validate(session.build_request(now=clock()).to_dict()).ok
 
 
 @pytest.mark.parametrize("days", [1, 3, 30])
@@ -196,28 +205,98 @@ def test_waiting_never_clears_a_lapse(days):
     v = validator(clock)
     agent, session, lapsed = lapsed_target(v, clock)
     clock.advance(days * DAY + 1)
-    assert lapsed in [json.loads(k)[1] for k in v.store.latched_sessions()]
     assert_needs_reset(v, agent, session, lapsed, clock)
 
 
-def test_a_broken_chain_is_kept_past_a_day_too():
+# ---------------------------------------------------------------------------
+# Interval numbers alone never lapse a session
+# ---------------------------------------------------------------------------
+
+
+def test_a_jump_in_interval_numbers_is_refused_and_lapses_nothing():
     clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=4)
+    store = MemoryHeartbeatStore(max_unlisted_latched=2)
     v = validator(clock, store=store)
-    agent = did_key_signer()
-    s = HeartbeatSession(subject_did=agent.did, signer=agent)
-    assert v.validate(opening(s, clock)).ok
-    store.put(
-        session_key(agent.did, s.session_id),
-        dict(v.session_state(agent.did, s.session_id), canary_broken=True),
-    )
-    clock.advance(2 * DAY)
-    assert v.session_state(agent.did, s.session_id)["canary_broken"] is True
+    for _ in range(4):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        assert v.validate(opening(s, clock)).ok
+        for _ in range(10):
+            s.build_request(now=clock())  # numbers move on, the clock does not
+        jump = v.validate(s.build_request(now=clock()).to_dict())
+        assert jump.reasons == ["interval_index_ahead_of_clock:11"]
+        assert v.session_state(other.did, s.session_id)["lapsed"] is False
+    assert store.latched_sessions() == []
+    honest = did_key_signer()
+    hs = HeartbeatSession(subject_did=honest.did, signer=honest)
+    assert v.validate(opening(hs, clock)).ok
+
+
+def test_a_session_quiet_for_real_still_lapses():
+    clock = Clock()
+    v = validator(clock)
+    agent, _, lapsed = lapsed_target(v, clock)
+    assert v.session_state(agent.did, lapsed)["lapsed"] is True
 
 
 # ---------------------------------------------------------------------------
-# The agent's own sessions never push out its lapsed head
+# Other agents never push a lapse out
 # ---------------------------------------------------------------------------
+
+
+def test_throwaway_agents_cannot_push_out_a_lapse():
+    clock = Clock()
+    store = MemoryHeartbeatStore(max_unlisted_latched=2)
+    v = validator(clock, store=store)
+    agent, session, lapsed = lapsed_target(v, clock)
+    for _ in range(4):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        open_and_lapse(v, s, clock)  # each one is taken
+    assert session_key(agent.did, lapsed) not in store.latched_sessions()
+    assert_needs_reset(v, agent, session, lapsed, clock)
+
+
+def test_many_agents_never_push_out_a_lapsed_head():
+    clock = Clock()
+    lineage = LineageRegistry(max_heads=3)
+    v = validator(clock, lineage=lineage)
+    agent, session, lapsed = lapsed_target(v, clock)
+    for _ in range(8):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        v.validate(opening(s, clock))
+        clock.advance(30)
+    assert lineage.head(agent.did)["session"] == lapsed
+    assert_needs_reset(v, agent, session, lapsed, clock)
+
+
+def test_a_full_lineage_refuses_new_unlisted_agents_until_a_reset():
+    clock = Clock()
+    keys = Keys()
+    listed = keys.add(named_signer("did:web:listed.example"))
+    lineage = LineageRegistry(max_heads=2, exempt=[listed.did])
+    v = validator(clock, lineage=lineage, keys=keys)
+    first, _, first_lapsed = lapsed_target(v, clock)
+    lapsed_target(v, clock)
+    stranger = did_key_signer()
+    s = HeartbeatSession(subject_did=stranger.did, signer=stranger)
+    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
+    mine = HeartbeatSession(subject_did=listed.did, signer=listed)
+    assert v.validate(opening(mine, clock)).ok
+    v.reset_session(first.did, first_lapsed)
+    clock.advance(1)
+    assert v.validate(s.retry_request(now=clock()).to_dict()).ok
+
+
+def test_agents_still_beating_make_room():
+    clock = Clock()
+    lineage = LineageRegistry(max_heads=2)
+    v = validator(clock, lineage=lineage)
+    for _ in range(5):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        assert v.validate(opening(s, clock)).ok
 
 
 def test_own_sessions_never_push_out_the_lapsed_head():
@@ -232,104 +311,93 @@ def test_own_sessions_never_push_out_the_lapsed_head():
     clock.advance(300)
     late = v.validate(session.build_request(now=clock()).to_dict())
     assert late.reasons[0].startswith("missed_heartbeats")
-    lapsed = session.session_id
-    assert store.sessions_of(agent.did) == 2
-    assert_needs_reset(v, agent, session, lapsed, clock)
-
-
-def test_the_agent_cap_lets_a_superseded_latch_go_before_a_lapse():
-    store = MemoryHeartbeatStore(max_sessions_per_agent=2)
-    store.adopt_keep_lapses(True)
-    did = "did:key:z6Mkexample"
-    store.put(session_key(did, "a"), {"lapsed": True})
-    store.put(session_key(did, "b"), {"superseded": True})
-    store.put(session_key(did, "c"), {"lapsed": True})
-    assert sorted(json.loads(k)[1] for k in store.latched_sessions()) == ["a", "c"]
+    assert_needs_reset(v, agent, session, session.session_id, clock)
 
 
 # ---------------------------------------------------------------------------
-# The lineage keeps the head of an agent with a kept lapse
+# Validators that share a store or a lineage
 # ---------------------------------------------------------------------------
 
 
-def test_many_agents_never_push_out_the_lapsed_head():
+def test_a_shared_store_with_another_setting_changes_nothing():
+    clock = Clock()
+    store = MemoryHeartbeatStore(max_unlisted_latched=1, unlisted_latch_seconds=60)
+    strict = validator(clock, store=store)
+    agent, session, lapsed = lapsed_target(strict, clock)
+    loose = validator(clock, store=store, requires_reset=False)
+    other = did_key_signer()
+    s = HeartbeatSession(subject_did=other.did, signer=other)
+    open_and_lapse(loose, s, clock)
+    clock.advance(120)
+    assert strict.session_state(agent.did, lapsed) is None  # the store let it go
+    assert_needs_reset(strict, agent, session, lapsed, clock)
+
+
+def test_a_shared_lineage_keeps_the_heads_either_validator_needs():
     clock = Clock()
     lineage = LineageRegistry(max_heads=3)
-    v = validator(clock, lineage=lineage)
-    agent, session, lapsed = lapsed_target(v, clock)
-    for _ in range(8):
+    strict = validator(clock, lineage=lineage)
+    agent, session, lapsed = lapsed_target(strict, clock)
+    loose = validator(clock, lineage=lineage, requires_reset=False)
+    for _ in range(6):
         other = did_key_signer()
         s = HeartbeatSession(subject_did=other.did, signer=other)
-        assert v.validate(opening(s, clock)).ok
-        clock.advance(v.session_idle_seconds() + 1)  # its session is forgotten
+        loose.validate(opening(s, clock))
     assert lineage.head(agent.did)["session"] == lapsed
-    assert_needs_reset(v, agent, session, lapsed, clock)
+    assert follow(strict, session, clock) == ["predecessor_lapsed"]
 
 
-# ---------------------------------------------------------------------------
-# Fitting the store
-# ---------------------------------------------------------------------------
+def test_keeping_heads_is_never_switched_off_for_a_registry():
+    clock = Clock()
+    lineage = LineageRegistry(max_heads=3)
+    strict = validator(clock, lineage=lineage)
+    agent, session, lapsed = lapsed_target(strict, clock)
+    strict.lapse_requires_reset = False
+    strict.validate({})
+    for _ in range(6):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        strict.validate(opening(s, clock))
+    assert lineage.head(agent.did)["session"] == lapsed
 
 
-def test_a_store_given_later_keeps_lapses_too():
+def test_a_lineage_given_later_keeps_heads_too():
     clock = Clock()
     v = validator(clock)
-    v.store = MemoryHeartbeatStore(max_unlisted_latched=1, unlisted_latch_seconds=60)
+    v.lineage = LineageRegistry(max_heads=2)
     agent, session, lapsed = lapsed_target(v, clock)
-    clock.advance(DAY)
-    other = did_key_signer()
-    s = HeartbeatSession(subject_did=other.did, signer=other)
-    assert v.validate(opening(s, clock)).reasons == ["too_many_sessions"]
-    assert_needs_reset(v, agent, session, lapsed, clock)
+    for _ in range(4):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        v.validate(opening(s, clock))
+    assert v.lineage.head(agent.did)["session"] == lapsed
 
 
-def test_the_usual_rules_hold_without_the_setting():
+# ---------------------------------------------------------------------------
+# Without the setting
+# ---------------------------------------------------------------------------
+
+
+def test_without_the_setting_a_quiet_session_may_be_followed():
     clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=1)
-    v = validator(clock, store=store, requires_reset=False)
-    agent, _, lapsed = lapsed_target(v, clock)
-    other = did_key_signer()
-    s = HeartbeatSession(subject_did=other.did, signer=other)
-    open_and_lapse(v, s, clock)
-    # The share holds one latch: the older one went.
-    assert v.session_state(agent.did, lapsed) is None
-
-
-def test_turning_the_setting_off_restores_the_usual_rules():
-    clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=4, unlisted_latch_seconds=60)
-    v = validator(clock, store=store)
-    agent, _, lapsed = lapsed_target(v, clock)
-    clock.advance(120)
-    assert v.session_state(agent.did, lapsed)["lapsed"] is True
-    v.lapse_requires_reset = False
-    v.validate({})  # fits the store again
-    assert v.session_state(agent.did, lapsed) is None
+    v = validator(clock, requires_reset=False)
+    agent = did_key_signer()
+    session = HeartbeatSession(subject_did=agent.did, signer=agent)
+    assert v.validate(opening(session, clock)).ok
+    clock.advance(v.session_idle_seconds() + 10)
+    assert follow(v, session, clock) == []
 
 
 def test_report_mode_keeps_the_usual_rules():
     clock = Clock()
-    store = MemoryHeartbeatStore(max_unlisted_latched=1)
     v = HeartbeatValidator(
         validator_did="did:web:v.example",
         clock=clock,
         session_lineage="report",
         lapse_requires_reset=True,
-        store=store,
+        lineage=LineageRegistry(max_heads=1),
     )
-    lapsed_target(v, clock)
-    other = did_key_signer()
-    s = HeartbeatSession(subject_did=other.did, signer=other)
-    assert v.validate(opening(s, clock)).ok
-
-
-def test_the_store_refuses_new_unlisted_sessions_while_lapses_fill_their_share():
-    store = MemoryHeartbeatStore(max_unlisted_latched=2)
-    store.adopt_keep_lapses(True)
-    for name in ("a", "b"):
-        store.put(session_key("did:key:z" + name, "s"), {"lapsed": True})
-    with pytest.raises(SessionLimitError):
-        store.put(session_key("did:key:zc", "s"), {"lapsed": False})
-    # With the usual rules, the oldest latch makes room.
-    store.adopt_keep_lapses(False)
-    store.put(session_key("did:key:zc", "s"), {"lapsed": False})
+    for _ in range(3):
+        other = did_key_signer()
+        s = HeartbeatSession(subject_did=other.did, signer=other)
+        open_and_lapse(v, s, clock)

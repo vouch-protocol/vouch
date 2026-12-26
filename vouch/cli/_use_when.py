@@ -996,9 +996,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "with report, and move to enforce once the output is quiet."
         ),
         "--lapse-requires-reset": (
-            "Use it when a lapsed session should stay closed until you decide otherwise: a new "
-            "session that follows it is refused until POST /reset clears it. It is off by "
-            "default, because a lapse is no sign of a copy."
+            "Use it when a lapsed session should stay closed until POST /reset clears it, also "
+            "after a restart. Off by default: a lapse is no sign of a copy. When such sessions "
+            "fill the room for agents you did not list, new ones are turned away: reset those "
+            "sessions, or list your agents in heartbeat.validator.agents."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/validator is wrong for your machine, for example a "

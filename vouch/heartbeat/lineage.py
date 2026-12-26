@@ -340,10 +340,11 @@ class LineageRegistry:
     most `max_heads`, whose opening text takes at most `max_unlisted_bytes`
     in all, and letting one go is a lineage reset for that agent (its next
     session is a first use). A HeartbeatValidator with `lapse_requires_reset`
-    in enforce mode has the head of every agent its session store holds a
-    session of kept as well (`keep_heads_of`), so a kept lapse is never
-    cleared this way; the caps then give way to it. For an agent that is not
-    listed, only the
+    in enforce mode keeps every head it could still have to refuse a
+    successor for (`keep_heads_of`): only a head whose session is still
+    beating is let go. When none can go, `room_for` says so, and that
+    validator refuses a new agent that is not listed instead. For an agent
+    that is not listed, only the
     opening of its last succession keeps its text. Freezes never run out: a
     freeze holds for each key proven to be held twice; those of agents not in
     `exempt` share at most `max_unlisted_freezes` places (the oldest goes
@@ -378,17 +379,43 @@ class LineageRegistry:
         # which go into the new file too.
         self._compacting: Optional[List[str]] = None
         self._compactor: Optional[threading.Thread] = None
-        # Set by a HeartbeatValidator that keeps lapses until a reset: the
-        # heads of agents it holds a session of are never let go.
-        self._keep_head: Optional[Callable[[str], bool]] = None
+        # Set by HeartbeatValidators that keep lapses until a reset: a head
+        # any of them keeps (`keep(did, head)` is true) is never let go.
+        self._keep_head: List[Callable[[str, Dict[str, Any]], bool]] = []
         if path is not None:
             self._load()
 
-    def keep_heads_of(self, keep: Optional[Callable[[str], bool]]) -> None:
-        """Never let go of the head of an agent `keep(did)` is true for (None:
-        the usual caps for every unlisted head)."""
+    def keep_heads_of(self, keep: Callable[[str, Dict[str, Any]], bool]) -> None:
+        """Never let go of a head `keep(did, head)` is true for. Each call
+        adds one more rule, and a rule is never taken away, so validators
+        that share this registry keep every head any of them needs."""
         with self._lock:
-            self._keep_head = keep
+            if keep not in self._keep_head:
+                self._keep_head.append(keep)
+
+    def _kept_locked(self, did: str) -> bool:
+        head = self._heads.get(did)
+        return head is not None and any(keep(did, dict(head)) for keep in self._keep_head)
+
+    def room_for(self, did: str, opening: Optional[Dict[str, Any]] = None) -> bool:
+        """Whether a head for `did` fits under the caps, letting go only of
+        heads no rule keeps. Always true for a listed agent or one with a
+        head already."""
+        with self._lock:
+            if did in self._exempt or did in self._heads:
+                return True
+            text = opening_text(opening) if opening is not None else None
+            return self._evict_plan(did, len(text or ""))[1]
+
+    def drop_head(self, did: str, session_id: str) -> bool:
+        """The operator's reset of `did`'s head when it is `session_id`: the
+        agent's next session is then a first use. Returns True when it was."""
+        with self._lock:
+            head = self._heads.get(did)
+            if head is None or head.get("session") != session_id:
+                return False
+            self._write([{"op": "drop_head", "did": did}])
+            return True
 
     # -- persistence -------------------------------------------------------
 
@@ -721,8 +748,11 @@ class LineageRegistry:
                 return path
         return None
 
-    def apply(self, did: str, key: Optional[str], decision: LineageDecision) -> None:
-        """Record an accepted decision (written before the answer)."""
+    def apply(
+        self, did: str, key: Optional[str], decision: LineageDecision, at: Optional[str] = None
+    ) -> None:
+        """Record an accepted decision (written before the answer). `at`, when
+        given, is kept with a new head as the time its session started."""
         with self._lock:
             entries: List[Dict[str, Any]] = []
             for pred, session, text in decision.successions:
@@ -736,21 +766,21 @@ class LineageRegistry:
                 )
             if decision.new_head is not None:
                 session, text = decision.new_head
-                entries.append(
-                    {
-                        "op": "head",
-                        "did": did,
-                        "entry": {"session": session, "key": key, "opening": text},
-                    }
-                )
+                record: Dict[str, Any] = {"session": session, "key": key, "opening": text}
+                if at is not None:
+                    record["at"] = at
+                entries.append({"op": "head", "did": did, "entry": record})
             adding = sum(len(e["entry"]["opening"] or "") for e in entries)
             entries.extend(self._evict_heads(did, adding))
             self._write(entries)
 
     def _evict_heads(self, adding: str, adding_bytes: int = 0) -> List[Dict[str, Any]]:
-        """Let go of the least recently used unlisted heads while over a cap.
-        A head `keep_heads_of` keeps is skipped: then the caps may be passed,
-        by at most what the validator's session store holds."""
+        return self._evict_plan(adding, adding_bytes)[0]
+
+    def _evict_plan(self, adding: str, adding_bytes: int = 0) -> Tuple[List[Dict[str, Any]], bool]:
+        """The least recently used unlisted heads to let go while over a cap,
+        and whether that brings the heads under the caps. A head a
+        `keep_heads_of` rule keeps is skipped."""
         over = len([d for d in self._heads if d not in self._exempt]) + (
             0 if adding in self._heads or adding in self._exempt else 1
         )
@@ -758,16 +788,15 @@ class LineageRegistry:
         if adding not in self._exempt:
             held += adding_bytes
         out: List[Dict[str, Any]] = []
-        keep = self._keep_head
         for did in list(self._heads):
             if not (over > self._max_heads or held > self._max_unlisted_bytes):
                 break
-            if did in self._exempt or did == adding or (keep is not None and keep(did)):
+            if did in self._exempt or did == adding or self._kept_locked(did):
                 continue
             out.append({"op": "drop_head", "did": did})
             over -= 1
             held -= self._bytes.get(did, 0)
-        return out
+        return out, not (over > self._max_heads or held > self._max_unlisted_bytes)
 
     def freeze(self, did: str, key: Optional[str], proof: Dict[str, Any]) -> None:
         """Freeze `did` for `key` with its proof. Never runs out. Another key

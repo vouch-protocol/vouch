@@ -12760,16 +12760,6 @@
         "jvm",
         "swift"
       ]
-    },
-    {
-      "id": "cl-heartbeat-lapse-reset-listed-agents-taken",
-      "source": "CHANGELOG.md",
-      "line": 254,
-      "text": "Agents you listed are never turned away.",
-      "tests": [
-        "tests/test_heartbeat_lapse_kept.py::test_a_full_room_still_takes_listed_agents",
-        "tests/test_heartbeat_lapse_kept.py::test_throwaway_agents_cannot_push_out_a_lapse"
-      ]
     }
   ]
 }

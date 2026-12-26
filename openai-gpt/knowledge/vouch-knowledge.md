@@ -6436,9 +6436,13 @@ trust if session status is sensitive.
 - A lapsed or broken session is never forgotten that way. For a listed agent it
   waits for `POST /reset`. For an agent that isn't listed, it's let go a day after
   it latched, or sooner when such latches fill their share (below).
-- With `--lapse-requires-reset` (and `--session-lineage enforce`), every lapsed
-  or broken session waits for `POST /reset`, for every agent. While those of
-  unlisted agents fill their share, new sessions of unlisted agents are refused.
+- With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
+  that stays quiet for too long counts as lapsed, even with no late heartbeat,
+  and stays lapsed until `POST /reset`, for every agent, also after a restart.
+  When the room for agents you didn't list is full of such sessions, new agents
+  you didn't list are turned away (`too_many_sessions`). Reset their sessions
+  with `POST /reset {"did": ..., "session_id": ...}`, or list the agents you
+  trust in `heartbeat.validator.agents`.
 
 **Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
 
@@ -6738,9 +6742,9 @@ memory. It drops idle sessions and caps how many it keeps.
 - The latches of other agents share a quarter of the room
   (`max_unlisted_latched`), the oldest going first. Each is let go a day after it
   latched (`unlisted_latch_seconds`).
-- A validator with `lapse_requires_reset` in enforce mode keeps every lapse and
-  broken chain until `reset_session`, and refuses new sessions of unlisted
-  agents while those fill their share.
+- A validator with `lapse_requires_reset` in enforce mode doesn't rely on the
+  store for this: a session quiet past its lapse time, or one it holds
+  nothing for, counts as lapsed until `reset_session`.
 
 **Session keys.** Session keys are the JSON array `[subject_did, session_id]`.
 Older versions wrote `did::session_id` keys. Such a key moves to the new form the
@@ -6858,7 +6862,12 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
 - **`missed_heartbeats_unverifiable`**: the validator missed more heartbeats than
   the heartbeat carried earlier reveals for. So it couldn't check the chain and
   lapsed the session. Set `earlier_reveals` at least as high as the validator's
-  `maxMissed` (`heartbeat.validator`).
+  `maxMissed` (`heartbeat.validator`). With `--lapse-requires-reset` it refuses
+  the heartbeat and leaves the session as it was.
+- **`interval_index_ahead_of_clock`**: with `--lapse-requires-reset`, the
+  heartbeat's `interval_index` skips more intervals than have passed on the
+  validator's clock. It's refused and the session goes on. Send one heartbeat
+  per interval, numbered in order.
 - **`stale_interval_index`**: the heartbeat's `interval_index` <= last seen.
   Usually a replayed heartbeat, or a resend sent again unchanged. The validator
   rejects it. A quorum member that answers it on two heartbeats in a row is
@@ -8458,7 +8467,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trusted-authority TRUSTED_AUTHORITIES`: Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list.
 - `--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS`: Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner.
 - `--session-lineage {off,report,enforce}`: Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet.
-- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy.
+- `--lapse-requires-reset`: Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When such sessions fill the room for agents you did not list, new ones are turned away: reset those sessions, or list your agents in heartbeat.validator.agents.
 - `--data-dir DATA_DIR`: Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations.
 
 ### vouch onboard
