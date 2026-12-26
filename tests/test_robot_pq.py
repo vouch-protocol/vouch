@@ -84,6 +84,33 @@ class TestPQSigning(unittest.TestCase):
             )
         )
 
+    def test_an_agent_whose_identity_holds_no_pq_key_gets_a_robotics_error(self):
+        """No key is made up: the refusal says how to add one, in the error
+        robot code catches."""
+        from vouch import Agent
+        from vouch.profiles.robotics.identity import RoboticsError
+
+        agent = Agent.from_keypair(self.kp)
+        classical = mint_robot_identity(
+            agent.signer, self.root, make="Acme", model="AR-7", serial="SN-1"
+        )
+        with self.assertRaises(RoboticsError) as refused:
+            sign_pq(classical, agent.signer)
+        self.assertIn("--add-post-quantum-key", str(refused.exception))
+        self.assertIsNone(getattr(agent.signer, "_mldsa44_secret", None))
+
+    def test_an_agent_whose_identity_holds_a_pq_key_signs_with_it(self):
+        from vouch import Agent
+        from vouch.keys import new_post_quantum_key
+
+        self.kp.additional_keys.append(new_post_quantum_key())
+        agent = Agent.from_keypair(self.kp)
+        classical = mint_robot_identity(
+            agent.signer, self.root, make="Acme", model="AR-7", serial="SN-1"
+        )
+        cred = sign_pq(classical, agent.signer)
+        self.assertTrue(verify_pq(cred, self.kp.public_key_jwk, self.kp.mldsa44_keypair()[0]))
+
     def test_pq_credential_verifies(self):
         cred = self._identity_pq()
         ml_pub = self.robot.public_key_mldsa44()

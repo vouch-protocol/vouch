@@ -90,6 +90,8 @@ const KEY = 'A'.repeat(43);
   await call({ action: 'checkBridgeStatus' }, popup);
   assert.ok(fetched.length > 0, 'bridge calls were made');
   for (const [, o] of fetched) assert.strictEqual(o.headers.Authorization, 'Bearer tok-123');
+  // and only the sidecar gets them: a redirect is an error
+  for (const [, o] of fetched) assert.strictEqual(o.redirect, 'error');
   // the calls go to the local sidecar's endpoints
   for (const [u] of fetched) assert.ok(u.startsWith('http://127.0.0.1:8877/health'), u);
   // content goes to /sign/content with the content only: the sidecar takes the
@@ -107,6 +109,7 @@ const KEY = 'A'.repeat(43);
   assert.strictEqual(signUrl, 'http://127.0.0.1:8877/sign/content');
   assert.deepStrictEqual(JSON.parse(signInit.body), { content: 'hello' });
   assert.strictEqual(signInit.headers.Authorization, 'Bearer tok-123');
+  assert.strictEqual(signInit.redirect, 'error');
   // a refusal (the person said no) is an error, not a signature
   ctx.fetch = async (u) => (u.endsWith('/health')
     ? { ok: true, json: async () => ({ ready: true }) }

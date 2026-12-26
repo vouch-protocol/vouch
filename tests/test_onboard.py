@@ -9,8 +9,10 @@ and anything forged, altered, or outside the policy has to be turned away.
 
 import base64
 import copy
+import http.server
 import json
 import re
+import threading
 import types
 from pathlib import Path
 
@@ -216,12 +218,152 @@ def test_starter_files_match_the_sidecar_and_pin_the_issuer_key(workspace, lang,
         assert private_d not in path.read_text(), f"{path.name} holds the private key"
 
 
+class _Local:
+    """A local server that keeps the bodies it was sent."""
+
+    def __init__(self, status=200, headers=(), answer=b"{}"):
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                self.send_response(status)
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_the_python_wrapper_asks_the_sidecar_itself(workspace, monkeypatch):
+    """No proxy from the environment, and no redirect."""
+    pytest.importorskip("httpx")
+    assert run(workspace) == 0
+    toolwire = load_module(workspace.out / "vouch-toolwire.py", "vouch_toolwire")
+    other = _Local(answer=json.dumps({"issuer": DID}).encode())
+    sidecar = _Local(answer=json.dumps({"issuer": DID}).encode())
+    moved = _Local(status=307, headers=[("Location", other.url)])
+    try:
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+            monkeypatch.setenv(name, other.url)
+        for name in ("no_proxy", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+        toolwire["SIDECAR_URL"] = f"{sidecar.url}/sign"
+        assert json.loads(toolwire["vouch_headers"](**intent())["Vouch-Credential"]) == {
+            "issuer": DID
+        }
+        toolwire["SIDECAR_URL"] = f"{moved.url}/sign"
+        with pytest.raises(Exception, match="307"):
+            toolwire["vouch_headers"](**intent())
+        assert (len(sidecar.seen), len(moved.seen), other.seen) == (1, 1, [])
+    finally:
+        for server in (other, sidecar, moved):
+            server.close()
+
+
+def test_the_typescript_and_go_wrappers_follow_no_redirect(workspace):
+    assert run(workspace, lang="typescript") == 0
+    assert 'redirect: "error"' in (workspace.out / "vouch-toolwire.ts").read_text()
+    assert run(workspace, lang="go") == 0
+    go = (workspace.out / "vouch-toolwire.go").read_text()
+    assert "return http.ErrUseLastResponse" in go and "Transport: &http.Transport{}" in go
+
+
+_GO_WIRE_TEST = """package vouchwire
+
+import (
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+)
+
+func post(t *testing.T, url string) (*http.Response, error) {
+	t.Helper()
+	resp, err := client.Post(url, "application/json", strings.NewReader("{}"))
+	if err == nil {
+		resp.Body.Close()
+	}
+	return resp, err
+}
+
+func TestTheClientAsksTheSidecarItself(t *testing.T) {
+	if resp, err := post(t, os.Getenv("SIDECAR")+"/sign"); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("sidecar: %v %v", resp, err)
+	}
+	resp, err := post(t, os.Getenv("MOVED")+"/sign")
+	if err != nil || resp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("a redirect was followed: %v %v", resp, err)
+	}
+	if client.Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("the client takes a proxy")
+	}
+	// A name with no address: only a proxy could answer it.
+	if _, err := post(t, "http://sidecar.invalid/sign"); err == nil {
+		t.Fatal("sidecar.invalid answered")
+	}
+}
+"""
+
+
+def test_the_go_wrapper_asks_the_sidecar_itself(workspace, tmp_path):
+    """Built and run: no proxy from the environment, and no redirect."""
+    import os
+    import shutil
+    import subprocess
+
+    go = shutil.which("go")
+    if go is None:
+        pytest.skip("go is not on PATH")
+    assert run(workspace, lang="go") == 0
+    module = tmp_path / "vouchwire"
+    module.mkdir()
+    shutil.copy(workspace.out / "vouch-toolwire.go", module / "vouchwire.go")
+    (module / "go.mod").write_text("module vouchwire\n\ngo 1.21\n")
+    (module / "wire_test.go").write_text(_GO_WIRE_TEST)
+    other = _Local()
+    sidecar = _Local()
+    moved = _Local(status=307, headers=[("Location", other.url)])
+    try:
+        env = dict(os.environ, SIDECAR=sidecar.url, MOVED=moved.url, GOFLAGS="-mod=mod")
+        env.setdefault("GOPROXY", "off")
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+            env[name] = other.url
+        for name in ("no_proxy", "NO_PROXY"):
+            env.pop(name, None)
+        done = subprocess.run(
+            [go, "test", "-count=1", "./"],
+            cwd=module,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert (len(sidecar.seen), len(moved.seen), other.seen) == (1, 1, [])
+    finally:
+        for server in (other, sidecar, moved):
+            server.close()
+
+
 def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert run(workspace, lang="typescript") == 0
     ts = (workspace.out / "vouch-verifier.ts").read_text()
     assert 'import { verify } from "@vouch-protocol-official/sdk"' in ts
     assert "await verify(token, ISSUER_PUBLIC_KEY)" in ts
-    assert "throw new Error" not in ts
+    # The file holds the real check.
+    assert "Wire to" not in ts
     # It counts the header's lines before it reads the header, and takes one.
     count = (
         "req.rawHeaders.filter("

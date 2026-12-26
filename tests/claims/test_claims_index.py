@@ -82,6 +82,38 @@ def test_test_references_name_a_real_declaration(tmp_path):
     assert not exists("c.rs::helper")
 
 
+def test_sdk_test_references_name_a_real_test(tmp_path):
+    (tmp_path / "A.cs").write_text(
+        "public class A\n{\n    [Fact]\n    public void Refuses()\n    {\n    }\n\n"
+        "    public void Helper()\n    {\n    }\n}\n"
+    )
+    (tmp_path / "A.java").write_text(
+        "class A {\n    @Test\n    void refuses() {\n    }\n\n    void helper() {\n    }\n}\n"
+    )
+    (tmp_path / "A.swift").write_text(
+        "final class A: XCTestCase {\n    func testRefuses() {\n    }\n\n"
+        "    func helper() {\n    }\n}\n"
+    )
+    (tmp_path / "a.cpp").write_text(
+        'int main() {\n  check(!agent.verify(c),\n        "a replay is refused");\n'
+        '  // "only in a comment"\n  return 0;\n}\n'
+    )
+
+    def exists(ref):
+        return check_claims.test_exists(ref, root=tmp_path)
+
+    assert exists("A.cs::Refuses")
+    assert not exists("A.cs::Helper")
+    assert exists("A.java::refuses")
+    assert not exists("A.java::helper")
+    assert exists("A.swift::testRefuses")
+    assert not exists("A.swift::helper")
+    assert exists("a.cpp::a replay is refused")
+    assert not exists("a.cpp::only in a comment")
+    assert not exists("a.cpp::a replay")
+    assert not exists("missing.cs::Refuses")
+
+
 def test_java_dotnet_and_cpp_references_name_a_real_test(tmp_path):
     (tmp_path / "ATest.java").write_text(
         "class ATest {\n"

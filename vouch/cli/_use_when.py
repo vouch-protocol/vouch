@@ -389,6 +389,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when this server should only open one part of what it has, for example "
             "reports. Leave it out to let each grant decide."
         ),
+        "--except PATTERN": (
+            "Use it with --resource to keep one part of it closed, for example reports/private. "
+            "No other rule and no grant can open that part again for the actions --action "
+            "names, or for any action when you leave --action out. Give it more than once to "
+            "keep more parts closed."
+        ),
         "--target TARGET": (
             "Use it for an HTTP API, which has no name of its own: callers sign for this name. "
             "An MCP server already has a name, so leave it out there."
@@ -653,7 +659,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--exit-nonzero-on {critical,high,medium,low}": (
             "Use it in CI to decide what breaks the build. The default fails only on critical "
-            "findings. Pick high to be stricter, or low to fail on anything."
+            "findings. Pick high to be stricter, or low to fail on anything. A file or folder "
+            "the scan could not read fails it too, with status 3."
         ),
     },
     "attribute record": {
@@ -885,10 +892,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "of them. It can also come from VOUCH_DID. With one identity you can leave it off."
         ),
         "-host string": (
-            "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0"
-            " in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts "
-            "only with a token, and callers send it. Leave the default when only programs on this"
-            " machine call it."
+            "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0."
+            " Set VOUCH_SIDECAR_TOKEN first. Over plain http the SDK clients send it only to a "
+            "private address or a one-word name such as vouch-sidecar. Use https for any other "
+            "host. Leave the default when only programs on this machine call it, or when your app "
+            "shares the sidecar's network (a pod, or network_mode: service:)."
         ),
         "-port int": (
             "Use it when the default port is taken, or when you run several sidecars on one "

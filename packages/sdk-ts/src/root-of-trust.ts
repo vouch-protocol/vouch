@@ -30,12 +30,15 @@ import { proofCall } from './proof-rules';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
 import type { ReplayStore } from './replay';
+import { codeFor, type RefusalCode } from './help';
+import { checkClockSkew, resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 import {
   chooseReplayStore,
   REASON_WINDOW_MALFORMED,
   rememberOnce,
-  verify as verifyCredential,
+  statusRefusal,
   Verifier,
+  verifyOnClock,
 } from './verifier';
 
 // Credential type identifiers (the second entry in each `type` array).
@@ -63,6 +66,19 @@ export interface IdentityChainResult {
   attributes?: Record<string, unknown>;
   /** The verified action passport when an action credential was supplied. */
   action?: CredentialPassport;
+  /**
+   * The fixed code of the refusal, such as `nonce_replay` for an action credential that was already used. Left out
+   * when `ok`, or when the refusal has no code. For showing, logging and testing: read `ok` to decide.
+   */
+  code?: RefusalCode;
+}
+
+/** A refused identity chain, with the code of its reason when it has one. */
+function chainRefused(reason: string | undefined): IdentityChainResult {
+  const out: IdentityChainResult = { ok: false, reason };
+  const code = codeFor(reason);
+  if (code !== undefined) out.code = code;
+  return out;
 }
 
 export interface BuildRootOfTrustOptions {
@@ -265,10 +281,12 @@ const UNREADABLE_COPY_DEPTH = 64;
  * True when the value goes over to the core exactly as it is: it has a
  * canonical form, every part of it has a JSON form (no bigint, function or
  * symbol, no value that writes as nothing), and it nests at most 500 levels.
+ * A whole number outside the 64-bit range passes here: the request to the
+ * core refuses it with the core's message.
  */
 function hasCanonicalForm(value: unknown): boolean {
   try {
-    toJsonText(value);
+    toJsonText(value, false);
     const text = jsonText(value);
     return typeof text === 'string' && !nestingTooDeep(text, MAX_CANONICAL_DEPTH);
   } catch {
@@ -323,7 +341,7 @@ export async function walkChain(
     if (value === undefined || value === null) continue;
     // A value that writes as null (a toJSON answering null) was still
     // given: it goes over named unreadable, so the core checks it.
-    if (!hasCanonicalForm(value) || toJsonText(value) === 'null') {
+    if (!hasCanonicalForm(value) || toJsonText(value, false) === 'null') {
       request[member] = readableCopy(value, 1);
       unreadable.push(slot);
     }
@@ -367,6 +385,23 @@ export async function walkChain(
 }
 
 /**
+ * The core's refusal (`<prefix>expired`) for the first credential of `held`
+ * whose validUntil, plus the clock skew, is past now, else null. The walk has
+ * read every one of them, so an unreadable time counts as ended.
+ */
+function trustEnded(held: Array<[string, unknown]>, clockSkewSeconds: number): string | null {
+  const nowNs = resolveNowNs();
+  const skew = BigInt(checkClockSkew(clockSkewSeconds)) * 1_000_000_000n;
+  for (const [prefix, credential] of held) {
+    if (credential === undefined || credential === null) continue;
+    const until =
+      typeof credential === 'object' ? tryParseProtocolTimeNs((credential as Record<string, unknown>).validUntil) : null;
+    if (until === null || nowNs - until > skew) return `${prefix}expired`;
+  }
+  return null;
+}
+
+/**
  * Verify an agent identity against a pinned Vouch root.
  *
  * Walks the chain (in the core): the recognized-issuer credential must be
@@ -388,6 +423,9 @@ export async function verifyIdentityChain(
   const clockSkew = opts.clockSkewSeconds ?? 30;
   const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;
   let actionPassport: CredentialPassport | undefined;
+  // The last moment each status list the action was checked with still
+  // counts: judged again before the mark and after the store answers.
+  const actionListEnds = new Map<string, bigint>();
   const out = await walkChain(
     {
       op: 'verifyChain',
@@ -407,26 +445,44 @@ export async function verifyIdentityChain(
       const { passport } = await verifyActionCredential(
         opts.actionCredential as Record<string, unknown>,
         opts.trustedRoots,
-        clockSkew
+        clockSkew,
+        actionListEnds
       );
       actionPassport = passport ?? undefined;
       return { valid: passport !== null, issuer: passport ? passport.iss : null };
     }
   );
-  if (!out.ok) return { ok: false, reason: out.reason ?? undefined };
+  if (!out.ok) return chainRefused(out.reason ?? undefined);
+  // The walk answers one question at a time, and each answer takes time: a
+  // credential of the chain that ended meanwhile no longer counts, and neither
+  // does one that ends while the store answers below.
+  const held: Array<[string, unknown]> = [
+    ['recognized_issuer_', recognizedIssuerCredential],
+    ['identity_', identityCredential],
+    ['root_', opts.rootCredential],
+  ];
+  // What checking it now would say: a credential of the chain that ended, or
+  // a status list the action was checked with that stopped counting.
+  const chainEnded = (): string | null => {
+    const late = trustEnded(held, clockSkew);
+    if (late !== null || !actionPassport) return late;
+    const action = opts.actionCredential as Record<string, unknown>;
+    return statusRefusal(action, actionListEnds, resolveNowNs()) === null ? null : 'action_proof_invalid';
+  };
+  const ended = chainEnded();
+  if (ended !== null) return chainRefused(ended);
   if (hasAction && actionPassport) {
-    const store = chooseReplayStore(opts.replayStore);
-    if (store) {
-      const marked = await rememberOnce(
-        store,
-        opts.actionCredential as Record<string, unknown>,
-        actionPassport.iss,
-        clockSkew
-      );
-      if (marked !== null) {
-        return { ok: false, reason: marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked };
-      }
+    const marked = await rememberOnce(
+      chooseReplayStore(opts.replayStore),
+      opts.actionCredential as Record<string, unknown>,
+      actionPassport.iss,
+      clockSkew
+    );
+    if (marked !== null) {
+      return chainRefused(marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked);
     }
+    const late = chainEnded();
+    if (late !== null) return chainRefused(late);
   }
   const attributes = out.attributes;
   return {
@@ -476,22 +532,31 @@ export function registerRecognizedIssuer(
 async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
   trustedRoots: Record<string, string> | undefined,
-  clockSkew: number
+  clockSkew: number,
+  listEnds: Map<string, bigint>
 ): Promise<{ passport: CredentialPassport | null; error?: string }> {
   const issuer = issuerOf(actionCredential);
   try {
     const res =
       issuer && issuer.startsWith('did:key:')
-        ? await verifyCredential(actionCredential, undefined, {
-            clockSkewSeconds: clockSkew,
-            replayStore: false,
-            // The root-of-trust credential names this agent's DID; the caller
-            // binds the two, so the did:key is pinned by the root.
-            requirePinnedDidKey: false,
-          })
-        : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkVouchCredential(actionCredential, {
-            replayStore: false,
-          });
+        ? await verifyOnClock(
+            actionCredential,
+            undefined,
+            clockSkew,
+            {
+              replayStore: false,
+              // The root-of-trust credential names this agent's DID; the caller
+              // binds the two, so the did:key is pinned by the root.
+              requirePinnedDidKey: false,
+            },
+            undefined,
+            listEnds
+          )
+        : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkKeepingListEnds(
+            actionCredential,
+            { replayStore: false },
+            listEnds
+          );
     return { passport: res.isValid && res.passport ? res.passport : null, error: res.error };
   } catch {
     return { passport: null };

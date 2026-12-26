@@ -38,7 +38,7 @@ var HeartbeatSidecarFields = []string{"authorityState", "lineage"}
 // lineageRule runs one lineage rule in the core and decodes its value into
 // out. A value with no JSON form reads as malformed (ok false).
 func lineageRule(request map[string]any, out any) bool {
-	if checkUTF8(request) != nil {
+	if core.CheckExactJSON(request) != nil {
 		return false
 	}
 	answer, err := core.LineageRules(request)

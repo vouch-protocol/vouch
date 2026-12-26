@@ -148,6 +148,11 @@ clearly, since an unsaved identity disappears on exit). See
 so an end user does not accidentally pass the raw key around. Signing always
 works regardless, through <code><a href="#Agent.sign">sign()</a></code>.</p>
 
+<p>Post-quantum proofs (<code>agent.signer.sign_hybrid</code>) are made with the
+ML-DSA-44 key the identity holds, so verifiers that know the identity can
+check them. A new identity holds one from the start, and it is saved with
+the identity. An identity loaded without one says how to get one.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
@@ -239,6 +244,12 @@ is another key's.</li>
 
 <p>The raw key stays gated by default (<code>allow_key_export=False</code>): the
 Agent can sign, but does not hand the key back.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>IdentityError:</strong>  the store gave back the identity of another DID.</li>
+</ul>
 </div>
 
 
@@ -382,10 +393,12 @@ starting points: <code>trusted_roots</code> (from the policy's <code>trust.roots
 say).</p>
 
 <p>If it was issued by this agent (issuer matches <code><a href="#Agent.did">did</a></code>), it is
-verified offline against this agent's own public key. Otherwise the
-issuer key is resolved by DID (<code>did:web</code> / <code>did:key</code> / trusted
-roots), exactly like <code><a href="../vouch.html#verify">vouch.verify()</a></code>. An explicit <code>public_key</code>
-always overrides and forces offline verification.</p>
+verified offline against this agent's own public key, and a
+post-quantum proof it carries against the post-quantum key this agent
+holds. Otherwise the issuer key is resolved by DID (<code>did:web</code> /
+<code>did:key</code> / trusted roots), exactly like <code><a href="../vouch.html#verify">vouch.verify()</a></code>. An
+explicit <code>public_key</code> always overrides and forces offline
+verification.</p>
 </div>
 
 

@@ -251,7 +251,13 @@ reason = check_inclusion({"agent": "did:web:a", "action": "transfer_funds", "amo
 ```
 
 Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
-`invalid_signed_tree_head`.
+`invalid_signed_tree_head`, `sth_mismatch`.
+
+Always pass `log_public_key`, the log's key as you know it. It is what says that
+this log signed the tree head. For a `did:key` log, the key in its DID is used
+when you pass none. `check_consistency` answers `sth_mismatch` when the two heads
+name another issuer or another `logId`. Write a whole number past 64 bits in a
+log entry as text.
 
 ## How they compose
 

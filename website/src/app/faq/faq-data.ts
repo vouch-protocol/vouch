@@ -395,6 +395,32 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
+        q: 'How do I let an agent into a folder but keep a few files out?',
+        a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
+
+\`\`\`json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+\`\`\`
+
+The agent can read \`reports/q3.txt\`. It can't read either file in the list. You can write the same rule from the command line:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+\`\`\`
+
+The \`except\` holds for everyone its rule's block covers. In the \`"*"\` block, that is every caller. Under your own DID, it is you and every agent that works under your grant. For those calls of the same action and target, no other rule can open the files again. Not another rule in the file, not a rule for everyone (\`"*"\`), and not the rules of an agent you hand authority to. A signer won't sign such a call either.
+
+An \`except\` closes the files to the action its own rule names. The rule above stops \`read_file\`, but it does not stop \`delete_file\`. To keep the files closed to every tool, put the same \`except\` on each rule that reaches the folder. Don't add a rule whose action is \`*\` only to hold the \`except\`: that rule also lets every tool use the rest of its resource.
+
+Where an \`except\` holds, a call must name a plain path such as \`reports/q3.txt\`, whose parts hold only letters, digits, \`.\`, \`_\` and \`-\`, or an https address with a host name, such as \`https://api.example/items\`. Anything else is refused there, such as a space, an escape such as \`%70\`, a shell sign such as \`$HOME\`, or a letter outside plain ASCII such as the \`é\` in \`résumé.pdf\`. This holds for every call the rule's action and target cover, also outside the folder. So with the rule above, every \`read_file\` call must name a plain path, and a tool that signs only its arguments needs a resource of its own, such as \`resource="reports/{path}"\`. The caller gets the usual \`resource outside scope\`, with no detail. Only the server's log names the \`except\`.`,
+        helpLinks: [{ label: 'Keep part of it out', href: '/help/#policy-except' }],
+        meta: 'Specification 10.7.',
+      },
+      {
         q: 'How do I give an agent its grant without changing its code?',
         a: `Save the grant in a file, and name the file when you start the agent:
 
@@ -417,7 +443,7 @@ The tool server doesn't care what the model was told. It asks for a credential t
       },
       {
         q: 'Can someone replay a credential they copied?',
-        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used".
+        a: `No. Every short-lived credential works once. The verifier remembers each one it accepts until it expires. A second try is refused with "this credential was already used", and the code \`nonce_replay\`.
 
 That memory lives in one process. If you run several servers, give them one shared store, for example Redis through \`network.replayStore\` in the policy file or \`VOUCH_REPLAY_STORE=redis://...\`.
 
@@ -433,6 +459,17 @@ From the command line, \`vouch sign "approve order 42" --valid-for 2h\` sets it 
 The sidecar's policy sets two limits. \`signing.defaultValidity\` (5 minutes unless you change it) applies to callers that don't ask. \`signing.maxValidity\` (1 hour unless you change it) is the most anyone may ask for.
 
 The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours.`,
+      },
+      {
+        q: 'Can my server limit how long a grant may last?',
+        a: `Yes. Add \`maxGrantLifetime\` to the credential section of the server's policy:
+
+\`"credential": { "maxGrantLifetime": "30d" }\`
+
+Now a call is refused when any grant in its chain lasts longer than 30 days, or has no end date. Every grant counts, so a short grant at the end does not hide a long one above it. A grant that lasts exactly 30 days is fine.
+
+The limit can be from \`1m\` to \`400d\`. Leave it out and a grant lasts as long as whoever gave it chose. A sidecar or MCP signer with this setting also refuses to make a longer grant.`,
+        helpLinks: [{ label: 'Permission chains', href: '/help/#delegation-chains' }],
       },
       {
         q: 'How do I stop an agent at my server right now?',
@@ -688,7 +725,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
 
-**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom.
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -739,7 +776,7 @@ If a signer uses post-quantum proofs, give its ML-DSA-44 key too, with \`--key D
 
 It can sign only a salted fingerprint of the call (a hash with a random value mixed in), so the call stays private until later. Once the result is in, a settlement record reveals the call and binds the real outcome to it. A neutral party can sign that record.
 
-Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number.`,
+Reputation works the same way. A score is computed from signed receipts by a public function. So anyone can fetch the receipts and compute it again, instead of trusting a server's number. A signed score or threshold proof counts only between its dates, so an old one can't pass for a current one.`,
         helpLinks: [
           { label: 'Proving a track record', href: '/help/#outcome-evidence' },
           { label: 'Reputation', href: '/help/#reputation' },
@@ -1013,6 +1050,8 @@ signed = signer.sign_hybrid(
 
 In TypeScript, call \`signer.signHybrid(...)\`. For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
 
+An \`Agent\` signs with the post-quantum key its identity holds, the same key on every run: \`agent.signer.sign_hybrid(...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds one from the start. An identity without one says so when it signs, and \`vouch init --did <did> --add-post-quantum-key\` adds one.
+
 The verifier needs the ML-DSA-44 public key too. It comes from the issuer's DID document, or you pass it in (\`mldsa44_public_key=\` in Python, \`mldsa44PublicKey\` in TypeScript). Servers in Go need a function that fetches DID documents: \`signer.WithGuardDIDDocumentFetcher(fetch)\`. Python and TypeScript servers fetch them by themselves. An older identity gets the key with \`vouch init --did <did> --add-post-quantum-key\`.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
@@ -1124,6 +1163,28 @@ For more safety, run several validators under different operators, and have the 
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
+        q: 'What happens to heartbeats when my agent\'s computer sleeps?',
+        a: `The agent recovers by itself. \`HeartbeatScheduler\` does it for you.
+
+When the computer wakes up, the validator answers that the session lapsed. The scheduler starts a new session that follows the old one, and the next heartbeat opens it and gets a voucher.
+
+This works the same with one validator and with a quorum.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'My heartbeat is refused with audience_missing. What do I do?',
+        a: `Name the validator in the heartbeat. Most validators take only heartbeats that name them, so a copy meant for one validator gets nothing from another.
+
+\`GET /healthz\` on the validator shows its DID, and the refusal from \`vouch validator\` lists the names to use. Put them in \`audience\`:
+
+\`\`\`python
+session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience="did:web:validator.example.com")
+\`\`\`
+
+For a quorum, set \`audience\` to the list of its members.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
         q: 'How should I run a status list in production?',
         a: `Three things matter.
 
@@ -1229,7 +1290,42 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 3. **Outside the validity window**: the credential expired, or isn't valid yet.
 4. **Already used**: the verifier accepted this credential before. Sign a fresh one per call.
 5. **Revoked, or status unavailable**: the status bit is set, or the status list couldn't be fetched and checked.
-6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root in the policy in use.`,
+6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. If you are the caller, get a chain that starts with someone the server trusts. If you own the server, you decide on purpose whether to trust that start.`,
+      },
+      {
+        q: 'What does the help field on a refusal mean?',
+        a: `When something is refused, the answer can carry a short \`help\` sentence. It tells you what to do next, in plain words. For example, a guard that got no credential says: "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."
+
+The \`reason\` and \`detail\` are the same as before, so anything that matches on them keeps working. The help is extra. It is a \`help\` key in the JSON, a \`.help\` attribute in code, a \`Vouch-Help\` header from the sidecars, and a \`What to do:\` line at the command line. A refusal with no help line simply has none.`,
+        helpLinks: [{ label: 'Reading a refusal', href: '/help/#reading-a-refusal' }],
+      },
+      {
+        q: 'How does my program tell one refusal from another?',
+        a: `Match on the \`code\`. When a chain of grants is the problem, or a credential was already used, the refusal has one fixed word for it. The word is spelled the same in every language.
+
+For example, a server gets the same credential twice. The second answer is:
+
+\`\`\`json
+{"error": "refused", "reason": "credential already used", "tool": "read_customer", "code": "nonce_replay", "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it."}
+\`\`\`
+
+Your program sees \`nonce_replay\`. It checks whether the first call ran, and signs a new credential if it still has to.
+
+When there is no \`code\`, match on the \`reason\`. That is fixed text too. The answer a server sends back may leave the code out. The server's own log has it.`,
+        helpLinks: [{ label: 'The list of codes', href: '/help/#refusal-codes' }],
+      },
+      {
+        q: 'Can I sign a very large number, such as an amount in wei?',
+        a: `Yes. Write it as text:
+
+\`\`\`python
+intent = {"action": "pay", "target": "wallet", "resource": "pay/bob", "wei": "100000000000000000001"}
+\`\`\`
+
+A plain whole number works up to 18446744073709551615, and down to -9223372036854775808. Many programs round a bigger one while they read it. So signing refuses it, in every language, and tells you which number it is. A credential, an audit trail entry and any other signed record follow the same rule.
+
+Written as text, the number stays exactly as you wrote it.`,
+        helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
       },
       {
         q: 'Vouch Protocol says my key file can be read by other users. What do I do?',
@@ -1257,6 +1353,25 @@ spec:
 Does the same pod keep other key files on a disk of its own? Then add \`fsGroupChangePolicy: OnRootMismatch\` under \`fsGroup\`, so that Kubernetes leaves those files private. The first start still opens them once. After it, run \`chmod 600\` on those files. Leave the top folder of that disk as it is, or Kubernetes opens them again at the next start.
 
 Windows is not affected.`,
+      },
+      {
+        q: 'Calls are refused with "the replay store could not answer" after the clock changed. Why?',
+        a: `A guard remembers each credential it accepted, so nobody can use one twice. It keeps each one for two more minutes after the credential ends, then lets it go.
+
+Say the server's clock jumped an hour ahead, and was then set back. The guard has let go of credentials that, by the clock it now reads, are still good. It can't tell whether one of them was used before. So it refuses calls, and says why.
+
+This stops on its own once the clock passes the end of every credential it let go. Setting a clock back by two minutes or less changes nothing, unless the store is full.
+
+To avoid it, keep the clock in step with NTP. With several servers, the Python guard can share a Redis store (\`"network": {"replayStore": "redis://..."}\`). It keeps each credential until a minute after it ends. Keep the clocks of the guards and of the Redis server within a minute of each other (NTP). In TypeScript and Go, pass a shared store in code.`,
+        helpLinks: [{ label: 'Each credential works once', href: '/help/#replay-memory' }],
+      },
+      {
+        q: 'Can VOUCH_DIR start with ~?',
+        a: `Yes. \`VOUCH_DIR=~/vouch\` is the folder \`vouch\` in your home folder, in Python, TypeScript and Go.
+
+\`VOUCH_DIR=~name/vouch\` is the folder \`vouch\` in the home folder of the user \`name\`, in Python and Go. The TypeScript SDK can look up only the user it runs as. So for another user it asks you to give the full path, such as \`VOUCH_DIR=/home/name/vouch\`.
+
+The same goes for \`VOUCH_KEY\`, \`VOUCH_GRANT\` and a file of SPIFFE bindings.`,
       },
       {
         q: 'My call is refused with "credential not readable". What is wrong?',

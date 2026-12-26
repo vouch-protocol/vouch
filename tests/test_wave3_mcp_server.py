@@ -238,7 +238,9 @@ def test_aat_gate_denies_without_an_operator_root_key(own, monkeypatch):
         out = notary.check_action_aat("read_file", '{"path": "reports/q3.txt"}')
     finally:
         notary._aat_gate_cache.clear()
-    assert out == "DENY: AAT authority is not available (--aat-root-key is not set)."
+    assert out == notary.with_help(
+        "DENY: AAT authority is not available (--aat-root-key is not set)."
+    )
 
 
 # ---------------------------------------------------------------------------

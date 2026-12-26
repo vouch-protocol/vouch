@@ -31,6 +31,7 @@ credentials produced here.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import functools
 import inspect
@@ -156,8 +157,35 @@ class SigningRefusedError(PermissionError):
     damaged, ``VOUCH_KEY`` is broken, or the signer fails), and under a
     delegation grant when the call reaches outside the grant (another action,
     target or resource than the grant allows). The message says what to do,
-    for example run ``vouch init``.
+    for example run ``vouch init``. ``help`` says what to do next in one or
+    two plain sentences (None when the help table has nothing for it); it is
+    fixed text, so it never repeats anything from the message. ``code`` is one
+    fixed word when a grant is the reason, for example ``scope_exceeds_parent``
+    (None otherwise).
     """
+
+    def __init__(self, *args: Any, signer_said: Optional[str] = None) -> None:
+        """``signer_said`` is what the signer or the grant check itself said,
+        when the message puts words around it. Only those words can give the
+        code; words from anywhere else never do."""
+        super().__init__(*args)
+        self._signer_said = signer_said
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, or None."""
+        from vouch._help import help_for
+
+        return help_for(str(self))
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code when a grant is the reason, or None. It is spelled
+        the same in every language."""
+        from vouch._help import code_for
+
+        # A subclass that skips this __init__ has no signer's words.
+        return code_for(str(self)) or code_for(getattr(self, "_signer_said", None))
 
 
 def reset_default_signer() -> None:
@@ -238,10 +266,9 @@ def cannot_sign(
         kind = "no identity" if error is None else f"error {type(error).__qualname__}"
     if _person.may_run_unsigned(name, cause, parent is not None, kind):
         return
-    refusal = SigningRefusedError(f"{name} {not_run}: {cause}")
     if error is None:
-        raise refusal
-    raise refusal from error
+        raise SigningRefusedError(f"{name} {not_run}: {cause}")
+    raise SigningRefusedError(f"{name} {not_run}: {cause}", signer_said=str(error)) from error
 
 
 def refuse_call(
@@ -334,8 +361,9 @@ def check_signable(intent: Mapping[str, Any]) -> None:
         raise ValueError("a text it holds is not valid Unicode (it has a lone surrogate)") from None
     except (TypeError, ValueError, RecursionError) as e:
         raise ValueError(f"a value it holds has no exact JSON form: {e}") from None
-    if _corecall._wide_int(intent):
-        raise ValueError("a whole number it holds does not fit in 64 bits")
+    # A float such as 1e20 counts: the signer refuses it, as RFC 8785 writes
+    # it with every digit. The message is the one Signer.sign gives.
+    _corecall.check_whole_numbers(intent, floats=True)
     if _corecall._nesting(intent) > SIGNABLE_DEPTH:
         raise ValueError(f"what it holds nests more than {SIGNABLE_DEPTH} levels deep")
     # The signer reads it once (intent_copy); JSON writes it as it is. A
@@ -372,7 +400,9 @@ def signing_grant(name: str, signer: Any, parent: Any, not_run: str = "was not r
     except OperatorGrantError as e:
         raise SigningRefusedError(f"{name} {not_run}: {e}") from e
     except Exception as e:  # noqa: BLE001 - only a grant can fail here, and it refuses
-        raise SigningRefusedError(f"{name} {not_run}: it cannot be signed ({e})") from e
+        raise SigningRefusedError(
+            f"{name} {not_run}: it cannot be signed ({e})", signer_said=str(e)
+        ) from e
 
 
 def find_signer(
@@ -536,32 +566,41 @@ def _answer() -> _Answer:
     elif inside is not None and inside.running:  # never a look inside a look
         answer = (None, INSIDE, False, time.monotonic())
     else:
-        look, error, entered = _Look(), None, None
-        try:
-            entered = _LOOKING.set(look)
-            for _ in range(2):
-                token = _GENERATION
-                kept = token.answer
-                look.seen, look.problem = (kept[1] if kept is not None else None), None
-                try:
-                    found = _build_default_signer(look)
-                    answer, error = (found, look.problem, False, time.monotonic()), None
-                except Exception as e:
-                    answer, error = (None, str(e), True, time.monotonic()), e
-                if token is _GENERATION:  # an answer a reset overtook is never kept
-                    token.keep(answer)
-                    break
-            for level, message, args in look.lines:  # once kept: a log handler that signs finds it
-                logger.log(level, message, *args)
-        finally:
-            look.running = False
-            if entered is not None:
-                _LOOKING.reset(entered)
+        # The look runs in a copy of this context, so it is never left marked
+        # here: a Ctrl-C at any moment, even as the look ends, cannot leave
+        # every later call of this thread refused with INSIDE.
+        answer, error = contextvars.copy_context().run(_look)
         if error is not None:
             _USED.set((answer[1], True))
             raise error
     _USED.set((answer[1], answer[2]))
     return answer
+
+
+def _look() -> Tuple[_Answer, Optional[Exception]]:
+    """One look for the identity, and the error it failed with, if any. Run
+    it in a context of its own (see :func:`_answer`): it marks that context
+    as looking and never unmarks it."""
+    look, error = _Look(), None
+    _LOOKING.set(look)
+    try:
+        for _ in range(2):
+            token = _GENERATION
+            kept = token.answer
+            look.seen, look.problem = (kept[1] if kept is not None else None), None
+            try:
+                found = _build_default_signer(look)
+                answer, error = (found, look.problem, False, time.monotonic()), None
+            except Exception as e:
+                answer, error = (None, str(e), True, time.monotonic()), e
+            if token is _GENERATION:  # an answer a reset overtook is never kept
+                token.keep(answer)
+                break
+        for level, message, args in look.lines:  # once kept: a log handler that signs finds it
+            logger.log(level, message, *args)
+    finally:
+        look.running = False  # for a context copied during the look
+    return answer, error
 
 
 def _look_again(answer: _Answer) -> bool:

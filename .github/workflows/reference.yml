@@ -1,7 +1,8 @@
 name: Developer reference
 
 # The developer reference on the website (/reference/) is generated from the
-# code by scripts/reference/. This workflow fails when it is stale, when a
+# code by scripts/reference/. quick-checks.yml fails when it is stale; this
+# workflow fails when a
 # policy key, command-line flag, sidecar route, refusal reason or public
 # Python or TypeScript function has no description or example, or when an
 # example in it does not run.
@@ -51,7 +52,7 @@ permissions:
 # on main and on tags are never cancelled or dropped.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   reference:
@@ -66,18 +67,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: py-go
+          path: |
+            core/python/target
+            core/uniffi/target
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: packages/sdk-ts/package-lock.json
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-sidecar/go.mod
+          cache-dependency-path: go-sidecar/go.sum
 
       - name: Install the Python package and pdoc
         run: |
@@ -89,9 +101,6 @@ jobs:
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/typedoc" \
             "$(python scripts/reference/gen_api_docs.py --print-typedoc)" typescript@5.9.3
           echo "TYPEDOC=$RUNNER_TEMP/typedoc/node_modules/.bin/typedoc" >> "$GITHUB_ENV"
-
-      - name: Generated files are current
-        run: python scripts/reference/build_all.py --check
 
       - name: Descriptions, examples and refusal reasons are complete, and the examples run
         env:

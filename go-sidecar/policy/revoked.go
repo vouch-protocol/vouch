@@ -11,6 +11,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -31,6 +32,7 @@ type RevokedList struct {
 	policyFile string
 	named      string
 	folder     string
+	knownAs    []string
 }
 
 // revokedSeen holds the lists this process has read and the policies they were
@@ -50,15 +52,27 @@ func (p *Policy) RevokedList() *RevokedList {
 	if p.file != "" {
 		l.policyFile = p.file
 	} else if p.Source != "" && !strings.HasPrefix(p.Source, "<") {
-		l.policyFile = p.Source
-		if full, err := filepath.Abs(p.Source); err == nil {
-			l.policyFile = full
-		}
+		l.policyFile = paths.AsWritten(p.Source)
 	} else if l.named == "" {
 		return nil
 	}
-	l.folder, _ = os.Getwd()
+	// The real folder, as Python and TypeScript name it: it stays the same
+	// folder when a link the shell took to reach it is pointed elsewhere.
+	l.folder = paths.AsWritten(".")
+	l.knownAs = knownAs(l.policyFile)
 	return l
+}
+
+// knownAs is the names the policy is remembered by, worked out once, however
+// its path is written. One is its path from the root as written, with any ".."
+// kept: it stays the same when a link in it is pointed elsewhere. The other
+// takes a ".." after a link as the system takes it, so two different files
+// never share a name. Neither is opened.
+func knownAs(policyFile string) []string {
+	if policyFile == "" {
+		return nil
+	}
+	return []string{paths.AsWritten(policyFile), paths.AsFound(policyFile)}
 }
 
 // Path is where the list is. The policy's folder is the one of the file a link
@@ -69,19 +83,14 @@ func (l *RevokedList) Path() string {
 		name = DefaultRevokedList
 	}
 	if filepath.IsAbs(name) {
-		return filepath.Clean(name)
+		return paths.AsFound(name)
 	}
 	folder := l.folder
 	if l.policyFile != "" {
-		folder = filepath.Dir(l.policyFile)
-		if real, err := filepath.EvalSymlinks(l.policyFile); err == nil {
-			folder = filepath.Dir(real)
-		} else if real, err := filepath.EvalSymlinks(folder); err == nil {
-			// The policy file itself is gone: the folder it was in counts.
-			folder = real
-		}
+		// Also when the policy file itself is gone: the folder it was in counts.
+		folder = filepath.Dir(paths.Real(l.policyFile))
 	}
-	return filepath.Join(folder, name)
+	return paths.AsFound(paths.Join(folder, name))
 }
 
 // Read returns the list's text, and whether there is a list. It is an error
@@ -123,9 +132,13 @@ func (l *RevokedList) read() (text string, listed bool, err error) {
 	if errors.Is(err, os.ErrNotExist) {
 		// The policy counts too: a link may now lead to another folder.
 		_, seen := revokedSeen.Load(path)
-		_, known := revokedSeen.Load(l.policyFile)
+		for _, name := range l.knownAs {
+			if _, known := revokedSeen.Load(name); known {
+				seen = true
+			}
+		}
 		_, link := os.Lstat(path)
-		if l.named == "" && !seen && !known && link != nil {
+		if l.named == "" && !seen && link != nil {
 			return "", false, nil
 		}
 		return "", true, newError(path + ": the revoked list is not there, so every call is refused. Put the file " +
@@ -136,8 +149,8 @@ func (l *RevokedList) read() (text string, listed bool, err error) {
 		return "", true, err
 	}
 	revokedSeen.Store(path, true)
-	if l.policyFile != "" {
-		revokedSeen.Store(l.policyFile, true)
+	for _, name := range l.knownAs {
+		revokedSeen.Store(name, true)
 	}
 	if !utf8.Valid(raw) {
 		return "", true, newError(path + ": the revoked list is not UTF-8 text")
@@ -195,7 +208,7 @@ func (l *RevokedList) sayStillThere(text string) {
 	if l.named == "" || l.policyFile == "" {
 		return
 	}
-	other := &RevokedList{policyFile: l.policyFile, folder: l.folder}
+	other := &RevokedList{policyFile: l.policyFile, folder: l.folder, knownAs: l.knownAs}
 	there, err := os.Stat(other.Path())
 	if err != nil {
 		return

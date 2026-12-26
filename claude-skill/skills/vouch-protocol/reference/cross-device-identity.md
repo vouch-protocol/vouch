@@ -86,6 +86,8 @@ Before any signature is checked, the list's order is checked from the credential
 - A digest that isn't a string, a chain that isn't a list, or both together is refused as `credential {i}: malformed_delegation`.
 - A credential with neither is read as before.
 
+When a chain is refused, `result.reason` says why, and `result.code` has one fixed word for it, such as `delegation_parent_mismatch`. The code is spelled the same in every language, so your program can match on it. The list of codes is in the Troubleshooting Reference, under "Reading a refusal".
+
 ## Revoke a lost device
 
 ```python
@@ -101,6 +103,8 @@ result = verify_delegated_chain(
 )
 assert not result.ok
 ```
+
+Here `result.code` is `delegation_revoked`.
 
 The `revoked` argument accepts any of these, so you can back it with your own store:
 

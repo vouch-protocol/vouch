@@ -8,7 +8,17 @@ namespace VouchProtocol.Core;
 /// <summary>Thrown when the Vouch Protocol core reports an error.</summary>
 public sealed class VouchException : Exception
 {
-    public VouchException(string message) : base(message) { }
+    public VouchException(string message) : base(message)
+    {
+        Help = Vouch.HelpFor(message);
+        Code = Vouch.CodeFor(message);
+    }
+
+    /// <summary>What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.</summary>
+    public string? Help { get; }
+
+    /// <summary>One fixed word when a chain of grants was refused or a credential was already used, such as <c>scope_exceeds_parent</c>, or null when there is none. It is spelled the same in every language.</summary>
+    public string? Code { get; }
 }
 
 /// <summary>
@@ -23,6 +33,41 @@ public static class Vouch
 
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
     [DllImport(Lib)] private static extern IntPtr vouch_version();
+    // Returns a fixed string owned by the library (never freed), or IntPtr.Zero.
+    [DllImport(Lib)] private static extern IntPtr vouch_help_for([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string reason, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? detail);
+    // As vouch_help_for: a fixed string that is never freed, or IntPtr.Zero.
+    [DllImport(Lib)] private static extern IntPtr vouch_code_for([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string reason, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? detail);
+
+    /// <summary>Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.</summary>
+    public static string? HelpFor(string reason, string? detail = null) => FixedText(vouch_help_for, reason, detail);
+
+    /// <summary>The fixed code for a refusal reason (and its detail), such as <c>scope_exceeds_parent</c> or <c>nonce_replay</c>: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.</summary>
+    public static string? CodeFor(string reason, string? detail = null) => FixedText(vouch_code_for, reason, detail);
+
+    private delegate IntPtr FixedTextLookup(string reason, string? detail);
+
+    private static string? FixedText(FixedTextLookup lookup, string reason, string? detail)
+    {
+        // The core reads text up to a zero byte. Text holding one gets no answer,
+        // as in every other language, so a cut-off prefix is never looked up.
+        if (string.IsNullOrEmpty(reason) || reason.IndexOf('\0') >= 0 || (detail != null && detail.IndexOf('\0') >= 0)) return null;
+        IntPtr p;
+        try
+        {
+            p = lookup(reason, string.IsNullOrEmpty(detail) ? null : detail);
+        }
+        catch (VouchException)
+        {
+            // Text that is not valid Unicode is never sent to the core, so it gets no help.
+            return null;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // A core library built before this lookup existed. The error itself still reaches the caller.
+            return null;
+        }
+        return p == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(p);
+    }
     [DllImport(Lib)] private static extern IntPtr vouch_canonicalize([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string json, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_generate_ed25519(out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_sign([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string cred, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string seedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string vm, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string created, out IntPtr err);

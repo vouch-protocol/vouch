@@ -9,18 +9,37 @@
  * {@link Refused}. Mirrors vouch/guard/function.py.
  */
 
+import { codeFor, helpFor, type RefusalCode } from '../help';
 import { PolicyError } from '../policy';
-import { checkResource, resourceProblem, type Resource } from '../template';
+import {
+  checkResource,
+  NAMES_NO_ARGUMENT,
+  namesNoArgument,
+  resourceProblem,
+  TemplateError,
+  type Resource,
+} from '../template';
 import { callSpend, checkAmount, type Amount } from './amount';
 import { argsDigest, callResource, shortResource, type Decision, type Guard } from './engine';
 
 /** A guarded call was refused. `decision` says why, in the fixed vocabulary. */
 export class Refused extends Error {
   readonly decision: Decision;
+  /** What to do next, in one or two plain sentences. The message is unchanged. */
+  declare readonly help?: string;
+  /**
+   * The fixed code for the message, when it has one (see `REFUSAL_CODES`). It says no more than the message does, so
+   * it can go to a caller, as some web frameworks send it. The exact one, for your own log, is `decision.code`.
+   */
+  declare readonly code?: RefusalCode;
   constructor(decision: Decision, readonly tool?: string) {
     super(decision.detail ? `${decision.reason} (${decision.detail})` : decision.reason ?? 'refused');
     this.name = 'Refused';
     this.decision = decision;
+    const help = decision.help ?? helpFor(decision.reason, decision.detail);
+    if (help !== undefined) this.help = help;
+    const code = codeFor(decision.reason, decision.detail);
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -29,7 +48,9 @@ export interface RequireOptions {
   /**
    * What the call acts on: a template such as `accounts/{to}`, or a function of
    * the arguments. Leave it out and a credential is for exactly these
-   * arguments, as JSON.
+   * arguments, as JSON. A template names at least one argument: a call with
+   * arguments is refused under a template that names none, because one
+   * credential would stand for calls with any arguments.
    */
   resource?: Resource;
   /**
@@ -88,6 +109,8 @@ export function guardHandler<A extends Args, R>(
     let resource = '';
     let resourceError: string | undefined;
     try {
+      // One credential must not cover calls with any arguments.
+      if (namesNoArgument(options.resource, Object.keys(rest))) throw new TemplateError(NAMES_NO_ARGUMENT);
       resource = callResource(rest, options.resource);
     } catch (error) {
       resourceError = resourceProblem(error);

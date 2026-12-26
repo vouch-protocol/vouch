@@ -101,9 +101,13 @@ function plain(value: unknown): unknown {
   }
 }
 
-/** Ask the core; its refusal is thrown as the reference raises it. */
-function rule<T>(fn: string, args: Obj): T {
-  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }))) as {
+/**
+ * Ask the core; its refusal is thrown as the reference raises it. A grant's
+ * digest is over the text written here, so it keeps a whole number such as
+ * 1e21 as that text (`exact` false), as the shared vector says.
+ */
+function rule<T>(fn: string, args: Obj, exact = true): T {
+  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }, exact))) as {
     ok?: T;
     error?: string;
     kind?: string;
@@ -155,13 +159,13 @@ export function grantDigest(grant: unknown): string {
   }
   let text: string;
   try {
-    text = toJsonText(grant);
+    text = toJsonText(grant, false);
   } catch (e) {
     // The kind only: an error's own message or name can carry the value.
     const kind = e instanceof RangeError ? 'RangeError' : e instanceof TypeError ? 'TypeError' : 'Error';
     throw new GrantDigestError(`not plain JSON (${kind})`);
   }
-  return rule<string>('grantDigest', { grant: JSON.parse(text) });
+  return rule<string>('grantDigest', { grant: JSON.parse(text) }, false);
 }
 
 /**

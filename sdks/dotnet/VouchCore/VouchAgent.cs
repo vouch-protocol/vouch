@@ -27,8 +27,11 @@ public sealed class VouchAgent
     // short-lived credentials it has accepted (replay key to keep-until).
     // Shared by everything that verifies through this agent.
     private readonly Dictionary<string, string> _trusted = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, double> _seen = new(StringComparer.Ordinal);
+    private readonly ReplayMemory _seen = new();
     private readonly object _lock = new();
+    // The clock the replay mark reads, in seconds since the epoch, with the
+    // part of a second. Tests set another one.
+    private Func<double> _markClock = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
     private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
     {
@@ -130,15 +133,13 @@ public sealed class VouchAgent
                 return true;
             string key = replay.GetProperty("key").GetString() ?? "";
             double expires = replay.GetProperty("expiresAt").GetDouble();
-            double now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            lock (_lock)
-            {
-                foreach (string old in new List<string>(_seen.Keys))
-                    if (_seen[old] < now) _seen.Remove(old);
-                if (_seen.ContainsKey(key)) return false;
-                _seen[key] = expires;
-            }
-            return true;
+            // Read once more here: a credential that ended while it was being
+            // checked is refused. The core keeps a key until validUntil plus the
+            // largest skew any verifier may allow (120 s); this agent allows 30 s.
+            double now = _markClock();
+            const double largestSkew = 120, skew = 30;
+            if (expires - largestSkew + skew < now) return false;
+            return _seen.Remember(key, expires, now);
         }
     }
 
@@ -198,7 +199,7 @@ public sealed class VouchAgent
     }
 
     internal static string Iso(DateTimeOffset t)
-        => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ");
+        => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string? IssuerOf(string credentialJson)
     {

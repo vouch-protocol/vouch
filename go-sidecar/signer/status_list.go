@@ -410,10 +410,10 @@ func VerifyStatus(credentialStatus, statusListCredential map[string]any) (bool, 
 	if statusListCredential == nil {
 		return false, errors.New("statusListCredential is required")
 	}
-	if err := checkUTF8(credentialStatus); err != nil {
+	if err := core.CheckExactJSON(credentialStatus); err != nil {
 		return false, err
 	}
-	if err := checkUTF8(statusListCredential); err != nil {
+	if err := core.CheckExactJSON(statusListCredential); err != nil {
 		return false, err
 	}
 	out, err := core.StatusListRules(map[string]any{

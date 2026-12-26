@@ -29,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import hashlib
 import itertools
 import json
 import logging
@@ -61,7 +62,14 @@ from vouch._operator_grant import (
     grant_at_start,
     signer_grant,
 )
-from vouch._template import FIELD, field_names, fill_template
+from vouch._help import help_for
+from vouch._template import (
+    FIELD,
+    NOT_SIGNED_FOR_FIXED,
+    field_names,
+    fill_template,
+    names_no_argument,
+)
 from vouch.autosign import (
     _parent_intent,
     call_amount,
@@ -70,8 +78,7 @@ from vouch.autosign import (
     reset_default_signer,
     resolve_signer,
 )
-from vouch.crypto import jcs
-from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY
+from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, args_text
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
     NEW_REVISION_ONLY_CODES,
@@ -108,6 +115,31 @@ LIST_SECONDS = 30
 MAX_TOOLS = 10_000
 MAX_PAGES = 200
 
+#: The most rounds one call may take on MCP 2.x (the 2026-07-28 revision),
+#: each signed with a credential of its own: the call, and two more rounds that
+#: answer the server's questions. At most one of the later rounds may carry no
+#: answers (the server sent only a request state). A server that asks for more
+#: gets no more credentials.
+MAX_ROUNDS = 3
+MAX_STATE_ONLY_ROUNDS = 1
+
+#: Why a later round is not sent (``.format(tool=...)``).
+TOO_MANY_ROUNDS = (
+    "the next round of {tool} was not sent: the server asked for more rounds than one call "
+    f"may take ({MAX_ROUNDS} in all, and at most {MAX_STATE_ONLY_ROUNDS} with nothing to "
+    "answer), so it gets no more credentials. The rounds before were sent"
+)
+
+#: The most calls kept waiting for their next round at once (the server asked
+#: for more input). Past it, the oldest one's next round is not sent.
+MAX_WAITING_ROUNDS = 10_000
+
+#: Why a later round that follows no question of the server is not sent.
+NO_SUCH_ROUND = (
+    "the next round of {tool} was not sent: it does not follow a question the server asked "
+    "about this call, so it gets no credential. Make the call again from the start"
+)
+
 _TEXT = r'"(?:[^"\\]|\\.)*"'
 #: What a guarded server says about signing: in a tool's description, and in
 #: its instructions (vouch/guard/mcp.py and packages/vouch-mcp-ts).
@@ -140,7 +172,35 @@ NOT_READABLE = (
 
 
 class NotSentError(ValueError):
-    """The call was not signed, so it was not sent. The text is for the model."""
+    """The call was not signed, so it was not sent. The text is for the model.
+
+    ``help`` says what to do next, in one or two plain sentences from the
+    help table (None when the table has nothing for this text, or when the
+    text already ends with what the user can run). The text itself stays as
+    it was.
+    """
+
+    def __init__(self, *args: Any, advised: bool = False) -> None:
+        super().__init__(*args)
+        self.advised = advised
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, or None."""
+        if self.advised:
+            return None
+        return help_for(str(self))
+
+
+def _answer_content(error: NotSentError) -> List[Dict[str, Any]]:
+    """What the model reads for a call that was not sent: the reason as it
+    was, then the help sentence as a text of its own, when there is one. The
+    reason may end with a command to copy, so nothing is added to it."""
+    content = [{"type": "text", "text": str(error)}]
+    found = error.help
+    if found is not None:
+        content.append({"type": "text", "text": found})
+    return content
 
 
 # -- what the server says about itself -------------------------------------------
@@ -384,8 +444,10 @@ class CallSigner:
         spec = self.tools.get(name, {})
         template = spec.get("resource")
         if template is None:
-            resource = jcs.canonicalize_str(given)
+            resource = args_text(given)
         else:
+            if names_no_argument(template, given) and not spec.get("yours"):
+                raise ValueError(NOT_SIGNED_FOR_FIXED)
             filled = {**spec.get("defaults", {}), **given}
             for needed in field_names(template):
                 if filled.get(needed) is None:
@@ -440,7 +502,8 @@ class CallSigner:
             why = _grant_over(under, signer) or f"it cannot be signed{under.words}: {e}"
             if isinstance(e, OperatorGrantError) and e.path is not None:
                 why = f"{e}. Put a good one there: {e.path}"
-            raise NotSentError(f"{name} was not sent: {why}{self.advice(name, listed)}") from e
+            advice = self.advice(name, listed)
+            raise NotSentError(f"{name} was not sent: {why}{advice}", advised=bool(advice)) from e
         except Exception as e:  # noqa: BLE001 - a look or a signer that fails: nothing is sent
             raise NotSentError(f"{name} was not sent: it cannot be signed ({e})") from e
 
@@ -503,7 +566,7 @@ class CallSigner:
         """For the owner, when the connection is set up: whether calls to a tool
         can be signed at all. ``""``, or what is in the way."""
         if self._signs_all(name):
-            return ""
+            return "all but what an except in your policy leaves out" if self._fenced(name) else ""
         spec = self.tools.get(name, {})
         if (spec.get("resource") or "").count("/") > _PARTS:
             return "too long to tell which calls can be signed"
@@ -537,6 +600,30 @@ class CallSigner:
             if without_policy._signs_some(name, granted):
                 return "not allowed by your policy"
         return "not in your grant"
+
+    def _fenced(self, name: str) -> bool:
+        """Whether an ``except`` in the policy holds for some calls to a tool:
+        one in the block of the signer's DID, the ``"*"`` block or the block
+        of a DID in its grant, on an entry for this action and target."""
+        if self.policy is None or not self.policy.rules.has_excepts:
+            return False
+        from vouch.policy.rules import ANY
+        from vouch.servers._signing_rules import grant_chain_dids
+
+        fences = self.policy.rules.fence_map()
+        signer = resolve_signer()
+        names = [ANY] if signer is None else [ANY, signer.get_did()]
+        try:
+            parent = signer_grant(None).parent
+            names += grant_chain_dids(parent) if parent is not None else ()
+        except (TypeError, ValueError):
+            # A grant that cannot be read: every block's excepts may hold.
+            names = list(fences)
+        return any(
+            rule.matches_act(name, self.target)
+            for did in dict.fromkeys(names)
+            for rule in fences.get(did, ())
+        )
 
     def _inside_the_rules(self, signer: Any, intent: Dict[str, Any], parent: Any) -> None:
         if self.policy is None:
@@ -603,6 +690,12 @@ class Relay:
         self._cancelled: set = set()
         self._calls: set = set()  # tool calls not yet sent on
         self._tools: Dict[str, Dict[str, Any]] = {}  # listed name -> what it says to sign
+        # Rounds of calls (see _count_round): for each call sent on, its
+        # chain and the rounds signed in it so far; and the chains whose
+        # server asked for one more round, by what that round must carry.
+        self._sent_rounds: Dict[str, Tuple[str, int, int]] = {}
+        self._waiting: Dict[str, List[Tuple[int, int]]] = {}
+        self._waiting_count = 0
         self._keeps_argument: set = set()  # tools with a `credential` of their own
         self._listing = anyio.Lock()
         # The protocol version, client and capabilities the client's requests
@@ -627,6 +720,7 @@ class Relay:
         elif method == "notifications/cancelled":
             asked = key_of((message.get("params") or {}).get("requestId"))
             self._asked.pop(asked, None)
+            self._sent_rounds.pop(asked, None)
             if asked in self._calls:
                 self._cancelled.add(asked)
                 return  # the server never heard of it
@@ -652,6 +746,8 @@ class Relay:
                 logger.warning("Left out an answer of the server to nothing it was asked")
                 return
             result = message.get("result")
+            if asked == "tools/call":
+                self._note_round(key, result)
             if asked in ("initialize", "server/discover", "tools/list") and isinstance(
                 result, dict
             ):
@@ -738,21 +834,101 @@ class Relay:
     async def _call(self, message: Dict[str, Any]) -> None:
         key = key_of(message["id"])
         try:
-            sent, advice = await self._signed(message)
+            sent, advice, chain = await self._signed(message)
         except NotSentError as e:
-            sent, advice = None, ""
-            answer = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+            sent, advice, chain = None, "", None
+            answer = {"content": _answer_content(e), "isError": True}
         self._calls.discard(key)
         if key in self._cancelled:
             self._cancelled.discard(key)
         elif sent is not None:
             self._asked[key] = ("tools/call", advice)
+            self._remember(self._sent_rounds, key, chain)
             await self._to_server(sent)
         else:
             await self._to_client({"jsonrpc": "2.0", "id": message["id"], "result": answer})
 
-    async def _signed(self, message: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
-        """The call with its credential, and what to do if it is refused."""
+    def _count_round(
+        self, name: str, given: Dict[str, Any], params: Dict[str, Any]
+    ) -> Tuple[str, int, int]:
+        """Count one round of a call, before it is signed: the call's chain,
+        and the rounds signed in it with this one, ``(chain, signed, signed
+        with nothing answered)``.
+
+        In the 2026-07-28 revision a tool may answer a call with questions, or
+        with only a request state, and the client sends the call again with
+        the answers and that state. Each such round is signed afresh, up to
+        ``MAX_ROUNDS`` rounds in all, and at most ``MAX_STATE_ONLY_ROUNDS`` of
+        them with no answers in them. A call with neither ``requestState`` nor
+        ``inputResponses`` (absent or null) starts a chain of its own. A later
+        round goes on the chain whose server asked for it: the same tool,
+        arguments and request state. Each question of the server lets one
+        round follow it. Calls alike that wait under one request state cannot
+        be told apart, here or by the server, so they share their rounds: the
+        next round goes on the chain with the fewest rounds signed, and each
+        call started adds at most ``MAX_ROUNDS`` signed rounds.
+
+        Raises:
+          NotSentError: the round follows no question of the server, or the
+            server asked for more rounds than one call may take.
+        """
+        try:
+            said = name + "\0" + json.dumps(given, sort_keys=True, ensure_ascii=True)
+        except (TypeError, ValueError):
+            said = name
+        # A digest, so that a call with large arguments is not kept whole.
+        chain = hashlib.sha256(said.encode("utf-8")).hexdigest()
+        state = params.get("requestState")
+        answers = params.get("inputResponses")
+        if state is None and answers is None:
+            return chain, 1, 0
+        waiting = self._waiting.get(_round_key(chain, state))
+        if not waiting:
+            raise NotSentError(NO_SUCH_ROUND.format(tool=name))
+        # Two calls alike may both wait: the one with fewer rounds goes
+        # first, so neither uses up the other's rounds.
+        signed, state_only = min(waiting)
+        waiting.remove((signed, state_only))
+        self._waiting_count -= 1
+        if not waiting:
+            del self._waiting[_round_key(chain, state)]
+        if not (isinstance(answers, dict) and answers):
+            state_only += 1
+        if signed + 1 > MAX_ROUNDS or state_only > MAX_STATE_ONLY_ROUNDS:
+            raise NotSentError(TOO_MANY_ROUNDS.format(tool=name))
+        return chain, signed + 1, state_only
+
+    def _note_round(self, key: str, result: Any) -> None:
+        """The server answered a call: when it asks for more input, one more
+        round of that call's chain may follow, carrying its request state."""
+        sent = self._sent_rounds.pop(key, None)
+        if sent is None or not _asks_for_more(result):
+            return
+        chain, signed, state_only = sent
+        state = result.get("requestState")
+        waiting = self._waiting.setdefault(_round_key(chain, state), [])
+        waiting.append((signed, state_only))
+        self._waiting_count += 1
+        # Past the limit, the oldest call waiting loses its next round.
+        while self._waiting_count > MAX_WAITING_ROUNDS:
+            oldest = next(iter(self._waiting))
+            self._waiting[oldest].pop(0)
+            self._waiting_count -= 1
+            if not self._waiting[oldest]:
+                del self._waiting[oldest]
+
+    @staticmethod
+    def _remember(table: Dict[str, Any], key: str, value: Any) -> None:
+        table.pop(key, None)
+        table[key] = value
+        while len(table) > MAX_WAITING_ROUNDS:
+            del table[next(iter(table))]
+
+    async def _signed(
+        self, message: Dict[str, Any]
+    ) -> Tuple[Dict[str, Any], str, Tuple[str, int, int]]:
+        """The call with its credential, what to do if it is refused, and its
+        round (see :meth:`_count_round`)."""
         params = message.get("params")
         name = params.get("name") if isinstance(params, dict) else None
         arguments = params.get("arguments") if isinstance(params, dict) else None
@@ -763,17 +939,37 @@ class Relay:
         try:
             listed = await self._lists(name)
         except NotSentError as e:
-            raise NotSentError(f"{name} was not sent: {e}") from None
+            raise NotSentError(f"{name} was not sent: {e}", advised=e.advised) from None
         if not listed:
             raise NotSentError(f"{name} was not sent: the server lists no tool of that name")
         given = dict(arguments or {})
         if name not in self._keeps_argument:
             given.pop(CREDENTIAL_ARG, None)
+        chain = self._count_round(name, given, params)
         credential = self._signer.sign(name, given, self._tools.get(name))
         meta = params.get("_meta")
         meta = {**(meta if isinstance(meta, dict) else {}), CREDENTIAL_META_KEY: credential}
         sent = {**message, "params": {**params, "arguments": given, "_meta": meta}}
-        return sent, self._signer.advice(name, self._tools.get(name))[2:]
+        return sent, self._signer.advice(name, self._tools.get(name))[2:], chain
+
+
+def _round_key(chain: str, state: Any) -> str:
+    """What a later round of ``chain`` must carry: its request state, or none."""
+    try:
+        said = json.dumps(state, sort_keys=True, ensure_ascii=True)
+    except (TypeError, ValueError):
+        said = repr(type(state))
+    return hashlib.sha256(f"{chain}\0{said}".encode("utf-8")).hexdigest()
+
+
+def _asks_for_more(result: Any) -> bool:
+    """True when a server's answer to a call asks for more input (an
+    InputRequiredResult of the 2026-07-28 revision)."""
+    if not isinstance(result, dict):
+        return False
+    if result.get("resultType") == "input_required":
+        return True
+    return result.get("requestState") is not None or result.get("inputRequests") is not None
 
 
 # -- the two connections -----------------------------------------------------------

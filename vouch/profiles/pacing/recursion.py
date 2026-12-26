@@ -206,40 +206,33 @@ class AuthorshipGraph:
         edge. Otherwise the distance is one more than the minimum over the
         artifact's parents. An artifact with no path to human custody is
         unbounded.
+
+        The search goes one hop further at a time, so a chain may be of any
+        length, and records that lead back to themselves, or parents listed in
+        another order, give the same distance.
         """
-        memo: Dict[str, float] = {}
-        return self._distance(artifact, memo, set())
+        seen: Set[str] = {artifact}
+        queue = deque([(artifact, 1)])
+        while queue:
+            current, distance = queue.popleft()
+            if self._at_human_custody(current):
+                return float(distance)
+            for parent in self._parents(current):
+                if parent not in seen:
+                    seen.add(parent)
+                    queue.append((parent, distance + 1))
+        return UNBOUNDED
 
-    def _distance(self, artifact: str, memo: Dict[str, float], stack: Set[str]) -> float:
-        if artifact in memo:
-            return memo[artifact]
-        if artifact in stack:
-            # A cycle contributes no shorter path than the one already being explored.
-            return UNBOUNDED
-        credential = self.authorships.get(artifact)
-        if credential is None and not self.has_human_review(artifact):
-            return UNBOUNDED
-
+    def _at_human_custody(self, artifact: str) -> bool:
+        """True when a human reviewed this artifact, or wrote it under human custody."""
         if self.has_human_review(artifact):
-            memo[artifact] = 1.0
-            return 1.0
+            return True
+        credential = self.authorships.get(artifact)
         subject = subject_of(credential) if credential else {}
-        if (
+        return (
             subject.get("authorClass") == CLASS_HUMAN
             and subject.get("custodyClass") in HUMAN_CUSTODY_CLASSES
-        ):
-            memo[artifact] = 1.0
-            return 1.0
-
-        stack.add(artifact)
-        best = UNBOUNDED
-        for parent in self._parents(artifact):
-            candidate = self._distance(parent, memo, stack)
-            if candidate + 1 < best:
-                best = candidate + 1
-        stack.discard(artifact)
-        memo[artifact] = best
-        return best
+        )
 
     def distances(self, artifacts: Iterable[str]) -> Dict[str, float]:
         """Human distance for each named artifact."""

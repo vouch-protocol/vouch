@@ -623,7 +623,7 @@ func TestGuardLogsTheDetailInFixedWords(t *testing.T) {
 		}
 		suffix := "  untrusted issuer"
 		if roots {
-			suffix = "  untrusted issuer (with no grant from a trusted root)"
+			suffix = "  untrusted issuer (with no grant from a trusted root) code=delegation_chain_required"
 		}
 		for i, issuer := range issuers {
 			if want := "DENY   " + shownDigest(issuer) + "  " + shownDigest("read") + "  " + shownDigest("r") + suffix; lines[i] != want {
@@ -634,5 +634,99 @@ func TestGuardLogsTheDetailInFixedWords(t *testing.T) {
 			!strings.HasSuffix(lines[len(issuers)+1], "credential does not match request (intent.target differs)") {
 			t.Fatalf("lines: %q", lines[len(issuers):])
 		}
+	}
+}
+
+// A voucher read with json.Unmarshal holds a long number as a float64. One
+// edited past what a float64 keeps is refused, as the text is in every other
+// language.
+func TestAFloatReadVoucherIsRefused(t *testing.T) {
+	agent, v1 := newParty(t), newParty(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	doc := map[string]any{
+		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":       []any{"VerifiableCredential", "SessionVoucher"},
+		"issuer":     v1.did,
+		"validFrom":  now.Add(-time.Second).Format(time.RFC3339),
+		"validUntil": now.Add(300 * time.Second).Format(time.RFC3339),
+		"credentialSubject": map[string]any{
+			"id":           agent.did,
+			"initialTrust": 1.0,
+			"decayLambda":  0.0001,
+			"n":            json.Number("1e+21"),
+		},
+	}
+	signed, err := v1.sign.AttachProof(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := signer.SessionVoucherOptions{Now: now}
+	if verdict, err := signer.VerifySessionVoucher(signed, map[string]string{v1.did: ""}, opts); err != nil || !verdict.OK {
+		t.Fatalf("the signed voucher: %+v %v", verdict, err)
+	}
+	b, _ := json.Marshal(signed)
+	var edited map[string]any
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(b), "1e+21", "1000000000000000000007")), &edited); err != nil {
+		t.Fatal(err)
+	}
+	if verdict, err := signer.VerifySessionVoucher(edited, map[string]string{v1.did: ""}, opts); err != nil || verdict.OK {
+		t.Fatalf("the edited voucher: %+v %v", verdict, err)
+	}
+	if _, err := signer.EvaluateTrust(edited, 0.5, now); err == nil || !strings.Contains(err.Error(), "outside the 64-bit range") {
+		t.Fatalf("EvaluateTrust: %v", err)
+	}
+}
+
+// The guard's session check refuses that edited voucher too, as
+// VerifySessionVoucher and the TypeScript guard do.
+func TestTheGuardRefusesAFloatReadVoucher(t *testing.T) {
+	agent, validator := newParty(t), newParty(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	g := newGuard(t, sessionPolicy(agent, validator), now)
+	sensitive := func(resource string, v any) signer.GuardCall {
+		c := call("read", resource)
+		c.Tier, c.SessionVoucher = "sensitive", v
+		return c
+	}
+	doc := map[string]any{
+		"@context":   []any{"https://www.w3.org/ns/credentials/v2"},
+		"type":       []any{"VerifiableCredential", "SessionVoucher"},
+		"issuer":     validator.did,
+		"validFrom":  now.Add(-time.Second).Format(time.RFC3339),
+		"validUntil": now.Add(300 * time.Second).Format(time.RFC3339),
+		"credentialSubject": map[string]any{
+			"id":           agent.did,
+			"initialTrust": 1.0,
+			"decayLambda":  0.0001,
+			"n":            json.Number("1e+21"),
+		},
+	}
+	signed, err := validator.sign.AttachProof(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The voucher as signed, with its number kept exact, lets the call on.
+	if d := g.Check(credential(t, agent, "read", "a"), sensitive("a", signed)); !d.Allowed {
+		t.Fatalf("the signed voucher: %+v", d)
+	}
+	b, _ := json.Marshal(signed)
+	for i, text := range []string{
+		strings.ReplaceAll(string(b), "1e+21", "1000000000000000000007"), // edited
+		string(b), // read back into a float64: 1e+21 has no exact reading either
+	} {
+		var read map[string]any
+		if err := json.Unmarshal([]byte(text), &read); err != nil {
+			t.Fatal(err)
+		}
+		resource := fmt.Sprintf("float%d", i)
+		d := g.Check(credential(t, agent, "read", resource), sensitive(resource, read))
+		if d.Allowed || d.Reason != signer.GuardReasonNoSession {
+			t.Fatalf("case %d: %+v", i, d)
+		}
+	}
+	// A typed slice holding such a float is refused the same way.
+	typed := map[string]any{"credentialSubject": map[string]any{"n": []float64{1e21}}}
+	if d := g.Check(credential(t, agent, "read", "typed"), sensitive("typed", typed)); d.Allowed || d.Reason != signer.GuardReasonNoSession {
+		t.Fatalf("typed: %+v", d)
 	}
 }

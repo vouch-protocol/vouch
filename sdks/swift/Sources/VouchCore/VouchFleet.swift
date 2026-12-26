@@ -47,12 +47,19 @@ public enum VouchFleet {
         public let reason: String?
         public let leaf: VouchCredentials.Credential?
         public let rootDid: String?
+        /// One fixed word for the refusal, such as `scope_exceeds_parent`,
+        /// spelled the same in every language. Nil when the chain was accepted,
+        /// or when the refusal has none. It can say more than `reason` does, so
+        /// it is for your own code and your log. Read `ok` to decide.
+        public let code: String?
 
-        fileprivate static func fail(_ reason: String, leaf: VouchCredentials.Credential? = nil) -> ChainResult {
-            ChainResult(ok: false, reason: reason, leaf: leaf, rootDid: nil)
+        fileprivate static func fail(
+            _ reason: String, leaf: VouchCredentials.Credential? = nil, code: String? = nil
+        ) -> ChainResult {
+            ChainResult(ok: false, reason: reason, leaf: leaf, rootDid: nil, code: code)
         }
         fileprivate static func success(leaf: VouchCredentials.Credential, rootDid: String) -> ChainResult {
-            ChainResult(ok: true, reason: nil, leaf: leaf, rootDid: rootDid)
+            ChainResult(ok: true, reason: nil, leaf: leaf, rootDid: rootDid, code: nil)
         }
     }
 
@@ -115,7 +122,7 @@ public enum VouchFleet {
         if result.ok, let leaf = leaf {
             return .success(leaf: leaf, rootDid: result.rootDid ?? "")
         }
-        return .fail(result.reason ?? "", leaf: leaf)
+        return .fail(result.reason ?? "", leaf: leaf, code: result.code)
     }
 
     /// A small in-memory record of a root's enrolled and revoked devices.

@@ -559,7 +559,7 @@ answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
 print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
 ```
 
-`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval and resends when a send fails.
+`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval, resends when a send fails, and starts a new session by itself after a lapse.
 
 ---
 
@@ -685,6 +685,8 @@ sidecar = SidecarClient()      # http://127.0.0.1:8877
 credential = sidecar.sign({"action": "transfer", "target": "payments", "resource": "invoice/42"})
 print(vouch.verify(credential, replay_store=False)[0])
 ```
+
+The client talks to the sidecar itself: it uses no proxy and follows no redirect. Over plain http it sends the token only to a nearby sidecar: one on this machine, at a private address such as 172.18.0.2, or named by one word with no dot, such as `vouch-sidecar` in Docker Compose. Give a sidecar anywhere else an https address.
 
 An agent that holds a grant from a person or another agent passes it as `parent_credential`. The sidecar builds the delegation links itself and refuses anything outside the grant. The browser extension signs page content through the same sidecar, asking the person first when `signing.consent` says so.
 

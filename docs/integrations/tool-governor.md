@@ -207,7 +207,7 @@ Vouch Protocol defines the `rate` on a grant and keeps it from widening down a c
 - The count is per task grant, keyed by its digest, and each task grant names one tool. A new task needs new grants.
 - Each call that passes every other check uses one.
 - Presenting an accepted credential again uses none: it is refused as already used.
-- The count is kept by a use counter with the replay store's shape: an atomic `check_and_increment_sync(key, limit, expires_at, now)`, with the count kept until the grant's end plus the clock skew. By default it lives in the guard's replay store, one entry per call, so it is shared wherever that store is shared. `use_counter=` takes any object with that method.
+- The count is kept by a use counter with the replay store's shape: an atomic `check_and_increment_sync(key, limit, expires_at, now)`, with the count kept until the grant's end plus the largest clock skew a tool may allow (120 seconds) and one more minute, so tools with different clock skews can share one count. By default it lives in the guard's replay store, one entry per call, so it is shared wherever that store is shared. `use_counter=` takes any object with that method.
 - A tool served by several replicas needs one shared counter, as its replay check needs one shared store. With a counter per replica, each replica would allow the full limit.
 - A counter that cannot answer refuses the call.
 
@@ -217,21 +217,30 @@ Only the task grant's own rate is counted. A rate on the standing grant limits w
 
 A task grant ends at its `validUntil`, or when its calls are used up. To end a worker's authority sooner, when its task completes or the owner cancels it, the governor raises the worker's authority epoch.
 
-The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.WorkerEpochs` and to the heartbeat validator (which lists the governor in its `trusted_authorities`), and raises unless all of them took it. The validator records the state in the session vouchers it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a voucher that records no state.
+The governor keeps each worker's epoch in `gv.IssuingEpochs`. Its `publish` function delivers a signed AuthorityState to every tool's `gv.WorkerEpochs` and to the heartbeat validator (which lists the governor in its `trusted_authorities`). `gv.publish_to` makes that function. It gives the state to every tool first and returns the epoch each tool answered, then gives it to the validator, and raises when one of them did not take it. The validator records the state in the session vouchers it mints for that worker. Without it, the sensitive and critical tiers refuse the worker (`authority_state_missing`), and so they do for a voucher that records no state.
 
 ```python
-def publish(state):                     # raise unless every tool and the validator took it
-    for tool_epochs in every_tool:
-        tool_epochs.publish(state)
-    validator.push_authority_state(state)
+from vouch.limit_store import FileLimitStore
 
-issuing = gv.IssuingEpochs(governor, publish)
+publish = gv.publish_to(every_tool, validator)     # every tool first, then the validator
+
+issuing = gv.IssuingEpochs(governor, publish, store=FileLimitStore("/var/lib/governor/epochs.db"))
 issuing.start(worker_did)               # epoch 0, at setup
 
 plan = gv.compile_task(..., worker_epoch=issuing.epoch(worker_did))   # each task
 
 issuing.cancel(worker_did)              # the cancel: epoch 1
 ```
+
+For tools on other computers, give `gv.publish_to` objects with the same `publish(state)` method. Or write the function yourself, in the same order: ask every tool first and return the epoch each one answered, then give the state to the validator. When the validator answers `authority_state_stale`, it already holds this state or a later one, so that counts as having it.
+
+`issuing.cancel` returns only when every tool answered that it holds the new epoch. Otherwise it raises `gv.EpochNotConfirmed`, or whatever `publish` raised. Then the cancel is not complete: call it again.
+
+Each epoch is stored before it is published. With the file store above, a governor that restarts carries on from the stored epoch: `issuing.start` publishes it again and returns it, and `issuing.cancel` works at once. An epoch that is in use stays in use while `start` publishes it again, and a `start` that failed can be called again. Give the file's full path, so the governor finds the same file from whatever folder it starts in. A new file is logged once, with its path.
+
+Without `store=`, the epochs are kept in memory and end with the process. That store is for one process. Where several processes run the governor, give each the same file. If the tools are ahead of the governor after a restart, `issuing.start` goes on one epoch after theirs and logs a warning with both numbers. That ends the worker's earlier tasks. A new governor's first `issuing.cancel` does the same: it sends the tools the epoch they hold once more, reads their answers, and goes past the highest. So a store put back from a backup needs no other step.
+
+A worker belongs to one governor: one key and one store. A tool answers with the highest epoch any governor it trusts gave the worker, so give each worker to one governor key. Governors that sign with one key need the same store. In one program they share each worker's epoch, so the `publish` of each has to reach every tool.
 
 Each task grant records the epoch it was issued under (`intent.delegateeEpoch`). A guard whose authority source serves epochs, as `gv.WorkerEpochs` does, refuses a call unless its grant records exactly the worker's current epoch, on every tier, routine included. This is the Vouch Protocol grant-epoch check in `vouch.guard`, and its refusal is `authority not fresh` with the detail `a delegating grant is not under its delegate's current authority epoch` (`gv.DETAIL_EPOCH`). So after a cancel:
 

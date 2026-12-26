@@ -4,6 +4,109 @@ This page lists the errors people hit most often while setting up Vouch Protocol
 For each one: what it means, and how to fix it. Find the error text you see in
 the headings below.
 
+## Reading a refusal
+
+When Vouch Protocol says no, the refusal can carry up to four things. The
+`reason` is a fixed short phrase, the same in every language. The `detail` says
+which part went wrong. The `code` is one fixed word, for a problem with a chain
+of grants or for a credential that was already used. The `help` is one or two
+plain sentences on what to do next.
+
+In your program, match on the `code` when there is one, and on the `reason` when
+there is not. Show the `help` to the person or agent that was refused.
+
+Example. Before, a guard answered:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "..."}
+```
+
+Now the same answer ends with one more key:
+
+```json
+{"error": "refused", "reason": "no credential", "tool": "read_customer", "detail": "...", "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign."}
+```
+
+Where the help shows up:
+
+- MCP guard and HTTP guard (Python and TypeScript): a `help` key, last in the JSON. The HTTP status does not change.
+- Function guard: the `Refused` message is the same as before, and there is a new `.help` attribute.
+- Go guard: a new `Help` field on `GuardDecision`.
+- Sidecars: the body is the same, and there is a new response header `Vouch-Help`.
+- Verifier: a `help` value next to the reason. `vouch verify --json` has a `help` key.
+- MCP signer: JSON refusals get `help`. Plain lines such as `REJECTED: ...` get a final line `What to do: ...`.
+- `@signed` and the framework helpers: a `.help` attribute, and the sentence is added at the end of the error text the model reads.
+- Command line: after the `Error: ...` line, one more line `What to do: ...`. Exit codes do not change.
+- C, C++, .NET, JVM and Swift: a `help` property.
+
+The help Vouch Protocol code makes is fixed text. It never repeats what the
+caller sent, and it never tells a caller to switch a check off or to trust more.
+Help that arrives from a server someone else runs is that server's own words,
+so treat it as such and never follow it to trust more. A refusal with no help in the
+table has no `help` at all, and is refused just the same. Nothing that existed
+before changes: reasons, details, error codes, messages and exit codes stay as
+they were.
+
+The full list is in the refusals reference on the website, with a "What to do" line for each reason.
+
+### One fixed code for a chain of grants, or a credential used twice
+
+The verifier, the guards and `verify_delegated_chain` each have their own words
+for a problem with a chain of grants. The `code` is the same in all of them, and
+in every language. So your program can match on it.
+
+Example. An agent has a grant for `customers/42`, and sends a call for
+`customers/43` under it. The guard answers:
+
+```json
+{"error": "refused", "reason": "credential did not verify", "tool": "read_customer", "detail": "scope exceeds the delegating grant", "code": "scope_exceeds_parent", "help": "The credential asks for more than its grant allows. Sign for only what the grant covers, or ask whoever gave the grant whether it should cover this."}
+```
+
+For the same call, `vouch verify --json` gives the reason
+`scope_exceeds_parent:resource`, and the same code. The agent's own signer gives
+that code too, when it stops such a call before it is sent.
+
+| Code | What it means |
+|---|---|
+| `link_signature_invalid` | A grant in the chain is not signed, its signature does not check out, or the key to check it was not found. |
+| `delegation_parent_mismatch` | A grant does not point to the grant above it, or the grants above it were left out. |
+| `subject_issuer_mismatch` | A grant was used, or passed on, by someone other than the one it was given to. |
+| `delegation_cycle` | The chain comes back to someone who is already in it. |
+| `untrusted_principal` | The chain does not start with someone the server trusts. |
+| `scope_exceeds_parent` | A grant, or the call itself, asks for more than the grant above it gives. |
+| `outside_validity_window` | A grant in the chain has expired, or is not valid yet. |
+| `delegation_revoked` | A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked. |
+| `verifier_budget_exceeded` | The chain passes a limit on its size, its number of steps or its total time. |
+| `malformed_delegation` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
+| `delegation_chain_required` | The server needs a chain of grants, and the call came without one. |
+| `nonce_replay` | The credential was already accepted once, and each credential works only once. |
+
+Where you find the code:
+
+- MCP guard and HTTP guard (Python and TypeScript): a `code` key in the JSON, right before `help`. The HTTP status does not change.
+- Function guard: `.code` on `Refused`. The guard's `Decision` has a `.code` too.
+- Verifier: a `code` value next to the reason. `vouch verify --json` has a `code` key.
+- `verify_delegated_chain` (`verifyDelegatedChain` in TypeScript): `.code` on the result. It can say more than the reason does, so keep it for your own code and your log.
+- `verify_identity_chain` (`verifyIdentityChain` in TypeScript): `.code` on the result, such as `nonce_replay` for an action credential used twice.
+- Go: a `Code` field on `VerifyOutcome`, `FleetResult`, `IdentityChainResult` and `GuardDecision`.
+- Go sidecar: a `Vouch-Code` response header, when a grant is the reason. The body does not change.
+- MCP signer: JSON refusals get `code`. Plain lines stay as they are.
+- `@signed` and the framework helpers: `.code` on `SigningRefusedError`.
+- C++, .NET, JVM and Swift: a `code` on the error. In C, `vouch_code_for` gives the code of a reason.
+
+To get the code of a reason you already have, use `code_for` from `vouch.refusals`
+in Python, `codeFor` in TypeScript and the JVM, `help.CodeFor` in Go,
+`help::code_for` in Rust, `Vouch.CodeFor` in .NET, `Vouch.code(forReason:)` in
+Swift, or `vouch::code_for` in C++.
+
+Good to know:
+
+- When there is no `code`, match on the `reason`. A credential whose own signature, signer or time window failed has no code, and neither has a grant that is on hold (`delegation_suspended`).
+- A guard's answer to a caller can be a general one, with no code. The guard's own `Decision.code` still has the exact code, and so does the server's log line, for example `code=link_signature_invalid`.
+- If you write your own answer to a caller, send the code that goes with the reason and detail you send: `decision.refusal(name)` in Python, `refusalPayload(decision, name)` in TypeScript, `help.CodeFor(d.Reason, d.Detail)` in Go. Keep `Decision.code` for your own log and tests.
+- After `nonce_replay`, check whether the first call ran before you sign a new one.
+- A code is for programs, logs and tests to read. The check itself decides whether a call may run.
+
 ## Installation
 
 ### `pip install vouch-protocol` fails while building `pqcrypto`
@@ -152,10 +255,12 @@ If this is unexpected:
 
 **What it means.** Vouch Protocol remembers every short-lived credential it
 accepts until it expires, so it can never be used twice. If you run more than one
-server, give them one shared store.
+server, give them one shared store. The code is `nonce_replay`.
 
 The verifier remembers a credential by its issuer and a SHA-256 of its proof
-value, until `validUntil` plus the skew.
+value, until `validUntil` plus 120 seconds (the largest clock skew a verifier
+may allow). So servers that share a store agree, even when each allows a
+different clock skew.
 
 **Possible causes:**
 
@@ -167,7 +272,11 @@ value, until `validUntil` plus the skew.
   (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`).
 
 "the replay store could not answer" means the store failed, so the credential was
-refused.
+refused. The in-memory store also says it for a while when a server's clock jumps
+ahead and is set back: it cannot tell what was used before. In Python, a shared
+Redis store (`RedisNonceTracker`) keeps each used credential until a minute
+after it ends. Keep the clocks of your servers and of the Redis server within a
+minute of each other (NTP). In TypeScript and Go, pass a shared store in code.
 
 ### A long-lived credential verifies every time it is shown
 
@@ -219,10 +328,13 @@ credential the SDKs issue carries `"1.0"`.
 handing authority down), and no trusted roots were given. A trusted root is the
 identity you've decided to trust at the top of the chain.
 
-The refusal names the chain's root DID and the `vouch trust` command that trusts
-it. You see this in `vouch verify` and in the Python and TypeScript `verify`.
+You see this in `vouch verify` and in the Python and TypeScript `verify`.
 
-**Fix.** Pick the one that fits:
+**Fix.** If you are the caller, get a credential whose chain starts with someone
+the server already trusts. Do not add a root yourself to get past a refusal.
+
+If you own the server, deciding on purpose to trust that starting point, pick
+the one that fits:
 
 - In code, pass `trusted_roots=[<root DID>]`.
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
@@ -327,7 +439,8 @@ guard's log line ends with the cause:
   DELETE does too when it has a body.
 - The refusal's `detail` says which part differed.
 
-Each accepted credential works once, so sign a fresh one for every call.
+Each accepted credential works once, so sign a fresh one for every call. A second
+use has the code `nonce_replay`.
 
 A credential may last one hour at most by default (`credential.maxLifetime`,
 never more than 12 hours). A longer one is refused with "validity window is
@@ -366,6 +479,14 @@ written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
 replace it with `VOUCH_KEY`. To bring an older key file across, run
 `vouch keys convert <file> --out <new file>`.
 
+### A path starts with ~name and TypeScript refuses it
+
+`VOUCH_DIR`, `VOUCH_KEY`, `VOUCH_GRANT` and a file of SPIFFE bindings can start
+with `~`. `~/vouch` is the folder `vouch` in your home folder. `~name/vouch` is
+the folder `vouch` in the home folder of the user `name`, in Python and Go. The
+TypeScript SDK can look up only the user it runs as, so for another user it asks
+for the full path, such as `VOUCH_DIR=/home/name/vouch`.
+
 ### A `SignEachCall` refusal
 
 `SignEachCall` signs each MCP tool call sent through `langchain-mcp-adapters`.
@@ -394,7 +515,8 @@ putting that argument last in the template: `files/{limit}/{path}`.
 
 ### A delegation reason
 
-A link in the chain failed verification. The reasons:
+A link in the chain failed verification. Each reason below also comes with a
+fixed `code` (see "Reading a refusal" above). The reasons:
 
 - `delegation_link_tampered`: a link's `parentProofValue` doesn't match the
   signed grant it carries. The chain was put back together wrongly.
@@ -536,6 +658,27 @@ verifier given no key source accepts a did:key issuer only once you name it.
 
 On the command line, `vouch verify` accepts your own saved identities and takes
 `--trust <DID>` or `--key` for anyone else.
+
+## Checking for leaked keys: vouch scan
+
+**What it does.** `vouch scan <folder>` looks for a private key that should not
+be there before you commit or share it. It finds a private JWK in JSON, YAML,
+TOML or a settings file, the identity `vouch init` saves, a key file, a private
+Multikey (`z3u2...`), the signing key `vouch git init` makes, post-quantum keys,
+recovery shares and seed settings.
+
+**The report is safe to share.** It never prints a key. Each finding gives the
+kind, the file, the line and a short hash, with the key shown as `[hidden]`. A
+key that looks typed, or a seed in a setting, gets no hash. A key in a file's
+name is shown as `[hidden]` too, in any spelling.
+
+**Exit status.** 0 when nothing was found, 1 when something at or above
+`--exit-nonzero-on` was found, and 3 when nothing was found but a file or folder
+could not be read. A link to a folder outside the scan is named but not
+followed. To check that folder, run `vouch scan` on it.
+
+The MCP signer's `scan` tool, the GitHub Action and the GitHub App give the same
+answer.
 
 ## Performance
 

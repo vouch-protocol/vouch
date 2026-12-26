@@ -99,6 +99,15 @@ DID documents and status lists are fetched over https from public addresses only
 
 The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
 
+When a chain of grants is refused, or a credential was already used, the result also has a `code`. It is one fixed word, spelled the same in every language of Vouch Protocol, so your program can match on it:
+
+```typescript
+const again = await verify(credential, issuerPublicKey);
+if (again.code === 'nonce_replay') console.log('This credential was already used. Ask for a new one.');
+```
+
+`scope_exceeds_parent`, for example, means that a grant gives more than the grant above it. `REFUSAL_CODES` lists every code, and `codeFor(reason, detail)` gives the code of a reason you already have. When there is no `code`, match on `error`. The result of `verifyDelegatedChain` has a `code` too, and so do the errors `SidecarError` and `AiSdkSigningRefused`.
+
 Trusted roots come from the call (`trustedRoots`) and nowhere else: the verifier reads no environment variable and no saved list. A guard reads them from `trust.roots` in its policy file. With none given, a chained credential is refused with "the chain's starting point is not trusted".
 
 With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root, and one without a chain is refused with `delegation_chain_required`. That way leaving the chain off never steps outside a grant. A host that applies its own chain rule can pass `chainRequiredOutsideRoots: false`; the guard does this, because it has its own chain rule. A verified result also carries `issuerKey`, the key the proof was checked against.
@@ -205,6 +214,8 @@ Add `resource: 'reports/{path}'` to those options to say what a call acts on, fi
 
 The credential comes in the handler's `credential` argument (removed before the handler runs). Each credential must name exactly this call, come from a trusted issuer and live no longer than `credential.maxLifetime` (1 hour by default), and it is accepted once. A refusal throws `Refused`, and its `decision.reason` is one of the fixed reasons.
 
+The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when its reason and detail have one, such as `nonce_replay` for a credential that was already used. For your own log, `decision.code` holds the exact code.
+
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
 ### The SPIFFE bridge
@@ -224,7 +235,7 @@ const credential = await sidecar.sign({
 });
 ```
 
-The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The `timeout` counts for the whole call, from the name lookup to the end of the answer, and `timeout: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
@@ -252,7 +263,7 @@ const result = await verify(credential, keys.publicKeyJwk, {
 });
 ```
 
-Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. The Python SDK takes the same key as `mldsa44_public_key=`.
+Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` built like this makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: `const agent = await Agent.fromStore(did, store)`, then `agent.signer.signHybrid(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too. A new `Agent` holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as `mldsa44_public_key=`.
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
@@ -359,11 +370,12 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
-- `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
+- `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives (write a whole number past 64 bits, such as an amount in wei, as text)
 - `buildProofSet`, `signProofSet`, `verifyProofSet`, `buildDualProof`, `verifyDualProof`, `generateMLDSA44KeyPair`, `generateSLHDSA128KeyPair`, `slhdsa128Sign`, `slhdsa128Verify`, post-quantum proof set primitives
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `openKeystore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
+- `helpFor`, `helpForMessage`, `helpForGroup`, `codeFor`, `REFUSAL_CODES`, what to do next after a refusal, and its fixed code
 - `SidecarClient`, `SidecarError`, `delegationLinks`, the sidecar client
 
 ## License

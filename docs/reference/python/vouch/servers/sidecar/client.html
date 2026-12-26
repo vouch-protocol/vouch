@@ -121,6 +121,16 @@ credential = sidecar.sign(
 <p>The token comes from <code>VOUCH_SIDECAR_TOKEN</code>, else from <code>~/.vouch/sidecar-token</code>
 when that file exists (the sidecar saves it there when it lets the browser
 extension in).</p>
+
+<p>The client talks to the sidecar's own address and follows no redirect. It
+uses a connection of its own, so a proxy named in the environment is not
+used. Over plain http it sends the token only to a nearby sidecar: one on
+this machine (127.0.0.1, ::1 or localhost), one at a private address (such as
+10.0.0.5, 172.18.0.2 or 192.168.1.20), or one named by a single word with no
+dot, such as <code>vouch-sidecar</code> in Docker Compose or Kubernetes. It reaches
+localhost at 127.0.0.1 or ::1, with no name lookup. To send a token to any
+other host, give that sidecar an https address. The saved token file is for
+the sidecar on this machine, so it is sent to this machine only.</p>
 </div>
 
                 
@@ -157,9 +167,17 @@ extension in).</p>
 <li><strong>url:</strong>  the sidecar's address (default <code>VOUCH_SIDECAR_URL</code>, else
 http://127.0.0.1:8877).</li>
 <li><strong>token:</strong>  the bearer token (default <code>VOUCH_SIDECAR_TOKEN</code>, else the saved
-token file, else none).</li>
-<li><strong>timeout:</strong>  seconds to wait for an answer. A sidecar started with
-<code>--consent</code> waits for a person, so give it longer.</li>
+token file, else none; "" for none). It is sent over https, or over
+plain http to a nearby sidecar: this machine (127.0.0.1, ::1 or
+localhost), a private address such as 10.0.0.5, or one word with no
+dot such as <code>vouch-sidecar</code>. A call that would send it over plain
+http to any other host is refused. The saved
+token file is for the sidecar on this machine: it is sent to this
+machine only, and calls to another host are made without it.</li>
+<li><strong>timeout:</strong>  seconds the whole call may take, from finding the sidecar's
+address to the end of the answer. A sidecar started with
+<code>--consent</code> waits for a person, so give it longer. None (or
+<code>math.inf</code>) means no time limit.</li>
 </ul>
 </div>
 
@@ -167,7 +185,7 @@ token file, else none).</li>
                             <div id="SidecarClient.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span></span>)</span>
+        <span class="name">SidecarClient</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">url</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">token</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mf">10.0</span></span>)</span>
 
         
     </div>

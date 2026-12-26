@@ -19,6 +19,12 @@ a provider the mandate does not name admits nothing. A mandate without
 sub-envelopes lets each provider admit up to the whole envelope, so it suits a
 single provider, and a breach across several providers shows up only at
 reconciliation.
+
+A provider's running total lives in its :class:`AdmissionController`, in the
+memory of one process. A restart loses it, and so does making a second
+controller for the same mandate: each starts again from zero. Save ``tally``
+and ``admitted`` after each admission and pass them back when the controller
+is made again.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.profiles.pacing._common import (
+    LockedState,
     PacingError,
     base_credential,
     subject_of,
@@ -78,6 +85,8 @@ def compute_mandate(
     """
     if envelope < 0:
         raise PacingError("envelope must be non-negative")
+    if per_workload_ceiling is not None and int(per_workload_ceiling) < 0:
+        raise PacingError("per_workload_ceiling must be non-negative")
     if provider_envelopes:
         if any(int(value) < 0 for value in provider_envelopes.values()):
             raise PacingError("provider envelopes must be non-negative")
@@ -156,13 +165,27 @@ def _provider_envelopes(subject: Dict[str, Any]) -> Tuple[Optional[Dict[str, int
 
 
 @dataclass
-class AdmissionController:
+class AdmissionController(LockedState):
     """
     A provider's running tally against one mandate.
 
     The envelope is enforced at the point the resource is granted, so a breach
     is refused rather than reported later. When the mandate names per-provider
     sub-envelopes, this provider's own sub-envelope is the limit.
+
+    ``tally`` is everything admitted so far, and ``admitted`` is the total for
+    each workload. Admissions take turns, so threads may share one controller.
+
+    Both live in this object only. After a restart, or in a second controller
+    for the same mandate, the count starts from zero again. To carry on, save
+    both and pass them back:
+    ``AdmissionController(..., tally=saved_tally, admitted=saved_admitted)``.
+    Use one controller per mandate; two processes do not see each other's
+    tally.
+
+    Raises:
+        PacingError: The mandate does not verify, or the saved totals passed in
+            are not whole numbers that add up.
     """
 
     mandate: Dict[str, Any]
@@ -174,6 +197,15 @@ class AdmissionController:
     def __post_init__(self) -> None:
         if not verify_credential(self.mandate, self.mandate_public_key, MANDATE_TYPE):
             raise PacingError("mandate does not verify")
+        # Saved totals may come back from JSON in another shape.
+        if not isinstance(self.admitted, dict) or not all(
+            isinstance(key, str) for key in self.admitted
+        ):
+            raise PacingError("saved totals must be a mapping from workload id to amount")
+        if not _count(self.tally) or not all(_count(v) for v in self.admitted.values()):
+            raise PacingError("saved totals must be whole numbers, zero or more")
+        if sum(self.admitted.values()) > self.tally:
+            raise PacingError("tally is less than the workloads in admitted add up to")
 
     @property
     def envelope(self) -> int:
@@ -183,14 +215,24 @@ class AdmissionController:
 
     @property
     def ceiling(self) -> Optional[int]:
-        """The mandate's per-workload ceiling, if it declares one."""
+        """
+        The mandate's per-workload ceiling, or None when it declares none.
+
+        A ceiling that is not a whole number, zero or more, reads as 0, and
+        such a mandate admits nothing (see :meth:`limit`).
+        """
         value = subject_of(self.mandate).get("perWorkloadCeiling")
-        return int(value) if isinstance(value, int) else None
+        if value is None:
+            return None
+        return int(value) if _count(value) else 0
 
     def limit(self) -> Tuple[Optional[int], Optional[str]]:
         """This provider's limit under the mandate, or the reason it has none."""
         subject = subject_of(self.mandate)
         if not _count(subject.get("envelope")):
+            return None, REASON_MALFORMED_MANDATE
+        ceiling = subject.get("perWorkloadCeiling")
+        if ceiling is not None and not _count(ceiling):
             return None, REASON_MALFORMED_MANDATE
         shares, well_formed = _provider_envelopes(subject)
         if not well_formed:
@@ -207,8 +249,19 @@ class AdmissionController:
         """
         Admit a workload and issue its receipt, or refuse with a reason.
 
+        A workload may be admitted in parts: the per-workload ceiling covers
+        all the parts admitted under one ``workload_id`` together.
+
         Returns ``(receipt, None)`` on admission and ``(None, reason)`` on refusal.
         """
+        with self._lock:
+            return self._admit(
+                provider_signer, workload_id=workload_id, period=period, magnitude=magnitude
+            )
+
+    def _admit(
+        self, provider_signer: Any, *, workload_id: str, period: str, magnitude: int
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         subject = subject_of(self.mandate)
         if subject.get("period") != period:
             return None, REASON_WRONG_PERIOD
@@ -218,7 +271,9 @@ class AdmissionController:
         if refusal is not None or limit is None:
             return None, refusal or REASON_MALFORMED_MANDATE
         ceiling = self.ceiling
-        if ceiling is not None and magnitude > ceiling:
+        admitted_before = self.admitted.get(workload_id, 0) if isinstance(workload_id, str) else 0
+        workload_total = admitted_before + magnitude
+        if ceiling is not None and workload_total > ceiling:
             return None, REASON_CEILING_EXCEEDED
         if self.tally + magnitude > self.envelope:
             return None, REASON_ENVELOPE_EXCEEDED
@@ -232,7 +287,7 @@ class AdmissionController:
             magnitude=magnitude,
         )
         self.tally += int(magnitude)
-        self.admitted[workload_id] = int(magnitude)
+        self.admitted[workload_id] = int(workload_total)
         return receipt, None
 
 

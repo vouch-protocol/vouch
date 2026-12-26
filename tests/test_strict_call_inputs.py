@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from vouch import Signer
+from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.keys import generate_identity
 from vouch.policy import Policy
@@ -30,6 +31,12 @@ CARD_RULE = {
     "did": "*",
     "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}],
 }
+
+
+async def _no_body() -> Dict[str, Any]:
+    """An ASGI receive with an empty body: the web guard reads a bodyless
+    request's body to check that none was sent."""
+    return {"type": "http.request", "body": b"", "more_body": False}
 
 
 def _signer(domain: Optional[str] = None, did: Optional[str] = None) -> Signer:
@@ -1297,6 +1304,7 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
             "reason": "credential not readable",
             "tool": "charge",
             "detail": "not valid JSON",
+            "help": help_for("credential not readable", "not valid JSON"),
         }
         assert [r.getMessage()[:4] for r in caplog.records if r.name == "vouch.guard"] == ["DENY"]
     # One header is fine, and none is no credential, as before.
@@ -1351,7 +1359,7 @@ def test_a_route_with_its_own_header_name_takes_it_once() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        return asyncio.run(route_guard.check_request(Request(scope), action="items"))
+        return asyncio.run(route_guard.check_request(Request(scope, _no_body), action="items"))
 
     def signed() -> str:
         resource = "GET http://testserver/items"
@@ -1415,7 +1423,7 @@ def test_two_session_voucher_headers_count_as_none() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        asyncio.run(RouteGuard(guard).check_request(Request(scope), action="items"))
+        asyncio.run(RouteGuard(guard).check_request(Request(scope, _no_body), action="items"))
     assert seen == [None, {"n": 1}, None]
 
 
