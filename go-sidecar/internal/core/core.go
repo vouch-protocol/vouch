@@ -699,3 +699,129 @@ func ParseDidWebvh(did string) ([]byte, error) {
 	out := C.vouch_parse_did_webvh(a, &cerr)
 	return take(out, cerr)
 }
+
+// PolicyRules runs one policy rule (vouch_policy_rules): {"fn": "load" |
+// "allow" | "check", ...}. An error means refuse.
+func PolicyRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_policy_rules), request)
+}
+
+// GuardRules runs one guard rule (vouch_guard_rules): {"fn": "start" |
+// "reasons" | "toolCall" | "step", ...}. An error means refuse.
+func GuardRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_guard_rules), request)
+}
+
+// callWiped runs an entry whose request may hold a secret anywhere in it. Both
+// copies of the request text are wiped after the call, and the core wipes its
+// own. A Go string cannot be wiped, so a caller gives a seed as a
+// json.RawMessage (base64 in quotes) and clears it.
+func callWiped(f C.vouch_fn1, request any) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return call1raw(f, b, true)
+}
+
+// AccountabilityRules runs one accountability rule
+// (vouch_accountability_rules): {"fn": "trailAppend" | "checkInclusion" |
+// "commitOutcome" | "history" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func AccountabilityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_accountability_rules), request)
+}
+
+// TrailFile runs one rule on an audit trail's file (vouch_trail_file): {"fn":
+// "open" | "append" | "read" | "truncateTornTail", ...}. An error means that
+// nothing was written.
+func TrailFile(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_trail_file), request)
+}
+
+// IdentityRules runs one identity rule (vouch_identity_rules): {"fn":
+// "openFile" | "sign" | "verifyStep" | "toolCall" | ...}. The request and
+// the answer may hold keys: the request text is wiped after the call (see
+// callWiped), and the caller clears the answer. An error means no.
+func IdentityRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
+}
+
+// Ed25519Sign signs loose bytes (vouch_ed25519_sign) and gives the signature in
+// base64. The C copy of the seed is wiped after the call.
+func Ed25519Sign(seed, message []byte) ([]byte, error) {
+	secret := make([]byte, base64.StdEncoding.EncodedLen(len(seed)))
+	defer clear(secret)
+	base64.StdEncoding.Encode(secret, seed)
+	a, err := cText(secret)
+	if err != nil {
+		return nil, err
+	}
+	defer wipeFree(a, len(secret))
+	b, err := cText([]byte(base64.StdEncoding.EncodeToString(message)))
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(b))
+	var cerr *C.char
+	out := C.vouch_ed25519_sign(a, b, &cerr)
+	return take(out, cerr)
+}
+
+// LimitsRules runs one rule of a limit (vouch_limits_rules): {"fn":
+// "budget.spend" | "governor.task" | "reputation.score" |
+// "pacing.pace.accept" | ...}. The request text is wiped after the call (see
+// callWiped). An error means no.
+func LimitsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
+}
+
+// MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
+// "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func MediaRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_media_rules), request)
+}
+
+// TransportRules runs one transport rule (vouch_transport_rules): {"fn":
+// "envelopeSeal" | "routeAccept" | ...}. The request text is wiped after the
+// call (see callWiped). An error means no.
+func TransportRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_transport_rules), request)
+}
+
+// ToolRules runs one tool rule (vouch_tool_rules): {"fn": "toolCheck" |
+// "trifecta" | "scanText" | ...}. The request text is wiped after the call
+// (see callWiped). An error means no.
+func ToolRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
+}
+
+// MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
+// {"fn": "fileDigest" | "pixelDigest" | "manifestStore" | "watermarkEmbed" |
+// "watermarkDetect", ...}, with the raw bytes beside the request.
+// "watermarkEmbed" writes the marked sound over data, and only when the call
+// succeeds. An error means no.
+func MediaBytes(request any, data []byte) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	a, err := cText(b)
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(a))
+	var cerr *C.char
+	out := C.vouch_media_bytes(a, (*C.uint8_t)(unsafe.SliceData(data)), C.uintptr_t(len(data)), &cerr)
+	return take(out, cerr)
+}
+
+// HeartbeatRules runs one heartbeat rule (vouch_heartbeat_rules): {"fn":
+// "agentStart" | "agentStep" | "validatorStart" | "validatorStep" | "route"
+// | "journal" | "quorum" | "canary" | "digest" | "receipt", ...}. An error
+// means no.
+func HeartbeatRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_heartbeat_rules), request)
+}

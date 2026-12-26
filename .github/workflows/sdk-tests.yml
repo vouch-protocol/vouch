@@ -122,6 +122,8 @@ jobs:
             core/wasm/target
       - name: Test the Rust core
         run: cargo test --manifest-path core/vouch-core/Cargo.toml
+      - name: Test the Rust SDK (guard, policy, agent identity)
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk
       - name: Build the UniFFI facade
         run: cargo build --manifest-path core/uniffi/Cargo.toml
       - name: Build the WebAssembly facade
@@ -389,6 +391,12 @@ jobs:
           mkdir -p sdks/cpp/lib
           cp core/uniffi/target/release/libvouch_core_uniffi.so sdks/cpp/lib/
           make -C sdks/cpp/test run
+          # This file compiles only when every C++ name in sdks/features.json exists.
+          g++ -Wall -Wextra -std=c++17 -Isdks/cpp/include -fsyntax-only sdks/cpp/test/test_feature_names.cpp
+      - name: Run the C++ guard with the checks for memory faults
+        # The guard runs every shared guard vector, then again with the checks
+        # for memory faults turned on.
+        run: make -C sdks/cpp/test test_guard_memory && LD_LIBRARY_PATH=sdks/cpp/lib sdks/cpp/test/test_guard_memory
 
   dotnet:
     name: .NET SDK

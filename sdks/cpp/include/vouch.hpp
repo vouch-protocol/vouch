@@ -1494,7 +1494,7 @@ inline std::string build_scope(const std::string& signer_seed_b64,
 // Check a physical action against a SIGNED physical capability scope
 // credential, which is verified first (bound to its issuer, `public_b64`
 // trusted for `issuer_did`; for `robot_did` when given). Returns JSON {ok,
-// reasons}.
+// reasons}. Its shared name is check_signed_physical_action.
 inline std::string check_action(const std::string& scope_credential_json,
                                 const std::string& action_json, const std::string& public_b64,
                                 const std::string& issuer_did = "",
@@ -1777,7 +1777,7 @@ inline std::string evaluate_snapshot_freshness(const std::string& params_json) {
   return detail::take(vouch_robotics_evaluate_snapshot_freshness(detail::cstr(params_json), &err), err);
 }
 
-// Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error.
+// Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; check_robot_credential_status always checks it.
 inline std::string check_credential_status_signed(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_check_credential_status_signed(detail::cstr(params_json), &err), err);
@@ -2011,7 +2011,9 @@ inline std::string attach_status(const std::string& credential_json, const std::
   return detail::take(vouch_robotics_attach_status(detail::cstr(credential_json), detail::cstr(signer_seed_b64), detail::cstr(params_json), &err), err);
 }
 
-// Core `robotics_check_status` over the C ABI.
+// Core `robotics_check_status` over the C ABI. It reads the status bit alone
+// and checks NO signature on the list. check_robot_credential_status checks
+// the list's signature too.
 inline std::string check_status(const std::string& credential_json, const std::string& status_list_credential_json, const std::string& status_purpose) {
   char* err = nullptr;
   return detail::take(vouch_robotics_check_status(detail::cstr(credential_json), detail::cstr(status_list_credential_json), detail::cstr(status_purpose), &err), err);
@@ -2794,6 +2796,340 @@ inline std::string verify_chain_against_head(const std::string& params_json) {
 inline std::string validate_safety_summary(const std::string& params_json) {
   char* err = nullptr;
   return detail::take(vouch_robotics_validate_safety_summary(detail::cstr(params_json), &err), err);
+}
+
+// ---- shared names ----------------------------------------------------------
+//
+// Python, TypeScript and Go use these longer names. Each one calls the
+// function named beside it, so both names give the same answer.
+
+// Helpers for the few calls below that build one request from several parts.
+// They are not part of the API.
+namespace internal {
+
+// A JSON object from the caller, read by the core's own JSON reader before it
+// goes into a request: exactly one object, no key named twice, no zero byte.
+// So one part can never close the request early and add members of its own.
+inline const std::string& object_part(const std::string& text, const char* name) {
+  if (text.find('\0') != std::string::npos) {
+    throw VouchError(std::string(name) + " must not hold a zero byte");
+  }
+  try {
+    check_json_no_duplicates(text);
+  } catch (const VouchError& e) {
+    throw VouchError(std::string(name) + " is not valid JSON: " + e.what());
+  }
+  size_t first = text.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos || text[first] != '{') {
+    throw VouchError(std::string(name) + " must be a JSON object");
+  }
+  return text;
+}
+
+// A JSON string holding v.
+inline std::string string_part(const std::string& v) {
+  return "\"" + detail::json_escape(v) + "\"";
+}
+
+// Fills a request that held a seed with zero bytes when it goes out of scope.
+struct WipeOnExit {
+  std::string& text;
+  ~WipeOnExit() { std::fill(text.begin(), text.end(), '\0'); }
+};
+
+}  // namespace internal
+
+// mint_identity: the robot signs its own identity credential.
+inline std::string mint_robot_identity(const std::string& robot_seed_b64,
+                                       const std::string& params_json) {
+  return mint_identity(robot_seed_b64, params_json);
+}
+
+// verify_identity.
+inline std::string verify_robot_identity(const std::string& credential_json,
+                                         const std::string& public_b64,
+                                         const std::string& issuer_did = "") {
+  return verify_identity(credential_json, public_b64, issuer_did);
+}
+
+// build_robot_identity: a maker signs a credential about a robot.
+inline std::string build_robot_identity_credential(const std::string& seed_b64,
+                                                   const std::string& params_json) {
+  return build_robot_identity(seed_b64, params_json);
+}
+
+// build_heartbeat.
+inline std::string build_robot_heartbeat(const std::string& robot_seed_b64,
+                                         const std::string& params_json) {
+  return build_heartbeat(robot_seed_b64, params_json);
+}
+
+// verify_heartbeat.
+inline std::string verify_robot_heartbeat(const std::string& credential_json,
+                                          const std::string& robot_public_key_b64,
+                                          const std::string& issuer_did,
+                                          const std::string& now_iso) {
+  return verify_heartbeat(credential_json, robot_public_key_b64, issuer_did, now_iso);
+}
+
+// build_killswitch.
+inline std::string build_killswitch_credential(const std::string& authority_seed_b64,
+                                               const std::string& params_json) {
+  return build_killswitch(authority_seed_b64, params_json);
+}
+
+// verify_killswitch.
+inline std::string verify_killswitch_credential(const std::string& credential_json,
+                                                const std::string& public_key_b64,
+                                                const std::string& trusted_authorities_json,
+                                                const std::string& issuer_did,
+                                                const std::string& now_iso) {
+  return verify_killswitch(credential_json, public_key_b64, trusted_authorities_json, issuer_did,
+                           now_iso);
+}
+
+// build_lease.
+inline std::string build_delegation_lease(const std::string& signer_seed_b64,
+                                          const std::string& params_json) {
+  return build_lease(signer_seed_b64, params_json);
+}
+
+// verify_lease.
+inline std::string verify_delegation_lease(const std::string& credential_json,
+                                           const std::string& public_key_b64,
+                                           const std::string& now_iso,
+                                           const std::string& parent_scope_json,
+                                           const std::string& issuer_did,
+                                           const std::string& expected_robot) {
+  return verify_lease(credential_json, public_key_b64, now_iso, parent_scope_json, issuer_did,
+                      expected_robot);
+}
+
+// build_perception.
+inline std::string build_perception_attestation(const std::string& robot_seed_b64,
+                                                const std::string& params_json) {
+  return build_perception(robot_seed_b64, params_json);
+}
+
+// verify_perception.
+inline std::string verify_perception_attestation(const std::string& credential_json,
+                                                 const std::string& public_key_b64,
+                                                 const std::string& frame_mb,
+                                                 const std::string& issuer_did,
+                                                 const std::string& now_iso) {
+  return verify_perception(credential_json, public_key_b64, frame_mb, issuer_did, now_iso);
+}
+
+// build_provenance.
+inline std::string build_provenance_attestation(const std::string& signer_seed_b64,
+                                                const std::string& params_json) {
+  return build_provenance(signer_seed_b64, params_json);
+}
+
+// verify_provenance.
+inline std::string verify_provenance_attestation(const std::string& attestation_json,
+                                                 const std::string& public_key_b64,
+                                                 const std::string& config_json,
+                                                 const std::string& issuer_did,
+                                                 const std::string& now_iso) {
+  return verify_provenance(attestation_json, public_key_b64, config_json, issuer_did, now_iso);
+}
+
+// build_scope.
+inline std::string build_physical_scope_credential(const std::string& signer_seed_b64,
+                                                   const std::string& params_json) {
+  return build_scope(signer_seed_b64, params_json);
+}
+
+// check_action: the scope credential's signature is checked first.
+inline std::string check_signed_physical_action(const std::string& scope_credential_json,
+                                                const std::string& action_json,
+                                                const std::string& public_b64,
+                                                const std::string& issuer_did = "",
+                                                const std::string& robot_did = "") {
+  return check_action(scope_credential_json, action_json, public_b64, issuer_did, robot_did);
+}
+
+// Check a physical action against a physical scope object you verified
+// yourself. This checks NO signature: at a trust boundary use
+// check_signed_physical_action, which verifies the scope credential first.
+// scope_json is the physicalScope object (maxForceN, maxSpeedMps,
+// maxSpeedNearHumansMps, allowedZones, shiftWindows). action_json may hold
+// forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.
+inline std::string check_physical_action(const std::string& scope_json,
+                                         const std::string& action_json) {
+  const std::string request = "{\"scope\":" + internal::object_part(scope_json, "scope_json") +
+                              ",\"action\":" + internal::object_part(action_json, "action_json") +
+                              "}";
+  return call("check_physical_action_scope", request);
+}
+
+// attach_status. The credential comes first, then the seed, as in attach_status.
+inline std::string attach_credential_status(const std::string& credential_json,
+                                            const std::string& signer_seed_b64,
+                                            const std::string& params_json) {
+  return attach_status(credential_json, signer_seed_b64, params_json);
+}
+
+// build_status_entry.
+inline std::string build_status_list_entry(const std::string& status_list_credential,
+                                           int64_t status_list_index,
+                                           const std::string& status_purpose,
+                                           const std::string& entry_id) {
+  return build_status_entry(status_list_credential, status_list_index, status_purpose, entry_id);
+}
+
+// Is the robot credential's status bit set in this status list (for example,
+// revoked)? The list's own signature is always checked: public_keys_json maps
+// the list issuer's DID to its Ed25519 key in base64url, as
+// {"did:web:fleet.example.com": "..."}. The list must be one the credential
+// names and come from the credential's issuer. Any of these that fails, and a
+// signature that does not verify, throws VouchError. False means the bit is
+// clear, or the credential has no entry for that purpose. now_iso is the
+// moment to check the list's proof at (RFC 3339 UTC); empty is the host clock.
+// check_status reads the bit alone and checks no signature.
+inline bool check_robot_credential_status(const std::string& credential_json,
+                                          const std::string& status_list_credential_json,
+                                          const std::string& public_keys_json,
+                                          const std::string& status_purpose = "revocation",
+                                          const std::string& now_iso = "") {
+  if (status_purpose.empty()) {
+    throw VouchError("status_purpose must not be empty");
+  }
+  std::string params =
+      "{\"credential\":" + internal::object_part(credential_json, "credential_json") +
+      ",\"statusList\":" +
+      internal::object_part(status_list_credential_json, "status_list_credential_json") +
+      ",\"publicKeys\":" + internal::object_part(public_keys_json, "public_keys_json") +
+      ",\"statusPurpose\":" + internal::string_part(status_purpose);
+  if (!now_iso.empty()) params += ",\"now\":" + internal::string_part(now_iso);
+  params += "}";
+  const std::string answer = check_credential_status_signed(params);
+  if (answer == "{\"result\":true}") return true;
+  if (answer == "{\"result\":false}") return false;
+  throw VouchError("the core gave an answer that is not a status result");
+}
+
+// verify_chain: the black-box log's hash chain.
+inline std::string verify_blackbox_chain(const std::string& entries_json,
+                                         const std::string& genesis_prev_hash) {
+  return verify_chain(entries_json, genesis_prev_hash);
+}
+
+// summarize_safety.
+inline std::string summarize_entries(const std::string& entries_json, const std::string& head) {
+  return summarize_safety(entries_json, head);
+}
+
+// blackbox_append.
+inline std::string blackbox_append_entry(const std::string& key_b64, uint64_t seq,
+                                         const std::string& event,
+                                         const std::string& payload_json,
+                                         const std::string& timestamp,
+                                         const std::string& prev_hash) {
+  return blackbox_append(key_b64, seq, event, payload_json, timestamp, prev_hash);
+}
+
+// blackbox_open.
+inline std::string blackbox_open_entry(const std::string& entry_json, const std::string& key_b64) {
+  return blackbox_open(entry_json, key_b64);
+}
+
+// safety_append.
+inline std::string safety_append_entry(const std::string& params_json) {
+  return safety_append(params_json);
+}
+
+// perception_record.
+inline std::string perception_record_entry(const std::string& params_json) {
+  return perception_record(params_json);
+}
+
+// verify_custody_chain: who owns the robot, sale by sale.
+inline std::string verify_ownership_chain(const std::string& params_json) {
+  return verify_custody_chain(params_json);
+}
+
+// The robot signs who owns it now and which sale it follows (a
+// RobotCustodyHead). The robot signs one when it accepts a sale, and again when
+// a verifier asks: pass the verifier's challenge so the answer cannot be
+// replayed. params: {robotDid, owner, headTransferId?, challenge?,
+// attestedAt?}; attestedAt is the host clock when left out. Returns the signed
+// credential JSON.
+inline std::string build_custody_head(const std::string& robot_seed_b64,
+                                      const std::string& params_json) {
+  const std::string& params = internal::object_part(params_json, "params_json");
+  // A base64 seed needs no escaping; anything else is refused before it is
+  // copied into the request.
+  if (robot_seed_b64.find_first_not_of(
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") !=
+      std::string::npos) {
+    throw VouchError("robot_seed_b64 must be standard base64");
+  }
+  std::string request;
+  internal::WipeOnExit wipe{request};
+  request.reserve(32 + robot_seed_b64.size() + params.size());
+  request += "{\"robotSeed\":\"";
+  request += robot_seed_b64;
+  request += "\",\"params\":";
+  request += params;
+  request += "}";
+  return call("build_custody_head", request);
+}
+
+// build_custody_head.
+inline std::string build_ownership_head(const std::string& robot_seed_b64,
+                                        const std::string& params_json) {
+  return build_custody_head(robot_seed_b64, params_json);
+}
+
+// build_custody_transfer: a relay takes a data bundle in its care.
+inline std::string build_bundle_custody_transfer(const std::string& seed_b64,
+                                                 const std::string& params_json) {
+  return build_custody_transfer(seed_b64, params_json);
+}
+
+// verify_custody_transfer.
+inline std::string verify_bundle_custody_transfer(const std::string& params_json) {
+  return verify_custody_transfer(params_json);
+}
+
+// custody_chain_ok.
+inline std::string bundle_custody_chain_ok(const std::string& params_json) {
+  return custody_chain_ok(params_json);
+}
+
+// sign_pq: adds an Ed25519 and an ML-DSA-44 proof to a finished robot
+// credential.
+inline std::string sign_robot_post_quantum(const std::string& credential_json,
+                                           const std::string& ed25519_seed_b64,
+                                           const std::string& mldsa_secret_b64,
+                                           const std::string& mldsa_public_b64,
+                                           const std::string& created_iso) {
+  return sign_pq(credential_json, ed25519_seed_b64, mldsa_secret_b64, mldsa_public_b64,
+                 created_iso);
+}
+
+// verify_pq.
+inline std::string verify_robot_post_quantum(const std::string& credential_json,
+                                             const std::string& ed25519_public_b64,
+                                             const std::string& mldsa44_public_b64) {
+  return verify_pq(credential_json, ed25519_public_b64, mldsa44_public_b64);
+}
+
+// is_pq.
+inline std::string is_post_quantum(const std::string& credential_json) {
+  return is_pq(credential_json);
+}
+
+// migrate_to_pq.
+inline std::string migrate_to_post_quantum(const std::string& credential_json,
+                                           const std::string& ed25519_seed_b64,
+                                           const std::string& mldsa_secret_b64,
+                                           const std::string& mldsa_public_b64,
+                                           const std::string& created) {
+  return migrate_to_pq(credential_json, ed25519_seed_b64, mldsa_secret_b64, mldsa_public_b64,
+                       created);
 }
 
 }  // namespace robotics

@@ -58,7 +58,7 @@ def _entry_limit() -> Optional[int]:
     return None
 
 
-def _check_entry_fits(did: str, entry: str, instead: str) -> None:
+def check_keyring_entry_fits(did: str, entry: str, instead: str) -> None:
     """Make sure the OS keyring has room for ``entry``, the keys of ``did``.
 
     Raises:
@@ -206,7 +206,7 @@ class KeyringKeyStore:
         # The entry is a Multikey key file, the one key format: the sidecar
         # reads it with --key keyring:<did>.
         entry = keyfile.dumps(keyfile.from_key_pair(identity))
-        _check_entry_fits(
+        check_keyring_entry_fits(
             identity.did,
             entry,
             "save them in an encrypted key file instead (set VOUCH_KEY_PASSPHRASE)",
@@ -285,6 +285,7 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
 
 __all__ = [
     "KeyringEntryTooLargeError",
+    "check_keyring_entry_fits",
     "KeyStore",
     "MemoryKeyStore",
     "EncryptedFileKeyStore",

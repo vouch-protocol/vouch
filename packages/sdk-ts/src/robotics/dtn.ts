@@ -1469,6 +1469,20 @@ export function custodyChainOk(
   }
 }
 
+// The names every Vouch Protocol SDK shares for a data bundle's custody.
+// "Custody" also names who holds a task (custody.ts) and who owns a robot
+// (lifecycle.ts), so these say "bundle". Each is the same function under a
+// second name: both give the same answer.
+
+/** {@link buildCustodyTransfer} by its shared name: a relay signs that it holds a bundle now. */
+export const buildBundleCustodyTransfer = buildCustodyTransfer;
+
+/** {@link verifyCustodyTransfer} by its shared name. */
+export const verifyBundleCustodyTransfer = verifyCustodyTransfer;
+
+/** {@link custodyChainOk} by its shared name: the bundle's relays form one unbroken chain. */
+export const bundleCustodyChainOk = custodyChainOk;
+
 // PAD-120: carried proof of validity (Merkle valid-set witness) -----------------
 export const VALIDITY_ROOT_TYPE = 'ValiditySetRootCredential';
 /** The longest validity witness a verifier walks. */

@@ -52,6 +52,18 @@
             <li>
                     <a class="function" href="#migrate_to_pq">migrate_to_pq</a>
             </li>
+            <li>
+                    <a class="function" href="#sign_robot_post_quantum">sign_robot_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_robot_post_quantum">verify_robot_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_post_quantum">is_post_quantum</a>
+            </li>
+            <li>
+                    <a class="function" href="#migrate_to_post_quantum">migrate_to_post_quantum</a>
+            </li>
     </ul>
 
 
@@ -212,6 +224,74 @@ while migrating to PQ. Malformed input returns False.</p>
         
     </div>
     <a class="headerlink" href="#migrate_to_pq"></a>
+    
+            <div class="docstring"><p>Re-sign a fielded robot's classical <code>credential</code> under the post-quantum
+proof set, preserving its body. The signer holds the robot's current key.</p>
+</div>
+
+
+                </section>
+                <section id="sign_robot_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_robot_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sign_robot_post_quantum"></a>
+    
+            <div class="docstring"><p>Attach a post-quantum proof set (a classical Ed25519 proof plus an
+ML-DSA-44 proof) to a pre-built robot <code>credential</code>. Any existing proof is
+replaced.</p>
+</div>
+
+
+                </section>
+                <section id="verify_robot_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_robot_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">ed25519_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_robot_post_quantum"></a>
+    
+            <div class="docstring"><p>Verify a post-quantum robot credential: a proof set whose Ed25519 and
+ML-DSA-44 signatures both validate. One proof object is refused, the
+earlier composite proof included. <code>mldsa44_public_key</code> is raw bytes or a
+Multikey string.</p>
+</div>
+
+
+                </section>
+                <section id="is_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#is_post_quantum"></a>
+    
+            <div class="docstring"><p>Return True if <code>credential</code> carries a post-quantum proof: a proof set
+(an array) holding an ML-DSA-44 proof. One proof object is never
+post-quantum: the earlier composite proof is refused by every verifier.</p>
+</div>
+
+
+                </section>
+                <section id="migrate_to_post_quantum">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">migrate_to_post_quantum</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">signer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#migrate_to_post_quantum"></a>
     
             <div class="docstring"><p>Re-sign a fielded robot's classical <code>credential</code> under the post-quantum
 proof set, preserving its body. The signer holds the robot's current key.</p>

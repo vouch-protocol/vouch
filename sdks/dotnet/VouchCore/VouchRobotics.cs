@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace VouchProtocol.Core;
 
@@ -15,6 +16,7 @@ public static class VouchRobotics
     private const string Lib = "vouch_core_uniffi";
 
     [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
+    [DllImport(Lib)] private static extern IntPtr vouch_check_json_no_duplicates([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string text, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_mint_identity([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string robotSeedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string paramsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_verify_identity([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string publicB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? issuerDid, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_robotics_build_scope([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string signerSeedB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string paramsJson, out IntPtr err);
@@ -247,7 +249,7 @@ public static class VouchRobotics
     public static string BuildScope(string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_build_scope(signerSeedB64, paramsJson, out var err), err);
 
-    /// <summary>Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}.</summary>
+    /// <summary>Check a physical action against a SIGNED physical capability scope credential, verified first (bound to its issuer: publicB64 trusted for issuerDid; for robotDid when given). Returns JSON {ok, reasons}. Its shared name is <see cref="CheckSignedPhysicalAction"/>.</summary>
     public static string CheckAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
         => Take(vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, out var err), err);
 
@@ -377,7 +379,7 @@ public static class VouchRobotics
     public static string EvaluateSnapshotFreshness(string paramsJson)
         => Take(vouch_robotics_evaluate_snapshot_freshness(paramsJson, out var err), err);
 
-    /// <summary>Check a robot credential's status bit in a signed list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error.</summary>
+    /// <summary>Check a robot credential's status bit in a list. params: {credential, statusList, statusPurpose?, publicKeys?, now?}. Returns {result}; a wrong list, issuer or signature is an error. The list's signature is checked only when publicKeys is given; <see cref="CheckRobotCredentialStatus"/> always checks it.</summary>
     public static string CheckCredentialStatusSigned(string paramsJson)
         => Take(vouch_robotics_check_credential_status_signed(paramsJson, out var err), err);
 
@@ -535,7 +537,7 @@ public static class VouchRobotics
     public static string AttachStatus(string credentialJson, string signerSeedB64, string paramsJson)
         => Take(vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, out var err), err);
 
-    /// <summary>Core <c>robotics_check_status</c> over the C ABI.</summary>
+    /// <summary>Core <c>robotics_check_status</c> over the C ABI. It reads the status bit alone and checks NO signature on the list. <see cref="CheckRobotCredentialStatus"/> checks the list's signature too.</summary>
     public static string CheckStatus(string credentialJson, string statusListCredentialJson, string statusPurpose)
         => Take(vouch_robotics_check_status(credentialJson, statusListCredentialJson, statusPurpose, out var err), err);
 
@@ -1058,4 +1060,209 @@ public static class VouchRobotics
     /// <summary>Core <c>robotics_validate_safety_summary</c> over the C ABI.</summary>
     public static string ValidateSafetySummary(string paramsJson)
         => Take(vouch_robotics_validate_safety_summary(paramsJson, out var err), err);
+
+    // Shared names. Python, TypeScript and Go use these longer names. Each one
+    // calls the method named in its summary, so both names give the same answer.
+
+    // A JSON object from the caller, read by the core's own JSON reader before it
+    // goes into a request: exactly one object, no key named twice, no zero byte.
+    // So one part can never close the request early and add members of its own.
+    private static string ObjectPart(string text, string name)
+    {
+        if (text is null) throw new VouchException($"{name} is required");
+        if (text.IndexOf('\0') >= 0) throw new VouchException($"{name} must not hold a zero byte");
+        try
+        {
+            Take(vouch_check_json_no_duplicates(text, out var err), err);
+        }
+        catch (VouchException e)
+        {
+            throw new VouchException($"{name} is not valid JSON: {e.Message}");
+        }
+        string start = text.TrimStart(' ', '\t', '\r', '\n');
+        if (start.Length == 0 || start[0] != '{') throw new VouchException($"{name} must be a JSON object");
+        return text;
+    }
+
+    // A JSON string holding value.
+    private static string StringPart(string value) => JsonSerializer.Serialize(value);
+
+    /// <summary><see cref="MintIdentity"/>: the robot signs its own identity credential.</summary>
+    public static string MintRobotIdentity(string robotSeedB64, string paramsJson)
+        => MintIdentity(robotSeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyIdentity"/>.</summary>
+    public static string VerifyRobotIdentity(string credentialJson, string publicB64, string? issuerDid = null)
+        => VerifyIdentity(credentialJson, publicB64, issuerDid);
+
+    /// <summary><see cref="BuildRobotIdentity"/>: a maker signs a credential about a robot.</summary>
+    public static string BuildRobotIdentityCredential(string seedB64, string paramsJson)
+        => BuildRobotIdentity(seedB64, paramsJson);
+
+    /// <summary><see cref="BuildHeartbeat"/>.</summary>
+    public static string BuildRobotHeartbeat(string robotSeedB64, string paramsJson)
+        => BuildHeartbeat(robotSeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyHeartbeat"/>.</summary>
+    public static string VerifyRobotHeartbeat(string credentialJson, string robotPublicKeyB64, string? issuerDid, string? nowIso)
+        => VerifyHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso);
+
+    /// <summary><see cref="BuildKillswitch"/>.</summary>
+    public static string BuildKillswitchCredential(string authoritySeedB64, string paramsJson)
+        => BuildKillswitch(authoritySeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyKillswitch"/>.</summary>
+    public static string VerifyKillswitchCredential(string credentialJson, string publicKeyB64, string? trustedAuthoritiesJson, string? issuerDid, string? nowIso)
+        => VerifyKillswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso);
+
+    /// <summary><see cref="BuildLease"/>.</summary>
+    public static string BuildDelegationLease(string signerSeedB64, string paramsJson)
+        => BuildLease(signerSeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyLease"/>.</summary>
+    public static string VerifyDelegationLease(string credentialJson, string publicKeyB64, string? nowIso, string? parentScopeJson, string? issuerDid, string expectedRobot)
+        => VerifyLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot);
+
+    /// <summary><see cref="BuildPerception"/>.</summary>
+    public static string BuildPerceptionAttestation(string robotSeedB64, string paramsJson)
+        => BuildPerception(robotSeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyPerception"/>.</summary>
+    public static string VerifyPerceptionAttestation(string credentialJson, string publicKeyB64, string? frameMb, string? issuerDid, string? nowIso)
+        => VerifyPerception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso);
+
+    /// <summary><see cref="BuildProvenance"/>.</summary>
+    public static string BuildProvenanceAttestation(string signerSeedB64, string paramsJson)
+        => BuildProvenance(signerSeedB64, paramsJson);
+
+    /// <summary><see cref="VerifyProvenance"/>.</summary>
+    public static string VerifyProvenanceAttestation(string attestationJson, string publicKeyB64, string? configJson, string? issuerDid, string? nowIso)
+        => VerifyProvenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso);
+
+    /// <summary><see cref="BuildScope"/>.</summary>
+    public static string BuildPhysicalScopeCredential(string signerSeedB64, string paramsJson)
+        => BuildScope(signerSeedB64, paramsJson);
+
+    /// <summary><see cref="CheckAction"/>: the scope credential's signature is checked first.</summary>
+    public static string CheckSignedPhysicalAction(string scopeCredentialJson, string actionJson, string publicB64, string? issuerDid = null, string? robotDid = null)
+        => CheckAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
+
+    /// <summary>Check a physical action against a physical scope object you verified yourself. This checks NO signature: at a trust boundary use <see cref="CheckSignedPhysicalAction"/>, which verifies the scope credential first. scopeJson is the physicalScope object (maxForceN, maxSpeedMps, maxSpeedNearHumansMps, allowedZones, shiftWindows). actionJson may hold forceN, speedMps, nearHumans, zone and timeHm. Returns JSON {ok, reasons}.</summary>
+    public static string CheckPhysicalAction(string scopeJson, string actionJson)
+        => Call("check_physical_action_scope",
+            "{\"scope\":" + ObjectPart(scopeJson, "scopeJson") + ",\"action\":" + ObjectPart(actionJson, "actionJson") + "}");
+
+    /// <summary><see cref="AttachStatus"/>. The credential comes first, then the seed.</summary>
+    public static string AttachCredentialStatus(string credentialJson, string signerSeedB64, string paramsJson)
+        => AttachStatus(credentialJson, signerSeedB64, paramsJson);
+
+    /// <summary><see cref="BuildStatusEntry"/>.</summary>
+    public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose, string? entryId)
+        => BuildStatusEntry(statusListCredential, statusListIndex, statusPurpose, entryId);
+
+    /// <summary>
+    /// Is the robot credential's status bit set in this status list (for example, revoked)?
+    /// The list's own signature is always checked: publicKeysJson maps the list issuer's DID
+    /// to its Ed25519 key in base64url, as {"did:web:fleet.example.com": "..."}. The list must
+    /// be one the credential names and come from the credential's issuer. Any of these that
+    /// fails, and a signature that does not verify, throws <see cref="VouchException"/>. False
+    /// means the bit is clear, or the credential has no entry for that purpose. nowIso is the
+    /// moment to check the list's proof at (RFC 3339 UTC), or null for the host clock.
+    /// <see cref="CheckStatus"/> reads the bit alone and checks no signature.
+    /// </summary>
+    public static bool CheckRobotCredentialStatus(string credentialJson, string statusListCredentialJson, string publicKeysJson, string statusPurpose = "revocation", string? nowIso = null)
+    {
+        if (string.IsNullOrEmpty(statusPurpose)) throw new VouchException("statusPurpose must not be empty");
+        string paramsJson = "{\"credential\":" + ObjectPart(credentialJson, "credentialJson")
+            + ",\"statusList\":" + ObjectPart(statusListCredentialJson, "statusListCredentialJson")
+            + ",\"publicKeys\":" + ObjectPart(publicKeysJson, "publicKeysJson")
+            + ",\"statusPurpose\":" + StringPart(statusPurpose)
+            + (string.IsNullOrEmpty(nowIso) ? "" : ",\"now\":" + StringPart(nowIso))
+            + "}";
+        string answer = CheckCredentialStatusSigned(paramsJson);
+        if (answer == "{\"result\":true}") return true;
+        if (answer == "{\"result\":false}") return false;
+        throw new VouchException("the core gave an answer that is not a status result");
+    }
+
+    /// <summary><see cref="VerifyChain"/>: the black-box log's hash chain.</summary>
+    public static string VerifyBlackboxChain(string entriesJson, string? genesisPrevHash)
+        => VerifyChain(entriesJson, genesisPrevHash);
+
+    /// <summary><see cref="SummarizeSafety"/>.</summary>
+    public static string SummarizeEntries(string entriesJson, string? head)
+        => SummarizeSafety(entriesJson, head);
+
+    /// <summary><see cref="BlackboxAppend"/>.</summary>
+    public static string BlackboxAppendEntry(string keyB64, ulong seq, string eventName, string payloadJson, string timestamp, string prevHash)
+        => BlackboxAppend(keyB64, seq, eventName, payloadJson, timestamp, prevHash);
+
+    /// <summary><see cref="BlackboxOpen"/>.</summary>
+    public static string BlackboxOpenEntry(string entryJson, string keyB64)
+        => BlackboxOpen(entryJson, keyB64);
+
+    /// <summary><see cref="SafetyAppend"/>.</summary>
+    public static string SafetyAppendEntry(string paramsJson)
+        => SafetyAppend(paramsJson);
+
+    /// <summary><see cref="PerceptionRecord"/>.</summary>
+    public static string PerceptionRecordEntry(string paramsJson)
+        => PerceptionRecord(paramsJson);
+
+    /// <summary><see cref="VerifyCustodyChain"/>: who owns the robot, sale by sale.</summary>
+    public static string VerifyOwnershipChain(string paramsJson)
+        => VerifyCustodyChain(paramsJson);
+
+    /// <summary>The robot signs who owns it now and which sale it follows (a RobotCustodyHead). The robot signs one when it accepts a sale, and again when a verifier asks: pass the verifier's challenge so the answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?}; attestedAt is the host clock when left out. Returns the signed credential JSON.</summary>
+    public static string BuildCustodyHead(string robotSeedB64, string paramsJson)
+    {
+        string paramsPart = ObjectPart(paramsJson, "paramsJson");
+        // A base64 seed needs no escaping; anything else is refused before it is
+        // copied into the request.
+        if (robotSeedB64 is null || !IsBase64Text(robotSeedB64))
+            throw new VouchException("robotSeedB64 must be standard base64");
+        return Call("build_custody_head", "{\"robotSeed\":\"" + robotSeedB64 + "\",\"params\":" + paramsPart + "}");
+    }
+
+    private static bool IsBase64Text(string s)
+    {
+        foreach (char c in s)
+        {
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /// <summary><see cref="BuildCustodyHead"/>.</summary>
+    public static string BuildOwnershipHead(string robotSeedB64, string paramsJson)
+        => BuildCustodyHead(robotSeedB64, paramsJson);
+
+    /// <summary><see cref="BuildCustodyTransfer"/>: a relay takes a data bundle in its care.</summary>
+    public static string BuildBundleCustodyTransfer(string seedB64, string paramsJson)
+        => BuildCustodyTransfer(seedB64, paramsJson);
+
+    /// <summary><see cref="VerifyCustodyTransfer"/>.</summary>
+    public static string VerifyBundleCustodyTransfer(string paramsJson)
+        => VerifyCustodyTransfer(paramsJson);
+
+    /// <summary><see cref="CustodyChainOk"/>.</summary>
+    public static string BundleCustodyChainOk(string paramsJson)
+        => CustodyChainOk(paramsJson);
+
+    /// <summary><see cref="SignPq"/>: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential.</summary>
+    public static string SignRobotPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string createdIso)
+        => SignPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso);
+
+    /// <summary><see cref="VerifyPq"/>.</summary>
+    public static string VerifyRobotPostQuantum(string credentialJson, string ed25519PublicB64, string mldsa44PublicB64)
+        => VerifyPq(credentialJson, ed25519PublicB64, mldsa44PublicB64);
+
+    /// <summary><see cref="IsPq"/>.</summary>
+    public static string IsPostQuantum(string credentialJson)
+        => IsPq(credentialJson);
+
+    /// <summary><see cref="MigrateToPq"/>.</summary>
+    public static string MigrateToPostQuantum(string credentialJson, string ed25519SeedB64, string mldsaSecretB64, string mldsaPublicB64, string created)
+        => MigrateToPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created);
 }

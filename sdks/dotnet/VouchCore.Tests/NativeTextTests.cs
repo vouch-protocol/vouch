@@ -66,6 +66,16 @@ public class NativeTextTests
     }
 
     [Fact]
+    public void GuardTextIsCheckedToo()
+    {
+        // Half a character is refused, and a zero character is written escaped,
+        // so the only zero byte is the last one.
+        Assert.ThrowsAny<ArgumentException>(() => GuardNative.Utf8.GetBytes("\ud800"));
+        byte[] request = GuardNative.Request("x", w => w.WriteString("a", "x\0y"));
+        Assert.Equal(new[] { request.Length - 1 }, Enumerable.Range(0, request.Length).Where(i => request[i] == 0));
+    }
+
+    [Fact]
     public void NoNativeCallTakesTextAnyOtherWay()
     {
         var methods = typeof(Vouch).Assembly.GetTypes()
@@ -82,8 +92,12 @@ public class NativeTextTests
         // takes a pointer in.
         static bool NumberOrString(Type t) =>
             t == typeof(string) || (t.IsPrimitive && t != typeof(IntPtr) && t != typeof(UIntPtr) && t != typeof(char));
+        // GuardNative sends the guard's JSON as UTF-8 bytes it checks itself
+        // (no zero byte, no half character; see GuardTextIsCheckedToo), and
+        // UnixFile calls the C library, which is not the core.
         var other = methods
             .Where(m => m.Attributes.HasFlag(MethodAttributes.PinvokeImpl))
+            .Where(m => m.DeclaringType?.Name is not ("GuardNative" or "UnixFile"))
             .SelectMany(m => m.GetParameters().Select(p => (m, p)))
             .Where(x => !NumberOrString(x.p.ParameterType))
             .Where(x => !(x.p.IsOut && x.p.ParameterType == typeof(IntPtr).MakeByRefType()))

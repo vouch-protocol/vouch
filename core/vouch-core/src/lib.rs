@@ -45,31 +45,173 @@ pub mod collections {
     pub use alloc::collections::{BTreeMap as HashMap, BTreeSet as HashSet};
 }
 
+#[cfg(feature = "std")]
+pub mod accountability_json;
+#[cfg(feature = "std")]
+pub mod agent_card;
+#[cfg(feature = "std")]
+mod agent_lineage;
+#[cfg(feature = "std")]
+pub mod argument_rules;
 pub mod attenuation;
+#[cfg(feature = "std")]
+pub mod attribution;
+#[cfg(feature = "std")]
+pub mod audit_trail;
 pub mod authority_state;
+#[cfg(feature = "std")]
+pub mod badge;
+#[cfg(feature = "std")]
+pub mod behavioral;
+#[cfg(feature = "std")]
+pub mod budget;
+#[cfg(feature = "std")]
+pub mod call_text;
+#[cfg(feature = "std")]
+pub mod canary;
+#[cfg(feature = "std")]
+pub mod capability;
+#[cfg(feature = "std")]
+pub mod census;
+#[cfg(feature = "std")]
+pub mod commit_check;
+#[cfg(feature = "std")]
+pub mod conformance_receipt;
+#[cfg(feature = "std")]
+pub mod covenant;
 pub mod credentials;
+#[cfg(feature = "std")]
+pub mod custody;
 pub mod data_integrity;
 pub mod decision;
+#[cfg(feature = "std")]
+pub mod decision_record;
 pub mod delegation;
+#[cfg(feature = "std")]
+pub mod deliberation;
+#[cfg(feature = "std")]
+mod der;
 pub mod did_document;
+#[cfg(feature = "std")]
+pub mod did_registry;
 pub mod did_web;
 pub mod did_webvh;
+#[cfg(feature = "std")]
+pub mod disclosure;
+#[cfg(feature = "std")]
+pub mod dissent;
+#[cfg(feature = "std")]
+pub mod envelope;
 pub mod error;
+#[cfg(feature = "std")]
+mod exact;
+#[cfg(feature = "std")]
+pub mod fetch_rules;
 pub mod fleet;
+#[cfg(feature = "std")]
+pub mod flight_recorder;
 mod float;
+#[cfg(feature = "std")]
+mod fourier;
+#[cfg(feature = "std")]
+pub mod fuse;
+#[cfg(feature = "std")]
+pub mod grade;
 pub mod grant_chain;
+#[cfg(feature = "std")]
+pub mod group_commit;
+#[cfg(feature = "std")]
+pub mod guard;
+#[cfg(feature = "std")]
+pub mod heartbeat;
+#[cfg(feature = "std")]
+pub mod heartbeat_agent;
+#[cfg(feature = "std")]
+pub mod heartbeat_lineage;
+#[cfg(feature = "std")]
+pub mod heartbeat_quorum;
+#[cfg(feature = "std")]
+mod heartbeat_request;
+#[cfg(feature = "std")]
+pub mod heartbeat_routes;
+#[cfg(feature = "std")]
+pub mod heartbeat_validator;
 pub mod help;
 mod help_data;
+#[cfg(feature = "std")]
+pub mod history;
+#[cfg(feature = "std")]
+mod host_letters;
+#[cfg(feature = "std")]
+pub mod http_answer;
 pub mod hybrid;
+#[cfg(feature = "std")]
+pub mod identity;
+#[cfg(feature = "std")]
+pub mod identity_file;
+#[cfg(feature = "std")]
+pub mod integration_proof;
 pub mod issuance;
 pub mod jcs;
+#[cfg(feature = "std")]
+pub mod justification;
+#[cfg(feature = "std")]
+pub mod kernel_rules;
+#[cfg(feature = "std")]
+pub mod key_scan;
 pub mod keys;
+#[cfg(feature = "std")]
+mod limit_record;
+#[cfg(feature = "std")]
+pub mod limits;
+#[cfg(feature = "std")]
+mod line_diff;
 pub mod lineage;
+#[cfg(feature = "std")]
+mod locked_box;
+#[cfg(feature = "std")]
+pub mod log_order;
+#[cfg(feature = "std")]
+pub mod manifest_store;
+#[cfg(feature = "std")]
+pub mod mcp_listing;
+#[cfg(feature = "std")]
+pub mod media_identity;
+#[cfg(feature = "std")]
+pub mod media_pixels;
+#[cfg(feature = "std")]
+pub mod media_record;
+#[cfg(feature = "std")]
+pub mod media_rules;
+#[cfg(feature = "std")]
+pub mod merkle;
 pub mod mldsa_check;
 pub mod multikey;
 pub mod nesting;
+#[cfg(feature = "std")]
+pub mod other_calls;
+#[cfg(feature = "std")]
+pub mod outcomes;
+#[cfg(feature = "std")]
+pub mod oversight;
+#[cfg(feature = "std")]
+pub mod pace;
+#[cfg(feature = "std")]
+pub mod payee;
+#[cfg(feature = "std")]
+mod payee_letters;
+#[cfg(feature = "std")]
+pub mod policy;
+#[cfg(feature = "std")]
+mod policy_text;
 pub mod pq;
+#[cfg(feature = "std")]
+pub mod prereg;
 pub mod proof_json;
+#[cfg(feature = "std")]
+pub mod provenance;
+#[cfg(feature = "std")]
+mod py_json_line;
 mod py_printable;
 mod random;
 pub mod reasoning;
@@ -78,6 +220,16 @@ pub mod reasoning_json;
 pub mod recovery;
 #[cfg(feature = "std")]
 pub mod recovery_json;
+#[cfg(feature = "std")]
+pub mod recursion;
+#[cfg(feature = "std")]
+pub mod redline;
+#[cfg(feature = "std")]
+pub mod reputation;
+#[cfg(feature = "std")]
+pub mod reputation_records;
+#[cfg(feature = "std")]
+pub mod restraint;
 pub mod revoked_list;
 pub mod robotics;
 pub mod robotics_call;
@@ -88,16 +240,70 @@ pub mod robotics_prepare;
 pub mod robotics_segment;
 pub mod robotics_verify;
 pub mod root_of_trust;
+#[cfg(feature = "std")]
+pub mod route;
+#[cfg(feature = "std")]
+mod rule_request;
+#[cfg(feature = "std")]
+pub mod rule_text;
+#[cfg(feature = "std")]
+pub mod rules;
+#[cfg(feature = "sdk")]
+pub mod sdk;
 pub mod session_voucher;
+#[cfg(feature = "std")]
+pub mod sign_request;
+#[cfg(feature = "std")]
+mod signed_record;
+#[cfg(feature = "std")]
+pub mod signed_tool;
 pub mod slh;
+#[cfg(feature = "std")]
+pub mod sonic;
+#[cfg(feature = "std")]
+pub mod span;
+#[cfg(feature = "std")]
+pub mod standing;
 pub mod status_list;
+#[cfg(feature = "std")]
+mod steady_math;
+#[cfg(feature = "std")]
+pub mod task_call;
+#[cfg(feature = "std")]
+pub mod task_policy;
+#[cfg(feature = "std")]
+mod text_form;
+#[cfg(feature = "std")]
+mod text_form_data;
 #[cfg(feature = "std")]
 pub mod threshold;
 #[cfg(feature = "std")]
 pub mod threshold_json;
 pub mod time;
 pub mod time_json;
+#[cfg(feature = "std")]
+pub mod tool_listing;
+#[cfg(feature = "std")]
+pub mod tool_rules;
+#[cfg(feature = "trail-file")]
+pub mod trail_file;
+#[cfg(feature = "std")]
+pub mod transparency;
+#[cfg(feature = "std")]
+pub mod transport_rules;
+#[cfg(feature = "std")]
+pub mod trifecta;
+#[cfg(feature = "std")]
+pub mod trust_levels;
+#[cfg(feature = "std")]
+mod value_match;
 pub mod verification_method;
+#[cfg(feature = "std")]
+pub mod verify_steps;
+#[cfg(feature = "std")]
+mod voucher_build;
+#[cfg(feature = "std")]
+mod web_address;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

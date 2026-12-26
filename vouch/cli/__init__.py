@@ -97,6 +97,7 @@ from vouch.keys import (
     quiet_plaintext_log as _quiet_plaintext_log,
     write_key_file,
 )
+from vouch.keys.store import check_keyring_entry_fits
 import getpass
 
 # Constants
@@ -6531,10 +6532,10 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             keyring = keyring_module()
             if keyring.get_password(keyfile.KEYRING_SERVICE, keys.did) and not rewrite_in_place:
                 raise keyfile.KeyFileError(f"the keyring already holds an entry for {keys.did}")
-            from vouch.keys.store import _check_entry_fits
-
             entry = keyfile.dumps(keys)
-            _check_entry_fits(keys.did, entry, "write them to a key file instead with --out <file>")
+            check_keyring_entry_fits(
+                keys.did, entry, "write them to a key file instead with --out <file>"
+            )
             keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, entry)
             print(f"Saved the key file for {keys.did} in the keyring.")
             print(f"Start the sidecar with: vouch sidecar --key keyring:{keys.did}")

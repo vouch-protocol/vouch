@@ -66,6 +66,29 @@ fn cstr_out(s: String) -> *mut c_char {
         .unwrap_or(ptr::null_mut())
 }
 
+/// The caller's bytes, for the time of one call. NULL is taken only for no
+/// bytes at all.
+fn bytes_in<'a>(data: *const u8, len: usize) -> Result<&'a [u8], String> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if data.is_null() || len > isize::MAX as usize {
+        return Err("the data has no bytes to read".into());
+    }
+    Ok(unsafe { std::slice::from_raw_parts(data, len) })
+}
+
+/// Write an answer over the caller's bytes: exactly as many as there are.
+fn bytes_over(data: *mut u8, len: usize, new: &[u8]) -> Result<(), String> {
+    if new.len() != len {
+        return Err("the answer has another length than the data".into());
+    }
+    if len > 0 {
+        unsafe { ptr::copy_nonoverlapping(new.as_ptr(), data, len) };
+    }
+    Ok(())
+}
+
 fn set_err(err_out: *mut *mut c_char, msg: String) {
     if !err_out.is_null() {
         // A NUL inside the text would cut it short in C, so it is replaced;
@@ -170,6 +193,25 @@ pub extern "C" fn vouch_string_free(s: *mut c_char) {
 #[no_mangle]
 pub extern "C" fn vouch_version() -> *mut c_char {
     cstr_out(core::version())
+}
+
+/// Sign loose bytes with Ed25519: a 32-byte seed and the message, both in
+/// base64, to the 64-byte signature in base64. For a credential use
+/// `vouch_sign`, which signs its canonical form. The library wipes its copy of
+/// the seed.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_sign(
+    seed_b64: *const c_char,
+    message_b64: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
+        let message = unb64(&cstr_in(message_b64)?)?;
+        vouch_core::keys::Ed25519KeyPair::from_seed_slice(&seed)
+            .map(|key| b64(&key.sign(&message)))
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// A NUL-terminated copy of a help text that lives for the whole program.
@@ -5531,6 +5573,20 @@ fn json_entry(
     })
 }
 
+/// [`json_entry`] for a rule whose request or answer may hold a secret: every
+/// copy the library made is wiped.
+fn secret_json_entry(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    f: fn(String) -> vouch_core::error::Result<serde_json::Value>,
+) -> *mut c_char {
+    guard_secret(err_out, move || {
+        f(cstr_in(request_json)?)
+            .map(vouch_core::jcs::secret_json_text)
+            .map_err(|e| e.to_string())
+    })
+}
+
 /// A credential's shape, dates and proof fields, no signature checked:
 /// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
 /// {"problem"} (null when nothing is wrong).
@@ -6154,6 +6210,289 @@ pub extern "C" fn vouch_robotics_call_limited(
         // The request may carry a seed: wipe this copy.
         zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
+    })
+}
+
+/// The policy rules (vouch_core::policy::rules_json), one JSON request with
+/// the rule's name in "fn":
+///
+/// - "load" {"textB64" (the file's bytes) | "document", "source",
+///   "replayStoreEnv"?} to {"policy" (defaults filled in), "text", "errors"};
+/// - "allow" {"document", "did", "entry"} to {"document"} or {"errors"};
+/// - "check" {"policy" (its text), "did", "action", "target", "resource",
+///   "chain"?} to {"allow", "reason", "ruleId", "tier"}.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats that
+/// as a refusal.
+#[no_mangle]
+pub extern "C" fn vouch_policy_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::policy::rules_json)
+}
+
+/// The guard rules (vouch_core::guard::rules_json), one JSON request with the
+/// rule's name in "fn":
+///
+/// - "start" {"policy" (its text), "revokedList"} to {"errors"}: run once,
+///   when a guard is made;
+/// - "reasons" {} to {"reasons", "details"}: every fixed text a refusal uses;
+/// - "toolCall" {"params", "resource"?, "amount"?, "schemaDefaults"?} to
+///   {"credential", "call", "arguments"}: an MCP tools/call, read;
+/// - "step" {"policy", "credential", "call", "now", "revokedList", "can",
+///   "answers"} to one round of a decision: {"next": "fetch", "fetch"},
+///   {"next": "mark", "replay", "ifFirst", "ifUsed", "ifFailed"} or
+///   {"next": "done", "decision"}.
+///
+/// The call may run only when a decision says "allowed": true. NULL (with
+/// *err_out set) on a request it cannot read. A caller treats that as a
+/// refusal.
+#[no_mangle]
+pub extern "C" fn vouch_guard_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::guard::rules_json)
+}
+
+/// The accountability rules
+/// (vouch_core::accountability_json::rules_json_text), one JSON request with
+/// the rule's name in "fn":
+///
+/// - the audit trail: "trailAppend", "trailRead", "signedHead",
+///   "signedExport", "verifyExport", "buildOversight", "verifyOversight";
+/// - the public log: "entryDigest", "logRoot", "inclusionProof",
+///   "consistencyProof", "signTreeHead", "verifyTreeHead", "checkInclusion",
+///   "checkConsistency", "merkleTree", "verifyMerkleProof";
+/// - outcomes: "commitOutcome", "verifyCommitment", "attestOutcome",
+///   "verifyAttestation", "timestampAnchor", "accountabilityPointer";
+/// - "recorderLine", "history" and "historyTable".
+///
+/// It reads no file, clock or network. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_accountability_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::accountability_json::rules_json_text,
+    )
+}
+
+/// The audit trail's file (vouch_core::trail_file::rules_json_text): {"fn": "open" |
+/// "append" | "read" | "truncateTornTail", ...}. This is the one function of
+/// the library that opens a file. NULL (with *err_out set) means nothing was
+/// written.
+#[no_mangle]
+pub extern "C" fn vouch_trail_file(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::trail_file::rules_json_text,
+    )
+}
+
+/// The identity rules (vouch_core::identity::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - keys and the saved file: "create", "load", "addKey", "publicKey",
+/// "fileName", "openFile", "sealFile", "readKeyFile", "writeKeyFile";
+/// - signing: "sign", "prepare", "attach", "operatorGrant";
+/// - verifying: "verifyStep", asked again until its "next" is "done";
+/// - calls: "readListing", "toolCall", "functionCall";
+/// - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
+/// "sidecarRequest".
+///
+/// It reads no file, clock or network. The request and the answer may hold
+/// keys: the library wipes its copies, and vouch_string_free wipes the
+/// answer. NULL (with *err_out set) on a request it cannot read. A caller
+/// treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_identity_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::identity::rules_json_text)
+}
+
+/// The rules of every limit (vouch_core::limits::rules_json), one JSON
+/// request with the rule's name in "fn":
+///
+/// - "limits.reasons": every fixed reason, asked for when an object is made;
+/// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
+/// "budget.spend", "budget.check", "budget.record";
+/// - the governor of a task: "governor.request", "governor.levels",
+/// "governor.compile", "governor.prepareCall", "governor.task",
+/// "governor.epoch", "governor.record", "governor.verifyRecord";
+/// - reputation: "reputation.receipt", "reputation.dispute",
+/// "reputation.resolution", "reputation.snapshot", "reputation.proof",
+/// "reputation.pointer", "reputation.admit", "reputation.score",
+/// "reputation.evaluate", "reputation.verify", "reputation.standing",
+/// "grade.step", "grade.badge";
+/// - pacing: "pacing.<module>.<name>".
+///
+/// A rule that keeps a total answers {"next": "read" | "swap" | "done",
+/// ...}: the host's store reads and swaps, and the rule does the sums. It
+/// reads no store, clock or network. The library wipes its copy of the
+/// request, which may hold a secret. NULL (with *err_out set) on a request
+/// it cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_limits_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
+/// The media rules (vouch_core::media_rules::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the record beside a file: "recordSign", "recordFinish", "recordStep",
+/// "suggestClaim", "chain", "badge";
+/// - an identity in a C2PA manifest: "identityBind", "manifest",
+/// "selfCheck", "c2paStep";
+/// - "covenant" and "covenantCheck";
+/// - what made an output: "provenanceSign", "provenanceVerify",
+/// "contextRoot", "outputDigest", "replayCheck";
+/// - who wrote a line: "attributionObserve", "attributionRecord",
+/// "attributionFinalize", "attributionVerify", "attributionBlame".
+///
+/// It opens no file and no connection. The library wipes its copy of the
+/// request, which may hold a seed. NULL (with *err_out set) on a request it
+/// cannot read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::media_rules::rules_json_text,
+    )
+}
+
+/// The transport rules (vouch_core::transport_rules::rules_json), one JSON
+/// request with the rule's name in "fn": "envelopeSeal", "envelopeOpen",
+/// "routeBuild", "routeFinish", "routeVerify", "routeAccept",
+/// "routeAnnounce", "routeFloor", "fingerprint", "address" and "inbox".
+///
+/// It connects to nothing. The library wipes its copy of the request, which
+/// may hold a seed. NULL (with *err_out set) on a request it cannot read. A
+/// caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_transport_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::transport_rules::rules_json_text,
+    )
+}
+
+/// The tool rules (vouch_core::tool_rules::rules_json), one JSON request
+/// with the rule's name in "fn": "toolSign", "toolCheck", "toolDigest",
+/// "trifecta", "integrationChallenge", "integrationAnswer",
+/// "integrationVerify", "integrationBlock", "commitCheck", "kernelRules",
+/// "kernelNarrower" and "scanText".
+///
+/// The library wipes its copy of the request, which may hold a seed or a
+/// text with a key in it. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_tool_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::tool_rules::rules_json_text,
+    )
+}
+
+/// The media rules that read a whole file or sound
+/// (vouch_core::media_rules::bytes_json): a small JSON request, and the raw
+/// bytes beside it. "fn" is "fileDigest", "pixelDigest", "manifestStore",
+/// "watermarkEmbed" or "watermarkDetect".
+///
+/// `data` points to `data_len` bytes (NULL only when that is 0).
+/// "watermarkEmbed" writes the marked sound over them, the same number of
+/// bytes, and only when the call succeeds. No other rule changes them.
+///
+/// NULL (with *err_out set) on a request it cannot read. A caller treats
+/// that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_media_bytes(
+    request_json: *const c_char,
+    data: *mut u8,
+    data_len: usize,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request = cstr_in(request_json)?;
+        let bytes = bytes_in(data, data_len)?;
+        let (answer, marked) =
+            vouch_core::media_rules::bytes_json_text(&request, bytes).map_err(|e| e.to_string())?;
+        if let Some(marked) = marked {
+            bytes_over(data, data_len, &marked)?;
+        }
+        Ok(answer.to_string())
+    })
+}
+
+/// The heartbeat rules (vouch_core::heartbeat::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the agent: "agentStart", then "agentStep" for each event;
+/// - the validator: "validatorStart", then "validatorStep" until its "next"
+/// is "done", "route" and "journal";
+/// - "quorum", "canary", "digest" and "receipt".
+///
+/// It reads no file, clock or network, and no secret goes through it: a
+/// canary's secret comes from vouch_canary_secret, and the host signs. A
+/// step gives back the new state, and the host keeps it only once signing
+/// and saving have worked. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_heartbeat_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret, as text. It comes in the library's own memory, so a
+/// language whose text cannot be wiped need not copy it. vouch_string_free
+/// wipes it. NULL (with *err_out set) when there are no random bytes to be had.
+#[no_mangle]
+pub extern "C" fn vouch_canary_secret(err_out: *mut *mut c_char) -> *mut c_char {
+    guard_secret(err_out, || {
+        vouch_core::canary::new_secret()
+            .map(|secret| secret.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The commitment to a canary secret from vouch_canary_secret. The library
+/// wipes its own copy of the secret.
+#[no_mangle]
+pub extern "C" fn vouch_canary_commitment(
+    secret: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        vouch_core::canary::commitment(&cstr_in_secret(secret)?).map_err(|e| e.to_string())
     })
 }
 

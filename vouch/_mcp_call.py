@@ -50,6 +50,7 @@ from vouch._mcp_sign import (
     TOO_MANY_ROUNDS,
     CallSigning,
     NotSent,
+    _published,
     check_strictly,
     read_listing,
 )
@@ -132,7 +133,7 @@ async def call_tool(
         if listed.target is not None and listed.target != target:
             raise NotSent(
                 f"{not_sent}: the server says it checks calls for the target "
-                f"{json.dumps(listed.target, ensure_ascii=False)}, and this call is for "
+                f"{_published(json.dumps(listed.target))}, and this call is for "
                 f"{json.dumps(target, ensure_ascii=False)}. Check target="
             )
         check_strictly(tool, listed, sent, grant.parent)

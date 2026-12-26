@@ -624,9 +624,8 @@ pub fn check_issuer(did: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
+fn check_signer(req: &IssueRequest, kp: &crate::keys::Ed25519KeyPair) -> Result<()> {
     check_issuer(&req.issuer_did)?;
-    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
     match did_key_mismatch(&req.issuer_did, &kp.public_key()) {
         Some(problem) => Err(refused(problem)),
         None => Ok(()),
@@ -637,10 +636,21 @@ fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
 /// `Signer.sign`).
 pub fn issue_credential(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    check_signer(req, ed25519_seed)?;
+    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    issue_credential_with(req, &kp)
+}
+
+/// [`issue_credential`] with the key pair already made, so its seed is not
+/// copied out of it.
+pub(crate) fn issue_credential_with(
+    req: &IssueRequest,
+    kp: &crate::keys::Ed25519KeyPair,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
+    check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let opts = BuildProofOptions::new(verification_method(req), created(req)?);
-    data_integrity::sign(&unsigned, ed25519_seed, &opts)
+    data_integrity::sign_with(&unsigned, kp, &opts)
 }
 
 /// Issue a credential under the post-quantum profile (the reference's
@@ -670,14 +680,26 @@ pub fn issue_credential_set(
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
-    check_signer(req, ed25519_seed)?;
+    let kp = crate::keys::Ed25519KeyPair::from_seed_slice(ed25519_seed)?;
+    issue_credential_set_with(req, &kp, mldsa44, slhdsa128)
+}
+
+/// [`issue_credential_set`] with the Ed25519 key pair already made.
+pub(crate) fn issue_credential_set_with(
+    req: &IssueRequest,
+    kp: &crate::keys::Ed25519KeyPair,
+    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
+    check_signer(req, kp)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
     let ml_vm = mldsa44_verification_method(&ed_vm);
     let slh_vm = slhdsa128_verification_method(&ed_vm);
-    crate::hybrid::sign_set(
+    crate::hybrid::sign_set_with(
         &unsigned,
-        ed25519_seed,
+        kp,
         &ed_vm,
         mldsa44.map(|key| crate::hybrid::PqSigner {
             key,

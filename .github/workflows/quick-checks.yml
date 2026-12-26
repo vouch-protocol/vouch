@@ -72,6 +72,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/claims/check_claims.py
 
+      # Every feature goes into every language, or the list says why not. This
+      # reads the source of all eight languages and builds nothing.
+      - name: Check that every feature reaches every language
+        if: ${{ !cancelled() }}
+        run: |
+          # The number of missing entries only goes down: compare it with main.
+          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+          python3 scripts/reference/check_features.py
+
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ !cancelled() }}
       - uses: ./.github/actions/cargo-cache
