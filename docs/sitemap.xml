@@ -21,14 +21,18 @@
   <url><loc>https://vouch-protocol.org/compliance/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/audit/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/connect/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/delegation/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/guards/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/heartbeats/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/identity/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/keys/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/mcp-signer/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/organisations/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/policy/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/post-quantum/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/revocation/</loc></url>
+  <url><loc>https://vouch-protocol.org/concepts/sidecar/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/signing/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/trust/</loc></url>
   <url><loc>https://vouch-protocol.org/concepts/versions/</loc></url>
