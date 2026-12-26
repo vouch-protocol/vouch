@@ -75,15 +75,27 @@ def main():
     out = {
         "did_key": {"publicKey": b64(ed_public), "did": ed_did},
         "multikey": {
-            "ed25519": {"publicKey": b64(ed_public), "text": multikey.encode_ed25519_public(ed_public)},
-            "mldsa44": {"publicKey": b64(ml_public), "text": multikey.encode_mldsa44_public(ml_public)},
+            "ed25519": {
+                "publicKey": b64(ed_public),
+                "text": multikey.encode_ed25519_public(ed_public),
+            },
+            "mldsa44": {
+                "publicKey": b64(ml_public),
+                "text": multikey.encode_mldsa44_public(ml_public),
+            },
             "slhdsa128": {
                 "publicKey": b64(slh_public),
                 "text": multikey.encode_slhdsa128_public(slh_public),
             },
             "refused": [
                 {"text": t, "error": refused(lambda t=t: multikey.decode(t))}
-                for t in ["", "abc", "z", "z!!!", "u" + multikey.encode_ed25519_public(ed_public)[1:]]
+                for t in [
+                    "",
+                    "abc",
+                    "z",
+                    "z!!!",
+                    "u" + multikey.encode_ed25519_public(ed_public)[1:],
+                ]
             ],
         },
     }
@@ -111,7 +123,9 @@ def main():
             "index": refused(lambda: status.revoke(131072)),
             "negative": refused(lambda: status.revoke(-1)),
             "entryIndex": refused(
-                lambda: build_status_list_entry(status_list_credential=LIST_URL, status_list_index=-1)
+                lambda: build_status_list_entry(
+                    status_list_credential=LIST_URL, status_list_index=-1
+                )
             ),
             "entryUrl": refused(
                 lambda: build_status_list_entry(status_list_credential="", status_list_index=1)
@@ -151,9 +165,7 @@ def main():
                 "reason": reason,
             }
         )
-    ok, reason = verify_session_voucher_quorum(
-        good, [validator[3], second[3]], 2, at_time=at
-    )
+    ok, reason = verify_session_voucher_quorum(good, [validator[3], second[3]], 2, at_time=at)
     trust = evaluate_trust(good, 0.5, at)
     out["voucher"] = {
         "cases": cases,
