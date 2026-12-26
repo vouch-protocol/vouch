@@ -75,6 +75,7 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
+    add_fixed_words,
 )
 
 __all__ = [
@@ -100,6 +101,7 @@ DETAIL_CARD_CHANGED = (
 #: and no grant covers the card.
 DETAIL_CARD_ADDRESS = "an address in the card is not a plain https address"
 DETAIL_CARD_FOREIGN = "an address in the card does not belong to the agent that signed it"
+add_fixed_words(DETAIL_CARD_CHANGED, DETAIL_CARD_ADDRESS, DETAIL_CARD_FOREIGN)
 
 
 def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = False) -> Decision:

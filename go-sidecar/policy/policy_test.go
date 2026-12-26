@@ -413,16 +413,17 @@ func TestTheSharedRuleCases(t *testing.T) {
 		Rules json.RawMessage `json:"rules"`
 	}
 	var shared struct {
-		DID   string
-		Cases []struct {
+		DID        string
+		StrictForm string `json:"strict_form"`
+		Cases      []struct {
 			Name, DID, Action, Target, Resource string
 			Chain                               []string
 			Rules                               *rulesFile
 			Expect                              struct {
-				Allow        bool
-				Reason       string
-				UnderFence   json.RawMessage `json:"under_fence"`
-				PlainProblem *string         `json:"plain_problem"`
+				Allow      bool
+				Reason     string
+				UnderFence json.RawMessage `json:"under_fence"`
+				NotPlain   *bool           `json:"not_plain"`
 			}
 		}
 	}
@@ -453,9 +454,16 @@ func TestTheSharedRuleCases(t *testing.T) {
 		if (got.Reason == Allowed) != c.Expect.Allow || got.Reason != c.Expect.Reason {
 			t.Errorf("%s: %q, want %q", c.Name, got.Reason, c.Expect.Reason)
 		}
-		if c.Expect.PlainProblem != nil && got.PlainProblem != *c.Expect.PlainProblem {
-			// The words the server's log gets when the resource is not plain.
-			t.Errorf("%s: plain problem %q, want %q", c.Name, got.PlainProblem, *c.Expect.PlainProblem)
+		if c.Expect.NotPlain != nil {
+			// Whether an except refused it as not in a strict form, and then
+			// the words the server's log gets.
+			want := ""
+			if *c.Expect.NotPlain {
+				want = shared.StrictForm
+			}
+			if got.NotPlain != *c.Expect.NotPlain || got.PlainProblem != want {
+				t.Errorf("%s: not plain %v %q, want %v", c.Name, got.NotPlain, got.PlainProblem, *c.Expect.NotPlain)
+			}
 		}
 		if c.Expect.UnderFence != nil {
 			// For a grant: the entry whose except reaches anywhere under the
@@ -472,6 +480,9 @@ func TestTheSharedRuleCases(t *testing.T) {
 	}
 	if checked < 60 {
 		t.Fatalf("only %d cases", checked)
+	}
+	if shared.StrictForm != StrictForm {
+		t.Errorf("the strict form words differ from the shared ones: %q", StrictForm)
 	}
 }
 

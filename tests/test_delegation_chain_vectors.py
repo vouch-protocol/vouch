@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from vouch._help import code_for
 from vouch.verifier import Verifier, verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,14 +45,21 @@ def test_full_verify_agrees(case):
     leaf_key = issuer.split("did:key:", 1)[1]
     # The vector credentials last 24 hours, past the 12-hour replay window:
     # this checks chain logic, so replay protection is off.
-    ok, _ = Verifier.verify(
+    outcome = Verifier.verify(
         cred,
         public_key=leaf_key,
         now=_at(case["now"]),
         trusted_roots=case["trustedRoots"],
         replay_store=False,
     )
-    assert ok is (case["expected"] is None)
+    assert outcome.valid is (case["expected"] is None)
+    # In two cases the credential's own fields are refused before its chain is.
+    own_fault = {
+        "expired_grant": "the credential expired",
+        "null_action_on_leaf": "intent.action is missing",
+    }.get(case["name"])
+    assert own_fault in (None, outcome.reason)
+    assert outcome.code == code_for(own_fault or case["expected"])
 
 
 PQ_VECTOR = ROOT / "test-vectors" / "delegation-chain" / "grant-proofs-pq.json"

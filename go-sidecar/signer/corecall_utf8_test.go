@@ -3,9 +3,11 @@ package signer
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
-// checkUTF8 walks every value encoding/json writes, typed containers
+// core.CheckExactJSON walks every value encoding/json writes, typed containers
 // included, so two different Go values never share one signing input.
 func TestCheckUTF8WalksTypedContainers(t *testing.T) {
 	type inner struct {
@@ -34,13 +36,13 @@ func TestCheckUTF8WalksTypedContainers(t *testing.T) {
 		"map[string]any of typed": map[string]any{"credentialSubject": map[string]string{"id": "\xff"}},
 	}
 	for name, value := range bad {
-		if checkUTF8(value) == nil {
+		if core.CheckExactJSON(value) == nil {
 			t.Errorf("%s: accepted a string that is not UTF-8", name)
 		}
 	}
 	selfRef := map[string]any{}
 	selfRef["me"] = selfRef
-	if checkUTF8(selfRef) == nil {
+	if core.CheckExactJSON(selfRef) == nil {
 		t.Error("a value that holds itself was walked as finite")
 	}
 	good := map[string]any{
@@ -56,7 +58,7 @@ func TestCheckUTF8WalksTypedContainers(t *testing.T) {
 		"nil map in a slice": []map[string]string{nil},
 	}
 	for name, value := range good {
-		if err := checkUTF8(value); err != nil {
+		if err := core.CheckExactJSON(value); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -95,7 +97,7 @@ func TestCheckUTF8UsesPointerMethodsOnAddressableValues(t *testing.T) {
 		if _, err := json.Marshal(value); err != nil {
 			t.Fatalf("%s: encoding/json refused it: %v", name, err)
 		}
-		if checkUTF8(value) == nil {
+		if core.CheckExactJSON(value) == nil {
 			t.Errorf("%s: accepted text that is not UTF-8", name)
 		}
 	}
@@ -105,7 +107,7 @@ func TestCheckUTF8UsesPointerMethodsOnAddressableValues(t *testing.T) {
 		"not addressable, fields skipped": field{Item: ptrText{"\xff"}},
 	}
 	for name, value := range good {
-		if err := checkUTF8(value); err != nil {
+		if err := core.CheckExactJSON(value); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -118,10 +120,10 @@ type textKey string
 func (k textKey) MarshalText() ([]byte, error) { return []byte("fine"), nil }
 
 func TestCheckUTF8ChecksStringKeysThemselves(t *testing.T) {
-	if checkUTF8(map[textKey]int{"x\xff": 1}) == nil {
+	if core.CheckExactJSON(map[textKey]int{"x\xff": 1}) == nil {
 		t.Fatal("a map key of string kind with invalid UTF-8 passed")
 	}
-	if err := checkUTF8(map[textKey]int{"x": 1}); err != nil {
+	if err := core.CheckExactJSON(map[textKey]int{"x": 1}); err != nil {
 		t.Fatalf("a valid string key was refused: %v", err)
 	}
 }

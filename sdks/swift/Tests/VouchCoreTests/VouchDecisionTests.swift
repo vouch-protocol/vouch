@@ -57,6 +57,27 @@ final class VouchDecisionTests: XCTestCase {
         XCTAssertTrue(refusal.contains("the parent grant's signature does not verify"), refusal)
     }
 
+    func testARealCoreRefusalHasItsCode() throws {
+        let boss = try Vouch.generateEd25519()
+        let agent = try Vouch.generateEd25519()
+        let other = try Vouch.generateEd25519()
+        let grant = try Vouch.issueCredential("""
+            {"issuer":"\(boss.didKey)","intent":{"action":"read","target":"t","resource":"files",\
+            "delegatee":"\(other.didKey)"},"now":"\(now())","validSeconds":300,\
+            "ed25519Seed":"\(boss.seed.base64EncodedString())"}
+            """)
+        let request = """
+            {"issuer":"\(agent.didKey)","intent":{"action":"read","target":"t","resource":"files"},\
+            "now":"\(now())","validSeconds":60,"ed25519Seed":"\(agent.seed.base64EncodedString())",\
+            "parentCredential":\(grant)}
+            """
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        XCTAssertThrowsError(try Vouch.issueCredential(request)) { error in
+            guard let refused = error as? CoreError else { return XCTFail("\(error)") }
+            XCTAssertEqual(refused.code, "subject_issuer_mismatch")
+        }
+    }
+
     func testMalformedRequestsThrow() {
         XCTAssertThrowsError(try Vouch.verifyDecision("{\"now\": 1}"))
         XCTAssertThrowsError(try Vouch.issueCredential("not json"))
@@ -83,11 +104,74 @@ final class VouchDecisionTests: XCTestCase {
         XCTAssertNil(try Vouch.voucherAuthorityProblem("{\"id\":\"did:key:x\"}"))
     }
 
+    /// A justification is signed only for the action it names.
+    func testAJustificationIsSignedOnlyForItsAction() throws {
+        let kp = try Vouch.generateEd25519()
+        func sign(_ named: String) throws -> String {
+            try Vouch.reasoningRules("""
+                {"fn":"signReasonedAction","seed":"\(kp.seed.base64EncodedString())",\
+                "issuerDid":"\(kp.didKey)","verificationMethod":"\(kp.didKey)#key-1",\
+                "validFrom":"2026-12-24T10:00:00Z","credentialId":"urn:uuid:1",\
+                "intent":{"action":"pay","target":"acme","resource":"invoice/7"},\
+                "justification":{"intent":\(named),"evidenceAnchors":[{"claim":"it is due"}]}}
+                """)
+        }
+        XCTAssertNoThrow(try sign("{\"resource\":\"invoice/7\",\"target\":\"acme\",\"action\":\"pay\"}"))
+        for named in [
+            "{\"action\":\"read\",\"target\":\"acme\",\"resource\":\"invoice/7\"}",
+            "{\"action\":\"pay\",\"target\":\"other\",\"resource\":\"invoice/7\"}",
+            "{\"action\":\"pay\",\"target\":\"acme\",\"resource\":\"invoice/8\"}",
+            "{\"action\":\"pay\",\"target\":\"acme\"}",
+            "null",
+        ] {
+            XCTAssertThrowsError(try sign(named), named) { error in
+                XCTAssertTrue("\(error)".contains("justification_intent_mismatch"), "\(error)")
+            }
+        }
+    }
+
     func testReasoningRulesPulseWindowAndRequirement() throws {
         let window = try object(try Vouch.reasoningRules(
             "{\"fn\":\"pulseWindow\",\"lastPulse\":\"2026-12-04T00:00:00Z\",\"intervalSeconds\":60,\"execTime\":\"2026-12-04T00:00:30Z\"}"))
         XCTAssertEqual(window["inWindow"] as? Bool, true)
         let requirement = try object(try Vouch.reasoningRules("{\"fn\":\"defaultRequirement\",\"tier\":3}"))
         XCTAssertEqual(requirement["requireFreshSeal"] as? Bool, true)
+    }
+    func testASignedDocumentHoldsOnlyExactWholeNumbers() throws {
+        let url = Bundle.module.url(forResource: "exact-numbers", withExtension: "json")!
+        let v = try object(String(decoding: try Data(contentsOf: url), as: UTF8.self))
+        func bytes(_ name: String) -> Data { Data(base64Encoded: v[name] as! String)! }
+        let method = v["verificationMethod"] as! String
+        for c in v["cases"] as! [[String: Any]] {
+            let name = c["name"] as! String
+            let document = c["document"] as! String
+            let unsigned = c["unsigned"] as! String
+            func sign() throws -> String {
+                try VouchCore.sign(credentialJson: unsigned, seed: bytes("seedB64"),
+                                   verificationMethod: method, created: "2026-12-24T00:00:00Z")
+            }
+            func refused(_ error: Error) {
+                XCTAssertTrue("\(error)".contains(c["message"] as! String), "\(name): \(error)")
+            }
+            if c["accepted"] as! Bool {
+                XCTAssertTrue(try Vouch.verifyProof(document, publicKey: bytes("publicKeyB64")), name)
+                XCTAssertTrue(try Vouch.verifyProof(try sign(), publicKey: bytes("publicKeyB64")), name)
+                continue
+            }
+            XCTAssertThrowsError(try Vouch.verifyProof(document, publicKey: bytes("publicKeyB64")), name, refused)
+            if c["proofOnly"] == nil {
+                XCTAssertThrowsError(try sign(), name, refused)
+            }
+        }
+        for p in v["passportUris"] as! [[String: Any]] {
+            let uri = p["uri"] as! String
+            if p["accepted"] as! Bool {
+                XCTAssertTrue(try VouchRobotics.decodePassport(uri: uri).hasPrefix("{"), p["name"] as! String)
+                continue
+            }
+            XCTAssertThrowsError(try VouchRobotics.decodePassport(uri: uri), p["name"] as! String) { error in
+                XCTAssertTrue("\(error)".contains(p["message"] as! String), "\(error)")
+            }
+        }
     }
 }

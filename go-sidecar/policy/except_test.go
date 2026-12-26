@@ -80,22 +80,41 @@ func TestWithoutAChainTheExceptsOfEveryBlockHold(t *testing.T) {
 	}
 }
 
-func TestPlainProblem(t *testing.T) {
-	for written, plain := range map[string]bool{
-		"reports/q3.txt": true, "reports/my file (1).txt": true, "slack/#general": true, "#general": true,
-		"C:/reports/q3.txt": true, "GET https://api.example:8443/items?page=2&q=*": true, "ssh://git@github.com/org": true,
-		"s3://bucket/key": true, "sqlite:///data/app.db": true, "": true,
-		"reports/%70rivate": false, "reports/a;b": false, "reports/a?b": false, "a#b": false, "reports/*": false,
-		"reports/a.": false, "reports/a.:b": false, "a::$DATA": false, "PRIVAT~1": false,
-		"GET https://api.example./x": false, "GET https://api.example.:8443/x": false, "GET https://api.example/*": false,
-		"GET http://[::1]/x": false, "ssh://127.1/x": false, "ssh://git@127.1:22/x": false, "reports/caf\u00e9": false,
+func TestStrictProblem(t *testing.T) {
+	digest := strings.Repeat("0", 64)
+	for written, strict := range map[string]bool{
+		"reports/q3.txt": true, "/etc/hosts": true, "reports/v1.2.3/notes_final-2.txt": true, "api.example/items": true,
+		"https://api.example/items?page=2&q=%2A": true, "GET https://api.example/items": true,
+		"POST https://api.example/charge#sha256:" + digest: true, "https://api.example": true, "https://api.example/": true,
+		"reports/my file (1).txt": false, "slack/#general": false, "C:/reports/q3.txt": false,
+		"ssh://git@github.com/org": false, "http://api.example/x": false, "https://api.example:8443/x": false,
+		"https://169.254.169.254/x": false, "https://localhost/x": false, "https://API.example/x": false,
+		"https://api.example/x/": false, "https://api.example/x?a=b+c": false, "https://api.example/x#sha256:" + digest: false,
+		"": false, "/": false, "reports//x": false, "reports/": false, "-f/etc/passwd": false, "reports/private./x": false,
+		"reports/%70rivate": false, "reports/*": false, "local://reports/private/x": false,
+		"u@localhost:/etc/shadow": false, "reports/caf\u00e9": false,
 	} {
-		if got := plainProblem(written, false) == ""; got != plain {
-			t.Errorf("%q: %v", written, got)
+		want := StrictForm
+		if strict {
+			want = ""
+		}
+		if got := strictProblem(written); got != want {
+			t.Errorf("%q: %q", written, got)
 		}
 	}
-	if plainProblem("* https://*.example:*/x/**", true) != "" || plainProblem("reports/*/pay*", true) != "" || plainProblem("reports/*.", true) == "" {
-		t.Error("a * is plain in an except alone")
+}
+
+func TestAnExceptLoadsOnlyInAStrictForm(t *testing.T) {
+	for written, loads := range map[string]bool{
+		"reports/*/pay*": true, "* https://*.example:*/x/**": true, "file:///etc/**": true,
+		"ssh://db.example:22/**": true, "http://169.254.169.254/**": true,
+		"reports/*.": false, "ssh://git@h.example/org": false, "ssh://127.1/**": false,
+		"127.0.0.1:8080/admin": false, "C:/secret": false, "slack/#private": false, "reports/my file": false,
+	} {
+		_, problem := normalizeExcept(written, "")
+		if loads != (problem == "") || (!loads && !strings.HasPrefix(problem, "must be a path whose parts hold only")) {
+			t.Errorf("%q: %q", written, problem)
+		}
 	}
 }
 
@@ -165,8 +184,8 @@ func TestLongExceptListsAnswerAtOnce(t *testing.T) {
 }
 
 // The characters of an except are counted as Python counts them: 4096
-// characters outside the 16-bit range hold the length, and only the plain-text
-// check refuses them. One more, and the length refuses it first.
+// characters outside the 16-bit range hold the length, and only the strict
+// form refuses them. One more, and the length refuses it first.
 func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 	long := "reports/" + strings.Repeat("\U0001F600", 4088)
 	problem := func(except string) string {
@@ -176,7 +195,7 @@ func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 		}
 		return err.Error()
 	}
-	if got := problem(long); !strings.Contains(got, "must be written plain") {
+	if got := problem(long); !strings.Contains(got, "must be a path whose parts hold only") {
 		t.Errorf("4096 characters: %s", got)
 	}
 	if got := problem(long + "x"); !strings.Contains(got, "must be at most 4096 characters") {
@@ -185,19 +204,18 @@ func TestAnExceptOf4096CharactersIsCountedInCharacters(t *testing.T) {
 }
 
 // The log says whether the except covers the call or the resource is only not
-// written plain, and then why it is not.
-func TestTheDecisionSaysWhenAResourceIsNotPlain(t *testing.T) {
+// in a strict form, and then which forms are.
+func TestTheDecisionSaysWhenAResourceIsNotInAStrictForm(t *testing.T) {
 	rs := exceptPolicy(t, fenceRules).Rules
-	want := `the resource is not written plain, which the except in rule keep-out needs: it holds "$x", which is a variable to a shell`
-	if d := rs.Check("did:web:a", "read", "files", "reports/$x/q3"); !d.NotPlain || d.FenceNote() != want {
+	want := "the resource is not in a strict form, which the except in rule keep-out needs: " + StrictForm
+	if d := rs.Check("did:web:a", "read", "files", "reports/$x/q3"); !d.NotPlain || d.FenceNote() != want || d.PlainProblem != StrictForm {
 		t.Errorf("%+v %q", d, d.FenceNote())
 	}
-	// A form that only the reading of a call refuses has words too.
-	if why := PlainCallProblem("//fs.example@SSL/hr"); !strings.Contains(why, "Windows web folder") {
+	if why := strictProblem("//fs.example@SSL/hr"); why != StrictForm {
 		t.Errorf("a web folder: %q", why)
 	}
-	if why := PlainCallProblem("reports/q3"); why != "" {
-		t.Errorf("a plain call has words: %q", why)
+	if why := strictProblem("reports/q3"); why != "" {
+		t.Errorf("a call in a strict form has words: %q", why)
 	}
 	if d := rs.Check("did:web:a", "read", "files", "reports/private/q3"); d.NotPlain || d.FenceNote() != "an except in rule keep-out" {
 		t.Errorf("%+v %q", d, d.FenceNote())

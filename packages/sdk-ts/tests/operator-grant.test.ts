@@ -302,3 +302,35 @@ describe('Agent under VOUCH_GRANT', () => {
     await expect(agent.sign({ intent: { ...inside, action: 'write' } } as never)).rejects.toThrow();
   });
 });
+
+describe('a key pasted into VOUCH_GRANT', () => {
+  const seed = Buffer.from(Array.from({ length: 32 }, (_, i) => (i * 37 + 11) % 256));
+  const d = seed.toString('base64url');
+  const std = seed.toString('base64');
+  const pasted: Array<[string, string]> = [
+    [d, d],
+    [seed.toString('hex'), seed.toString('hex')],
+    [std, std.replace(/=+$/, '')],
+    [`/tmp/${std}`, std.replace(/=+$/, '')],
+    [JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d }), d],
+    [`/tmp/${seed.toString('hex')}.json`, seed.toString('hex')],
+  ];
+
+  it('is not repeated by a log line', async () => {
+    for (const [value, secret] of pasted) {
+      warned = [];
+      process.env.VOUCH_GRANT = value;
+      expect((await call(signAiSdkTools, 'read')).ran).toBe(0);
+      const said = warned.join('\n');
+      for (let at = 0; at + 8 <= secret.length; at += 4) expect(said).not.toContain(secret.slice(at, at + 8));
+    }
+  });
+
+  it('leaves a plain path as it is', async () => {
+    const { shownSetting } = await import('../src/operator-grant');
+    for (const value of ['/etc/vouch/grant.json', '~/grants/agent-a.json', 'C:\\grants\\agent.json']) {
+      expect(shownSetting(value)).toBe(value);
+    }
+    for (const [value] of pasted) expect(shownSetting(value)).not.toBe(value);
+  });
+});

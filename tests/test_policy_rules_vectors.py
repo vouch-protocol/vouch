@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch.policy.rules import load_rules, load_rules_file
+from vouch.policy.rules import STRICT_FORM, load_rules, load_rules_file
 
 VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "policy-rules"
 CASES_PATH = VECTORS / "cases.json"
@@ -24,6 +24,11 @@ CASES_PATH = VECTORS / "cases.json"
 _doc = json.loads(CASES_PATH.read_text(encoding="utf-8"))
 CASES = _doc["cases"]
 DEFAULT_DID = _doc["did"]
+
+
+def test_the_strict_form_words_are_the_shared_ones():
+    """Every language gives the same words when a call is not in a strict form."""
+    assert STRICT_FORM == _doc["strict_form"]
 
 
 def _ids():
@@ -76,12 +81,14 @@ def test_shield_vector(case, default_rules):
         assert fence == expected["under_fence"], (
             f"{case['name']}: expected under_fence {expected['under_fence']!r}, got {fence!r}"
         )
-    if "plain_problem" in expected:
-        # The words the server's log gets when the resource is not plain.
-        assert decision.plain_problem == expected["plain_problem"], (
-            f"{case['name']}: expected plain_problem {expected['plain_problem']!r}, "
-            f"got {decision.plain_problem!r}"
+    if "not_plain" in expected:
+        # Whether an except refused it as not in a strict form, and then the
+        # words the server's log gets.
+        assert decision.not_plain is expected["not_plain"], (
+            f"{case['name']}: expected not_plain {expected['not_plain']!r}, "
+            f"got {decision.not_plain!r}"
         )
+        assert decision.plain_problem == (_doc["strict_form"] if expected["not_plain"] else None)
     if "rule_id" in expected:
         assert decision.rule_id == expected["rule_id"], (
             f"{case['name']}: expected rule_id {expected['rule_id']!r}, got {decision.rule_id!r}"

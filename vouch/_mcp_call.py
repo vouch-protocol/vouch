@@ -41,7 +41,8 @@ import json
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from vouch.exceptions import CallNotSent
-from vouch._template import WIDE_NUMBER, wide_number
+from vouch._corecall import WholeNumberError, check_whole_numbers
+from vouch._template import WIDE_FIELD
 from vouch.guard._resource import CREDENTIAL_ARG, json_ready
 from vouch._mcp_sign import (
     MAX_ROUNDS,
@@ -199,8 +200,12 @@ def _as_sent(given: Dict[str, Any], not_sent: str) -> Dict[str, Any]:
             "which cannot be sent"
         ) from e
     sent: Dict[str, Any] = json.loads(text)
-    if wide_number(sent):
-        raise CallNotSent(f"{not_sent}: an argument {WIDE_NUMBER}")
+    try:
+        check_whole_numbers(sent)
+    except WholeNumberError:
+        # The core's message holds the number's first digits; this one goes
+        # into a log, so it leaves the value out.
+        raise CallNotSent(f"{not_sent}: an argument {WIDE_FIELD}") from None
     return sent
 
 

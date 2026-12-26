@@ -205,12 +205,11 @@ class RuleDecision:
     #: server's own log only. A refusal never shows it to the caller.
     fence: Optional[str] = None
     #: With ``fence``: True when the call was refused because its resource is
-    #: not written plain (see :func:`_plain_problem`), which that ``except`` needs,
-    #: and False when the ``except`` covers it.
+    #: not in a strict form (see :func:`strict_problem`), which that
+    #: ``except`` needs, and False when the ``except`` covers it.
     not_plain: bool = False
-    #: With ``not_plain``: why the resource is not plain, in a few words that
-    #: start with "it" or "its" (see :func:`plain_call_problem`), for the
-    #: server's own log and the owner only.
+    #: With ``not_plain``: which forms are allowed (:data:`STRICT_FORM`), for
+    #: the server's own log and the owner only.
     plain_problem: Optional[str] = None
 
     def __bool__(self) -> bool:
@@ -1306,170 +1305,119 @@ def resource_matches(pattern: str, resource: str) -> bool:
 # Except lists
 # ---------------------------------------------------------------------------
 
-#: What a plain resource holds nowhere (see :func:`_plain_problem`): a
-#: character that is not printable ASCII.
-_NOT_ASCII = re.compile(r"[^\x20-\x7e]")
-
-#: The signs a plain resource holds nowhere, and the pairs some tools read in
-#: their own way.
-_ODD = re.compile(r"""[%\\;<>|^"'`\[\]{}]|:\$|~[0-9]|[$+@!:]\(""")
-
-#: What a shell reads in its own way: a variable, as in ``$HOME``, ``$1`` or
-#: ``$@``, and ``&``. A web address's query may hold them.
-_SHELL = re.compile(r"\$[A-Za-z0-9_@*#?!$-]|&")
-
-#: A part, after a ``/``, ``:``, ``?`` or ``#``, that starts with a space or
-#: a ``:``.
-_PART_START = re.compile(r"(?:^|[/:?#])[ :]")
-
-#: A part that ends in a dot or a space.
-_ENDS_IN_DOT = re.compile(r"[. ](?:[/:?#]|$)")
-
-#: A part that ends in a ``$``, as Windows names a drive shared on the
-#: network, as in ``//localhost/c$/x``.
-_ENDS_IN_DOLLAR = re.compile(r"\$(?:[/:?#]|$)")
-
-#: In a name that is not a web address: an option word and a ``:``, as in
-#: ``/out:x`` or ``-Path:x``, which a tool reads as the name after the ``:``.
-_OPTION_COLON = re.compile(r"(?:^|[ =@])[-/]+[A-Za-z0-9][A-Za-z0-9_.-]*:")
-
-#: Schemes that read a file on this computer whatever host they name, as
-#: PHP reads ``phar://x/y`` and ``zip://x#y``, and fsspec reads
-#: ``local://x/y`` as the file ``x/y``.
-_FILE_SCHEMES = ("expect", "glob", "local", "netdoc", "ogg", "phar", "php", "rar", "zip")
-
-#: In a name that is not a web address: a wildcard, a ``#`` inside a part,
-#: and a web scheme with no letter, digit or ``_`` before it, as some read
-#: ``https:host`` and ``--url=https:host`` as an address.
-_NAME_WILDCARD = re.compile(r"[*?]")
-_NAME_HASH = re.compile(r"[^/]#")
-_NAME_SCHEME = re.compile(r"(?:^|[^A-Za-z0-9_])(?:https?|wss?|ftp|file):", re.IGNORECASE)
-
-#: In a name that is not a web address: ``local:`` with no letter, digit or
-#: ``_`` before it, as fsspec reads ``local:x/y`` as the file ``x/y``.
-_NAME_LOCAL = re.compile(r"(?:^|[^A-Za-z0-9_])local:", re.IGNORECASE)
-
-#: In a name that is not a web address: a ``~`` that a shell or a file tool
-#: reads as a home folder, as in ``~/x``, ``~+/x`` or ``x=~u/x``.
-_NAME_HOME = re.compile(r"(?:^|[/: =])~")
-
-#: Why a name whose first part, or an address whose host, has two or more
-#: ``:`` is not plain: a tool may read it as an IPv6 address, written without
-#: its brackets.
-_TWO_COLONS = (
-    'its first part or host holds two or more ":", as an IPv6 address does, and no call '
-    "to one is allowed where an except holds"
+#: Why a call is refused where an ``except`` holds when its resource is not in
+#: one of the two strict forms (see :func:`strict_problem`). The same words in
+#: every language: the shared vectors pin them (``strict_form`` in
+#: ``test-vectors/policy-rules/cases.json``).
+STRICT_FORM = (
+    "where an except holds, a resource must be a path such as reports/q3.txt or /etc/hosts, "
+    'its parts made only of letters, digits, ".", "_" and "-", or an https address with a '
+    "host name, such as https://api.example/items?page=2 or GET https://api.example/items"
 )
 
+#: Why an ``except`` does not load when it is not in a strict form.
+_EXCEPT_FORM = (
+    'must be a path whose parts hold only letters, digits, ".", "_", "-" and "*", or a web '
+    "address scheme://host/path with such parts and a host that is a name, an IPv4 address "
+    'or "*", as the calls it covers must be written strictly'
+)
 
-def _plain_problem(resource: str, pattern: bool = False) -> Optional[str]:
-    """Why a resource is not written plain, as an ``except`` needs a call to
-    be, in a few words that start with "it" or "its", or None when it is
-    plain. A server or the tool behind it may read one name in several ways
-    (an escape, a stream name, a short name, a trailing dot, a wildcard, a
-    quoted name, a shell variable); a plain name it reads in one. A plain
-    name is printable ASCII with:
+#: A part of a path in a strict form, and the same in an ``except``, which
+#: may also hold ``*``.
+_STRICT_PART = re.compile(r"[A-Za-z0-9._-]+")
+_EXCEPT_PART = re.compile(r"[A-Za-z0-9._*-]+")
 
-    - no ``%``, backslash, ``;``, quote, backtick, ``<``, ``>``, ``|``, ``^``,
-      ``[``, ``]``, ``{`` or ``}``, so no IPv6 address either;
-    - no ``:$``, no ``~`` right before a digit, and no ``(`` right after
-      ``$``, ``+``, ``@``, ``!`` or ``:``;
-    - outside the query of a web address, no ``&`` and no ``$`` right before a
-      letter, a digit or one of ``_ @ * # ? ! $ -``;
-    - no part, after a ``/``, ``:``, ``?`` or ``#``, that starts with a space
-      or a ``:``, and none that ends in a dot or a space;
-    - outside a web address, no ``~`` at the start or right after ``/``,
-      ``:``, a space or ``=``, as in ``~/x``, no ``*``, no ``?``, a ``#`` only
-      at the start of a part, as in ``slack/#general``, no ``://``, as in
-      ``--url=https://host`` or ``jdbc:mysql://host``, no web scheme after
-      anything but a letter, a digit or ``_``, as in ``https:host/path``, no
-      ``local:`` there either, no first part with two or more ``:``, as an
-      IPv6 address has, and no option word with a ``:``, as in ``/out:x``,
-      ``-Path:x`` or ``-out_file:x``;
-    - no part that ends in a ``$``, as in ``//localhost/c$/x``, which Windows
-      reads as the drive ``c:``;
-    - in a web address, no ``*`` in its path, no ``+`` or ``.`` in its
-      scheme, as in ``git+https`` or ``compress.zlib``, no scheme that reads a
-      file whatever its host (``php``, ``phar``, ``zip``, ``glob``, ``rar``,
-      ``ogg``, ``expect``, ``netdoc``, ``local``), no host with two or more ``:``, no
-      ``~`` in the host of a ``file:`` address, no host with an empty label,
-      as in ``a..example``, and none that is a number written another way
-      than an IPv4 address is, as in ``ssh://127.1``.
+#: A label of a host name in the https form.
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 
-    With ``pattern`` it is an ``except``, which may also hold ``*``. The
-    checks run in this order in every language, so each names the same
-    cause.
-    """
-    text = resource.replace("*", "x") if pattern else resource
-    url = bool(_url_start(resource))
-    head = _split_tail(text)[0] if url else text
-    if _NOT_ASCII.search(text):
-        return "it holds a character that is not printable ASCII"
-    odd = _ODD.search(text)
-    if odd:
-        if odd.group() in "[]":
-            return (
-                f'it holds "{odd.group()}", as an IPv6 address does, and no call to one is '
-                "allowed where an except holds"
-            )
-        return f'it holds "{odd.group()}"'
-    shell = _SHELL.search(head)
-    if shell:
-        does = "ends a command in" if shell.group() == "&" else "is a variable to"
-        return f'it holds "{shell.group()}", which {does} a shell'
-    if _PART_START.search(text):
-        return 'it has a part that starts with a space or a ":"'
-    if _ENDS_IN_DOT.search(text):
-        return "it has a part that ends in a dot or a space"
-    if _ENDS_IN_DOLLAR.search(head):
-        return 'it has a part that ends in "$", as in c$, which Windows reads as a whole drive'
-    if not url:
-        if _NAME_HOME.search(text):
-            return 'it holds a "~", which a shell reads as a home folder'
-        wildcard = _NAME_WILDCARD.search(text)
-        if wildcard:
-            return f'it holds "{wildcard.group()}"'
-        if _NAME_HASH.search(text):
-            return 'it holds a "#" inside a part'
-        if "://" in text:
-            return 'it holds "://" after its start, so a tool may read an address there'
-        if _NAME_SCHEME.search(text):
-            return (
-                'it holds a web scheme without its "//"; write a web address in full, as in '
-                "https://host/path"
-            )
-        if _NAME_LOCAL.search(text):
-            return 'it holds "local:", which a file tool reads as a file on this computer'
-        if text.partition("/")[0].count(":") > 1:
-            return _TWO_COLONS
-        if _OPTION_COLON.search(text):
-            return (
-                'it starts with an option word and a ":", as in /out:x or -Path:x, which a '
-                'tool reads as the name after the ":"'
-            )
+#: The query of a web address in the https form.
+_STRICT_QUERY = re.compile(r"(?:[A-Za-z0-9._~=&-]|%[0-9A-Fa-f]{2})*")
+
+#: A web address in pieces: method word, scheme, host, path, query, the rest.
+_STRICT_URL = re.compile(r"(?:([A-Z]+) )?(https?)://([^/?#]*)(/[^?#]*)?(?:\?([^#]*))?(#.*)?")
+
+#: The digest of a request's body that a web guard writes after the address.
+_BODY_DIGEST = re.compile(r"#sha256:[0-9a-f]{64}")
+
+#: A host a web guard read from the Host header, with ``any_host``.
+_GUARD_HOST = re.compile(r"[a-z0-9.:\[\]-]+")
+
+#: The start of an address that names no scheme (see :func:`_readings`).
+_NO_SCHEME = " ://"
+
+#: A host label written as decimal digits.
+_DIGITS = re.compile(r"[0-9]+")
+
+#: An ``except`` written as a web address, in pieces: method word, scheme,
+#: host, port.
+_EXCEPT_START = re.compile(r"(?:(?:[A-Z]+|\*\*?) )?([a-z][a-z0-9]*)://")
+_EXCEPT_HOST = re.compile(r"(\*\*|[A-Za-z0-9*-]+(?:\.[A-Za-z0-9*-]+)*)(?::([0-9]+|\*))?")
+
+
+def _strict_parts(parts: List[str], pattern: bool = False) -> bool:
+    """Whether the parts of a path are in a strict form: each made only of
+    letters, digits, ``.``, ``_`` and ``-`` (and ``*`` in an ``except``),
+    none ``.`` or ``..``, and none that ends in a ``.``, which Windows
+    drops, so ``private.`` there is ``private``."""
+    form = _EXCEPT_PART if pattern else _STRICT_PART
+    return all(
+        form.fullmatch(part) is not None and part not in (".", "..") and not part.endswith(".")
+        for part in parts
+    )
+
+
+def _strict_path(value: str, pattern: bool = False) -> bool:
+    """The first strict form: an optional ``/``, then one or more parts (see
+    :func:`_strict_parts`) joined by single ``/``, with no ``/`` at the end
+    and no ``-`` at the start, which a tool reads as an option."""
+    body = value[1:] if value.startswith("/") else value
+    return bool(body) and not value.startswith("-") and _strict_parts(body.split("/"), pattern)
+
+
+def _strict_host(host: str) -> bool:
+    """A host in the https form: two or more labels of ``a-z``, ``0-9`` and
+    ``-``, none that starts or ends with ``-``, the last not all digits, so
+    no IP address, no port and no user name."""
+    labels = host.split(".")
+    return (
+        len(labels) > 1
+        and all(_DNS_LABEL.fullmatch(label) for label in labels)
+        and not _DIGITS.fullmatch(labels[-1])
+    )
+
+
+def _strict_url(value: str, any_host: bool) -> bool:
+    """The second strict form: an optional method word in upper case and one
+    space, ``https://``, a host (see :func:`_strict_host`), then an optional
+    path of parts as in :func:`_strict_parts` or ``/`` alone, an optional
+    ``?`` and query of letters, digits, ``. _ ~ = & -`` and ``%`` with two
+    hex digits, and, after a method word, an optional ``#sha256:`` and 64
+    hex digits, as a web guard writes a request's body. With ``any_host``
+    (a web guard read the host from the Host header, so it counts for
+    nothing) the scheme may also be ``http`` and the host any host and port."""
+    match = _STRICT_URL.fullmatch(value)
+    if match is None:
+        return False
+    method, scheme, host, path, query, end = match.groups()
+    if scheme == "http" and not any_host:
+        return False
+    if not (_GUARD_HOST.fullmatch(host) if any_host else _strict_host(host)):
+        return False
+    if path not in (None, "/") and not _strict_parts(path[1:].split("/")):
+        return False
+    if query is not None and not _STRICT_QUERY.fullmatch(query):
+        return False
+    return end is None or (method is not None and _BODY_DIGEST.fullmatch(end) is not None)
+
+
+def strict_problem(resource: Any, any_host: bool = False) -> Optional[str]:
+    """None when a call's resource is in one of the two strict forms an
+    ``except`` needs (a path, :func:`_strict_path`, or an https address,
+    :func:`_strict_url`), else :data:`STRICT_FORM`. Anything else, however a
+    tool would read it, is refused where an ``except`` holds."""
+    if isinstance(resource, str) and (_strict_path(resource) or _strict_url(resource, any_host)):
         return None
-    if "*" in head:
-        return 'it holds a "*" in its path'
-    start, authority = _url_parts(resource)[:2]
-    scheme = _method_and_scheme(start)[1]
-    if "+" in scheme:
-        return 'its scheme holds a "+", as in git+https, which a tool reads as another scheme'
-    if "." in scheme:
-        return (
-            'its scheme holds a ".", as in compress.zlib, which a tool reads as a file on this '
-            "computer"
-        )
-    if scheme in _FILE_SCHEMES:
-        return f"its scheme {scheme} reads a file on this computer, whatever host it names"
-    host = authority.rpartition("@")[2]
-    if host.count(":") > 1:
-        return _TWO_COLONS
-    if scheme == "file" and "~" in host:
-        return 'its host holds a "~", which a tool may read as a home folder'
-    name, _port = _host_and_port(host)
-    if name.startswith(".") or ".." in name:
-        return "its host has an empty part, as in a..example"
-    return _number_host_problem(name, pattern)
+    return STRICT_FORM
 
 
 def _fence_parts(normalised: str, pattern: bool) -> List[str]:
@@ -1492,300 +1440,37 @@ def _fence_parts(normalised: str, pattern: bool) -> List[str]:
     return [f"{method} {scheme}://", *(["*", "**"] if host == "**" else [host]), *parts]
 
 
-def _file_host(normalised: str) -> str:
-    """The host of a ``file:`` address, in lower case and without its port,
-    or "" for anything else."""
-    folded = normalised.translate(_ASCII_LOWER)
-    start = _url_start(folded)
-    if not start or _method_and_scheme(folded[:start])[1] != "file":
-        return ""
-    return _host_and_port(_url_parts(folded)[1].rpartition("@")[2])[0]
-
-
-#: The start of an address that names no scheme (see :func:`_readings`).
-_NO_SCHEME = " ://"
-
-#: The same, for a reading that is surely an address, as it came after a
-#: ``//`` or a user name: a fence whose host is ``*`` covers any host there.
-_AN_ADDRESS = " ?://"
-
-#: A host as Windows names a web folder in a network path: ``host@SSL``,
-#: ``host@8080`` or ``host@SSL@8443``, which it reaches over HTTP or HTTPS.
-_WEB_FOLDER = re.compile(r"@(?:ssl|[0-9]+)(?:[@:]|$)")
-
-#: The part of a network path that is a web folder's root, as in
-#: ``//host/DavWWWRoot/x``, which is ``x`` on that host.
-_WEB_ROOT = "davwwwroot"
-
-#: The most forms a word may give (see :func:`_named_by`).
-_MAX_FORMS = 64
-
-#: A port written as digits.
-_DIGITS = re.compile(r"[0-9]+")
-
-#: What a port reader may take for a number, as Python's int() takes
-#: ``+8080`` and ``80_80``.
-_NUMBER_LIKE = re.compile(r"[+-]?[0-9][0-9_]*")
-
-#: A name that starts with a drive, as in ``c:reports`` or ``c:/reports``.
-_DRIVE = re.compile(r"[a-z]:")
-
-
-#: Why a name is not plain when its port is written with a sign or a ``_``.
-_SIGNED_PORT = 'it has a port written with a sign or a "_", which some tools read as a number'
-
-#: Why a name is not plain when its port is out of range.
-_PORT_RANGE = "its port is not a number from 1 to 65535"
-
-#: Why a name is not plain when its host is a number that tools read two ways.
-_ZERO_IN_FRONT = (
-    "its host is an IP address with a 0 in front of a number, which some tools read as "
-    "octal and others as decimal; write it as four numbers from 0 to 255 with no 0 in front"
-)
-
-
 def _decimal_ipv4(labels: List[str]) -> Optional[str]:
     """The IPv4 address a reader that takes every number as decimal, with
     any zeros in front, takes a host's labels for, or None. Older readers do
     this, so ``0127.0.0.1`` is ``127.0.0.1`` to them and ``87.0.0.1`` to a
     URL reader (see :func:`_ipv4`)."""
-    if len(labels) > 1 and not labels[-1]:
-        labels = labels[:-1]
     if not labels or any(not _DIGITS.fullmatch(label) for label in labels):
         return None
     return _ipv4([label.lstrip("0") or "0" for label in labels])
 
 
-def _no_scheme_problem(first: str) -> Optional[str]:
-    """Why the first part of a name (or an ``except``) cannot be read as an
-    address with no scheme (see :func:`_no_scheme`), or None: its port is
-    written with a sign or a ``_``, as in ``+8080`` or ``80_80``, which some
-    readers take as 8080, or is not one from 1 to 65535, or its host is a
-    number that a URL reader and a decimal reader take for two addresses
-    (see :func:`_decimal_ipv4`)."""
-    host, _, after = first.rpartition(" ")[2].rpartition("@")[2].partition(":")
-    if _NUMBER_LIKE.fullmatch(after) and not _DIGITS.fullmatch(after):
-        return _SIGNED_PORT
-    if _DIGITS.fullmatch(after):
-        digits = after.lstrip("0")
-        if not digits or len(digits) > 5 or int(digits) > 65535:
-            return _PORT_RANGE
-    labels = host.split(".")
-    decimal = _decimal_ipv4(labels)
-    if decimal is not None and decimal != _ipv4(labels):
-        return _ZERO_IN_FRONT
-    return None
+def _hosts_of(first: str) -> List[str]:
+    """The hosts a tool reads the first part of a path as when it takes the
+    path for an address with no scheme, as curl reads ``api.example/x``: the
+    part itself, or, for a number, the IPv4 address a URL reader takes it for
+    (``0251.0376.0251.0376`` is ``169.254.169.254``) and the one a reader
+    that takes every number as decimal does."""
+    labels = first.split(".")
+    numbers = [host for host in (_ipv4(labels), _decimal_ipv4(labels)) if host is not None]
+    return list(dict.fromkeys(numbers)) or [first]
 
 
-def _no_scheme(first: str) -> Optional[List[str]]:
-    """The first part of a name (or an ``except``) read as an address with no
-    scheme, as curl reads ``api.example:8443/x`` and git reads
-    ``git@h.example:org/x``: its host, an IPv4 address in its one form, with
-    its port as a URL reader takes it (``08443`` is 8443), or else what
-    follows the ``:``. None when :func:`_no_scheme_problem` names a
-    problem."""
-    if _no_scheme_problem(first) is not None:
-        return None
-    host, _, after = first.rpartition(" ")[2].rpartition("@")[2].partition(":")
-    host = _ipv4(host.split(".")) or host
-    if not _DIGITS.fullmatch(after):
-        return [host, after] if after else [host]
-    return [f"{host}:{after.lstrip('0')}"]
-
-
-def _is_local(name: str) -> bool:
-    """Whether a host name (with no port, in lower case) is this computer:
-    empty, ``localhost``, ``localhost.localdomain``, a name that ends in
-    ``.localhost``, or a number a URL reader takes for ``0.0.0.0`` or an
-    address from ``127.0.0.0`` to ``127.255.255.255``."""
-    if name in ("", "localhost", "localhost.localdomain") or name.endswith(".localhost"):
-        return True
-    address = _ipv4(name.split("."))
-    return address is not None and (address == "0.0.0.0" or address.startswith("127."))
-
-
-def _local_paths(path: List[str]) -> List[List[str]]:
-    """An address on this computer (see :func:`_is_local`) read as the name
-    of its path and as a ``file:`` address, with and without a first part
-    that starts with ``~``, as ssh reads ``localhost/~/x`` as ``x`` in the
-    home folder."""
-    paths = [path]
-    if path and path[0].startswith("~"):
-        paths.append(path[1:])
-    return [*_with_drives(paths), *([" file://", "", *one] for one in paths)]
-
-
-def _host_like(first: str) -> bool:
-    """Whether the first part of an ``except`` that is a name looks like a
-    host: two or more labels between dots, none empty, as in
-    ``admin.corp.example`` or ``169.254.169.254``, ``localhost``, or a
-    number a URL reader takes for an IPv4 address, as in ``2852039166``."""
-    host = first.rpartition(" ")[2].rpartition("@")[2].partition(":")[0]
-    labels = host.split(".")
-    if host == "localhost" or (host and _ipv4(labels) is not None):
-        return True
-    return len(labels) > 1 and all(labels)
-
-
-def _with_drives(names: List[List[str]]) -> List[List[str]]:
-    """``names``, and each one that starts with a drive also without it and
-    with the drive as a part of its own: ``c:reports/x`` is also
-    ``reports/x`` and ``c:/reports/x``, as Windows reads it on the drive's
-    current folder."""
-    out = list(names)
-    for name in names:
-        if name and _DRIVE.match(name[0]):
-            rest = name[0][2:]
-            out.append([rest, *name[1:]] if rest else name[1:])
-            if rest:
-                out.append([name[0][:2], rest, *name[1:]])
-    return out
-
-
-#: A group of short options, as in ``-xvf``. The value of the last one may
-#: follow it in the same word, as in ``-xf/etc/x`` or ``-xfreports``.
-_SHORT_OPTIONS = re.compile(r"-[a-z0-9]+")
-
-
-#: Why a name is not plain when a word in it gives too many names.
-_TOO_MANY_OPTIONS = "it has a group of more than 64 short options"
-_TOO_MANY_FORMS = "it can be read as more than 64 names"
-
-#: Why a name is not plain when it names a Windows web folder.
-_A_WEB_FOLDER = (
-    "it names a Windows web folder, as in host@SSL or host@8080, which Windows reaches over the web"
-)
-
-
-def _named_by(word: str) -> Tuple[List[str], Optional[str]]:
-    """A word without what some tools read before the name it gives: an
-    option up to its last ``=``, as in ``--file=x`` or ``if=x``, and a
-    leading ``@`` or ``-``, as in ``@x`` (the file at x). A group of short
-    options is also read from each place inside it, without any ``@`` there,
-    as ``-T/etc/x`` names ``/etc/x``, ``-xf/etc/x`` names ``/etc/x`` and
-    ``-d@x`` names ``x``. Each form is read the same way again, as in
-    ``x=-x169.254.169.254``. Each one differs from ``word``. With them, why
-    the word is not plain, or None: a group of short options is longer than
-    64 signs or there are more than 64 forms, as no call written plain has
-    that many."""
-    out: List[str] = []
-    todo = [word]
-    while todo:
-        value = todo.pop().rpartition("=")[2]
-        forms = [value.lstrip("@-")]
-        options = value.lstrip("@")
-        group = _SHORT_OPTIONS.match(options)
-        if group and group.end() > _MAX_FORMS:
-            return [], _TOO_MANY_OPTIONS
-        if group:
-            forms += [options[at:].lstrip("@") for at in range(2, group.end() + 1)]
-        for form in forms:
-            if form != word and form not in out:
-                if len(out) == _MAX_FORMS:
-                    return [], _TOO_MANY_FORMS
-                out.append(form)
-                todo.append(form)
-    return out, None
-
-
-def _without_web_root(reading: List[str]) -> List[List[str]]:
-    """An address with no scheme, and the same without a first part that
-    is a web folder's root, as Windows reads ``//host/DavWWWRoot/x`` as
-    ``x`` on that host."""
-    if reading[2:3] == [_WEB_ROOT]:
-        return [reading, [*reading[:2], *reading[3:]]]
-    return [reading]
-
-
-def _readings(call: List[str], file_host: str = "") -> Tuple[List[List[str]], Optional[str]]:
-    """A call (from :func:`_fence_parts`), and what else a tool may read it
-    as, with None; or no readings and why the call is not plain, as a tool
-    may read it as an address no rule can name. A name may be a path on
-    this computer, as ``/etc/x`` is ``file:///etc/x``, a name after a method word, an option sign or a
-    drive, as in ``GET reports``, ``--file=reports``, ``@reports``,
-    ``-freports`` or ``c:reports`` (see :func:`_named_by` and
-    :func:`_with_drives`), or an address without its scheme (see
-    :func:`_no_scheme`), also after an option sign, as in
-    ``--url=169.254.169.254`` and ``--url=//api.example/x``. A ``file:``
-    address may be the name of its path, with or without its host
-    (``file_host``) and its drive: ``file://reports/x`` is ``reports/x`` to
-    some. One with a host other than ``localhost`` is also an address with
-    no scheme, as Windows reads ``file://host/share/x`` as the network path
-    ``\\\\host\\share\\x``. A web address on another scheme, and an
-    address with no scheme, whose host is this computer (see
-    :func:`_is_local`) is also the name of its path (see
-    :func:`_local_paths`), as PHP reads ``compress.zlib:///etc/x`` as the
-    file ``/etc/x`` and scp reads ``u@localhost:/etc/x`` as ``/etc/x``. A
-    web address whose path starts with a ``~`` part is also read without it,
-    as ssh and scp read ``host/~/x`` as ``x`` in the home folder. An address with no scheme
-    is also read without a web folder's root (see
-    :func:`_without_web_root`), and one whose host names a web folder, as in
-    ``host@SSL/x`` or ``host@8080/x``, is not plain. An empty reading is the
-    root, which everything is under."""
+def _readings(call: List[str]) -> List[List[str]]:
+    """A call in a strict form (from :func:`_fence_parts`), and what else a
+    tool may read it as. A web address is read only as itself. A path is
+    also a ``file:`` address, as ``/etc/x`` is ``file:///etc/x``, and an
+    address with no scheme whose host is its first part (see
+    :func:`_hosts_of`), as curl reads ``api.example/x``."""
     if call[0].endswith("://"):
-        out = [call]
-        if call[2:3] and call[2].startswith("~"):
-            out.append([*call[:2], *call[3:]])
-        path = call[2:]
-        if not call[0].endswith(" file://"):
-            if _is_local(_host_and_port(call[1])[0]):
-                out += _local_paths(path)
-            return out, None
-        out += _with_drives([path, *([[file_host, *path]] if file_host else [])])
-        if file_host not in ("", "localhost"):
-            host = _ipv4(file_host.split(".")) or file_host
-            out += _without_web_root([_AN_ADDRESS, host, *path])
-        return out, None
-    names = [call]
-    word = call[0].rpartition(" ")[2]
-    if word != call[0]:
-        names.append([word, *call[1:]])
-    forms, problem = _named_by(word)
-    if problem is not None:
-        return [], problem
-    # What follows an option sign and an empty value, as in --url=//host/x,
-    # is surely an address.
-    bare = not word.rpartition("=")[2].lstrip("@-")
-    starts = [(call, False)]
-    for named in forms:
-        name = [named, *call[1:]] if named else call[1:]
-        names.append(name)
-        if name:
-            starts.append((name, bare and not named))
-    addresses = []
-    for start, sure in starts:
-        first = start[0].rpartition(" ")[2]
-        problem = _no_scheme_problem(first)
-        if problem is None and _WEB_FOLDER.search(first):
-            problem = _A_WEB_FOLDER
-        if problem is not None:
-            return [], problem
-        address = _no_scheme(first) or []
-        mark = _AN_ADDRESS if sure or first.rpartition("@")[0] else _NO_SCHEME
-        addresses += _without_web_root([mark, *address, *start[1:]])
-        if _is_local(_host_and_port(address[0])[0]):
-            addresses += _local_paths([*address[1:], *start[1:]])
-    return [*_with_drives(names), [" file://", "", *call], *addresses], None
-
-
-def _call_readings(resource: str) -> Tuple[List[List[str]], Optional[str]]:
-    """A call's resource as :func:`_readings` reads it, from the resource
-    as sent: its readings and None, or none and why it is not plain."""
-    normalised = normalize_resource(resource)
-    if normalised is None:
-        return [], "it is not a resource the rules can read"
-    problem = _plain_problem(resource) or _plain_problem(normalised)
-    if problem is not None:
-        return [], problem
-    return _readings(_fence_parts(normalised, False), _file_host(normalised))
-
-
-def plain_call_problem(resource: str) -> Optional[str]:
-    """Why a call's resource is not written plain, as an ``except`` needs it
-    to be, in a few words that start with "it" or "its", or None when it is
-    plain. These are the words for the server's log and for the owner. A
-    caller is told only ``resource outside scope``."""
-    return _call_readings(resource)[1]
+        return [call]
+    addresses = [[_NO_SCHEME, host, *call[1:]] for host in _hosts_of(call[0])]
+    return [call, [" file://", "", *call], *addresses]
 
 
 def _schemes_fit(scheme: str, theirs: str) -> bool:
@@ -1794,12 +1479,19 @@ def _schemes_fit(scheme: str, theirs: str) -> bool:
     return scheme == theirs or "file://" not in (scheme, theirs)
 
 
+def _runs_as(method: str, theirs: str) -> bool:
+    """Whether a server may run a call with method ``theirs`` as ``method``:
+    many answer ``HEAD`` with their ``GET`` handler, and many run a ``POST``
+    as the method it names in a ``_method`` field or an override header."""
+    return theirs == "post" or (method, theirs) == ("get", "head")
+
+
 def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
     """Whether one part of a fence covers one part of a call (both from
     :func:`_fence_parts`). Where the two leave something open, it does:
 
-    - a method word that only one of them has does not count, and ``GET``
-      covers ``HEAD``, which many servers answer with their GET handler;
+    - a method word that only one of them has does not count, and a method
+      also covers what a server may run as it (see :func:`_runs_as`);
     - a scheme fits every scheme but ``file``, which fits only itself, as
       many clients answer one server and path on several schemes (``http``
       and ``https``, ``postgres`` and ``postgresql``, ``ssh`` and ``sftp``);
@@ -1807,17 +1499,13 @@ def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
       scheme;
     - an ``except`` with no port covers every port, and one with a port also
       a call with none, when the scheme's own port is not known;
-    - a ``*`` that is a host name's first label covers one label or more;
-    - a part of a name or path counts whole and up to each ``:`` in it, so
-      ``reports/a.txt`` covers ``reports/a.txt:notes``."""
+    - a ``*`` that is a host name's first label covers one label or more."""
     if url and place == 0 and pattern.endswith("://"):
         method, scheme = pattern.split(" ")
         theirs, their_scheme = segment.split(" ")
-        same = _schemes_fit(scheme, their_scheme) or bool(
-            {_NO_SCHEME, _AN_ADDRESS} & {pattern, segment}
-        )
+        same = _schemes_fit(scheme, their_scheme) or _NO_SCHEME in (pattern, segment)
         return same and (
-            method in ("", "*", "**", theirs) or not theirs or (method, theirs) == ("get", "head")
+            method in ("", "*", "**", theirs) or not theirs or _runs_as(method, theirs)
         )
     if url and place == 1:
         name, port = _host_and_port(pattern)
@@ -1830,9 +1518,7 @@ def _fence_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
         if mine[0] == "*":
             labels = labels[max(0, len(labels) - len(mine)) :]
         return len(mine) == len(labels) and all(map(_label_fits, mine, labels))
-    return _piece_matches(pattern, segment) or (
-        ":" in segment and _piece_matches(pattern + ":*", segment)
-    )
+    return _piece_matches(pattern, segment)
 
 
 def _fence_fits_any_host(pattern: str, segment: str, url: bool, place: int) -> bool:
@@ -1841,19 +1527,26 @@ def _fence_fits_any_host(pattern: str, segment: str, url: bool, place: int) -> b
     return (url and place == 1) or _fence_fits(pattern, segment, url, place)
 
 
-def _names_host(fence_host: str, call_host: str, sure: bool = False) -> bool:
-    """Whether a fence's host (with its port) can cover the host of a call
+def _host_like(first: str) -> bool:
+    """Whether the first part of a path looks like a host: two or more
+    labels between dots, none empty, as in ``admin.corp.example``,
+    ``localhost``, or a number a URL reader takes for an IPv4 address, as in
+    ``2852039166``."""
+    labels = first.split(".")
+    return first == "localhost" or _ipv4(labels) is not None or (len(labels) > 1 and all(labels))
+
+
+def _names_host(fence_host: str, call_host: str) -> bool:
+    """Whether a fence's host (with its port) can cover the host of a path
     read as an address with no scheme. A fence with no host (a ``file:``
-    address) cannot. A fence whose host is ``*`` alone covers one that is
-    surely an address (``sure``), as in ``--url=//intranet/admin``,
-    ``x@intranet/admin`` or ``file://intranet/admin``, and one that has a
-    port or looks like a host (see :func:`_host_like`), as in
-    ``x.example/admin`` or ``169.254.169.254/admin``, but a plain name such
-    as ``reports/admin`` is no host."""
+    address) cannot. A fence whose host is ``*`` alone covers one that looks
+    like a host (see :func:`_host_like`), as in ``x.example/admin`` or
+    ``169.254.169.254/admin``, but a plain name such as ``reports/admin`` is
+    no host."""
     name = _host_and_port(fence_host)[0]
     if name == "":
         return False
-    return name != "*" or sure or _host_and_port(call_host)[1] is not None or _host_like(call_host)
+    return name != "*" or _host_like(call_host)
 
 
 def _fence_covers(
@@ -1863,15 +1556,10 @@ def _fence_covers(
     anything under one. With ``under``, also whether it covers something under
     the call's resource: some first parts of the ``except`` match the resource
     whole, and what is left can match what lies below. ``fence`` is from
-    :func:`_fences` and ``call`` from :func:`_readings`; an empty call is the
-    root, and everything is under it. With ``any_host`` a web address's host
-    counts for nothing (see :func:`_fence_fits_any_host`)."""
-    if not call:
-        return under
+    :func:`_fences` and ``call`` from :func:`_readings`. With ``any_host`` a
+    web address's host counts for nothing (see :func:`_fence_fits_any_host`)."""
     url = call[0].endswith("://")
-    if call[0] in (_NO_SCHEME, _AN_ADDRESS) and not _names_host(
-        fence[1], call[1], call[0] == _AN_ADDRESS
-    ):
+    if call[0] == _NO_SCHEME and not _names_host(fence[1], call[1]):
         return False
     fits = _fence_fits_any_host if any_host else _fence_fits
     if _match_segments([*fence, "**"], call, url, fits):
@@ -1883,20 +1571,15 @@ def _fence_covers(
 
 def _fences(pattern: str) -> List[List[str]]:
     """An ``except`` as a fence compares it (see :func:`_fence_parts`). One
-    written as a name whose first part looks like a host (see
-    :func:`_host_like`) is also read as an address with no scheme, so
-    ``169.254.169.254`` covers ``http://169.254.169.254/x`` on every scheme
-    and port, as a call written that way is read too. One that starts with a
-    drive and names more is also read without it, so ``c:/reports`` covers
-    ``/reports``, which Windows reads on the current drive."""
+    written as a path whose first part looks like a host (see
+    :func:`_host_like`) is also read as an address with no scheme on that
+    host (see :func:`_hosts_of`), so ``169.254.169.254`` covers
+    ``http://169.254.169.254/x`` on every scheme and port, as a path is read
+    that way too."""
     fence = _fence_parts(pattern, True)
-    if fence[0].endswith("://"):
+    if fence[0].endswith("://") or not _host_like(fence[0]):
         return [fence]
-    out = [fence]
-    if _DRIVE.fullmatch(fence[0]) and len(fence) > 1:
-        out.append(fence[1:])
-    address = _no_scheme(fence[0]) if _host_like(fence[0]) else None
-    return out if address is None else [*out, [_NO_SCHEME, *address, *fence[1:]]]
+    return [fence, *([_NO_SCHEME, host, *fence[1:]] for host in _hosts_of(fence[0]))]
 
 
 def _entry_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
@@ -1913,7 +1596,7 @@ def _entry_fits(pattern: str, segment: str, url: bool, place: int) -> bool:
         return (_schemes_fit(scheme, their_scheme) or pattern == _NO_SCHEME) and (
             method in ("", "*", "**")
             or (method == theirs and theirs not in ("", "*", "**"))
-            or (method, theirs) == ("get", "head")
+            or _runs_as(method, theirs)
         )
     return _fence_fits(pattern, segment, url, place)
 
@@ -1952,17 +1635,26 @@ def except_list_problem(value: Any) -> Optional[str]:
     return None
 
 
-def _first_part_problem(first: str) -> Optional[str]:
-    """What is wrong with the first part of an ``except`` that is a name, in
-    the words of :func:`_plain_problem`, or None: a drive with a name right
-    after it, as in ``c:secret``, which Windows reads in the drive's current
-    folder, and a host with a port that is not one from 1 to 65535."""
-    folded = first.translate(_ASCII_LOWER)
-    if _DRIVE.match(folded) and len(first) > 2:
-        return f"it names a drive with no / after it; write {first[:2]}/{first[2:]}"
-    if _host_like(folded):
-        return _no_scheme_problem(folded)
-    return None
+def _except_in_form(normalised: str) -> bool:
+    """Whether an ``except``, normalised, is in a strict form: a path as
+    :func:`_strict_path` says, with ``*`` allowed in its parts, or a web
+    address with an optional method word, a scheme of lower-case letters and
+    digits, a host of labels of letters, digits, ``-`` and ``*`` (or
+    ``**``), a number only as four decimal numbers, with an optional port,
+    or none for ``file:``, and a path of such parts. No user name, query or
+    fragment."""
+    start = _EXCEPT_START.match(normalised)
+    if start is None:
+        return _strict_path(normalised, True)
+    host, _, path = normalised[start.end() :].partition("/")
+    name = _EXCEPT_HOST.fullmatch(host)
+    if name is None:
+        named = not host and start.group(1) == "file"
+    else:
+        # A number host only as four decimal numbers, the form a path's
+        # first part is read in (see _hosts_of).
+        named = _ipv4(name.group(1).split(".")) in (None, name.group(1))
+    return named and (not path or _strict_parts(path.split("/"), True))
 
 
 def normalize_except(value: Any, resource: Optional[str]) -> str:
@@ -1987,13 +1679,8 @@ def normalize_except(value: Any, resource: Optional[str]) -> str:
         raise RuleError(
             "must have no query or fragment, as an except covers a path whatever query a call adds"
         )
-    # Also in its one form: a policy written back out (Policy.to_dict) holds
-    # that form, and must load again.
-    problem = _plain_problem(value, True) or _plain_problem(normalised, True)
-    if problem is None and not _url_start(normalised):
-        problem = _first_part_problem(normalised.split("/")[0])
-    if problem is not None:
-        raise RuleError(f"must be written plain, as a call it covers must be, but {problem}")
+    if not _except_in_form(normalised):
+        raise RuleError(_EXCEPT_FORM)
     if resource is not None:
         if _covers_entry(normalised, resource):
             raise RuleError("covers all of the entry's resource, so the entry would allow nothing")
@@ -2166,6 +1853,13 @@ class RuleSet:
         return self.malformed_reason is None
 
     @property
+    def present(self) -> bool:
+        """True when there are rules to apply: a ``rules`` section was
+        written, rules were added in code, or they failed to load (and so
+        allow nothing). Only an empty ``RuleSet()`` means "no rules"."""
+        return self.written or bool(self.by_did) or not self.ok
+
+    @property
     def has_excepts(self) -> bool:
         """Whether any entry has an ``except`` list."""
         return bool(self.fence_map())
@@ -2247,18 +1941,18 @@ class RuleSet:
         """``(entry id, not plain)`` for an entry whose ``except`` covers
         ``resource``, else None. With ``under``, also one that covers
         anything under it, for a grant that would cover all of it. ``not
-        plain`` is True when the resource is refused because it is not
-        written plain, which that entry's ``except`` needs, and False when
-        the ``except`` covers it.
+        plain`` is True when the resource is refused because it is not in
+        a strict form (see :func:`strict_problem`), which that entry's
+        ``except`` needs, and False when the ``except`` covers it.
 
         An ``except`` holds in the caller's block, the ``"*"`` block and the
         block of every DID in ``chain`` (see :meth:`check`), for a call the
         entry's own action and target cover. Left out, the chain is not known
         and every block's hold, the caller's and ``"*"`` first and then the
         rest by DID, so the same entry is named in every language. Where one
-        holds, the resource as sent and in its one form must be plain (see
-        :func:`_plain_problem`); one that is not, or is not usable, counts as
-        fenced. ``any_host`` is as in :meth:`check`.
+        holds, the resource as sent must be in a strict form (see
+        :func:`strict_problem`); one that is not counts as fenced.
+        ``any_host`` is as in :meth:`check`.
 
         Raises:
           TypeError: ``chain`` is one string, not a list of DIDs.
@@ -2289,20 +1983,20 @@ class RuleSet:
         ]
         if not entries:
             return None
-        readings, problem = _call_readings(resource)
-        if problem is not None:
-            return entries[0].id, problem
-        call, *others = readings
+        normalised = None if strict_problem(resource, any_host) else normalize_resource(resource)
+        if normalised is None:
+            return entries[0].id, STRICT_FORM
+        call, *others = _readings(_fence_parts(normalised, False))
         for rule in entries:
             for pattern in rule.excepts:
                 for fence in _fences(pattern):
-                    # A name's other readings are addresses, and an address's
-                    # a name. An empty reading is a name: the root.
+                    # A path's other readings are addresses: an address fence
+                    # is held against those. A web guard picks the host of
+                    # the call itself only, so any_host holds for it alone.
                     address = fence[0].endswith("://")
-                    read = [r for r in others if bool(r) and r[0].endswith("://") == address]
-                    read += [r for r in others if not r and not address]
-                    if any(
-                        _fence_covers(fence, reading, under, any_host) for reading in [call, *read]
+                    read = [r for r in others if r[0].endswith("://") == address]
+                    if _fence_covers(fence, call, under, any_host) or any(
+                        _fence_covers(fence, reading, under) for reading in read
                     ):
                         return rule.id, None
         return None
@@ -2321,7 +2015,7 @@ def _check_chain(chain: Any) -> None:
 
 def _deny_all(reason: str) -> RuleSet:
     logger.error("Vouch Protocol rules: denying all calls - %s", reason)
-    return RuleSet(malformed_reason=reason)
+    return RuleSet(malformed_reason=reason, written=True)
 
 
 def load_policy_rules(blocks: Any, *, default_target: Optional[str] = None) -> RuleSet:
@@ -2368,7 +2062,10 @@ def _load_rules_strict(document: Any, *, source: str) -> RuleSet:
         raw_rules = []
     if not isinstance(raw_rules, list):
         raise RuleError("rules must be a list")
-    return _parse_blocks(raw_rules, default_target=None, where_prefix="rules", strict_did=False)
+    rules = _parse_blocks(raw_rules, default_target=None, where_prefix="rules", strict_did=False)
+    # A rules document is rules, even with none in it: it allows nothing.
+    rules.written = True
+    return rules
 
 
 def _parse_blocks(

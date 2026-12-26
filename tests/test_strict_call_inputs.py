@@ -20,15 +20,23 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from vouch import Signer
+from vouch._help import help_for
 from vouch.guard import Guard, http_resource
 from vouch.keys import generate_identity
 from vouch.policy import Policy
 from vouch.replay import MemoryNonceTracker
+from vouch.telemetry import log_digest
 
 CARD_RULE = {
     "did": "*",
     "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}],
 }
+
+
+async def _no_body() -> Dict[str, Any]:
+    """An ASGI receive with an empty body: the web guard reads a bodyless
+    request's body to check that none was sent."""
+    return {"type": "http.request", "body": b"", "more_body": False}
 
 
 def _signer(domain: Optional[str] = None, did: Optional[str] = None) -> Signer:
@@ -523,8 +531,13 @@ def test_the_log_names_the_address(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level("INFO", logger="vouch.guard"):
         decision = _check(_card_guard(signer), _sign_as_is(signer, card))
     assert decision.detail == "an address in the card does not belong to the agent that signed it"
-    assert "supportedInterfaces[0].url" in caplog.records[-1].getMessage()
-    assert OTHERS not in caplog.records[-1].getMessage()
+    # The decision says where; the log line gives a digest of it, since the
+    # member names in a card are the caller's own words.
+    assert decision.note == "supportedInterfaces[0].url"
+    said = caplog.records[-1].getMessage()
+    assert f"[{log_digest('supportedInterfaces[0].url')}]" in said
+    assert "supportedInterfaces" not in said
+    assert OTHERS not in said
 
 
 def test_signing_names_the_member_on_one_short_line() -> None:
@@ -1291,6 +1304,7 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
             "reason": "credential not readable",
             "tool": "charge",
             "detail": "not valid JSON",
+            "help": help_for("credential not readable", "not valid JSON"),
         }
         assert [r.getMessage()[:4] for r in caplog.records if r.name == "vouch.guard"] == ["DENY"]
     # One header is fine, and none is no credential, as before.
@@ -1345,7 +1359,7 @@ def test_a_route_with_its_own_header_name_takes_it_once() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        return asyncio.run(route_guard.check_request(Request(scope), action="items"))
+        return asyncio.run(route_guard.check_request(Request(scope, _no_body), action="items"))
 
     def signed() -> str:
         resource = "GET http://testserver/items"
@@ -1409,7 +1423,7 @@ def test_two_session_voucher_headers_count_as_none() -> None:
             "server": ("testserver", 80),
             "path_params": {},
         }
-        asyncio.run(RouteGuard(guard).check_request(Request(scope), action="items"))
+        asyncio.run(RouteGuard(guard).check_request(Request(scope, _no_body), action="items"))
     assert seen == [None, {"n": 1}, None]
 
 

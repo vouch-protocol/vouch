@@ -35,6 +35,19 @@ final class VouchAgentTests: XCTestCase {
         XCTAssertFalse(try a.verify(signedByB))
     }
 
+    func testACredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept() throws {
+        let agent = try VouchAgent.create()
+        let signed = try agent.sign(action: "read", target: "t", resource: "https://x/y")
+        // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+        let real = agent.markClock
+        agent.markClock = { Date().timeIntervalSince1970 + 400 }
+        XCTAssertFalse(try agent.verify(signed))
+        agent.markClock = real
+        // It was not kept as used: in time, it is accepted once.
+        XCTAssertTrue(try agent.verify(signed))
+        XCTAssertFalse(try agent.verify(signed))
+    }
+
     func testVerifyRefusesForgedTamperedAndExpired() throws {
         let a = try VouchAgent.create()
         let b = try VouchAgent.create(domain: "b.example")
@@ -120,15 +133,17 @@ final class VouchAgentTests: XCTestCase {
         let grant = try VouchFleet.enrollDevice(
             root: root, deviceDid: device.did, action: "charge", target: "api.bank",
             resource: "https://api.bank/invoices")
+        // Every grant is made before the action, so the action's dates sit
+        // inside each grant's dates even when the clock ticks over a second.
+        let oldRoot = try VouchAgent.create(domain: "old-root.example")
+        let oldGrant = try VouchFleet.enrollDevice(
+            root: oldRoot, deviceDid: device.did, action: "charge", target: "api.bank",
+            resource: "https://api.bank/invoices")
         let action = try device.sign(action: "charge", target: "api.bank", resource: "https://api.bank/invoices/42")
         let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoots: [root.did: root.publicKey])
         XCTAssertTrue(result.ok, result.reason ?? "")
         XCTAssertEqual(result.rootDid, root.did)
         // A grant from an old-name root also starts a chain for a new-name device.
-        let oldRoot = try VouchAgent.create(domain: "old-root.example")
-        let oldGrant = try VouchFleet.enrollDevice(
-            root: oldRoot, deviceDid: device.did, action: "charge", target: "api.bank",
-            resource: "https://api.bank/invoices")
         let mixed = VouchFleet.verifyDelegatedChain(
             [oldGrant, action], trustedRoots: [oldRoot.did: oldRoot.publicKey])
         XCTAssertTrue(mixed.ok, mixed.reason ?? "")

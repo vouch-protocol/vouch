@@ -33,7 +33,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared import exceptions as _exceptions  # noqa: E402
 
-from vouch import Agent, _operator_grant, autosign  # noqa: E402
+from vouch import Agent, _operator_grant, autosign, timefmt  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -144,7 +144,9 @@ class Place:
             "valid_seconds": 3600,
             **options,
         }
-        self.write(self.grant, self.owner.delegate(**given))
+        made = self.owner.delegate(**given)
+        self.write(self.grant, made)
+        return made
 
     @property
     def command(self):
@@ -1192,6 +1194,26 @@ def test_no_call_goes_out_unsigned(signer):
     assert all(m["result"]["isError"] for m in wire.to_client)
 
 
+def test_a_template_from_the_server_that_names_no_argument_signs_no_call_with_some(place):
+    place.env.delenv("VOUCH_GRANT")
+    by = connect.CallSigner("files", {"read": {"resource": "reports"}, "ping": {"resource": "up"}})
+    for arguments in ({"path": "a"}, {"path": "*"}, {"x": None}):
+        with pytest.raises(connect.NotSentError, match="names none of the call's arguments"):
+            by.sign("read", arguments)
+    # A call with no arguments has nothing else to sign.
+    intent = by.sign("ping", {})["credentialSubject"]["intent"]
+    assert intent["resource"] == "up"
+    # One the user chose stays the user's choice.
+    yours = connect.CallSigner("files", {"read": {"resource": "reports", "yours": True}})
+    assert yours.sign("read", {"path": "a"})["credentialSubject"]["intent"]["resource"] == "reports"
+
+
+@pytest.mark.parametrize("value", ["*", "**", "wor*"])
+def test_a_star_in_an_argument_is_not_signed(signer, value):
+    with pytest.raises(connect.NotSentError, match="holds '\\*', which a rule reads as a pattern"):
+        signer.sign("read", {"path": value})
+
+
 def _round(number, *, state=None, answers=None, path="a"):
     params = {"name": "read", "arguments": {"path": path}}
     if state is not None:
@@ -1300,6 +1322,51 @@ def test_identical_calls_at_the_same_time_each_get_their_rounds(signer):
     wire.send(_round(3, state="s1"), _round(4, state="s2"))
     assert sorted(_sent_ids(wire)) == [1, 2, 3, 4]
     assert _refused(wire) == {}
+
+
+def one_state(message):
+    """A server that answers every round with a question and the same
+    request state, so calls alike cannot be told apart."""
+    return {
+        "resultType": "input_required",
+        "inputRequests": {"ok": {"method": "elicitation/create", "params": {}}},
+        "requestState": "S",
+    }
+
+
+def test_calls_alike_under_one_request_state_each_get_three_rounds(signer):
+    wire = _rounds_wire(signer, one_state)
+    wire.send(_round(1))  # call A
+    wire.send(_round(2, state="S", answers=ANSWERED))  # A, round 2
+    wire.send(_round(3))  # call B: the same tool and arguments
+    wire.send(_round(4, state="S", answers=ANSWERED))  # B, round 2
+    wire.send(_round(5, state="S", answers=ANSWERED))  # A, round 3
+    wire.send(_round(6, state="S", answers=ANSWERED))  # B, round 3
+    wire.send(_round(7, state="S", answers=ANSWERED))  # a fourth round: not sent
+    wire.send(_round(8, state="S", answers=ANSWERED))
+    assert _sent_ids(wire) == [1, 2, 3, 4, 5, 6]
+    assert sorted(_refused(wire)) == [7, 8]
+    ids = {m["params"]["_meta"][CREDENTIAL_META_KEY]["id"] for m in calls(wire)}
+    assert len(ids) == 6
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_each_call_started_adds_at_most_three_signed_rounds(signer, seed):
+    # Whatever the order of new calls and later rounds, a server that keeps
+    # asking gets at most three credentials for each call the client started.
+    import random
+
+    order = random.Random(seed)
+    wire = _rounds_wire(signer, one_state)
+    started = 0
+    for n in range(1, 41):
+        if order.random() < 0.2:
+            started += 1
+            wire.send(_round(n))
+        else:
+            wire.send(_round(n, state="S", answers=ANSWERED if order.random() < 0.7 else None))
+    assert len(_sent_ids(wire)) <= 3 * started
+    assert len(_sent_ids(wire)) + len(_refused(wire)) == 40
 
 
 def test_a_server_that_gives_no_state_still_counts_the_rounds(signer):
@@ -3367,8 +3434,11 @@ def test_a_grant_that_ends_while_the_assistant_runs(place, run):
 
     async def work(session):
         out = [await said(session, "buy", path="a", cost=1)]
-        place.hand(valid_seconds=1)
-        await anyio.sleep(1.6)
+        # Whole seconds, the fraction dropped: a grant of one second can end
+        # before the owner gets it back on a slow machine. Wait for its end.
+        made = place.hand(valid_seconds=2)
+        ends = timefmt.parse_protocol_time_ns(made["validUntil"]) / 1e9 - time.time()
+        await anyio.sleep(max(0.0, ends) + 0.6)
         out.append(await said(session, "buy", path="b", cost=1))
         place.hand()
         return [*out, await said(session, "buy", path="c", cost=1)]

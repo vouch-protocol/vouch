@@ -30,6 +30,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -129,6 +130,10 @@ type Policy struct {
 	// when the policy names it (see RevokedList).
 	RevokedListFile string
 	MaxLifetime     int64
+	// MaxGrantLifetime is credential.maxGrantLifetime: the longest a grant
+	// may last, in seconds, or 0 for no limit. With it, every grant in a
+	// chain must end, and end at most this long after it starts.
+	MaxGrantLifetime int64
 	// RequireSuites lists the cryptosuites a credential's proofs must
 	// include (credential.requireSuites), in the order written. Empty: no
 	// such rule.
@@ -276,9 +281,7 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if full, err := filepath.Abs(file); err == nil {
-		p.file = full
-	}
+	p.file = paths.AsWritten(file)
 	return p, nil
 }
 
@@ -422,6 +425,7 @@ const (
 var limits = map[string][2]int64{
 	"maxLifetime":             {1, lifetimeMax},
 	"maxPresentationLifetime": {1, 366 * day},
+	"maxGrantLifetime":        {60, 400 * day},
 	"clockSkew":               {0, 120},
 	"statusMaxAge":            {0, 366 * day},
 	"intentSealMaxAge":        {1, day},
@@ -989,9 +993,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
@@ -1349,24 +1354,22 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch.
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch. A
+// leading ~ is read by paths.ExpandHome, the way Python's os.path.expanduser
+// reads it.
 func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
 		dir = "~/.vouch"
 	}
-	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir, nil
-	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, dir[1:]), err
+	return paths.ExpandHome(dir)
 }
 
 // CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
 // reads it; it is here for tools that do.
 func CLIPolicyPath(getenv func(string) string) string {
 	dir, _ := VouchDir(getenv)
-	return filepath.Join(dir, "policy.json")
+	return paths.Join(dir, "policy.json")
 }
 
 // tierAuthorityDefaults is a tier's enforceEpoch and requireLiveCosign when

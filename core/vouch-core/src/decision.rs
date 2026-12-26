@@ -279,6 +279,18 @@ pub struct Decision {
 }
 
 impl Decision {
+    /// The fixed code of a refusal ([`crate::help::REFUSAL_CODES`]), the same
+    /// in every language, such as `link_signature_invalid`. `None` when the
+    /// credential is valid, or when the refusal has no code. It is for showing,
+    /// logging and testing: read `valid` to decide. [`decide_json`] does not
+    /// carry it.
+    pub fn code(&self) -> Option<&'static str> {
+        if self.valid {
+            return None;
+        }
+        crate::help::code_for(self.reason.as_deref()?, None)
+    }
+
     fn refuse(reason: impl Into<String>) -> Self {
         Self {
             valid: false,
@@ -2717,6 +2729,16 @@ mod tests {
         assert!(!showable_did("did:web:"));
         assert!(!showable_did("did:web:a b"));
         assert!(!showable_did(&format!("did:web:{}", "a".repeat(201))));
+        assert!(showable_did(&format!("did:{}:x", "a".repeat(51))));
+        // Any plain DID is named, however long its method. A reason past the
+        // lookup limit has no code; the refusal stands.
+        let long = format!("did:{}:x", "a".repeat(9000));
+        assert!(showable_did(&long));
+        let named = untrusted_root_reason(Some(&long), true);
+        assert!(named.contains(&long));
+        assert_eq!(crate::help::code_for(&named, None), None);
+        let fits = format!("did:{}:x", "a".repeat(4000));
+        assert!(untrusted_root_reason(Some(&fits), false).contains(&fits));
         assert_eq!(
             untrusted_root_reason(Some("did:web:root.example"), true),
             "the chain's starting point is not trusted: run `vouch trust did:web:root.example` \

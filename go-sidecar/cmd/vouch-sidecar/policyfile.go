@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf16"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -151,23 +151,19 @@ func policyRefusal(p *policy.Policy, did, action, target, resource string, under
 // software, so the words name the entry, as vouch connect does.
 func advice(p *policy.Policy, did, action, target, resource string, subtree bool, fence string, notPlain bool) string {
 	if fence != "" {
-		return fenceWords(fence, notPlain, resource)
+		return fenceWords(fence, notPlain)
 	}
 	return allowIt(p, did, action, target, resource, subtree)
 }
 
 // fenceWords says what is true when an except in the policy refuses the call:
 // no rule added can open it, so it names the entry and what the owner can do,
-// and why the resource is not plain (see policy.PlainCallProblem). Same words
-// as the Python signer's.
-func fenceWords(fence string, notPlain bool, resource string) string {
+// and, when the resource is not in a strict form, which forms are
+// (policy.StrictForm). Same words as the Python signer's.
+func fenceWords(fence string, notPlain bool) string {
 	if notPlain {
-		why := ""
-		if problem := policy.PlainCallProblem(resource); problem != "" {
-			why = " (" + problem + ")"
-		}
-		return "The except in rule " + fence + " needs a resource written plain: one path or web address that " +
-			"every tool reads the same way. This one is not" + why + ", so this tool needs a resource of its own"
+		return "The except in rule " + fence + " needs a resource in a strict form, and this one is not: " +
+			policy.StrictForm + ". So this tool needs a resource of its own"
 	}
 	return "An except in rule " + fence + " leaves this resource out. To allow it, the owner narrows that except"
 }
@@ -235,10 +231,7 @@ func allowIt(p *policy.Policy, did, action, target, resource string, subtree boo
 		resource = one
 		words[2] = one
 	}
-	source := p.Source
-	if full, err := filepath.Abs(source); err == nil {
-		source = full
-	}
+	source := paths.AsFound(p.Source)
 	short, plain := true, !strings.Contains(action, ",")
 	for _, word := range words {
 		short = short && len(word) <= 200

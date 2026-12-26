@@ -16,7 +16,7 @@ import {
   policyFromObject,
   refusalPayload,
 } from '../src';
-import { plainProblem } from '../src/policy/rules';
+import { STRICT_FORM, normalizeExcept, strictProblem } from '../src/policy/rules';
 import type { Decision } from '../src';
 
 const TARGET = 'files';
@@ -123,7 +123,7 @@ describe('a fence at the guard', () => {
     const g = guardFor({ issuers: [agent.did] }, [{ did: agent.did, allow: [entry] }]);
     const d = await g.check(await agent.sign(intent(resource)), { action: 'read', resource });
     expect([d.allowed, d.reason]).toEqual([false, REASON_RESOURCE_OUTSIDE_SCOPE]);
-    const beside = 'GET https://www.corp.example:8443/x';
+    const beside = 'GET https://www.corp.example/x';
     expect((await g.check(await agent.sign(intent(beside)), { action: 'read', resource: beside })).allowed).toBe(true);
   });
 
@@ -198,39 +198,65 @@ describe('the rules on their own', () => {
 
   test.each([
     ['reports/q3.txt', true],
-    ['reports/my file (1).txt', true],
-    ['slack/#general', true],
-    ['#general', true],
-    ['C:/reports/q3.txt', true],
-    ['GET https://api.example:8443/items?page=2&q=*', true],
-    ['ssh://git@github.com/org', true],
-    ['s3://bucket/key', true],
-    ['sqlite:///data/app.db', true],
-    ['', true],
+    ['/etc/hosts', true],
+    ['reports/v1.2.3/notes_final-2.txt', true],
+    ['api.example/items', true],
+    ['https://api.example/items?page=2&q=%2A', true],
+    ['GET https://api.example/items', true],
+    ['POST https://api.example/charge#sha256:' + '0'.repeat(64), true],
+    ['https://api.example', true],
+    ['https://api.example/', true],
+    ['reports/my file (1).txt', false],
+    ['slack/#general', false],
+    ['C:/reports/q3.txt', false],
+    ['ssh://git@github.com/org', false],
+    ['http://api.example/x', false],
+    ['https://api.example:8443/x', false],
+    ['https://169.254.169.254/x', false],
+    ['https://localhost/x', false],
+    ['https://API.example/x', false],
+    ['https://api.example/x/', false],
+    ['https://api.example/x?a=b+c', false],
+    ['https://api.example/x#sha256:' + '0'.repeat(64), false],
+    ['', false],
+    ['/', false],
+    ['reports//x', false],
+    ['reports/', false],
+    ['-f/etc/passwd', false],
+    ['reports/private./x', false],
     ['reports/%70rivate', false],
-    ['reports/a;b', false],
-    ['reports/a?b', false],
-    ['a#b', false],
     ['reports/*', false],
-    ['reports/a.', false],
-    ['reports/a.:b', false],
-    ['a::$DATA', false],
-    ['PRIVAT~1', false],
-    ['GET https://api.example./x', false],
-    ['GET https://api.example.:8443/x', false],
-    ['GET https://api.example/*', false],
-    ['GET http://[::1]/x', false],
-    ['ssh://127.1/x', false],
-    ['ssh://git@127.1:22/x', false],
+    ['local://reports/private/x', false],
+    ['u@localhost:/etc/shadow', false],
     ['reports/caf\u00e9', false],
-  ])('plainProblem(%j) is null: %s', (written, plain) => {
-    expect(plainProblem(written) === null).toBe(plain);
+  ])('strictProblem(%j) is null: %s', (written, strict) => {
+    expect(strictProblem(written)).toBe(strict ? null : STRICT_FORM);
   });
 
-  test('a * is plain in an except alone', () => {
-    expect([plainProblem('reports/*/pay*', true), plainProblem('reports/*/pay*') === null]).toEqual([null, false]);
-    expect(plainProblem('* https://*.example:*/x/**', true)).toBeNull();
-    expect(plainProblem('reports/*.', true)).not.toBeNull();
+  test('a web guard call may name any host on http', () => {
+    expect(strictProblem('GET http://localhost:8000/admin', true)).toBeNull();
+    expect(strictProblem('GET http://[::1]:8000/a?b=1', true)).toBeNull();
+    expect(strictProblem('GET http://localhost:8000/admin')).toBe(STRICT_FORM);
+    expect(strictProblem('GET http://u@h/admin', true)).toBe(STRICT_FORM);
+    expect(strictProblem('GET ftp://h.example/admin', true)).toBe(STRICT_FORM);
+  });
+
+  test.each([
+    ['reports/*/pay*', true],
+    ['* https://*.example:*/x/**', true],
+    ['file:///etc/**', true],
+    ['ssh://db.example:22/**', true],
+    ['http://169.254.169.254/**', true],
+    ['reports/*.', false],
+    ['ssh://git@h.example/org', false],
+    ['ssh://127.1/**', false],
+    ['127.0.0.1:8080/admin', false],
+    ['C:/secret', false],
+    ['slack/#private', false],
+    ['reports/my file', false],
+  ])('the except %j loads only in a strict form: %s', (written, loads) => {
+    if (loads) normalizeExcept(written, null);
+    else expect(() => normalizeExcept(written, null)).toThrow(/must be a path whose parts hold only/);
   });
 
   test("a scheme named like an object's own word has no port of its own", () => {
@@ -251,7 +277,7 @@ describe('the rules on their own', () => {
 
   test('an except counts its characters as Python does', () => {
     // 4096 characters outside the 16-bit range: the length holds, and only the
-    // plain-text check refuses it. One more, and the length refuses it first.
+    // strict form refuses it. One more, and the length refuses it first.
     const astral = 'reports/' + '\u{1F600}'.repeat(4088);
     const problem = (except: string[]) => {
       try {
@@ -265,27 +291,28 @@ describe('the rules on their own', () => {
         return (error as Error).message;
       }
     };
-    expect(problem([astral])).toContain('must be written plain');
+    expect(problem([astral])).toContain('must be a path whose parts hold only');
     expect(problem([astral + 'x'])).toContain('must be at most 4096 characters');
   });
 });
 
 describe('what the log says, and rules made by hand', () => {
-  test('the log tells a covered call from one that is not written plain', async () => {
+  test('the log tells a covered call from one that is not in a strict form', async () => {
     const root = await Agent.create(undefined, { persist: false });
     const lines: Array<[string, Decision]> = [];
     const g = guardFor({ roots: [root.did] }, [fenced(root.did)], lines);
     const odd = await root.sign(intent('reports/$x/q3') as never);
     const refused = await g.check(odd, { action: 'read', resource: 'reports/$x/q3' });
     expect(refused.allowed).toBe(false);
-    expect(lines[0][0]).toContain('not written plain, which the except in rule root-fence needs');
-    // The log says why. The caller is told only what any refusal says.
-    expect(lines[0][0]).toContain('needs: it holds "$x", which is a variable to a shell');
-    expect(refused.detail ?? '').not.toContain('variable');
+    expect(lines[0][0]).toContain('not in a strict form, which the except in rule root-fence needs');
+    // The log says which forms are allowed. The caller is told only what any
+    // refusal says.
+    expect(lines[0][0]).toContain(`needs: ${STRICT_FORM}`);
+    expect(refused.detail ?? '').not.toContain('strict');
     const covered = await root.sign(intent('reports/private/q3') as never);
     expect((await g.check(covered, { action: 'read', resource: 'reports/private/q3' })).allowed).toBe(false);
     expect(lines[1][0]).toContain('an except in rule root-fence');
-    expect(lines[1][0]).not.toContain('not written plain');
+    expect(lines[1][0]).not.toContain('strict form');
   });
 
   test('a rule set made by hand holds its excepts', () => {
@@ -375,9 +402,22 @@ describe('a rule changed after a check, and a chain given as one string', () => 
     ]);
     for (const host of ['api.example:8443', 'evil.example:8443', '10.0.0.5', 'evil.example']) {
       const url = `GET https://${host}/a/private/x`;
-      expect(rules.check('did:web:x.example', 'call', TARGET, url).allow).toBe(host !== 'api.example:8443');
+      // Without anyHost only a host name with no port is in the https form.
+      expect(rules.check('did:web:x.example', 'call', TARGET, url).allow).toBe(host === 'evil.example');
       expect(rules.check('did:web:x.example', 'call', TARGET, url, undefined, { anyHost: true }).fence).toBe('web');
       expect(rules.check('did:web:x.example', 'call', TARGET, `GET https://${host}/a/public/x`, undefined, { anyHost: true }).allow).toBe(true);
+    }
+  });
+
+  test("a web guard path call keeps its first part as a host", () => {
+    const rules = loadPolicyRules([
+      { did: '*', allow: [{ id: 'web', action: '*', target: '*', resource: '**', except: ['169.254.169.254', 'GET https://api.example/admin/**'] }] },
+    ]);
+    for (const path of ['reports/public', 'x/admin/y']) {
+      expect(rules.check('did:web:x.example', 'call', TARGET, path, undefined, { anyHost: true }).allow).toBe(true);
+    }
+    for (const path of ['169.254.169.254/x', 'api.example/admin/y']) {
+      expect(rules.check('did:web:x.example', 'call', TARGET, path, undefined, { anyHost: true }).fence).toBe('web');
     }
   });
 });

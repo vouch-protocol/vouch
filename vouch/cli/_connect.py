@@ -14,6 +14,7 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_found, path_as_written
 from vouch.cli import (
     _NEVER_SAVED,
     _add_to_client,
@@ -111,7 +112,7 @@ def _full_paths(words: List[str]) -> List[str]:
                 f"no saved connection and no program is called {_plain(word)}. To connect: vouch "
                 "connect https://tools.example.org/mcp, or vouch connect -- python3 server.py"
             )
-        out[place] = os.path.abspath(program)
+        out[place] = path_as_found(program)
         if os.path.basename(word) != "env":
             return out
         break
@@ -119,7 +120,7 @@ def _full_paths(words: List[str]) -> List[str]:
         if _SETTING.match(word) is None:
             if not word.startswith("-"):
                 program = shutil.which(os.path.expanduser(word))
-                out[place] = word if program is None else os.path.abspath(program)
+                out[place] = word if program is None else path_as_found(program)
             break
     return out
 
@@ -153,7 +154,7 @@ def _with_options(connection: Dict[str, Any], args: argparse.Namespace) -> Dict[
     files = {"cert": args.cert, "certKey": args.cert_key, "ca": args.ca}
     if any(files.values()) and connection.get("url") is None:
         raise ConnectError("--cert, --cert-key and --ca are for a server at a web address")
-    given = {n: os.path.abspath(os.path.expanduser(f)) for n, f in files.items() if f}
+    given = {n: path_as_found(os.path.expanduser(f)) for n, f in files.items() if f}
     if "certKey" in given and "cert" not in {**connection, **given}:
         raise ConnectError("--cert-key goes with --cert")
     if "cert" in given and "certKey" not in given:
@@ -194,7 +195,7 @@ def _policy(args: argparse.Namespace) -> Any:
     named = (os.environ.get("VOUCH_POLICY") or "").strip()
     if not named:
         return None
-    path = os.path.abspath(os.path.expanduser(named))
+    path = path_as_written(os.path.expanduser(named))
     os.environ["VOUCH_POLICY"] = path
     policy = load_policy(path)
     revoked = RevokedList.of(policy)
@@ -274,7 +275,7 @@ def _set_up(args: argparse.Namespace) -> int:
     else:
         print(f"   Under no grant. To use one: {GRANT_ENV}=grant.json vouch connect {name}")
     if policy is not None:
-        print(f"   Inside the policy {_plain(policy.source)}")
+        print(f"   Inside the policy {_plain(path_as_found(policy.source))}")
     if not seen.checks:
         print(
             "   This server does not say that it checks signatures. If it does not, whoever can "
@@ -329,7 +330,7 @@ def _way_out(connection: Mapping[str, Any]) -> Dict[str, str]:
     checked = urlsplit(url).scheme == "https" and connection.get("ca") is None
     for name in ("SSL_CERT_FILE", "SSL_CERT_DIR") if checked else ():
         if os.environ.get(name):
-            out[name] = os.path.abspath(os.environ[name])
+            out[name] = path_as_found(os.environ[name])
     return out
 
 

@@ -102,6 +102,7 @@ from vouch.guard._resource import (  # noqa: E402
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
     INTENT_META_KEY,
+    args_text,
 )
 
 __all__ = [

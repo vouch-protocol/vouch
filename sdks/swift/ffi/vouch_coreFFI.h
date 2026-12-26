@@ -306,6 +306,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_check_parent_grants(RustBuffer reque
 RustBuffer uniffi_vouch_core_uniffi_fn_func_check_structure_only(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CODE_FOR
+RustBuffer uniffi_vouch_core_uniffi_fn_func_code_for(RustBuffer reason, RustBuffer detail, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 RustBuffer uniffi_vouch_core_uniffi_fn_func_decode_multikey(RustBuffer multikey, RustCallStatus *_Nonnull out_status
@@ -2044,6 +2049,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_check_parent_grants(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CHECK_STRUCTURE_ONLY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CHECK_STRUCTURE_ONLY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_check_structure_only(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CODE_FOR
+uint16_t uniffi_vouch_core_uniffi_checksum_func_code_for(void
     
 );
 #endif

@@ -2,6 +2,7 @@ package com.vouchprotocol.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
@@ -98,11 +99,11 @@ class AgentIdentityTest {
         assertFalse(checker.verify("not json"));
         assertFalse(checker.verify("{}"));
         assertFalse(AgentIdentity.verifyWith(good, checker.publicKeyB64()), "wrong key");
-        // A seed and a public key that do not belong together vouch for nothing.
+        // A seed and a public key that do not belong together are refused at load.
         VouchAgent other = VouchAgent.create(null);
-        AgentIdentity mismatched = AgentIdentity.load(issuer.did(), other.seedB64(), issuer.publicKeyB64());
-        assertFalse(mismatched.verify(mismatched.sign("read", "t", "https://x/y")));
-        assertFalse(checker.verify(mismatched.sign("read", "t", "https://x/y")));
+        assertThrows(
+                VouchAgent.VouchAgentException.class,
+                () -> AgentIdentity.load(issuer.did(), other.seedB64(), issuer.publicKeyB64()));
     }
 
     @Test
@@ -110,6 +111,10 @@ class AgentIdentityTest {
         AgentIdentity root = AgentIdentity.create("root.example");
         AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
+        // Every grant is made before the action, so the action's dates sit
+        // inside each grant's dates even when the clock ticks over a second.
+        VouchAgent oldRoot = VouchAgent.create("old-root.example");
+        String oldGrant = VouchFleet.enrollDevice(oldRoot, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = device.sign("charge", "api.bank", "https://api.bank/invoices/42");
         VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(List.of(grant, action), roots(root));
         assertTrue(result.ok, result.reason);
@@ -117,8 +122,6 @@ class AgentIdentityTest {
         assertEquals(device.did(), result.leaf.issuer());
 
         // An old-name root enrolls a new-name device, and the other way round.
-        VouchAgent oldRoot = VouchAgent.create("old-root.example");
-        String oldGrant = VouchFleet.enrollDevice(oldRoot, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         assertTrue(VouchFleet.verifyDelegatedChain(List.of(oldGrant, action), roots(oldRoot)).ok);
         VouchAgent oldDevice = VouchAgent.create(null);
         String newGrant = VouchFleet.enrollDevice(root, oldDevice.did(), "charge", "api.bank", "https://api.bank/invoices");

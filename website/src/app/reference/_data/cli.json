@@ -742,7 +742,7 @@
             "--policy"
           ],
           "positional": false,
-          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, and where it lets a look-up go",
+          "help": "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, whom it stopped, its rules for a call, and where it lets a look-up go",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -1289,7 +1289,7 @@
             "--except"
           ],
           "positional": false,
-          "help": "Leave this part out of the --resource that holds it, whatever any other rule allows. It covers what it names and everything under it (reports/private covers reports/private/q3); repeatable",
+          "help": "Leave this part out of the --resource that holds it, for the actions --action names (every action without --action), whatever any other rule allows for them. It covers what it names and everything under it (reports/private covers reports/private/q3); repeatable",
           "required": false,
           "repeatable": true,
           "takesValue": true,
@@ -2358,7 +2358,7 @@
             "--exit-nonzero-on"
           ],
           "positional": false,
-          "help": "Exit with non-zero status when any finding is at or above this severity (default: critical)",
+          "help": "Exit with status 1 when any finding is at or above this severity (default: critical). Exit with status 3 when no such finding was made but a file or folder could not be read",
           "required": false,
           "repeatable": false,
           "takesValue": true,
@@ -2369,7 +2369,7 @@
             "medium",
             "low"
           ],
-          "useWhen": "Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything."
+          "useWhen": "Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3."
         }
       ],
       "examples": [
@@ -3362,7 +3362,7 @@
           "repeatable": false,
           "takesValue": true,
           "default": "127.0.0.1",
-          "useWhen": "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it."
+          "useWhen": "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0. Set VOUCH_SIDECAR_TOKEN first. Over plain http the SDK clients send it only to a private address or a one-word name such as vouch-sidecar. Use https for any other host. Leave the default when only programs on this machine call it, or when your app shares the sidecar's network (a pod, or network_mode: service:)."
         },
         {
           "name": "-port int",

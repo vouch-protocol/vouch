@@ -11,6 +11,8 @@ namespace vouch_core {
     // Refusal help: fixed plain text on what to do next, from one table.
     string? help_for(string reason, string? detail);
     string help_for_message(string text, i32? exit_code);
+    // The fixed code of a refusal, one word spelled the same in every language.
+    string? code_for(string reason, string? detail);
 
     // JCS canonicalization (RFC 8785).
     [Throws=CoreError]
@@ -768,6 +770,7 @@ dictionary FleetResult {
     string? leaf_json;
     string? root_did;
     string? limit;
+    string? code = null;
 };
 
 dictionary VerifyResult {

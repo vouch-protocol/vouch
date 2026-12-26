@@ -258,9 +258,11 @@ pub fn check_value(value: &Value) -> Result<()> {
 
 /// Parse JSON text into a [`Value`], refusing text nested past
 /// [`NO_STD_MAX_NESTING`] in a `no_std` build before serde_json reads it.
-/// Firmware should read every JSON input it hands to the core with this.
+/// Firmware should read every JSON input it hands to the core with this. It
+/// also refuses a whole number outside the 64-bit range.
 pub fn parse(text: &str) -> Result<Value> {
     check_text(text.as_bytes())?;
+    crate::jcs::check_whole_numbers(text)?;
     serde_json::from_str(text).map_err(|e| CoreError::Json(format!("json: {e}")))
 }
 

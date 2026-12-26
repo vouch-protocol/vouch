@@ -176,7 +176,8 @@ def vouch_headers(
     }
     if valid_seconds is not None:
         request["validSeconds"] = valid_seconds
-    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0)
+    # Straight to the sidecar: trust_env=False uses no proxy from the environment.
+    response = httpx.post(SIDECAR_URL, json=request, timeout=2.0, trust_env=False)
     response.raise_for_status()
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:
@@ -426,15 +427,15 @@ agent = create_agent(model, tools=tools)`,
     short: 'Grants',
     title: 'Hand out a delegation grant',
     blurb:
-      'A grant gives another agent part of what you may do: an action, a resource and, optionally, a target, for a set time. The agent can pass a narrower part on to a worker, and a grant broader than its parent is refused. The verifier names where a chain may start (the trusted roots) and checks every link.\n\nTRY IT LOCALLY FIRST: with did:key identities nothing needs to be hosted. The same flow runs in one Python file with three in-memory identities, as shown below. `AgentIdentity` holds an identity and signs with it; `Agent` is the same class under its older name.',
+      'A grant gives another agent part of what you may do: an action, a resource and, optionally, a target, for a set time. The agent can pass a narrower part on to a worker, and a grant broader than its parent is refused. The verifier names where a chain may start (the trusted roots) and checks every link.\n\nTRY IT LOCALLY FIRST: with did:key identities nothing needs to be hosted. The same flow runs in one Python file with three in-memory identities, as shown below.',
     command:
       'vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json',
     artifact: 'delegate.py',
     previewLanguage: 'python',
     preview: `import vouch
-from vouch import AgentIdentity
+from vouch import Agent
 
-company, agent, worker = AgentIdentity(persist=False), AgentIdentity(persist=False), AgentIdentity(persist=False)
+company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
 
 grant = company.delegate(
     action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,

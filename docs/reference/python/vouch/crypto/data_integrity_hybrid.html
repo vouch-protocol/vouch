@@ -552,6 +552,14 @@ suite. A member of any other cryptosuite (the v1.6.x composite included),
 a missing or second <code>eddsa-jcs-2022</code> proof, or two proofs of one
 post-quantum suite makes the answer False.</p>
 
+<p>A proof set speaks for the credential's <code>issuer</code>, which is a DID: every
+proof in it has <code>proofPurpose</code> <code>assertionMethod</code> and a
+<code>verificationMethod</code> that names a key of the issuer (the naming rule of
+<code><a href="data_integrity.html#proof_names_issuer">vouch.crypto.data_integrity.proof_names_issuer()</a></code>), as in the full
+check (<code><a href="../../vouch.html#verify">vouch.verify</a></code>). Anything else makes the answer False. For a
+document that someone other than its issuer signed, check its Ed25519
+proof with <code><a href="data_integrity.html#verify_proof">vouch.crypto.data_integrity.verify_proof()</a></code>.</p>
+
 <p>Each member is checked exactly: type <code>DataIntegrityProof</code>, its
 cryptosuite, and a strict proofValue (64 bytes for Ed25519, 2420 for
 ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).</p>
@@ -572,9 +580,11 @@ ML-DSA-44, 7856 for SLH-DSA-SHA2-128s).</p>
     <a class="headerlink" href="#verify_dual"></a>
     
             <div class="docstring"><p>Verify a proof set: both the Ed25519 and the ML-DSA-44 proof in the
-<code>proof</code> array MUST validate. Returns True only if the array is a proof
-set of those two proofs and both are valid. A set that also carries an SLH-DSA proof fails here, because this
-call has no key to check it with; use <code><a href="#verify_proof_set">verify_proof_set()</a></code> for one.</p>
+<code>proof</code> array MUST validate, and both name a key of the credential's
+issuer (see <code><a href="#verify_proof_set">verify_proof_set()</a></code>). Returns True only if the array is a
+proof set of those two proofs and both are valid. A set that also carries
+an SLH-DSA proof fails here, because this call has no key to check it
+with; use <code><a href="#verify_proof_set">verify_proof_set()</a></code> for one.</p>
 
 <p>Raises ValueError on a malformed proof structure.</p>
 </div>

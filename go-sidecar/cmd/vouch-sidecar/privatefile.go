@@ -6,6 +6,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 )
 
 // privateFileProblem is why a private file (a key file, a keystore identity
@@ -82,7 +84,7 @@ func resolvePrivateLinks(path string) (string, error) {
 		if info.Mode()&os.ModeSymlink == 0 {
 			break
 		}
-		if hops >= maxLinkHops {
+		if hops >= paths.MaxLinkHops {
 			return "", &os.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
 		}
 		if err := checkLinkOwner(info); err != nil {

@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import (
     Any,
+    Callable,
     Dict,
     Iterable,
     Iterator,
@@ -54,6 +55,7 @@ from vouch._operator_grant import (
     grant_for,
     parse_grant_text,
 )
+from vouch._paths import path_as_found
 from vouch.exceptions import PolicyError
 from vouch.signer import Signer
 from vouch.delegation.grants import (
@@ -64,6 +66,7 @@ from vouch.delegation.grants import (
 from vouch.verifier import (
     REASON_CHAIN_REQUIRED,
     REASON_NO_KEY,
+    REASON_POLICY_GRANT_LIFETIME,
     REASON_POLICY_KEY_NOT_PINNED,
     REASON_UNPINNED_DID_KEY,
     Verifier,
@@ -622,7 +625,7 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
                 print(
                     f"❌ Error: {km.file_problem(env_did)}"
                     if km.file_problem(env_did)
-                    else f"❌ Error: VOUCH_DID is {env_did}, but no identity is saved for it. Unset "
+                    else f"❌ Error: VOUCH_DID is {_given_did(env_did)}, but no identity is saved for it. Unset "
                     "VOUCH_DID to export the saved identity, or to create one.",
                     file=sys.stderr,
                 )
@@ -641,7 +644,7 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
         elif _may_hold_an_identity(km):
             return 1
     elif getattr(args, "did", None) and km.get_public_key(did) is None:
-        why = km.file_problem(did) or f"no identity is saved for {did}"
+        why = km.file_problem(did) or f"no identity is saved for {_given_did(did)}"
         print(f"❌ Error: {why}", file=sys.stderr)
         return 1
 
@@ -866,7 +869,7 @@ def cmd_did_log(args: argparse.Namespace) -> int:
         return 1
     public_jwk = km.get_public_key(did)
     if public_jwk is None:
-        print(f"❌ Error: no identity is saved for {did}", file=sys.stderr)
+        print(f"❌ Error: no identity is saved for {_given_did(did)}", file=sys.stderr)
         return 1
     try:
         with open(_webvh_log_path(km, did), "rb") as f:
@@ -1010,7 +1013,8 @@ def cmd_init(args: argparse.Namespace) -> int:
                 return 1
             if add_only:
                 print(
-                    f"❌ Error: no identity is saved for {did}, so there is nothing to add a "
+                    f"❌ Error: no identity is saved for {_given_did(did)}, so there is nothing to "
+                    "add a "
                     "key to.",
                     file=sys.stderr,
                 )
@@ -1073,7 +1077,7 @@ def _saved_identity_did(
     did = did or os.environ.get("VOUCH_DID") or None
     if did:
         if km.get_public_key(did) is None:
-            why = km.file_problem(did) or f"no identity is saved for {did}"
+            why = km.file_problem(did) or f"no identity is saved for {_given_did(did)}"
             print(f"Error: {with_key_advice(why) if reads_key else why}", file=sys.stderr)
             return None
         return did
@@ -2447,7 +2451,30 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     notes.append(f"   DID log for {did} read from {where}")
             return notes
 
+        from vouch.verifier import _policy_refusal, _policy_status_fetch
+
+        # The rules a server has for a call. A grant is no call, and the
+        # personal policy is no server's.
+        named = policy_file or os.environ.get("VOUCH_POLICY")
+        a_server = policy is not None and (named or not is_personal(policy.source))
+        # credential.maxGrantLifetime, from a server's policy.
+        grant_limit = policy.credential.max_grant_lifetime if a_server else None
         if is_chain:
+
+            def grant_refusal(grant: Any) -> Optional[str]:
+                # The policy's credential limits and checks, then its target
+                # and rules, as vouch.verify applies them with as_grant=True.
+                broken = _within_policy(policy, grant, True)
+                if isinstance(broken, str):
+                    return broken
+                return _policy_refusal(policy, grant["credentialSubject"].get("intent"), "", True)
+
+            held: Optional[Callable[[Any], Optional[str]]] = None
+            if a_server and credential:
+                # Every grant in the chain is held to the policy as
+                # vouch.verify holds one grant with as_grant=True.
+                given["status_fetch"] = _policy_status_fetch(policy, credential[-1], True)
+                held = grant_refusal
             code = _verify_grant_chain(
                 credential,
                 trusted_roots,
@@ -2456,19 +2483,29 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 as_json=args.json,
                 file=policy_file,
                 from_keystore=from_keystore,
+                policy_refusal=held,
+                grant_limit=grant_limit,
             )
             if not args.json:
                 for note in keystore_notes(code == 0):
                     print(note)
             return code
-        # The rules a server has for a call. A grant is no call, and the
-        # personal policy is no server's.
         a_call = grant_delegatee is None and _is_a_call(credential)
-        named = policy_file or os.environ.get("VOUCH_POLICY")
-        if policy is not None and a_call and (named or not is_personal(policy.source)):
-            broken = _within_policy(policy, credential)
+        servers = a_server and a_call
+        # A grant under a server's policy, held to its rules as vouch.verify
+        # holds one with as_grant=True.
+        servers_grant = a_server and grant_delegatee is not None
+        status_fetch = None
+        if servers or servers_grant:
+            # The policy's credential limits and checks, for a call and a
+            # grant alike, as vouch.verify applies them.
+            broken = _within_policy(policy, credential, servers_grant)
             if isinstance(broken, str):
                 return _print_refused(broken, issuer, args.json)
+        if servers or servers_grant:
+            # A status list older than the statusMaxAge of the rule's tier is
+            # not used, as in vouch.verify and a guard.
+            status_fetch = _policy_status_fetch(policy, credential, grant_delegatee is not None)
         outcome = resolve_and_verify(
             credential,
             public_key=public_key or None,
@@ -2478,11 +2515,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
             replay_store=False,
             # A grant is recognised by itself: it names a delegatee.
             as_grant=grant_delegatee is not None,
+            status_fetch=status_fetch,
         )
         valid, passport = outcome
         found = refused_by(revoked, credential) if valid else None
         if found is not None:
             return _print_refused(words(*found), issuer, args.json)
+        if valid and passport is not None and grant_limit is not None:
+            from vouch.policy import grant_too_long
+
+            windows = [(link.valid_from, link.valid_until) for link in passport.delegation_chain]
+            if grant_delegatee is not None:
+                windows.append((passport.valid_from, passport.valid_until))
+            if grant_too_long(windows, grant_limit) is not None:
+                return _print_refused(
+                    REASON_POLICY_GRANT_LIFETIME, issuer, args.json, _grant_limit_lines(grant_limit)
+                )
+        if (servers or servers_grant) and valid and passport is not None:
+            # The policy's target and rules, as a server reading it applies them.
+            refusal = _policy_refusal(policy, passport.intent, passport.iss, bool(servers_grant))
+            if refusal is not None:
+                return _print_refused(refusal, issuer, args.json)
         if public_key:
             key_source = "the key you supplied"
         elif issuer in pinned:
@@ -2737,6 +2790,17 @@ def _chain_reason(
     return [f"   Reason: {_plain(reason)}"]
 
 
+def _grant_limit_lines(limit: Optional[float]) -> List[str]:
+    """What to do about a grant longer than credential.maxGrantLifetime."""
+    from vouch.policy import _human
+
+    most = _human(limit) if limit is not None else "the limit"
+    return [
+        f"   This server's policy lets a grant last at most {most}, and every grant must end",
+        f"   Ask whoever gave the grant to make it again with --valid-for {most} on vouch delegate",
+    ]
+
+
 def _verify_grant_chain(
     grants: List[Any],
     roots: Optional[List[str]],
@@ -2746,18 +2810,27 @@ def _verify_grant_chain(
     as_json: bool,
     file: Optional[str] = None,
     from_keystore: Sequence[str] = (),
+    policy_refusal: Optional[Callable[[Any], Optional[str]]] = None,
+    grant_limit: Optional[float] = None,
 ) -> int:
     """`vouch verify` on a grant chain: a JSON list of grants, root first, as
     `vouch delegate --parent` writes it. Every grant is checked, from a root
-    you trust down to the agent that holds the chain."""
+    you trust down to the agent that holds the chain. With ``grant_limit``
+    (the policy's credential.maxGrantLifetime), each verified grant must also
+    end, and last no longer than that. ``policy_refusal`` (a server's policy)
+    then says why it refuses a grant, or None."""
+    from vouch._help import grant_code_for
     from vouch.identity.fleet import KEY_FROM_DID, _verify_delegated_chain
+    from vouch.policy import grant_too_long
 
     root = _credential_issuer(grants[0]) if grants else None
     trusted = {_root_did(r) for r in roots or []}
     lines: List[str] = []
     leaf = None
+    code: Optional[str] = None
     reason = _not_a_grant_chain(grants)
     if reason is not None:
+        code = grant_code_for(reason)
         lines = [f"   Reason: {reason}"]
         if reason == _SUB_GRANT_ALONE:
             # Never advise trusting its issuer, which holds a grant itself.
@@ -2776,13 +2849,30 @@ def _verify_grant_chain(
         leaf = result.leaf if result.ok else None
         if leaf is None:
             reason = result.reason or "verification_failed"
+            code = result.code
             lines = _chain_reason(grants, reason, lookups, network)
+        elif (
+            grant_too_long([(g.get("validFrom"), g.get("validUntil")) for g in grants], grant_limit)
+            is not None
+        ):
+            # Every grant verified, so these are the windows their issuers signed.
+            leaf = None
+            reason = REASON_POLICY_GRANT_LIFETIME
+            lines = [f"   Reason: {reason}", *_grant_limit_lines(grant_limit)]
+        elif policy_refusal is not None:
+            # Every grant has verified: each one is held to the policy.
+            for grant in grants:
+                reason = policy_refusal(grant)
+                if reason is not None:
+                    leaf = None
+                    lines = [f"   Reason: {reason}"]
+                    break
     if leaf is None:
         if as_json:
             refusal = {"valid": False, "reason": reason}
             if root is not None:
                 refusal["delegation_root"] = root
-            _with_help(refusal, reason)
+            _with_help(refusal, reason, code=code)
             print(json.dumps(refusal, indent=2))
         else:
             print("❌ INVALID")
@@ -2854,9 +2944,17 @@ def _refusal_help(*reasons: Optional[str]) -> Optional[str]:
     return None
 
 
-def _with_help(refusal: Dict[str, Any], *reasons: Optional[str]) -> Dict[str, Any]:
-    """``refusal`` with ``help`` added as its last key, when the help table
-    knows one of ``reasons``. The keys before it stay as they were."""
+def _with_help(
+    refusal: Dict[str, Any], *reasons: Optional[str], code: Optional[str] = None
+) -> Dict[str, Any]:
+    """``refusal`` with ``code`` and then ``help`` added as its last keys, when
+    the help table has them for one of ``reasons``. ``code`` is the exact code
+    when the check gave one. The keys before them stay as they were."""
+    from vouch._help import code_for
+
+    code = code or next(filter(None, map(code_for, reasons)), None)
+    if code is not None:
+        refusal["code"] = code
     found = _refusal_help(*reasons)
     if found is not None:
         refusal["help"] = found
@@ -3011,7 +3109,7 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             return _no_server_policy()
         # The policy of this computer's own signer counts when it is named.
         by_name = args.policy or os.environ.get("VOUCH_POLICY")
-        path = None if personal and not by_name else os.path.abspath(path)
+        path = None if personal and not by_name else path_as_found(path)
         policy = None if path is None else load_policy(path, env={})
         beside = None if args.policy else find_policy_file(None, {})
         if beside is not None and path is not None and not os.path.samefile(beside, path):
@@ -3222,7 +3320,7 @@ def _set_up_list(args: argparse.Namespace, path: str) -> int:
                 mounts += f" -e {shlex.quote(named)}"
             print(f"   A server in a container {also}: {mounts}")
         if os.path.isfile(done.was) and not os.path.samefile(done.was, done.path):
-            there = shlex.join(["vouch", "revoke", "--list", os.path.abspath(done.path)])
+            there = shlex.join(["vouch", "revoke", "--list", path_as_found(done.path)])
             print(
                 f"   If another server uses {done.was} too, run this with the name of its policy: "
                 f"{there} --policy ITS-POLICY.json"
@@ -3669,18 +3767,18 @@ def _rule_resource(value: str) -> str:
 
 
 def _plain_example(resource: str, excepts: List[str]) -> Optional[str]:
-    """A call written plain that the rule for a ``--resource`` allows and no
+    """A call in a strict form that the rule for a ``--resource`` allows and no
     ``--except`` leaves out, to show what a call under an except looks like:
     ``reports`` gives ``reports/q3.txt``, ``reports/q3.txt`` gives itself and
     ``https://api.example/**`` gives ``https://api.example/x``. None when no
     such call is found, as for ``data/*.csv``."""
     from vouch.policy.rules import (
         RuleError,
-        _plain_problem,
         _url_start,
         load_rules,
         normalize_except,
         normalize_pattern,
+        strict_problem,
     )
 
     shown = _rule_resource(resource.strip())
@@ -3713,7 +3811,7 @@ def _plain_example(resource: str, excepts: List[str]) -> Optional[str]:
         entry["except"] = held
     rules = load_rules({"version": 2, "rules": [{"did": "*", "allow": [entry]}]})
     for example in tried:
-        if example and _plain_problem(example) is None:
+        if example and strict_problem(example) is None:
             if rules.check("did:web:x.example", "x", "x", example).allow:
                 return example
     return None
@@ -3727,10 +3825,19 @@ def _except_note(args: argparse.Namespace) -> Optional[str]:
         return None
     example = _plain_example((args.resource or ["**"])[0], excepts)
     such_as = "" if example is None else f", such as {example}"
-    return (
-        "   Where an except holds, each call must name a resource of its own, written plain"
-        f"{such_as}. A tool that passes only its arguments is refused there."
+    note = (
+        "   Where an except holds, each call must name its resource as a plain path or an https"
+        f" address with a host name{such_as}. A tool that passes only its arguments is refused"
+        " there."
     )
+    if not args.action:
+        # With no --action the entry's action is *, so its except holds for
+        # every call of every tool, also outside --resource.
+        note += (
+            "\n   With no --action, that holds for every tool here. Add one, as in "
+            "--action read_file, to keep it to one tool."
+        )
+    return note
 
 
 def _shown_resource(value: str) -> str:
@@ -3915,7 +4022,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     settings: Dict[str, str] = {}
     folder = os.environ.get("VOUCH_DIR")
     if folder:
-        settings["VOUCH_DIR"] = os.path.abspath(os.path.expanduser(folder))
+        settings["VOUCH_DIR"] = path_as_found(os.path.expanduser(folder))
     try:
         km = KeyManager()
         held = {entry.get("did"): entry for entry in km.list_identities()}
@@ -3957,7 +4064,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
             return _SignerHere(settings, ["VOUCH_KEY"], sidecar)
         is_file = spec.kind == "file"
         settings["VOUCH_KEY"] = (
-            os.path.abspath(spec.value) if is_file else f"{spec.kind}:{spec.value}"
+            path_as_found(spec.value) if is_file else f"{spec.kind}:{spec.value}"
         )
         return _SignerHere(settings, [], sidecar)
 
@@ -3979,7 +4086,7 @@ def _vouch_program() -> str:
     virtual environment."""
     beside = shutil.which("vouch", path=os.path.dirname(sys.executable))
     found = beside or shutil.which("vouch")
-    return "vouch" if found is None else os.path.abspath(found)
+    return "vouch" if found is None else path_as_found(found)
 
 
 def _add_to_client(client: str, name: str, words: str, settings: Dict[str, str]) -> str:
@@ -4133,7 +4240,7 @@ def _policy_init(args: argparse.Namespace) -> int:
                 print(f"   An except still leaves out part of it ({fence})")
             print("   A server that is running reads it when it starts again.")
         found = is_personal(path) and not os.environ.get("VOUCH_POLICY")
-        mcp = "" if found else f" --policy {shlex.quote(os.path.abspath(path))}"
+        mcp = "" if found else f" --policy {shlex.quote(path_as_found(path))}"
         by_sidecar = not is_personal(path) and not is_yaml  # which reads JSON only
         if here is None:
             print(
@@ -4203,7 +4310,7 @@ def _policy_init(args: argparse.Namespace) -> int:
     elif not option:
         print("   Start your server in this folder. It reads the file by itself.")
     else:
-        print(f"   Start your server with VOUCH_POLICY={shlex.quote(os.path.abspath(path))}")
+        print(f"   Start your server with VOUCH_POLICY={shlex.quote(path_as_found(path))}")
     if roots:
         print("   Then give each agent a grant, as the company named above:")
         resource = next(filter(None, map(_under_pattern, args.resource or [])), "TOOL")
@@ -4213,6 +4320,11 @@ def _policy_init(args: argparse.Namespace) -> int:
             f"   vouch delegate --to AGENT_DID --action {shlex.quote(action)}{target} "
             f"--resource {shlex.quote(resource)} --out grant.json"
         )
+        if getattr(args, "excepts", None):
+            print(
+                "   The grant may cover what --except leaves out: the guard still refuses "
+                "each call into it."
+            )
     return 0
 
 
@@ -4319,9 +4431,7 @@ def cmd_history(args: argparse.Namespace) -> int:
             from vouch.keys import KEYS_DIR
 
             # Where `vouch validator` keeps its data by default: next to the keystore.
-            default_validator = os.path.join(
-                os.path.dirname(os.path.abspath(KEYS_DIR)), "validator"
-            )
+            default_validator = os.path.join(os.path.dirname(path_as_found(KEYS_DIR)), "validator")
         except Exception:  # noqa: BLE001 - no key directory configured
             default_validator = None
         if default_validator and os.path.isdir(default_validator):
@@ -4538,7 +4648,7 @@ def cmd_did_document(args: argparse.Namespace) -> int:
         return 1
     public_key = km.get_public_key(did)
     if public_key is None:  # pragma: no cover - checked in _saved_identity_did
-        print(f"Error: no identity is saved for {did}", file=sys.stderr)
+        print(f"Error: no identity is saved for {_given_did(did)}", file=sys.stderr)
         return 1
     post_quantum_key = None
     if args.post_quantum:
@@ -5429,6 +5539,15 @@ def cmd_git_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _shown_commit(commit: str) -> str:
+    """The short name of a commit as ``vouch git verify`` shows it: the first
+    8 letters of a commit name or a ref. Anything longer, such as a key typed
+    in by mistake, is not shown."""
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", commit) or len(commit) <= 32:
+        return commit[:8]
+    return "(the commit given)"
+
+
 def cmd_git_verify(args: argparse.Namespace) -> int:
     """Verify commit signatures match their Vouch-DID trailers.
 
@@ -5468,7 +5587,7 @@ def cmd_git_verify(args: argparse.Namespace) -> int:
     legacy = 0
 
     for commit_hash in commits:
-        short_hash = commit_hash[:8]
+        short_hash = _shown_commit(commit_hash)
         verification = verify_commit_vouch_signature(
             commit_hash, SSH_KEY_PATH if SSH_KEY_PATH.exists() else None
         )
@@ -5982,12 +6101,34 @@ def _cmd_media_verify_c2pa(args: argparse.Namespace) -> int:
         return 1
 
 
+@contextlib.contextmanager
+def _keys_hidden_on_stdout(*typed: Optional[str]) -> Iterator[None]:
+    """Show every private key written to ``sys.stdout`` as ``[hidden]`` while
+    the block runs, and each bare key among the ``typed`` values too. For a
+    command whose answer repeats what was typed."""
+    from vouch.tools.scan.finders import KeysHidden, bare_keys_in
+
+    stream = sys.stdout
+    hidden = sys.stdout = KeysHidden(stream, bare_keys_in([value for value in typed if value]))
+    try:
+        yield
+    finally:
+        if sys.stdout is hidden:
+            sys.stdout = stream
+
+
 def cmd_trifecta(args) -> int:
     """Check an agent's capability set for the lethal trifecta.
 
     Flags a set that combines private-data access, untrusted-input exposure,
     and an exfiltration vector. Exits non-zero when the trifecta is present.
+    A key typed in by mistake is shown as ``[hidden]``.
     """
+    with _keys_hidden_on_stdout(args.path, args.scopes):
+        return _trifecta(args)
+
+
+def _trifecta(args) -> int:
     import json as _json
     from vouch.tools import trifecta
 
@@ -5998,11 +6139,11 @@ def cmd_trifecta(args) -> int:
         try:
             credential = _json.loads(Path(args.path).read_text(encoding="utf-8"))
         except Exception as exc:
-            print(f"Could not read credential: {exc}")
+            print(f"Could not read credential: {exc}", file=sys.stderr)
             return 2
         result = trifecta.analyze_credential(credential)
     else:
-        print("Provide a credential file path or --scopes a,b,c")
+        print("Provide a credential file path or --scopes a,b,c", file=sys.stderr)
         return 2
 
     if args.json:
@@ -6023,7 +6164,24 @@ def cmd_trifecta(args) -> int:
 
 
 def cmd_grade(args) -> int:
-    """Grade one agent's trust posture and optionally emit an embeddable badge."""
+    """Grade one agent's trust posture and optionally emit an embeddable badge.
+
+    A domain that holds a private key, typed in by mistake, is not looked up
+    and not shown."""
+    from vouch.tools.scan.finders import bare_keys_in, hide_keys
+
+    if hide_keys(args.domain, bare_keys_in([args.domain])) != args.domain:
+        print(
+            "vouch grade: the domain given looks like a private key, so it was not looked up. "
+            "Give the agent's domain, for example: vouch grade agent.example.com",
+            file=sys.stderr,
+        )
+        return 2
+    with _keys_hidden_on_stdout(args.domain, args.badge):
+        return _grade(args)
+
+
+def _grade(args) -> int:
     import json as _json
     from vouch.profiles.reputation import grade as grading
 
@@ -6067,27 +6225,36 @@ def cmd_scan(args) -> int:
     Implements the OSS detection stage of PAD-058. Use in pre-commit
     hooks, CI gates, or one-off audits.
     """
-    from vouch.tools.scan import scan_path, Severity
+    from vouch.tools.scan import Severity
     from vouch.tools.scan.detector import (
-        findings_to_json,
-        findings_to_text,
+        _outside_to_text,
+        _report,
+        _scan_tree,
         has_severity_at_or_above,
     )
 
+    outside: List[str] = []
     try:
-        findings = scan_path(args.path)
-    except FileNotFoundError as e:
+        findings, unread = _scan_tree(args.path, outside)
+    except OSError as e:  # no such path, or a name no path can have
         print(f"vouch scan: {e}", file=sys.stderr)
         return 2
 
-    if args.json:
-        print(findings_to_json(findings))
-    else:
-        print(findings_to_text(findings))
+    report, note = _report(findings, unread, args.json)
+    # A key typed as the path is hidden in the report as well.
+    with _keys_hidden_on_stdout(args.path):
+        sys.stdout.write(report)
+    # What the answer does not cover goes to the error stream, so --json
+    # stays a list of findings. A link out of the scan is named, and does
+    # not change the exit status: the folder it leads to is not part of it.
+    sys.stderr.write(_outside_to_text(outside) + note)
 
     threshold = Severity(args.exit_nonzero_on)
     if has_severity_at_or_above(findings, threshold):
         return 1
+    # A scan that could not open every file cannot say the rest is clean.
+    if unread:
+        return 3
     return 0
 
 
@@ -6346,7 +6513,11 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             keyring = keyring_module()
             if keyring.get_password(keyfile.KEYRING_SERVICE, keys.did) and not rewrite_in_place:
                 raise keyfile.KeyFileError(f"the keyring already holds an entry for {keys.did}")
-            keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, keyfile.dumps(keys))
+            from vouch.keys.store import _check_entry_fits
+
+            entry = keyfile.dumps(keys)
+            _check_entry_fits(keys.did, entry, "write them to a key file instead with --out <file>")
+            keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, entry)
             print(f"Saved the key file for {keys.did} in the keyring.")
             print(f"Start the sidecar with: vouch sidecar --key keyring:{keys.did}")
     except FileNotFoundError as e:
@@ -6464,7 +6635,8 @@ def main(argv: "list[str] | None" = None) -> int:
 
     ``argv`` defaults to ``sys.argv[1:]`` when None, and may be passed
     explicitly (e.g. from tests) to drive the CLI without touching the process
-    arguments.
+    arguments. Every private key written to the error stream is shown as
+    ``[hidden]``.
 
     When a command fails, one more line follows its error on stderr: "What to
     do: " and one or two plain sentences on what to do next (see
@@ -6477,7 +6649,35 @@ def main(argv: "list[str] | None" = None) -> int:
 
 def _main(argv: "list[str] | None" = None) -> int:
     """The commands themselves; :func:`main` adds the help line."""
+    from vouch.tools.scan.finders import keys_hidden_on_stderr
+
     _console_safe_output()
+    # A bare key typed as an argument, or put in a setting, is hidden too.
+    typed = list(sys.argv[1:] if argv is None else argv)
+    typed += [os.environ.get(name, "") for name in _TYPED_SETTINGS]
+    with keys_hidden_on_stderr(typed):
+        return _run_command(argv)
+
+
+#: The settings whose values a message may repeat, such as a DID or a path.
+_TYPED_SETTINGS = ("VOUCH_DID", "VOUCH_KEY", "VOUCH_GRANT", "VOUCH_POLICY", "VOUCH_DIR")
+
+# The shape of a DID, and the first letters of a private Multikey, after
+# which a DID holds a key. The Go sidecar has the same two rules.
+_DID_SHAPE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}")
+_PRIVATE_KEY_START = re.compile(r"(?:^|[^A-Za-z0-9])(?:z3u2|zHF[TU]|unS[YZab])")
+
+
+def _given_did(value: str) -> str:
+    """A DID someone gave, as a message shows it. A value not shaped like a
+    DID, such as a key pasted in the wrong place, is not repeated."""
+    if _DID_SHAPE.fullmatch(value) and not _PRIVATE_KEY_START.search(value):
+        return value
+    return "the value given (not a DID)"
+
+
+def _run_command(argv: "list[str] | None") -> int:
+    """Read the command line and run the command it names."""
     parser = argparse.ArgumentParser(
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"
     )
@@ -6743,7 +6943,7 @@ def _main(argv: "list[str] | None" = None) -> int:
         metavar="FILE",
         help=(
             "The policy file to use: whom it trusts, the keys it pins, the proofs it requires, "
-            "whom it stopped, and where it lets a look-up go"
+            "whom it stopped, its rules for a call, and where it lets a look-up go"
         ),
     )
     p_verify.add_argument(
@@ -6941,8 +7141,9 @@ def _main(argv: "list[str] | None" = None) -> int:
         dest="excepts",
         action="append",
         metavar="PATTERN",
-        help="Leave this part out of the --resource that holds it, whatever any other rule "
-        "allows. It covers what it names and everything under it (reports/private covers "
+        help="Leave this part out of the --resource that holds it, for the actions --action "
+        "names (every action without --action), whatever any other rule allows for them. "
+        "It covers what it names and everything under it (reports/private covers "
         "reports/private/q3); repeatable",
     )
     p_policy_init.add_argument(
@@ -7271,7 +7472,11 @@ def _main(argv: "list[str] | None" = None) -> int:
         "--exit-nonzero-on",
         choices=["critical", "high", "medium", "low"],
         default="critical",
-        help="Exit with non-zero status when any finding is at or above this severity (default: critical)",
+        help=(
+            "Exit with status 1 when any finding is at or above this severity (default: critical). "
+            "Exit with status 3 when no such finding was made but a file or folder could not "
+            "be read"
+        ),
     )
 
     from vouch.profiles.media import attribution_cli

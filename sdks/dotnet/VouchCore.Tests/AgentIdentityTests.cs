@@ -101,11 +101,9 @@ public class AgentIdentityTests
         Assert.False(checker.Verify("not json"));
         Assert.False(checker.Verify("{}"));
         Assert.False(AgentIdentity.VerifyWith(good, checker.PublicKeyB64));
-        // A seed and a public key that do not belong together vouch for nothing.
+        // A seed and a public key that do not belong together are refused at load.
         var (_, otherSeed, _) = NewKeys();
-        AgentIdentity mismatched = AgentIdentity.Load(issuer.Did, otherSeed, issuer.PublicKeyB64);
-        Assert.False(mismatched.Verify(mismatched.Sign("read", "t", "https://x/y")));
-        Assert.False(checker.Verify(mismatched.Sign("read", "t", "https://x/y")));
+        Assert.Throws<VouchException>(() => AgentIdentity.Load(issuer.Did, otherSeed, issuer.PublicKeyB64));
     }
 
     [Fact]
@@ -114,6 +112,10 @@ public class AgentIdentityTests
         AgentIdentity root = AgentIdentity.Create("root.example");
         AgentIdentity device = AgentIdentity.Create();
         string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        // Every grant is made before the action, so the action's dates sit
+        // inside each grant's dates even when the clock ticks over a second.
+        VouchAgent oldRoot = VouchAgent.Create("old-root.example");
+        string oldGrant = VouchFleet.EnrollDevice(oldRoot, device.Did, "charge", "api.bank", "https://api.bank/invoices");
         string action = device.Sign("charge", "api.bank", "https://api.bank/invoices/42");
         var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, Roots(root));
         Assert.True(result.Ok, result.Reason);
@@ -121,8 +123,6 @@ public class AgentIdentityTests
         Assert.Equal(device.Did, result.Leaf!.Issuer);
 
         // An old-name root enrolls a new-name device, and the other way round.
-        VouchAgent oldRoot = VouchAgent.Create("old-root.example");
-        string oldGrant = VouchFleet.EnrollDevice(oldRoot, device.Did, "charge", "api.bank", "https://api.bank/invoices");
         Assert.True(VouchFleet.VerifyDelegatedChain(new[] { oldGrant, action }, Roots(oldRoot)).Ok);
         VouchAgent oldDevice = VouchAgent.Create();
         string newGrant = VouchFleet.EnrollDevice(root, oldDevice.Did, "charge", "api.bank", "https://api.bank/invoices");

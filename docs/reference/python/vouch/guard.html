@@ -103,6 +103,9 @@
                         <li>
                                 <a class="variable" href="#Call.amount">amount</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Call.log_args">log_args</a>
+                        </li>
                 </ul>
 
             </li>
@@ -132,6 +135,12 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Decision.note">note</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Decision.code">code</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Decision.help">help</a>
                         </li>
                         <li>
                                 <a class="function" href="#Decision.refusal">refusal</a>
@@ -225,6 +234,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Refused.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Refused.code">code</a>
                         </li>
                 </ul>
 
@@ -336,6 +348,12 @@ refusal into what their framework expects:</p>
 <li><code><a href="guard/openai.html">vouch.guard.openai</a></code>: OpenAI tool calls (<code>check_tool_call</code>).</li>
 </ul>
 
+<p>Every refusal also carries <code>help</code> (<code><a href="#Decision.help">Decision.help</a></code>, <code><a href="#Refused.help">Refused.help</a></code>, the
+last key of the MCP and HTTP refusal JSON): what the caller can do next, in one
+or two plain sentences. A refused chain of grants, or a credential used again,
+also carries <code>code</code>: one fixed word a program can match on, the same in every
+language.</p>
+
 <p>Importing this package loads no framework; each adapter imports its own when
 it is first imported.</p>
 </div>
@@ -421,9 +439,9 @@ live needs nothing.</li>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">guard</span> <span class="o">=</span> <span class="n">Guard</span><span class="p">(</span><span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span>
     <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
     <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"ledger"</span><span class="p">,</span>
@@ -566,7 +584,12 @@ published documents such as A2A cards).</li>
 <li><strong>tier:</strong>  the consequence tier; None means the allowing rule's, else the
 policy's default.</li>
 <li><strong>session_voucher:</strong>  a SessionVoucher that came with the call.</li>
-<li><strong>log_resource:</strong>  what the decision log line shows for the call.</li>
+<li><strong>log_resource:</strong>  what the decision log line shows for what the call acts
+on. A refused line shows its digest. With <code><a href="#Call.log_args">log_args</a></code> set, None
+means the line shows the arguments' digest alone.</li>
+<li><strong>log_args:</strong>  the digest of the call's arguments (<code>args=sha256:...</code>, or
+<code>args=-</code>), set by an adapter that has one. Both lines show it after
+the resource, as it is.</li>
 <li><strong>resource_error:</strong>  set by an adapter that could not compute the resource
 (the error's type name, for the log only).</li>
 <li><strong>peer_spiffe_id:</strong>  the caller's SPIFFE ID, read from its verified mTLS
@@ -588,9 +611,9 @@ credential that passed every other check.</li>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">guard</span> <span class="o">=</span> <span class="n">Guard</span><span class="p">(</span><span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span>
     <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
     <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"ledger"</span><span class="p">,</span>
@@ -609,7 +632,7 @@ credential that passed every other check.</li>
                             <div id="Call.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'function'</span>,</span><span class="param">	<span class="n">consume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">session_voucher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_error</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">peer_spiffe_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">spiffe_binding</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource_as_sent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">log_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -772,13 +795,25 @@ credential that passed every other check.</li>
     
 
                             </div>
+                            <div id="Call.log_args" class="classattr">
+                                <div class="attr variable">
+            <span class="name">log_args</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Call.log_args"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="Decision">
                     <div class="attr class">
-                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True, init=False)</div>
 
     <span class="def">class</span>
-    <span class="name">Decision</span>:
+    <span class="name">Decision</span><wbr>(<span class="base">vouch._help._KeepsCode</span>):
 
         
     </div>
@@ -786,13 +821,29 @@ credential that passed every other check.</li>
     
             <div class="docstring"><p>The guard's answer. <code><a href="#Decision.reason">reason</a></code> and <code><a href="#Decision.detail">detail</a></code> are fixed strings.</p>
 
+<p>A refusal also has <code><a href="#Decision.help">help</a></code>: what the caller can do next, in one or two
+plain sentences.</p>
+
+<p>A refused chain of grants, or a credential used again, also has <code><a href="#Decision.code">code</a></code>:
+one fixed word that is spelled the same in every language, such as
+<code>scope_exceeds_parent</code> or <code>nonce_replay</code>. It is None for every other
+refusal. <code><a href="#Decision.code">code</a></code> is for this server: its tests and its log. It can say
+more than <code><a href="#Decision.reason">reason</a></code> and <code><a href="#Decision.detail">detail</a></code> do, so do not send it to a caller.
+<code><a href="#Decision.refusal">refusal()</a></code> gives the caller the code that fits the text it is sent.
+Read <code><a href="#Decision.allowed">allowed</a></code> to decide, never the code.</p>
+
+<p>A code given here stays with the reason and detail it was given for.
+<code>copy</code> and <code>pickle</code> keep it. Any copy made with <code>dataclasses.replace</code>
+or <code>Decision(**vars(d))</code>, changed or not, reads its code again from its
+own reason and detail.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span><span class="p">,</span> <span class="n">Call</span><span class="p">,</span> <span class="n">Guard</span><span class="p">,</span> <span class="n">Policy</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">guard</span> <span class="o">=</span> <span class="n">Guard</span><span class="p">(</span><span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span>
     <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
     <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"ledger"</span><span class="p">,</span>
@@ -802,6 +853,7 @@ credential that passed every other check.</li>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"ledger"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"accounts/7"</span><span class="p">)</span>
 <span class="n">decision</span> <span class="o">=</span> <span class="n">guard</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">Call</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"transfer"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"accounts/7"</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">allowed</span><span class="p">,</span> <span class="n">decision</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># False credential does not match request</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The credential names a different action from the one called. ...</span>
 </code></pre>
   </div>
 </blockquote>
@@ -811,7 +863,7 @@ credential that passed every other check.</li>
                             <div id="Decision.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allowed</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">detail</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">passport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Decision</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allowed</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">detail</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">passport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">rule_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">note</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">code</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -903,6 +955,37 @@ credential that passed every other check.</li>
     
 
                             </div>
+                            <div id="Decision.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Decision.code"></a>
+    
+            <div class="docstring"><p>The fixed word for this refusal, always one from the list, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="Decision.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Decision.help"></a>
+    
+            <div class="docstring"><p>What to do next, in one or two plain sentences, for a refusal.</p>
+
+<p>The text comes from the help table for <code><a href="#Decision.reason">reason</a></code> (and <code><a href="#Decision.detail">detail</a></code>,
+when it has a row of its own). It is fixed text, so it never repeats
+anything the caller sent. None when the call was allowed, or when the
+table has no help for this reason.</p>
+</div>
+
+
+                            </div>
                             <div id="Decision.refusal" class="classattr">
                                 <div class="attr function">
             
@@ -914,8 +997,11 @@ credential that passed every other check.</li>
     <a class="headerlink" href="#Decision.refusal"></a>
     
             <div class="docstring"><p>The structured refusal a transport sends back:
-<code>{"error": "refused", "reason": ..., "tool": name, "detail": ...}</code>
-(<code><a href="#Decision.detail">detail</a></code> left out when empty).</p>
+``{"error": "refused", "reason": ..., "tool": name, "detail": ...,
+"code": ..., "help": ...}<code>(</code>detail<code>left out when empty,</code>code``
+and <code><a href="#Decision.help">help</a></code> when the table has none for this reason; <code><a href="#Decision.help">help</a></code> is
+always last). The code is the one for the reason and detail sent here,
+so it tells the caller nothing more than they do.</p>
 </div>
 
 
@@ -1278,12 +1364,22 @@ of the older guards keeps working.</p>
     <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="Refused">
                     <div class="attr class">
@@ -1296,7 +1392,11 @@ of the older guards keeps working.</p>
     <a class="headerlink" href="#Refused"></a>
     
             <div class="docstring"><p>A guarded call was refused. <code><a href="#Refused.decision">decision</a></code> says why, in the fixed
-refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code>).</p>
+refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code>), and
+<code><a href="#Refused.help">help</a></code> says what the caller can do next. <code><a href="#Refused.code">code</a></code> is one fixed word for a
+refused chain of grants or a credential used again, or None. It is the code
+of the message, so it can go wherever the message goes. The exact one, for
+this program and its log, is <code>decision.code</code>.</p>
 </div>
 
 
@@ -1333,6 +1433,30 @@ refusal vocabulary (<code>decision.reason</code> and <code>decision.detail</code
     
     
 
+                            </div>
+                            <div id="Refused.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Refused.code"></a>
+    
+            <div class="docstring"><p>The fixed code of the message, or None when it has none. It says
+nothing more than the message does. <code>decision.code</code> can: keep that
+one in this program and its log.</p>
+</div>
+
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="Refused.help" class="variable"><a href="exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
                             </div>
                 </section>
                 <section id="AuthorityFacts">
@@ -1579,7 +1703,14 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
 <code>__name__</code>).</li>
 <li><strong>resource:</strong>  what the call acts on, as a template such as
 <code>"accounts/{to}"</code> or a function of the arguments. Leave it out and
-a credential is for exactly these arguments, as JSON.</li>
+a credential is for exactly these arguments, as JSON. A template
+names at least one argument of a function that takes some: with one
+that names none, the log says so and every call is refused, because
+one credential would stand for calls with any arguments. A method's
+<code>self</code> or <code>cls</code> is not counted when it holds the object (or
+class) the method is called on; any other value there counts. A
+function's result names one
+thing, so a call whose resource holds <code>*</code> is refused.</li>
 <li><strong>amount:</strong>  the argument that holds what a call spends, such as
 <code>"amount"</code>, or a function of the arguments. The credential must then
 state the same <code>intent.amount</code>, so a spending cap (<code>maxSpend</code>) in
@@ -1665,13 +1796,17 @@ text, a set as a sorted list.</p>
 
 <p><code>resource</code> says what the call acts on instead, as a path a delegation
 grant can cover and a rule can match: a template such as
-<code>"reports/{path}"</code>, filled from the arguments, or a function of them.</p>
+<code>"reports/{path}"</code>, filled from the arguments, or a function of them.
+Either way the result names one thing, so it never holds <code>*</code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>TemplateError:</strong>  the arguments do not fit the template (a ValueError).</li>
-<li><strong>ValueError:</strong>  the result is not a non-empty string.</li>
+<li><strong>TemplateError:</strong>  the arguments do not fit the template, or the function
+gives text that holds <code>*</code> (a ValueError).</li>
+<li><strong>ValueError:</strong>  the result is not a non-empty string, or an argument holds
+a whole number outside the 64-bit range (JSON keeps only the nearest
+double of it: write such an amount as text).</li>
 <li><strong>Exception:</strong>  the arguments have no JSON form (JCS refuses them).</li>
 </ul>
 </div>
@@ -1693,6 +1828,9 @@ grant can cover and a rule can match: a template such as
 <p>The upper-case method, a space, and the request URL
 (<code>scheme://host/path</code>, plus <code>?query</code> when there is one), so a
 credential for one method never authorises another on the same URL.
+The path and query are written in the one form the guards sign
+(<code>url_text()</code>), an empty path is <code>/</code>, and a fragment, which a
+client never sends, is left out.
 For <code>POST</code>, <code>PUT</code> and <code>PATCH</code>, and for <code>DELETE</code> when it carries
 a body, the body is bound too: <code>#sha256:&lt;hex digest of the body bytes&gt;</code>
 follows the URL. So <code>"POST https://api.example/charge#sha256:&lt;hex&gt;"</code>

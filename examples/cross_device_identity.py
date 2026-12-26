@@ -33,7 +33,7 @@ rule("1. Root identity")
 # default an AgentIdentity keeps its private key in and signs on your behalf; exporting
 # the key is an explicit, opt-in action.
 root = AgentIdentity(persist=False, allow_key_export=True)
-trusted_roots = {root.did: root.public_key_jwk}
+trusted_root = {root.did: root.public_key_jwk}
 print(f"   Root DID: {root.did}")
 
 # ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ phone_action = phone.sign(
 )
 result = verify_delegated_chain(
     [phone_grant, phone_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Verified: {result.ok}  (issued by {result.leaf.issuer[:24]}...)")
@@ -88,7 +88,7 @@ rule("4. The phone is lost: revoke it")
 registry.revoke(phone.did)
 after_revoke = verify_delegated_chain(
     [phone_grant, phone_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Phone action still valid? {after_revoke.ok}  ({after_revoke.reason})")
@@ -101,7 +101,7 @@ laptop_action = laptop.sign(
 )
 laptop_ok = verify_delegated_chain(
     [laptop_grant, laptop_action],
-    trusted_roots=trusted_roots,
+    trusted_root=trusted_root,
     revoked=registry.is_revoked,
 )
 print(f"   Laptop still works? {laptop_ok.ok}")
@@ -135,7 +135,7 @@ tablet_action = new_tablet.sign(
 )
 tablet_ok = verify_delegated_chain(
     [tablet_grant, tablet_action],
-    trusted_roots={recovered.did: recovered.public_key_jwk},
+    trusted_root={recovered.did: recovered.public_key_jwk},
 )
 print(f"   Recovered root enrolled a new tablet, verified? {tablet_ok.ok}")
 

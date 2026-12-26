@@ -1,7 +1,77 @@
 {
   "about": "The help text for every refusal and user-facing error: one or two plain sentences that say what happened and what to do next. This is the one table. scripts/reference/gen_help.py checks it and writes the copies each language reads. Help is fixed text: it never repeats what the caller sent.",
   "version": 1,
+  "refusalCodes": {
+    "link_signature_invalid": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found.",
+    "delegation_parent_mismatch": "A grant does not point to the grant above it, or the grants above it were left out.",
+    "subject_issuer_mismatch": "A grant was used, or passed on, by someone other than the one it was given to.",
+    "delegation_cycle": "The chain comes back to someone who is already in it.",
+    "untrusted_principal": "The chain does not start with someone the server trusts.",
+    "scope_exceeds_parent": "A grant, or the call itself, asks for more than the grant above it gives.",
+    "outside_validity_window": "A grant in the chain has expired, or is not valid yet.",
+    "delegation_revoked": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked.",
+    "verifier_budget_exceeded": "The chain passes a limit on its size, its number of steps or its total time.",
+    "malformed_delegation": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for.",
+    "delegation_chain_required": "The server needs a chain of grants, and the call came without one.",
+    "nonce_replay": "The credential was already accepted once, and each credential works only once."
+  },
   "reasons": {
+    "justification_intent_mismatch": {
+      "help": "The justification is for another action. Build it with the same intent you sign, then sign again.",
+      "area": "verifier"
+    },
+    "not_execute_credential": {
+      "help": "This is not an execution credential. Send the credential that `execute()` returns.",
+      "area": "verifier"
+    },
+    "intent_mismatch": {
+      "help": "The execution does not match this announcement or the action it announced. Pass the announcement it was made from, and execute exactly the announced action.",
+      "area": "verifier"
+    },
+    "unauthorized_executor": {
+      "help": "Another agent signed the execution than the one that announced the action. Let the agent that announced it execute it.",
+      "area": "verifier"
+    },
+    "challenge_window_not_elapsed": {
+      "help": "The announced wait is not over yet. Wait for the rest of the window, then execute.",
+      "area": "verifier"
+    },
+    "vetoed": {
+      "help": "A person who may object said no. Do not run the action, and talk to that person first.",
+      "area": "verifier"
+    },
+    "intent_not_checked": {
+      "help": "The key you gave did not sign the announcement, so nobody checked it. Pass the key that signed it as `intent_public_key`, with the announcement exactly as signed.",
+      "area": "verifier"
+    },
+    "window_missing": {
+      "help": "This risky action was announced with no wait that can be read. Announce it again with `min_seconds` above zero.",
+      "area": "verifier"
+    },
+    "closed_in_future": {
+      "help": "The closing time of the execution is later than your clock. Wait until the window is over and call `execute()`, and check the agent's clock if it runs ahead.",
+      "area": "verifier"
+    },
+    "window_not_witnessed": {
+      "help": "Nobody other than the agent says when the wait began. Pass `seen_at`, or a receipt from an escrow or log run by somebody other than the agent.",
+      "area": "verifier"
+    },
+    "veto_not_checked": {
+      "help": "A veto for this action does not verify with the key you gave for its sender. Get that person's current key from a source you trust and pass it in `veto_public_keys`; if it still fails, leave the veto out.",
+      "area": "verifier"
+    },
+    "class_below_minimum": {
+      "help": "The announcement gives the action a safer class than your own rule. Do not run it, and ask the agent to announce it again with your class and wait out that wait.",
+      "area": "verifier"
+    },
+    "intent_weakened": {
+      "help": "The same agent also announced this action with more care. Use the announcement that takes more care.",
+      "area": "verifier"
+    },
+    "other_intent_not_checked": {
+      "help": "Another announcement of this action takes more care, and the agent's key you gave does not verify it. Check it with the key that signed it; if it holds, do not run the action.",
+      "area": "verifier"
+    },
     "no credential": {
       "help": "This server only accepts signed requests. Sign this one and send it again, or tell the user if you cannot sign.",
       "area": "guard"
@@ -13,7 +83,8 @@
         "not valid JSON": "The credential is not valid JSON. Send it exactly as the signer gave it, with no character changed.",
         "nested too deeply": "The credential nests more levels than any real credential does. Send the credential the signer gave you, unchanged.",
         "credential must be a JSON object": "The credential is JSON, but not one object. Send the whole credential object the signer gave you.",
-        "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain."
+        "credential too large": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
+        "an address in the card is not a plain https address": "An address in the agent card is not a plain https address. Ask the agent's owner to write each address as https, a host and a path, and to sign the card again."
       }
     },
     "request body too large": {
@@ -31,7 +102,9 @@
         "the mTLS peer trust domain is not accepted": "This call comes from a workspace domain this server does not accept. Call from a workspace this server accepts, or ask the owner of this server to decide whether to accept this one.",
         "no SPIFFE binding for this issuer": "This server has no record of which workspace this agent runs in. Sign a workspace binding for the agent, and send it with the call or give it to the owner of this server.",
         "the SPIFFE binding did not verify": "The agent's workspace binding has run out, or it was changed after signing. Have the agent sign a new binding from its current workspace identity.",
-        "the mTLS peer SPIFFE ID does not match the binding": "This call comes from a different workspace than the one the agent is bound to. Send the agent's calls from the workspace it is bound to."
+        "the mTLS peer SPIFFE ID does not match the binding": "This call comes from a different workspace than the one the agent is bound to. Send the agent's calls from the workspace it is bound to.",
+        "an address in the card is not a plain https address": "An address in the agent card is not https, so nothing shows that it belongs to the agent that signed the card. Ask the agent's owner to use https addresses, or ask the owner of this server to decide whether to trust this signer.",
+        "an address in the card does not belong to the agent that signed it": "An address in the agent card belongs to someone other than the agent that signed it, or is outside its grant. Ask the agent's owner to list only their own addresses, or to get a grant that covers them."
       }
     },
     "credential did not verify": {
@@ -48,6 +121,14 @@
         "validity window reaches outside the delegating grant's": "The credential's time window starts before or ends after its grant's window. Sign again with a time window inside the grant's.",
         "validity window is longer than this server accepts": "The credential stays valid for longer than this server accepts. Sign again with a shorter lifetime.",
         "replay store unavailable": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening."
+      },
+      "detailCodes": {
+        "delegation chain required": "delegation_chain_required",
+        "delegation chain is not trusted": "untrusted_principal",
+        "scope exceeds the delegating grant": "scope_exceeds_parent",
+        "a delegating grant has expired": "outside_validity_window",
+        "a delegating grant is not valid yet": "outside_validity_window",
+        "validity window reaches outside the delegating grant's": "scope_exceeds_parent"
       }
     },
     "credential does not match request": {
@@ -70,6 +151,7 @@
     "credential already used": {
       "help": "This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.",
       "area": "guard",
+      "code": "nonce_replay",
       "details": {
         "each round of a call needs a new credential": "This round of the call reused the credential from an earlier round, and each round needs its own. Sign a new credential for this round and send it again."
       }
@@ -95,6 +177,7 @@
     "grant revoked": {
       "help": "A grant this credential was signed under has been revoked. Ask whoever gave the grant whether you should have a new one.",
       "area": "guard",
+      "code": "delegation_revoked",
       "details": {
         "this server revoked it": "The owner of this server has blocked this credential or a grant it was signed under. Ask whoever gave the grant for a new one, or ask the owner of this server to lift the block."
       }
@@ -155,7 +238,15 @@
     },
     "invalid resource": {
       "help": "The resource is not a plain path: it has an empty part, or a part that is one or two dots. Ask for the resource by its plain path.",
-      "area": "guard"
+      "area": "guard",
+      "details": {
+        "the request's Host header is not a plain host and port": "The request's Host header holds more than a host name and a port. Send the request to the server's own address, and have any proxy pass the Host header on unchanged.",
+        "the request's Host header must be in lower case": "The request's Host header has capital letters. Send the host name in lower case.",
+        "the request's Host header must write its port without leading zeros": "The port in the request's Host header starts with a zero. Write the port without leading zeros.",
+        "the request's Host header must leave out the default port, 80 for http and 443 for https": "The request's Host header names the default port, 80 for http or 443 for https. Leave the port out.",
+        "the request target is not a plain path and query": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
+        "a request with this method must be sent without a body": "This route signs no body for this method, and the request sent one. Send the request without a body."
+      }
     },
     "malformed rules": {
       "help": "This server's rules could not be loaded, so it refuses every call. Ask the owner of this server to fix the policy file, which vouch policy check reports on.",
@@ -219,35 +310,43 @@
     },
     "no key to check the signature with": {
       "help": "The verifier has no key for the credential's issuer, so it cannot check the signature. Let the verifier look up the issuer's identity document, or pass the issuer's public key from a source you trust.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the chain's starting point is not trusted: run `vouch trust <root DID>`": {
       "help": "The grant chain starts with an identity this verifier has not been told to trust. Get a credential whose chain starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "untrusted_principal"
     },
     "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)": {
       "help": "The grant chain starts with an identity that is not one of this verifier's trusted starting points. Get a credential whose chain starts with one of them, or ask the verifier's owner to decide whether to trust this one.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "untrusted_principal"
     },
     "the chain's starting point is not trusted: pass trusted roots": {
       "help": "A grant chain was checked with no trusted starting points given, so it cannot be accepted. Pass the starting points you already trust to the chain check.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "untrusted_principal"
     },
     "the chain's starting point is not trusted": {
       "help": "The grant chain starts with an identity this server does not trust. Get a credential whose chain starts with someone it already trusts, or ask the owner of this server to decide whether to trust this starting point.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "untrusted_principal"
     },
     "verifier_budget_exceeded": {
       "help": "The grant chain is larger or deeper than the verifier will read. Use a shorter chain, since each step only narrows the grant.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "verifier_budget_exceeded"
     },
     "delegation_chain_required": {
       "help": "The verifier only accepts this issuer under a grant chain from a trusted starting point, and the credential has no chain. Sign under a grant chain that starts with someone the verifier trusts.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "delegation_chain_required"
     },
     "this credential was already used": {
       "help": "This credential was already accepted once, and each credential works only once. Sign a new credential for each call.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "nonce_replay"
     },
     "the credential is not a JSON object": {
       "help": "What was checked is not one JSON object, so it is not a credential. Pass the whole credential object.",
@@ -303,119 +402,148 @@
     },
     "the credential expired": {
       "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "outside_validity_window"
     },
     "the credential is not yet valid": {
       "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "outside_validity_window"
     },
     "a proof is not an object": {
       "help": "A signature on the credential cannot be read. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof is not a DataIntegrityProof": {
       "help": "A signature on the credential is not of the kind this verifier checks. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof uses an unsupported cryptosuite": {
       "help": "A signature on the credential uses a method this verifier does not support. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof's purpose is not assertionMethod": {
       "help": "A signature on the credential was not made for signing statements. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof's verificationMethod does not belong to the issuer": {
       "help": "A signature on the credential was made with a key that is not the issuer's. Sign it again with the issuer's own key.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof has no proofValue": {
       "help": "A signature section on the credential holds no signature. Sign the credential again.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof has no created time": {
       "help": "A signature on the credential does not say when it was made. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof's created is not a valid time": {
       "help": "The time a signature was made cannot be read. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof's expires is not a valid time": {
       "help": "The time a signature runs out cannot be read. Sign it again with a current Vouch Protocol SDK.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof expired": {
       "help": "A signature on the credential has run out. Sign the credential again.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries": {
       "help": "The credential's set of signatures is not in the right shape: it needs one standard signature and at most one of each post-quantum kind. Sign it again with the SDK's post-quantum signing, which builds the set for you.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "an SLH-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
       "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set": {
       "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the credential has no proof": {
       "help": "The credential is not signed. Sign it, then send it.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "a post-quantum proof is required": {
       "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "no ML-DSA-44 key to check the post-quantum proof with": {
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "no SLH-DSA key to check the post-quantum proof with": {
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the signature does not verify": {
       "help": "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the credential is malformed (<value>)": {
       "help": "Part of the credential cannot be read. Sign it again with a current Vouch Protocol SDK, and send it unchanged.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the credential's proofs do not include a required cryptosuite": {
       "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the issuer is not one of the trusted keys": {
       "help": "The verifier was given a fixed set of trusted issuers, and this issuer is not one of them. Get a credential from one of those issuers, or ask the verifier's owner to decide whether to trust this one.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": null
     },
     "the public key given is not a usable Ed25519 key": {
       "help": "The public key passed to the verifier is not a valid key. Pass the issuer's public key exactly as it was published.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the public key given is not the did:key issuer's key": {
       "help": "The key passed to the verifier is not the key the issuer's identity already holds. Leave the key out for this kind of issuer, or pass the right one.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the ML-DSA-44 public key given is not a 1312-byte key": {
       "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the SLH-DSA public key given is not a 32-byte key": {
       "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "missing_mldsa44_key": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; pass options.mldsa44PublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots": {
       "help": "The verifier was not told to trust this issuer, so a signature that checks out proves nothing yet. Pass the key you expect from a source you trust, or ask the verifier's owner to decide whether to trust this issuer.",
@@ -423,15 +551,18 @@
     },
     "the replay store has no synchronous check-and-mark": {
       "help": "The replay store given to the verifier cannot check and record a credential in one step, so nothing was accepted. Give the verifier a replay store that can, such as the built-in one.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": null
     },
     "the replay store could not answer": {
       "help": "The verifier could not reach its store of used credentials, so it refused to be safe. Wait a moment and try again, and check that the replay store is running if it keeps happening.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": null
     },
     "the credential did not verify": {
       "help": "The credential failed a check. Sign a fresh credential with the issuer's current key, and send it unchanged.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "there is no credential to verify": {
       "help": "Nothing was given to check. Pass the credential to verify.",
@@ -443,7 +574,8 @@
     },
     "the policy does not trust this issuer": {
       "help": "The policy does not trust the identity that signed this credential. Get a credential from someone the policy already trusts, or ask the policy's owner to decide whether to trust this issuer.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": null
     },
     "credential too large": {
       "help": "The credential is larger than this server accepts. Sign a smaller one, for example under a shorter grant chain.",
@@ -451,11 +583,13 @@
     },
     "the public key given is not the key the policy pins for this issuer": {
       "help": "The key passed in is not the key the policy records for this issuer. Use the key the policy records, or leave the key out.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
     },
     "credential lifetime is longer than the policy's credential.maxLifetime": {
       "help": "The credential stays valid for longer than the policy allows. Sign again with a shorter lifetime.",
-      "area": "verifier"
+      "area": "verifier",
+      "grantCode": null
     },
     "intent.resource is empty or unspecified (checks.requireResource)": {
       "help": "The policy needs every credential to name its resource, and this one does not. Sign again with the resource the call acts on.",
@@ -463,7 +597,8 @@
     },
     "delegation chain required": {
       "help": "This server only accepts this identity under a grant chain from someone it trusts, and the credential has no chain. Sign this call under such a grant.",
-      "area": "verifier"
+      "area": "verifier",
+      "code": "delegation_chain_required"
     },
     "voucher_missing": {
       "help": "This action needs a session voucher, and none came with the call. Keep the agent's heartbeat running, and send its newest voucher with the call.",
@@ -791,15 +926,18 @@
     },
     "revoked": {
       "help": "The issuer's status list marks this credential as revoked. Ask the issuer whether you should have a new credential.",
-      "area": "status"
+      "area": "status",
+      "grantCode": "delegation_revoked"
     },
     "suspended": {
       "help": "The issuer's status list puts this credential on hold. Wait until the issuer lifts the hold, or use another credential.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "status_unavailable": {
       "help": "The credential's status list could not be fetched or trusted, so its status is unknown. Try again later, and if it keeps happening, ask the issuer whether its status list is online and signed.",
       "area": "status",
+      "grantCode": null,
       "details": {
         "credential is not an object": "What was checked is not a credential object. Pass the whole credential.",
         "credentialStatus is malformed": "The credential's status entry cannot be read. Ask the issuer for a credential made with a current Vouch Protocol SDK.",
@@ -842,27 +980,33 @@
     },
     "delegation_revoked": {
       "help": "A grant in the chain is revoked in its issuer's status list. Ask whoever gave the grant whether you should have a new one.",
-      "area": "status"
+      "area": "status",
+      "code": "delegation_revoked"
     },
     "delegation_suspended": {
       "help": "A grant in the chain is on hold. Wait until the hold is lifted, or ask for a new grant.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "delegation_status_unavailable": {
       "help": "A grant's status list could not be fetched or trusted, so the grant's status is unknown. Try again later, and if it keeps happening, ask whoever gave the grant whether its status list is online.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "revoked_here:agent": {
       "help": "The owner of this server has blocked this agent, or an agent it works under. Only the owner of this server can lift the block.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "revoked_here:grant": {
       "help": "The owner of this server has blocked this credential or a grant it was signed under. Ask whoever gave the grant for a new one, or ask the owner of this server to lift the block.",
-      "area": "status"
+      "area": "status",
+      "code": "delegation_revoked"
     },
     "revoked_list_unavailable": {
       "help": "This server's own list of blocked agents is missing or damaged, so it refuses everything. Ask the owner of this server to restore that list.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "malformed_credential": {
       "help": "The credential or a grant in it cannot be read, so it cannot be checked against the list of blocked agents. Send them exactly as they were signed.",
@@ -870,11 +1014,13 @@
     },
     "this server revoked the agent, or one above it (<entry>)": {
       "help": "The owner of this server has blocked this agent, or an agent it works under. Only the owner of this server can lift the block.",
-      "area": "status"
+      "area": "status",
+      "grantCode": null
     },
     "this server revoked the grant (<entry>)": {
       "help": "The owner of this server has blocked the grant this would be signed under. Ask whoever gave the grant for a new one, or ask the owner of this server to lift the block.",
-      "area": "status"
+      "area": "status",
+      "code": "delegation_revoked"
     },
     "the credential is malformed": {
       "help": "The grant this would be signed under cannot be read. Pass the grant exactly as it was issued.",
@@ -962,95 +1108,133 @@
     },
     "malformed_delegation": {
       "help": "The grant chain cannot be read: a step is missing a field or has one of the wrong kind. Build the chain with a Vouch Protocol SDK, such as vouch delegate, and send it unchanged.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "delegation_subject_issuer_mismatch": {
       "help": "The last grant in the chain hands authority to someone other than the one who signed this credential. Sign the credential as the holder the last grant names.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "subject_issuer_mismatch"
     },
     "untrusted_principal": {
       "help": "The grant chain starts with an identity the verifier does not trust. Get a chain that starts with someone it already trusts, or ask its owner to decide whether to trust this starting point.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "untrusted_principal"
     },
     "delegation_link_unsigned": {
       "help": "A step in the grant chain carries no signed grant. Build the chain from signed grants, as vouch delegate makes them.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "link_signature_invalid"
     },
     "delegation_link_issuer_mismatch": {
       "help": "A step in the chain names one signer, and its grant was signed by another. Rebuild the chain from the grants exactly as they were issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "subject_issuer_mismatch"
     },
     "delegation_signature_invalid": {
       "help": "A grant's signature does not match the grant. Use each grant exactly as it was issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "link_signature_invalid"
     },
     "delegation_issuer_key_unresolved": {
       "help": "No key was found for the signer of a grant in the chain, so it cannot be checked. Let the verifier look up that signer's identity document, or pass its key from a source you trust.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "link_signature_invalid"
     },
     "delegation_link_tampered": {
       "help": "A step in the chain does not match its grant, so the grant was changed or swapped. Rebuild the chain from the grants exactly as they were issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_parent_mismatch"
     },
     "delegation_no_delegatee": {
       "help": "A grant in the chain does not say whom it is for, so it hands authority to no one. Ask for a grant that names its holder, such as one made with vouch delegate --to.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "delegation_subject_mismatch": {
       "help": "A step in the chain names a different holder from the one its grant names. Rebuild the chain from the grants exactly as they were issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "subject_issuer_mismatch"
     },
     "delegation_expired": {
       "help": "A grant in the chain has expired. Ask whoever gave it for a new grant, and sign under that.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "outside_validity_window"
     },
     "delegation_not_yet_valid": {
       "help": "A grant in the chain does not start yet. Wait until it starts, or check that the clocks are right.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "outside_validity_window"
     },
     "scope_exceeds_parent:<value>": {
       "help": "A step in the chain asks for more than the grant above it gives, and the part after the colon says which limit. Narrow that step so it fits inside the grant above it.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "scope_exceeds_parent"
     },
     "scope_exceeds_parent": {
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "scope_exceeds_parent"
     },
     "delegation_parent_mismatch": {
       "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_parent_mismatch"
     },
     "replica_chain_too_long": {
       "help": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "delegation_cycle": {
       "help": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_cycle"
+    },
+    "json error: the credential names its own issuer as the delegatee (delegation_cycle)": {
+      "help": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
+      "area": "delegation",
+      "code": "delegation_cycle"
     },
     "subject_issuer_mismatch": {
       "help": "A step in the chain is signed by someone other than the holder the step above names. Rebuild the chain from the grants exactly as they were issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "subject_issuer_mismatch"
     },
     "outside_validity_window": {
       "help": "A grant in the chain is not valid at the time checked. Use grants that are all valid now, or ask for new ones.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "outside_validity_window"
     },
     "empty chain": {
       "help": "No credentials were given to check. Pass the whole chain, the first grant first.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
+    },
+    "the chain is not a list of credentials": {
+      "help": "The chain is not a list of credentials. Pass the credentials as a list, the first grant first.",
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "credential <index> is not a JSON object": {
       "help": "A credential in the chain is not one JSON object. Pass each credential exactly as it was signed.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "credential <index> has no issuer": {
       "help": "A credential in the chain does not name who signed it. Pass each credential exactly as its signer made it.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "root issuer <DID> is not in trusted_roots": {
       "help": "The chain starts with an identity that is not one of the trusted starting points. Get a chain that starts with one of them, or ask the owner to decide whether to trust this one.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "untrusted_principal"
+    },
+    "root issuer <DID> is not in trustedRoots": {
+      "help": "The chain starts with an identity that is not one of the trusted starting points. Get a chain that starts with one of them, or ask the owner to decide whether to trust this one.",
+      "area": "delegation",
+      "code": "untrusted_principal"
     },
     "credential <index> failed verification": {
       "help": "A credential in the chain did not verify. Pass each credential exactly as it was signed, by its signer's current key.",
@@ -1062,31 +1246,38 @@
     },
     "credential <index> issuer <DID> is revoked": {
       "help": "The signer of a credential in the chain has been revoked. Get a chain whose signers are all still in good standing.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_revoked"
     },
     "credential <index> (<id>) is revoked": {
       "help": "A credential in the chain has been revoked. Ask whoever issued it whether you should have a new one.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_revoked"
     },
     "link <index> (grant by <DID>) names no delegatee": {
       "help": "A grant in the chain does not say whom it is for. Ask for a grant that names its holder.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "malformed_delegation"
     },
     "link <index>: delegatee <DID> is revoked": {
       "help": "The holder of a grant in the chain has been revoked, so the chain cannot be used. Ask whoever gave the grant whether to give it to someone else.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "delegation_revoked"
     },
     "link <index>: child issuer <DID> is not the delegatee <DID> the parent authorized": {
       "help": "A step in the chain is signed by someone other than the holder the grant above names. Rebuild the chain from the grants exactly as they were issued.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "subject_issuer_mismatch"
     },
     "link <index>: <name> <value> is not within the granted <value>": {
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "scope_exceeds_parent"
     },
     "link <index>: child validity is outside the grant window": {
       "help": "A step in the chain is valid outside the time window of the grant above it. Sign it again with a window inside that grant's.",
-      "area": "delegation"
+      "area": "delegation",
+      "code": "scope_exceeds_parent"
     },
     "leaf intent.<field> != <expected>": {
       "help": "The last credential in the chain is for a different action, target or resource from the one expected. Sign the last credential for exactly what is being checked.",
@@ -1094,135 +1285,178 @@
     },
     "Delegation refused: the parent grant is not plain JSON, so it has no digest": {
       "help": "The grant this call would be signed under cannot be read as plain JSON. Use the grant file exactly as it was issued.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: the parent grant's signature does not verify (issued by <DID>: <reason>)": {
       "help": "The grant this call would be signed under does not check out: it was changed, or its signer's key is not known here. Ask whoever gave the grant for a fresh copy.",
-      "area": "signing"
+      "area": "signing",
+      "code": "link_signature_invalid"
     },
     "Delegation refused: the parent grant is not a well-formed Vouch Credential (issued by <DID>: <reason>)": {
       "help": "The grant this call would be signed under cannot be read as a credential. Ask whoever gave the grant for a fresh copy.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: the parent grant carries no intent object": {
       "help": "The grant does not say what it allows. Ask whoever gave it for a grant made with vouch delegate.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation violates resource-narrowing rule: child resource <value> is not a sub-resource of parent <value>": {
       "help": "This call's resource is outside what the grant covers. Sign for a resource inside the grant, or ask whoever gave the grant whether it should cover this one.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation refused: the parent grant is not a signed credential": {
       "help": "The grant this call would be signed under has no signature. Ask whoever gave the grant for the signed copy.",
-      "area": "signing"
+      "area": "signing",
+      "code": "link_signature_invalid"
     },
     "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID (for example vouch.delegate(..., to=did))": {
       "help": "The grant does not say whom it is for, so no one can sign under it. Ask whoever gave the grant for one that names your identity.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: the parent grant names delegatee <DID>, not this signer <DID>": {
       "help": "The grant was given to a different identity from the one signing this call. Sign as the identity the grant names, or ask for a grant of your own.",
-      "area": "signing"
+      "area": "signing",
+      "code": "subject_issuer_mismatch"
     },
     "Delegation refused: the parent grant caps spending (maxSpend), so an action under it must state what it spends (intent.amount, 0 when it spends nothing)": {
       "help": "The grant caps spending, so every call under it must say what it spends. Sign again with the amount this call spends, or zero if it spends nothing.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation refused: the parent grant caps spending (maxSpend), so <field> must be a number of zero or more": {
       "help": "The grant caps spending, and the amount given is not a number of zero or more. Sign again with the real amount as a plain number.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation refused: <what> <amount>, and the parent grant allows at most <cap> (maxSpend)": {
       "help": "This spends more than the grant allows. Spend less, or ask whoever gave the grant whether it should allow more.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation violates the non-expansion rule: the child is broader than the parent grant on <dimension>": {
       "help": "This asks for more than the grant gives, and the last word says which part. Ask only for what the grant covers.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation refused: the grant hands authority back to <DID>, who is already in the chain (delegation_cycle)": {
       "help": "A grant cannot hand authority back to someone already in its chain. Give the new grant to someone who is not in the chain yet.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_cycle"
     },
     "Delegation refused: the parent grant has no validity window": {
       "help": "The grant does not say when it starts and ends. Ask whoever gave it for a grant made with a current Vouch Protocol SDK.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: the parent grant has expired": {
       "help": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
-      "area": "signing"
+      "area": "signing",
+      "code": "outside_validity_window"
     },
     "Delegation refused: a grant cannot name its own issuer as the delegatee (<DID>)": {
       "help": "A grant cannot be given to the identity that signs it. Name another identity as its holder.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_cycle"
     },
     "Delegation refused: the delegation chain names one principal twice (<DID>)": {
       "help": "The grant chain names the same identity twice. Use a chain in which every holder is different.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_cycle"
     },
     "Delegation refused: the grant chain names one principal twice (delegation_cycle)": {
       "help": "The grant chain names the same identity twice. Use a chain in which every holder is different.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_cycle"
     },
     "Delegation refused: the parent grant's delegationChain is not a list": {
       "help": "The grant's chain section cannot be read. Ask whoever gave the grant for a fresh copy.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: a link in the parent grant's delegationChain carries no signed grant": {
       "help": "A step in the grant's chain carries no signed grant. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "link_signature_invalid"
     },
     "Delegation refused: the grant chain is empty": {
       "help": "The grant chain holds no grants. Pass the whole chain, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: every grant in the grant chain must be an object": {
       "help": "Something in the grant chain is not a grant. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: grant <index> of the grant chain embeds a chain that is not the grants before it": {
       "help": "The grants in the chain do not fit together the way they were issued. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_parent_mismatch"
     },
     "Delegation refused: grant <index> of the grant chain embeds a link whose issuer is not the issuer of grant <index>": {
       "help": "The grants in the chain do not fit together the way they were issued. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_parent_mismatch"
     },
     "Delegation refused: grant <index> of the grant chain embeds a link whose subject is not the delegatee of grant <index>": {
       "help": "The grants in the chain do not fit together the way they were issued. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_parent_mismatch"
     },
     "Delegation refused: grant <index> of the grant chain has an issuer that is not a string or an object with a string id": {
       "help": "A grant in the chain does not name its signer in a form that can be read. Ask whoever gave it for a fresh copy.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: grant <index> of the grant chain names no delegatee": {
       "help": "A grant in the chain does not say whom it is for. Ask whoever gave it for one that names its holder.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: grant <index> of the grant chain names delegatee <DID>, but grant <index> is issued by <DID>": {
       "help": "Two grants in the chain do not join up, because one is given to someone other than the signer of the next. Pass the grants in the order they were issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "subject_issuer_mismatch"
     },
     "Delegation refused: grant <index> of the grant chain is not bound to the grant before it (<reason>)": {
       "help": "A grant in the chain does not point to the grant before it. Pass the whole chain exactly as it was issued, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_parent_mismatch"
+    },
+    "Delegation refused: grant <index> of the grant chain is not bound to the grant before it (malformed_delegation)": {
+      "help": "A grant in the chain does not point to the grant before it. Pass the whole chain exactly as it was issued, the first grant first.",
+      "area": "signing",
+      "code": "malformed_delegation"
+    },
+    "Delegation refused: grant <index> of the grant chain is not bound to the grant before it (malformed_delegation) (the grant VOUCH_GRANT names)": {
+      "help": "A grant in the chain does not point to the grant before it. Pass the whole chain exactly as it was issued, the first grant first.",
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: grant <index> of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)": {
       "help": "A copy of an agent tried to hand its authority on, and copies may only act. Get the grant from the original identity instead.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "Delegation refused: grant 1 of the grant chain has a malformed <dimension>": {
       "help": "The first grant in the chain has a limit that cannot be read. Ask whoever gave it for a fresh grant.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "Delegation refused: a grant in the grant chain is broader than the grant before it on <dimension>": {
       "help": "A grant in the chain asks for more than the grant before it gives. Get a chain in which each grant fits inside the one before it.",
-      "area": "signing"
+      "area": "signing",
+      "code": "scope_exceeds_parent"
     },
     "this grant names a parent grant; pass the whole grant chain (a list, root first)": {
       "help": "This grant was made under another grant, so it cannot be checked on its own. Pass the whole grant chain, the first grant first.",
-      "area": "signing"
+      "area": "signing",
+      "code": "delegation_parent_mismatch"
     },
     "parent_credential must be a grant (a dict) or a grant chain (a list of grants, root first)": {
       "help": "What was given as the parent is not a grant or a list of grants. Pass the grant, or the whole grant chain with the first grant first.",
@@ -1238,7 +1472,8 @@
     },
     "a credential carries parentGrantDigest or a delegationChain, never both": {
       "help": "The credential names its grant in two ways at once. Sign it again with a current Vouch Protocol SDK, which uses only one.",
-      "area": "signing"
+      "area": "signing",
+      "code": "malformed_delegation"
     },
     "the signer gave back no credential": {
       "help": "The signer this code uses gave back nothing usable, so the call did not run. Check the signer's setup, or ask whoever runs it.",
@@ -1398,15 +1633,18 @@
     },
     "the grant VOUCH_GRANT names is for <DID>, and this signs as <DID>": {
       "help": "The grant in VOUCH_GRANT was given to a different identity from the one signing here. Sign as the identity the grant names, or get a grant for this identity.",
-      "area": "signing"
+      "area": "signing",
+      "code": "subject_issuer_mismatch"
     },
     "the grant VOUCH_GRANT names ended at <time>. Put a new one in its place": {
       "help": "The grant in VOUCH_GRANT has expired. Ask whoever gave it for a new grant, and put it in the same place.",
-      "area": "signing"
+      "area": "signing",
+      "code": "outside_validity_window"
     },
     "the grant VOUCH_GRANT names starts at <time>": {
       "help": "The grant in VOUCH_GRANT does not start yet. Wait until it starts, or check this machine's clock.",
-      "area": "signing"
+      "area": "signing",
+      "code": "outside_validity_window"
     },
     "this names a delegatee, so it is a grant. Use delegate(), which gives back the whole chain to hand on, with the grant VOUCH_GRANT names in it": {
       "help": "This names a holder, so it is a grant, and a grant is made with delegate. Call delegate, which gives back the whole chain to hand on.",
@@ -1730,7 +1968,8 @@
     },
     "this server revoked the grant": {
       "help": "The owner of this server has blocked the grant this request signs under. Ask whoever gave the grant for a new one, or ask the owner of this server to lift the block.",
-      "area": "sidecar"
+      "area": "sidecar",
+      "code": "delegation_revoked"
     },
     "this server's revoked list cannot be used": {
       "help": "This server's own list of blocked agents is missing or damaged, so it refuses every request. Ask the owner of this server to restore that list.",
@@ -1777,19 +2016,23 @@
     },
     "the grant chain in parentCredential is empty": {
       "help": "The grant chain sent is empty. Send the whole chain, the first grant first.",
-      "area": "sidecar"
+      "area": "sidecar",
+      "code": "malformed_delegation"
     },
     "the signature of the grant from <DID> cannot be checked here. Add that key to trust.keys in the policy": {
       "help": "This server cannot check the signature on the grant, because it does not know the key of the grant's signer. Use a grant from someone this server already trusts, or ask the owner of this server to decide whether to trust that signer.",
-      "area": "sidecar"
+      "area": "sidecar",
+      "code": "link_signature_invalid"
     },
     "the grant does not start at one of the policy's trust.roots": {
       "help": "The grant chain does not start with someone this server's policy trusts. Get a grant from someone it already trusts, or ask the owner of this server to decide whether to trust where this one starts.",
-      "area": "sidecar"
+      "area": "sidecar",
+      "code": "untrusted_principal"
     },
     "the first grant names a chain above it; pass the whole chain, root first": {
       "help": "The first grant was made under another grant, so the chain is not complete. Pass the whole chain, the first grant first.",
-      "area": "sidecar"
+      "area": "sidecar",
+      "code": "delegation_parent_mismatch"
     },
     "credentialStatus must be an object": {
       "help": "credentialStatus is not an object. Send it as an object, or leave it out.",
@@ -1869,11 +2112,13 @@
     },
     "this is a sub-grant, and the grants above it are not in this file": {
       "help": "This file holds only the last grant of a chain. Verify the whole chain the agent was given, from the first grant down to this one.",
-      "area": "cli"
+      "area": "cli",
+      "code": "delegation_chain_required"
     },
     "the signer is not one of the names you trust, and it carries no grant from one": {
       "help": "You do not trust this signer, and it shows no grant from anyone you do trust. Ask for a credential signed under such a grant, or decide whether to trust this signer.",
-      "area": "cli"
+      "area": "cli",
+      "code": "delegation_chain_required"
     },
     "verification_failed": {
       "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
@@ -1983,8 +2228,13 @@
         "Error: not valid JSON",
         "Error: invalid JSON",
         "Error: credential is not valid JSON",
-        "Error: file not found: ",
         "Error: the file is empty: "
+      ]
+    },
+    "input-file-missing": {
+      "help": "The file given to this command was not found. Check the file name and the folder it is in, then run the command again.",
+      "prefixes": [
+        "Error: file not found: "
       ]
     },
     "policy-missing": {

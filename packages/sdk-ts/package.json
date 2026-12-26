@@ -70,8 +70,9 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/portable.ts src/sidecar/cli.ts --format cjs,esm --dts --clean",
+    "build": "node scripts/write-version.mjs && tsup src/index.ts src/portable.ts src/sidecar/cli.ts --format cjs,esm --dts --clean",
     "prepublishOnly": "npm run build",
+    "version": "node scripts/write-version.mjs && git add src/version.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "lint": "eslint src --ext .ts",

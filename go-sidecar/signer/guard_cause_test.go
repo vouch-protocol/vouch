@@ -3,6 +3,8 @@ package signer
 import (
 	"strings"
 	"testing"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // When a grant is refused over its proofs, the guard's log line names the
@@ -70,18 +72,19 @@ func TestACallerCannotForgeALogLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"read\nALLOW  did:web:boss.example  pay", "read\x1b[31m", "read\u2028x"} {
+	actions := []string{"read\nALLOW  did:web:boss.example  pay", "read\x1b[31m", "read\u2028x", strings.Repeat("a", 5000)}
+	for _, action := range actions {
 		g.Check(nil, GuardCall{Action: action, Resource: "db/x"})
 	}
-	g.Check(nil, GuardCall{Action: strings.Repeat("a", 5000), Resource: "db/x"})
-	if len(lines) != 4 {
+	if len(lines) != len(actions) {
 		t.Fatalf("%d lines", len(lines))
 	}
 	for i, line := range lines {
 		if strings.ContainsAny(line, "\n\x1b\u2028") || len(line) > 300 || !strings.Contains(line, "no credential") {
 			t.Errorf("%q", line)
 		}
-		if i < 3 && !strings.Contains(line, "<unprintable>") {
+		// A refused line shows a digest of the action, never the action.
+		if !strings.Contains(line, "  "+shown.Digest(actions[i])+"  ") || strings.Contains(line, "read") || strings.Contains(line, "aaaa") {
 			t.Errorf("%q", line)
 		}
 	}

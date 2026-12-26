@@ -95,7 +95,7 @@ A recognized issuer issues this. Here the issuer is different from the subject. 
 
 This is the piece that turns an agent DID that only speaks for itself into an identity a third party vouches for.
 
-An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity` makes one; it does not make an `AgentIdentity` object.
+An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity_credential` makes one (earlier name `build_agent_identity`, which still works); it does not make an `AgentIdentity` object. It carries one signature (Ed25519).
 
 Required shape:
 

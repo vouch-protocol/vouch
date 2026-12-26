@@ -8,8 +8,14 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 
 import pytest
+
+# Coverage measuring makes Python code many times slower, so a time limit
+# that fits a plain run is stretched when coverage is on. A slow-down that
+# grows with the input (minutes, not seconds) still fails.
+_SLOW = 20 if ("coverage" in sys.modules or sys.gettrace() is not None) else 1
 
 from vouch.policy.rules import (
     RuleDecision as Decision,
@@ -737,7 +743,7 @@ def test_the_longest_resource_is_matched_at_once():
         assert resource is not None
         began = time.monotonic()
         assert resource_matches(pattern, resource) is fits
-        assert time.monotonic() - began < 2, path[:20]
+        assert time.monotonic() - began < 2 * _SLOW, path[:20]
 
 
 def test_the_advice_for_a_long_address_is_written_at_once():

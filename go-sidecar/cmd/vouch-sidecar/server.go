@@ -98,7 +98,7 @@ func noPQKeyFor(source, did string, fileNamesIdentity bool) string {
 				"Pass an identity file from ~/.vouch/keys made by `vouch init` instead"
 		}
 	}
-	return upgradeAdvice(did)
+	return upgradeAdvice(shownDID(did))
 }
 
 // ---------------------------------------------------------------------------
@@ -343,6 +343,26 @@ func (h *handler) routeTable() map[string]http.HandlerFunc {
 	}
 }
 
+// servedPaths are the paths in routeTable, the only ones a log line shows as
+// written.
+var servedPaths = func() map[string]bool {
+	paths := map[string]bool{}
+	for path := range (&handler{}).routeTable() {
+		paths[path] = true
+	}
+	return paths
+}()
+
+// loggedPath is a request's path as the log shows it: as written when it is
+// one of the paths the sidecar serves, else a short digest, because the caller
+// chose it.
+func loggedPath(path string) string {
+	if servedPaths[path] {
+		return path
+	}
+	return shown.Digest(path)
+}
+
 // requestPath is the request target as sent, cut at "?".
 func requestPath(r *http.Request) string {
 	target := r.RequestURI
@@ -421,11 +441,19 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	if text := helpHeader(reason); text != "" {
 		w.Header().Set(helpHeaderName, text)
 	}
+	if code, ok := help.CodeFor(reason, ""); ok {
+		w.Header().Set(codeHeaderName, code)
+	}
 	http.Error(w, reason, status)
 }
 
 // helpHeaderName is the response header that carries the help for a refusal.
 const helpHeaderName = "Vouch-Help"
+
+// codeHeaderName is the response header that carries the fixed code of a
+// refusal that has one: the code of the body's own text, always a word of
+// help.RefusalCodes and never built from what the caller sent.
+const codeHeaderName = "Vouch-Code"
 
 // helpHeaderMax is the longest help a header carries.
 const helpHeaderMax = 300
@@ -702,7 +730,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 			return
 		}
 	}
-	info.action = clip(intent["action"].(string))
+	// The whole action: a refused line digests all of it, as the guards do.
+	info.action = intent["action"].(string)
 	parent, hasParent, parentProblem := parentOf(top)
 	if h.cfg.grantSet {
 		if hasParent || parentProblem != "" {
@@ -771,6 +800,16 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	}
 	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
+		return
+	}
+	// A sidecar whose policy limits how long a grant may last
+	// (credential.maxGrantLifetime) makes none longer: the default is cut to
+	// the limit, and a longer one asked for is refused.
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && requested == 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		validSeconds = int(h.cfg.policy.MaxGrantLifetime)
+	}
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("a grant may last at most %d seconds on this sidecar (credential.maxGrantLifetime in its policy)", h.cfg.policy.MaxGrantLifetime))
 		return
 	}
 
@@ -846,10 +885,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	var cred map[string]any
 	var err error
 	if postQuantum {
-		info.proof = "eddsa-jcs-2022+mldsa44-jcs-2024"
 		cred, err = h.signer.SignHybrid(opts)
 	} else {
-		info.proof = "eddsa-jcs-2022"
 		cred, err = h.signer.Sign(opts)
 	}
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
@@ -878,6 +915,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	signed()
 	info.credentialID, _ = cred["id"].(string)
 	info.validUntil, _ = cred["validUntil"].(string)
+	// The proofs the credential carries, named as the SDKs name them.
+	info.proof = strings.Join(signer.ProofSuites(cred), "+")
 	h.lastSigned.Store(time.Now().UnixNano())
 	writeJSON(w, answer)
 }
@@ -1036,7 +1075,7 @@ func (h *handler) observe(next http.Handler) http.Handler {
 
 		path := requestPath(r)
 		h.log.Debug("request",
-			"method", r.Method, "path", clip(path), "status", rec.status,
+			"method", shownMethod(r.Method), "path", loggedPath(path), "status", rec.status,
 			"duration_ms", end.Sub(start).Milliseconds(),
 		)
 		if path != "/sign" && path != "/sign/hybrid" {
@@ -1044,11 +1083,13 @@ func (h *handler) observe(next http.Handler) http.Handler {
 		}
 		if rec.status == http.StatusOK {
 			h.log.Info("signed",
-				"did", h.cfg.did, "action", info.action, "credential_id", info.credentialID,
+				"did", h.cfg.did, "action", clip(info.action), "credential_id", info.credentialID,
 				"valid_until", info.validUntil, "proof", info.proof,
 			)
 		} else {
-			h.log.Warn("refused", "status", rec.status, "reason", info.refusal, "action", info.action)
+			// The caller chose the action, and a reason can repeat its words:
+			// the action is a digest and the reason is in fixed words.
+			h.log.Warn("refused", "status", rec.status, "reason", refusalWords(info.refusal), "action", shown.Digest(info.action))
 		}
 		h.trace(r, rec.status, start, end, info)
 	})
@@ -1075,18 +1116,30 @@ func (h *handler) trace(r *http.Request, status int, start, end time.Time, info 
 		decision = "allow"
 	}
 	attrs := []spanAttr{
-		strAttr("http.request.method", r.Method),
+		strAttr("http.request.method", shownMethod(r.Method)),
 		strAttr("url.path", requestPath(r)),
 		intAttr("http.response.status_code", int64(status)),
 		strAttr("vouch.operation", "sign"),
 		strAttr("vouch.decision", decision),
-		strAttr("vouch.did", h.cfg.did),
+		strAttr("vouch.did", shown.SpanText(h.cfg.did, "<did>")),
 	}
 	if info.action != "" {
-		attrs = append(attrs, strAttr("vouch.intent.action", info.action))
+		// A refused request's action is the caller's own text.
+		action := shown.ActionStandIn
+		if status == http.StatusOK {
+			action = shown.SpanText(info.action, shown.ActionStandIn)
+		}
+		attrs = append(attrs, strAttr("vouch.intent.action", action))
+	}
+	if status != http.StatusOK {
+		attrs = append(attrs, strAttr("vouch.refusal.reason", refusalWords(info.refusal)))
+	}
+	if status >= http.StatusInternalServerError {
+		// A signing that failed in the server: its type is the status code.
+		attrs = append(attrs, strAttr("error.type", strconv.Itoa(status)))
 	}
 	if info.credentialID != "" {
-		attrs = append(attrs, strAttr("vouch.credential.id", info.credentialID))
+		attrs = append(attrs, strAttr("vouch.credential.id", shown.SpanText(info.credentialID, "<credential>")))
 	}
 	if info.proof != "" {
 		attrs = append(attrs, strAttr("vouch.proof", info.proof))
@@ -1095,12 +1148,24 @@ func (h *handler) trace(r *http.Request, status int, start, end time.Time, info 
 		traceID:      traceID,
 		spanID:       spanID,
 		parentSpanID: parentSpanID,
-		name:         r.Method + " " + requestPath(r),
+		name:         shownMethod(r.Method) + " " + requestPath(r),
 		start:        start,
 		end:          end,
 		attrs:        attrs,
 		failed:       status >= http.StatusInternalServerError,
 	})
+}
+
+// shownMethod is the HTTP method as logs and spans show it: one of the
+// standard methods as written, else "_OTHER", the OpenTelemetry name for a
+// method it does not know. The method is the caller's own text.
+func shownMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete,
+		http.MethodConnect, http.MethodOptions, http.MethodTrace, http.MethodPatch:
+		return method
+	}
+	return "_OTHER"
 }
 
 // clip bounds caller-supplied text before it is logged.

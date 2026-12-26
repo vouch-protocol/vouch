@@ -133,6 +133,63 @@ fn format_number(n: &serde_json::Number) -> String {
     buf.format(f).to_string()
 }
 
+/// Refuse JSON text that holds a whole number outside the 64-bit range (a
+/// number literal with no fraction and no exponent, outside strings, that fits
+/// neither a signed nor an unsigned 64-bit integer). A JSON reader keeps such
+/// a number only as the nearest double, which is not the number written, so it
+/// has no exact reading. Write an amount that large as text. A number written
+/// with a fraction or an exponent (`1e+20`) is a double in every reader, and
+/// is read as RFC 8785 says.
+///
+/// Every reader in this crate that hands a document to a signature check
+/// calls this first. Only [`canonicalize`] itself takes any JSON number.
+pub(crate) fn check_whole_numbers(text: &str) -> crate::error::Result<()> {
+    match integer_out_of_range(text) {
+        None => Ok(()),
+        Some(literal) => Err(crate::error::CoreError::Json(format!(
+            "the whole number {literal} is outside the 64-bit range, so it has no exact \
+             JSON reading"
+        ))),
+    }
+}
+
+/// The first number literal with no fraction and no exponent that does not
+/// fit a 64-bit integer (signed or unsigned), outside strings.
+fn integer_out_of_range(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len()
+                    && matches!(bytes[i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+                {
+                    i += 1;
+                }
+                let literal = &text[start..i];
+                let integer = !literal.contains(['.', 'e', 'E']);
+                if integer && literal.parse::<i64>().is_err() && literal.parse::<u64>().is_err() {
+                    return Some(literal.chars().take(40).collect());
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
 /// The deepest nesting [`parse_deep`] reads: a value the reference can
 /// canonicalize (up to 500 levels) fits, inside a request, with room.
 pub const MAX_DEEP_NESTING: usize = 512;
@@ -141,7 +198,7 @@ pub const MAX_DEEP_NESTING: usize = 512;
 /// levels, up to [`MAX_DEEP_NESTING`] (checked by a scan before parsing, so
 /// the parser's stack stays bounded). For entries whose values the reference
 /// canonicalizes whatever their depth: proofs, signing inputs, chains of
-/// trust credentials.
+/// trust credentials. A whole number outside the 64-bit range is refused.
 ///
 /// The `no_std` build has no such allowance: it refuses text nested past
 /// [`crate::nesting::NO_STD_MAX_NESTING`] with the same scan, before parsing,
@@ -161,6 +218,7 @@ fn parse_deep_std(text: &str) -> crate::error::Result<serde_json::Value> {
     if crate::did_webvh::json_too_deep(text.as_bytes(), MAX_DEEP_NESTING) {
         return Err(CoreError::Json("the request is nested too deeply".into()));
     }
+    check_whole_numbers(text)?;
     let mut de = serde_json::Deserializer::from_str(text);
     de.disable_recursion_limit();
     let value: serde_json::Value = serde::Deserialize::deserialize(&mut de)

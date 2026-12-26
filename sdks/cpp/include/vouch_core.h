@@ -32,6 +32,16 @@ char *vouch_version(void);
 const char *vouch_help_for(const char *reason, const char *detail);
 
 /**
+ * The fixed code for a refusal reason, such as "scope_exceeds_parent" or
+ * "nonce_replay": one word, spelled the same in every language. `detail` may
+ * be NULL. Returns NULL when the refusal has no code, or when an argument is
+ * not valid UTF-8. For showing, logging and testing: never decide on it
+ * whether a call may run. The returned string is fixed, lives for the whole
+ * program, and must NOT be freed.
+ */
+const char *vouch_code_for(const char *reason, const char *detail);
+
+/**
  * Help for an error a command or server prints, by its text. `has_exit` says
  * whether `exit_code` is a real exit code. Always returns help, except NULL
  * when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
@@ -139,7 +149,9 @@ char *vouch_verify_with_keys(const char *credential_json,
  * the list fetched from it}, "maxDepth": the most grants above the leaf};
  * an option that is present must be well formed. Returns JSON {"ok",
  * "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
- * reason is verifier_budget_exceeded. Before any credential is
+ * reason is verifier_budget_exceeded, and "code" on a refusal that has one
+ * (see vouch_code_for; it can say more than the reason does, so it is for
+ * your own log). Before any credential is
  * verified, a text that is not a JSON object is refused ("credential {i} is
  * not a JSON object"), then the binding rule runs (see
  * vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -185,6 +197,14 @@ char *vouch_verify_with_root_keys(const char *credential_json,
  * marks this key once a credential verifies.
  */
 char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
+
+/**
+ * The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+ * *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+ * usable Ed25519 public key (not on the curve, spelled two ways, or of small
+ * order). The same rule every core check uses to read a did:key.
+ */
+char *vouch_ed25519_from_did_key(const char *did, char **err_out);
 
 /**
  * The digest of a signed grant (a JSON object, proof included), the value a
@@ -2186,7 +2206,9 @@ char *vouch_voucher_authority_problem(const char *subject_json, char **err_out);
  *   subject};
  * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
  *   intent, justification, validFrom, credentialId, includeReasoning?,
- *   sealedAt?, escrowReceipt?} to the credential;
+ *   sealedAt?, escrowReceipt?} to the credential (the justification's
+ *   "intent" must be this intent, else an error whose message names
+ *   "justification_intent_mismatch");
  * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
  *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
  *   verifies; with "now" the seal times are also checked against it);

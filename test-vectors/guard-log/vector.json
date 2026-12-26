@@ -1,0 +1,163 @@
+{
+  "description": "What a guard's refused log line shows for a note and a detail. A note or detail in fixed words is shown as written, except that a grant_epoch_ahead note leaves out the number the grant records; anything else is left out (a detail) or becomes a digest (a note, or the part after its code). Python, TypeScript and the Go guard check these cases.",
+  "notes": [
+    {
+      "note": "replica_chain_too_long",
+      "shown": "replica_chain_too_long"
+    },
+    {
+      "note": "panic",
+      "shown": "panic"
+    },
+    {
+      "note": "ValueError",
+      "shown": "ValueError"
+    },
+    {
+      "note": "voucher_malformed:KeyError",
+      "shown": "voucher_malformed:KeyError"
+    },
+    {
+      "note": "grant_epoch_stale:link=1,grant=3,current=4",
+      "shown": "grant_epoch_stale:link=1,grant=3,current=4"
+    },
+    {
+      "note": "grant_epoch_ahead:link=1,grant=5550100555,current=4",
+      "shown": "grant_epoch_ahead:link=1,current=4"
+    },
+    {
+      "note": "grant_epoch_ahead:grant=15555550100,current=4",
+      "shown": "grant_epoch_ahead:current=4"
+    },
+    {
+      "note": "grant_epoch_ahead:link=0,grant=9007199254740991,current=1",
+      "shown": "grant_epoch_ahead:link=0,current=1"
+    },
+    {
+      "note": "grant_epoch_ahead:grant=CALLME,current=4",
+      "shown": "grant_epoch_ahead:sha256:02c23e2fa0ab3322"
+    },
+    {
+      "note": "host not in fetchHosts",
+      "shown": "host not in fetchHosts"
+    },
+    {
+      "note": "the status list could not be fetched",
+      "shown": "the status list could not be fetched"
+    },
+    {
+      "note": "a post-quantum proof is missing",
+      "shown": "a post-quantum proof is missing"
+    },
+    {
+      "note": "rules before verification: no matching rule",
+      "shown": "rules before verification: no matching rule"
+    },
+    {
+      "note": "rules before verification: resource outside scope",
+      "shown": "rules before verification: resource outside scope"
+    },
+    {
+      "note": "rules before verification: credential already used",
+      "shown": "sha256:8c6258e02cf545b1"
+    },
+    {
+      "note": "rules before verification: CALL ME",
+      "shown": "sha256:b95a491a732140c6"
+    },
+    {
+      "note": "CALL 555-0100 NOW",
+      "shown": "sha256:1f9eb73355ea5205"
+    },
+    {
+      "note": "CALLME",
+      "shown": "sha256:df5386ec49bb543e"
+    },
+    {
+      "note": "revoked_list:urn:chosen:CALL-ME",
+      "shown": "revoked_list:sha256:9358e9d83fbf2290"
+    },
+    {
+      "note": "voucher_unverified:CALLME",
+      "shown": "voucher_unverified:sha256:df5386ec49bb543e"
+    },
+    {
+      "note": "did:web:stranger.example",
+      "shown": "did:sha256:fcdea20cae9a10db"
+    },
+    {
+      "note": "caveat_denied:cav-1",
+      "shown": "caveat_denied:sha256:fd23ade466c6f1ec"
+    },
+    {
+      "note": "authority_status_not_active:status=suspended",
+      "shown": "authority_status_not_active:sha256:61302980b6e9677d"
+    },
+    {
+      "note": "grant_epoch_stale:link=1,CALLME",
+      "shown": "grant_epoch_stale:sha256:27f477b8e351e98a"
+    }
+  ],
+  "details": [
+    {
+      "reason": "credential does not match request",
+      "detail": "intent.action is 'wire_money', called 'read_file'",
+      "shown": "intent.action differs"
+    },
+    {
+      "reason": "credential does not match request",
+      "detail": "intent.target is 'did:web:stranger.example', this server is 'did:web:me.example'",
+      "shown": "intent.target differs"
+    },
+    {
+      "reason": "credential does not match request",
+      "detail": "the policy has no target, the name callers sign for",
+      "shown": "the policy has no target, the name callers sign for"
+    },
+    {
+      "reason": "untrusted issuer",
+      "detail": "intent.action is 'CALL-555'",
+      "shown": null
+    },
+    {
+      "reason": "untrusted issuer",
+      "detail": "did:web:stranger.example, with no grant from a trusted root",
+      "shown": "with no grant from a trusted root"
+    },
+    {
+      "reason": "untrusted issuer",
+      "detail": "did:web:stranger.example",
+      "shown": null
+    },
+    {
+      "reason": "untrusted issuer",
+      "detail": "Call 555-0100 now",
+      "shown": null
+    },
+    {
+      "reason": "credential did not verify",
+      "detail": "signature, issuer binding, or validity window failed",
+      "shown": "signature, issuer binding, or validity window failed"
+    },
+    {
+      "reason": "authority not fresh",
+      "detail": "a delegating grant is not under its delegate's current authority epoch",
+      "shown": "a delegating grant is not under its delegate's current authority epoch"
+    },
+    {
+      "reason": "untrusted issuer",
+      "detail": "no SPIFFE binding for this issuer",
+      "shown": "no SPIFFE binding for this issuer"
+    },
+    {
+      "reason": "credential does not match request",
+      "detail": "Call 555-0100 now",
+      "shown": null
+    },
+    {
+      "reason": "credential does not match request",
+      "detail": "",
+      "shown": null
+    }
+  ]
+}

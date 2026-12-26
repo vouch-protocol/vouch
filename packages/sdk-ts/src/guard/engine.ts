@@ -21,7 +21,11 @@
  * The rules behind steps 6 and 8 run in the Rust core (`../core`), the same
  * code as every other Vouch Protocol SDK: this engine fetches, keeps the
  * replay store and asks the host's authority source.
- *  9. Mark the credential used, last.
+ *  9. Read the clock again, since looking things up takes time: a credential,
+ *     grant, status list, session voucher, authority state, intent seal or
+ *     workspace binding that ended meanwhile is refused.
+ *     Mark the credential used, last, then read the clock once more, since
+ *     the store takes time too.
  * 10. Allow.
  */
 
@@ -31,8 +35,8 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
-import { helpFor } from '../help';
-import { canonicalizeToString } from '../jcs';
+import { codeFor, helpFor, type RefusalCode } from '../help';
+import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
 import {
@@ -40,20 +44,39 @@ import {
   chainRequired,
   chainRoots,
   delegatesAccepted,
+  grantTooLong,
+  MAX_GRANT_LIFETIME_LIMIT,
+  MIN_GRANT_LIFETIME,
   PolicyError,
   resolvePolicy,
   tierOf,
   type Policy,
 } from '../policy';
 import { RevokedList, listNames } from '../policy/revoked';
-import { urlText } from '../policy/rules';
-import type { RuleDecision } from '../policy/rules';
+import {
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_UNKNOWN_DID,
+  STRICT_FORM,
+  urlText,
+} from '../policy/rules';
+import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { epochsLeftOut, type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
+import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
-import { type SpiffeBindings } from '../spiffe';
-import { WIDE_NUMBER, fillTemplate, wideNumber, type Resource } from '../template';
+import {
+  DETAIL_BINDING_INVALID,
+  DETAIL_MISMATCH as DETAIL_SPIFFE_MISMATCH,
+  DETAIL_NO_BINDING,
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  type SpiffeBindings,
+} from '../spiffe';
+import { TemplateError, fillTemplate, WHOLE_NUMBER_KIND, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -62,13 +85,22 @@ import {
   ATTR_RULE_ID,
   ATTR_TIER,
   ATTR_TRANSPORT,
+  guardAction,
+  logDigest,
   observe,
   refusedIssuer,
-  showableAction,
+  showableText,
   telemetryEnabled,
 } from '../telemetry';
-import { tryParseProtocolTimeNs } from '../timefmt';
-import { Verifier, defaultReplayStore, keepUntilMs, replayIdentity } from '../verifier';
+import { dateToNs, tryParseProtocolTimeNs } from '../timefmt';
+import {
+  defaultReplayStore,
+  hasEnded,
+  keepUntilMs,
+  replayIdentity,
+  statusRefusal,
+  verifyWithoutSpan,
+} from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
@@ -117,6 +149,12 @@ export const DETAIL_NOT_OBJECT = 'credential must be a JSON object';
 export const DETAIL_TOO_LARGE = 'credential too large';
 export const DETAIL_NO_ISSUER = 'no issuer';
 export const DETAIL_FAILED = 'signature, issuer binding, or validity window failed';
+/** For the log only. */
+const NOTE_ENDED = 'the credential ended while it was being checked';
+/** The log note when a status list stops counting while the call is checked. */
+const NOTE_LIST_ENDED = 'a status list stopped counting while the call was being checked';
+/** What the verifier says when a credential, a proof or a grant has ended. */
+const END_REASONS = new Set(['the credential expired', 'a proof expired', 'delegation_expired']);
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
@@ -124,11 +162,15 @@ export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
 export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
 export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
+export const DETAIL_GRANT_LIFETIME = 'a grant in the chain lasts longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
 export const DETAIL_NO_TARGET = 'the policy has no target, the name callers sign for';
 export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
+/** A `resource` function gave text with `*`: no template is involved. Same words as Python. */
+export const DETAIL_STAR_FROM_FUNCTION =
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
 export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
@@ -144,7 +186,7 @@ export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which works
 /** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
 function fixedDetail(detail: string | undefined): string | undefined {
   const start = detail?.startsWith(`${DETAIL_TEMPLATE}: `) ? DETAIL_TEMPLATE : detail;
-  return FIXED_DETAILS.has(start ?? '') ? start : undefined;
+  return start !== undefined && (FIXED_DETAILS.has(start) || SPIFFE_DETAILS.has(start)) ? start : undefined;
 }
 
 const FIXED_DETAILS = new Set([
@@ -161,10 +203,13 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT_NOT_YET_VALID,
   DETAIL_GRANT_WINDOW,
   DETAIL_LIFETIME,
+  DETAIL_GRANT_LIFETIME,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
+  DETAIL_NO_TARGET,
   DETAIL_TEMPLATE,
+  DETAIL_STAR_FROM_FUNCTION,
   DETAIL_RESOURCE,
   DETAIL_AMOUNT,
   DETAIL_CALL_AMOUNT,
@@ -174,6 +219,15 @@ const FIXED_DETAILS = new Set([
   DETAIL_REVOKED_GRANT,
   DETAIL_REVOKED_LIST,
 ]);
+
+/** The reasons the rules give. A refused line's note may name one of these. */
+const RULE_REASONS: readonly string[] = [
+  REASON_UNKNOWN_DID,
+  REASON_NO_MATCHING_RULE,
+  REASON_RESOURCE_OUTSIDE_SCOPE,
+  REASON_INVALID_RESOURCE,
+  REASON_MALFORMED_RULES,
+];
 
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
@@ -197,11 +251,7 @@ export const REASONS: readonly string[] = [
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
   REASON_INTENT,
-  'unknown did',
-  'no matching rule',
-  'resource outside scope',
-  'invalid resource',
-  'malformed rules',
+  ...RULE_REASONS,
 ];
 
 const STORE_FAILURES = new Set([
@@ -254,8 +304,17 @@ export interface Call {
   peerSpiffeId?: string;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
   spiffeBinding?: unknown;
-  /** What the decision log line shows for the call. */
+  /**
+   * What the decision log line shows for what the call acts on. A refused
+   * line shows its digest. With `logArgs` set, undefined means the line shows
+   * the arguments' digest alone.
+   */
   logResource?: string;
+  /**
+   * The digest of the call's arguments (`args=sha256:...`, or `args=-`), set
+   * by an adapter that has one. Both lines show it after the resource, as it is.
+   */
+  logArgs?: string;
   /** Set by an adapter that could not compute the resource (the error's name, for the log). */
   resourceError?: string;
   /**
@@ -281,6 +340,13 @@ export interface Decision {
   note?: string;
   /** What to do next, in one or two plain sentences: fixed text, set on a refusal that the table has help for. */
   help?: string;
+  /**
+   * The exact fixed code, when a chain of grants was refused or the credential was already used (see `REFUSAL_CODES`).
+   * It can say more than `reason` and `detail` do, so it is for your own code and your log. To a caller send
+   * `codeFor(decision.reason, decision.detail)`, as `refusalPayload` does. Never let it decide whether a call may run.
+   * It is a hidden key: JSON.stringify and a spread of the decision leave it out.
+   */
+  code?: RefusalCode;
 }
 
 /**
@@ -365,21 +431,31 @@ export type GuardLogSink = (line: string, decision: Decision) => void;
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
   const out: Record<string, unknown> = { error: 'refused', reason: decision.reason, tool: name };
   if (decision.detail) out.detail = decision.detail;
+  // The code of exactly what is sent here, so it says no more than the reason and
+  // the detail do. `decision.code` can say more, and stays on this side.
+  const code = codeFor(decision.reason, decision.detail);
+  if (code !== undefined) out.code = code;
   // Last, so every existing key keeps its place. Fixed text, never built from the call.
   const help = helpFor(decision.reason, decision.detail);
   if (help !== undefined) out.help = help;
   return out;
 }
 
+/** Why a call is refused when a `resource` function gives text with `*`. Same words as Python. */
+export const STAR_FROM_FUNCTION = DETAIL_STAR_FROM_FUNCTION;
+
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
- * arguments (the `credential` key left out). `resource` says what the call acts
+ * arguments (the `credential` key left out). A whole number outside the 64-bit
+ * range is refused: JSON keeps only the nearest double of it, so write such an
+ * amount as text. `resource` says what the call acts
  * on instead, as a path a grant can cover and a rule can match: a template such
- * as `reports/{path}`, filled from the arguments, or a function of them.
+ * as `reports/{path}`, filled from the arguments, or a function of them. Either
+ * way the result names one thing, so it never holds `*`.
  *
- * @throws Error an argument holds a whole number outside 64 bits (see
- *   wideNumber), which two calls could share; TemplateError the arguments do
- *   not fit the template.
+ * @throws WholeNumberError an argument holds a whole number outside 64 bits,
+ *   which two calls could share; TemplateError the arguments do not fit the
+ *   template.
  *
  * @example
  * ```ts
@@ -401,10 +477,13 @@ export function callResource(
     if (typeof value !== 'string' || value.length === 0) {
       throw new Error('resource must give a non-empty string');
     }
+    if (typeof resource !== 'string' && value.includes('*')) {
+      // A function's result is one name too, as a filled template is.
+      throw new TemplateError(STAR_FROM_FUNCTION);
+    }
     return value;
   }
-  if (wideNumber(payload)) throw new Error(`an argument ${WIDE_NUMBER}`);
-  return canonicalizeToString(payload);
+  return canonicalizeExact(payload);
 }
 
 /**
@@ -452,35 +531,64 @@ export function argsDigest(args: Record<string, unknown>): string {
   }
 }
 
+// The exact code is kept as a hidden key, so `decision.code` reads it, while
+// JSON.stringify or a spread of the decision leaves it out (as in Python). A
+// decision sent whole to a caller then says no more than its reason and detail.
+function withCode(out: Decision, code: RefusalCode | undefined): Decision {
+  if (code !== undefined) {
+    Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
+  }
+  return out;
+}
+
 /**
  * For the server's log: the entry whose `except` refused the call, and whether
- * it covers the call or the resource is not written plain, which that `except`
- * needs. The caller's refusal never names it.
+ * it covers the call or the resource is not in a strict form, which that
+ * `except` needs. The caller's refusal never names it.
  */
 function fenceNote(rules: RuleDecision): Partial<Decision> {
   if (!rules.fence) return {};
-  if (rules.notPlain) {
-    const note = `the resource is not written plain, which the except in rule ${rules.fence} needs`;
-    const why = rules.plainProblem;
-    return { note: why ? `${note}: ${cut(why, 200)}` : note };
+  return { note: fenceWords(rules.fence, rules.notPlain === true) };
+}
+
+/** The log note for the entry `ruleId` whose `except` refused a call (see {@link fenceNote}). */
+function fenceWords(ruleId: string, notPlain: boolean): string {
+  if (notPlain) {
+    return `the resource is not in a strict form, which the except in rule ${ruleId} needs: ${STRICT_FORM}`;
   }
-  return { note: `an except in rule ${rules.fence}` };
+  return `an except in rule ${ruleId}`;
+}
+
+/**
+ * Every note {@link fenceNote} can give for `rules`: the policy's own words,
+ * which a refused log line shows as written.
+ */
+function fenceNotes(rules: RuleSet): Set<string> {
+  const out = new Set<string>();
+  for (const entries of rules.fenceMap().values()) {
+    for (const rule of entries) {
+      if (rule.id) for (const notPlain of [false, true]) out.add(fenceWords(rule.id, notPlain));
+    }
+  }
+  return out;
 }
 
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
+  const { code, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
-  return { ...out, ...extra };
+  return withCode({ ...out, ...rest }, code);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
+  const { code, ...rest } = extra;
   const out = { ...decision };
-  for (const [key, value] of Object.entries(extra)) {
+  for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && (out as Record<string, unknown>)[key] === undefined) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
-  return out;
+  return withCode(out, decision.code ?? code);
 }
 
 /**
@@ -514,6 +622,8 @@ export class Guard {
   private readonly uncounted = new Set<string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
+  /** The log notes that name a rule of this policy with an except. */
+  private readonly fenceNotes: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
   private readonly revoked: RevokedList | undefined;
@@ -557,6 +667,7 @@ export class Guard {
     this.revoked = RevokedList.of(policy);
     this.revokedCount = this.revoked?.atStart() ?? 0;
     this.named = new Set([...policy.trust.issuers, ...policy.trust.keys.keys(), ...policy.trust.roots]);
+    this.fenceNotes = fenceNotes(policy.rules);
   }
 
   /** True when this guard checks which workspace each call comes from (`spiffe`). */
@@ -584,19 +695,27 @@ export class Guard {
     return observe(
       'vouch.guard',
       'guard',
-      { [ATTR_ACTION]: showableAction(call.action), [ATTR_TRANSPORT]: call.transport ?? 'function', [ATTR_TIER]: call.tier },
+      {
+        [ATTR_TRANSPORT]: showableText(call.transport || 'function', '<transport>'),
+        [ATTR_TIER]: showableText(call.tier || undefined, '<tier>'),
+      },
       async (op) => {
         const decision = await this.checkCore(credential, call);
+        // A refused call's action is `<action>`: the caller chose it.
+        op.set(ATTR_ACTION, guardAction(call.action, decision.allowed));
         // The detail only when it is one of the fixed ones (an untrusted
         // issuer's detail is the DID it claimed); the issuer only when allowed.
-        op.decision(decision.allowed, decision.reason, fixedDetail(decision.detail));
+        // A reason that is not one of the guard's fixed reasons (say, one an
+        // adapter built from the call) is `refused`, as the core shows it.
+        const reason = decision.reason !== undefined && REASONS.includes(decision.reason) ? decision.reason : 'refused';
+        op.decision(decision.allowed, reason, fixedDetail(decision.detail));
         // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
-          op.set(ATTR_RULE_ID, decision.ruleId);
+          op.set(ATTR_RULE_ID, showableText(decision.ruleId || undefined, '<rule>'));
           const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
-          op.set(ATTR_DID, passport?.iss);
-          op.set(ATTR_CREDENTIAL_ID, passport?.credentialId);
+          op.set(ATTR_DID, showableText(passport?.iss || undefined, '<did>'));
+          op.set(ATTR_CREDENTIAL_ID, showableText(passport?.credentialId, '<credential>'));
         }
         return decision;
       },
@@ -624,9 +743,10 @@ export class Guard {
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
     }
-    if (!decision.allowed && decision.help === undefined) {
-      const help = helpFor(decision.reason, decision.detail);
-      if (help !== undefined) decision = { ...decision, help };
+    if (!decision.allowed) {
+      const { reason, detail } = decision;
+      // A code from the verifier is the exact one, and is kept.
+      decision = withExtra(decision, { help: helpFor(reason, detail), code: codeFor(reason, detail) });
     }
     this.log(decision, call);
     return decision;
@@ -673,14 +793,28 @@ export class Guard {
     const shown = printable(claimed);
     if (!this.issuerAccepted(claimed, credential)) {
       // With roots, what is missing is a grant, not a line in this server's policy.
-      const detail = shown && p.trust.roots.length > 0 ? `${shown}, with no grant from a trusted root` : shown;
-      return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown });
+      const detail = shown && p.trust.roots.length > 0 ? `${shown}${NO_GRANT}` : shown;
+      // The verifier's code for a credential that needs a chain, only when this guard takes
+      // delegates and this one came with none.
+      const needsChain = delegatesAccepted(p.trust) && !hasChain(credential);
+      return deny(REASON_UNTRUSTED_ISSUER, detail, {
+        issuer: shown,
+        ...(needsChain ? { code: 'delegation_chain_required' as const } : {}),
+      });
     }
 
     // 3. and 4. The claimed intent, lifetime and chain.
     if (call.resourceError !== undefined || typeof call.resource !== 'string') {
       const [kind, ...why] = String(call.resourceError).split(': ');
-      const detail = kind === 'TemplateError' ? [DETAIL_TEMPLATE, ...why].join(': ') : DETAIL_NOT_CANONICAL;
+      // A resource function's '*' involves no template, so its detail names none.
+      const fromFunction = kind === 'TemplateError' && why.join(': ') === STAR_FROM_FUNCTION;
+      const detail = fromFunction
+        ? DETAIL_STAR_FROM_FUNCTION
+        : kind === 'TemplateError'
+          ? [DETAIL_TEMPLATE, ...why].join(': ')
+          : kind === WHOLE_NUMBER_KIND && why.length > 0
+            ? [DETAIL_NOT_CANONICAL, ...why].join(': ') // what to fix, in fixed text (resourceProblem)
+            : DETAIL_NOT_CANONICAL;
       return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);
@@ -713,13 +847,15 @@ export class Guard {
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map());
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
-      return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
+      return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
 
-    // 6. Verify, without marking.
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed);
+    // 6. Verify, without marking. `listEnds` keeps, for each status list used,
+    // the last moment it counts, to judge it again below.
+    const listEnds = new Map<string, bigint>();
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -727,7 +863,8 @@ export class Guard {
     refusal =
       intentMismatch(passport.intent, call, target) ??
       this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
-      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0);
+      this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0) ??
+      this.grantLifetimeRefusal(passport);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? [])
       .flatMap((link) => [link?.issuer, link?.subject])
@@ -737,9 +874,13 @@ export class Guard {
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
+    // The last pulse and the authority source's answer are asked for once: the
+    // checks after the look-ups reuse them.
+    const pulse: { read?: boolean; value?: string } = {};
+    const authority: { facts?: AuthorityFacts } = {};
     const fresh =
-      (await this.freshness(tier, call, passport, issuerKey, listed)) ??
-      this.intentRefusal(tier, credential, passport.issuer as string, listed);
+      (await this.freshness(tier, call, passport, issuerKey, listed, authority)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
@@ -758,6 +899,7 @@ export class Guard {
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
     // bound itself to.
+    let bindingUntil: bigint | undefined;
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
@@ -769,12 +911,18 @@ export class Guard {
           pinnedKeys?.mldsa44 ||
           pinnedKeys?.slhdsa128,
       );
-      const detail = this.options.spiffe.refusal(passport.issuer as string, call.peerSpiffeId, {
-        now: this.now(),
-        presented: call.spiffeBinding,
-        postQuantum,
-        issuerKey,
-      });
+      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
+      const spiffe = this.options.spiffe;
+      let detail: string | undefined;
+      if (typeof spiffe.refusalUntil === 'function') {
+        // The end of the binding that counted, to judge it again below.
+        ({ detail, until: bindingUntil } = spiffe.refusalUntil(passport.issuer as string, call.peerSpiffeId, {
+          ...asked,
+          clock: () => this.now(),
+        }));
+      } else {
+        detail = spiffe.refusal(passport.issuer as string, call.peerSpiffeId, { ...asked, now: this.now() });
+      }
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
     } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {
       // The server read the caller's workspace, and nothing here checks it.
@@ -785,7 +933,34 @@ export class Guard {
       });
     }
 
-    // 9. Mark it used, last.
+    // The look-ups take time, and so does the store: a credential, grant,
+    // status list, session voucher, authority state, intent seal or workspace
+    // binding that ended meanwhile no longer counts. Nothing is fetched again.
+    const late = (): Decision | undefined => {
+      if (hasEnded(credential, dateToNs(this.now()), p.credential.clockSkew)) {
+        return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, passport, note: NOTE_ENDED });
+      }
+      const stopped = statusRefusal(credential, listEnds, dateToNs(this.now()));
+      if (stopped !== null) return withExtra(verifyRefusal(stopped), { issuer: shown, passport, note: NOTE_LIST_ENDED });
+      const again =
+        (call.sessionVoucher !== undefined && call.sessionVoucher !== null
+          ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed)
+          : undefined) ??
+        (authority.facts !== undefined
+          ? this.authorityRefusal(tier, call, passport, issuerKey, listed, authority.facts)
+          : undefined) ??
+        this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
+      if (again) return deny(again[0], undefined, { passport, issuer: shown, note: again[1] });
+      if (bindingUntil !== undefined && dateToNs(this.now()) > bindingUntil) {
+        return deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID, { issuer: shown, passport });
+      }
+      return undefined;
+    };
+    refusal = late();
+    if (refusal) return refusal;
+
+    // 9. Mark it used, last. A store keeps a key until its credential ends, so
+    // its answer counts only up to then.
     if (call.consume !== false) {
       // Every accepted credential is marked, whatever its window, the same
       // way the Python engine's _mark does: the lifetime cap (step 4) keeps
@@ -808,6 +983,8 @@ export class Guard {
       if (first !== true) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, { issuer: shown, passport, note: typeof first });
       }
+      refusal = late();
+      if (refusal) return refusal;
     }
 
     // 10. Allow.
@@ -851,6 +1028,17 @@ export class Guard {
     return undefined;
   }
 
+  /**
+   * credential.maxGrantLifetime, on the verified grants: their windows come
+   * from the signed grants, so a forged one has already failed.
+   */
+  private grantLifetimeRefusal(passport: Record<string, unknown>): Decision | undefined {
+    const links = (passport.delegationChain ?? []) as Array<{ validFrom?: unknown; validUntil?: unknown }>;
+    const windows = links.map((link) => [link.validFrom, link.validUntil] as const);
+    if (grantTooLong(windows, this.policy.credential.maxGrantLifetime) === undefined) return undefined;
+    return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME);
+  }
+
   private lifetimeRefusal(validFrom: unknown, validUntil: unknown, call: Call, strict: boolean): Decision | undefined {
     // The strict protocol-time grammar, to the nanosecond, the same reading
     // the replay store and the Python engine use.
@@ -867,24 +1055,34 @@ export class Guard {
     credential: Record<string, unknown>,
     claimed: string,
     tier: string,
-    text?: string,
-    listed?: string,
+    text: string | undefined,
+    listed: string | undefined,
+    listEnds: Map<string, bigint>,
   ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
     const unusable: string[] = [];
-    const fetchStatusList = this.statusFetcher(tier, unusable);
+    // The moment each list handed on becomes older than the tier accepts, and
+    // each list's own end.
+    const aged = new Map<string, bigint>();
+    const ends = new Map<string, bigint>();
+    const fetchStatusList = this.statusFetcher(tier, unusable, aged);
     let result;
+    const clock = (): bigint => dateToNs(this.now());
+    let started = 0n;
     try {
-      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
+      started = clock();
+      // No vouch.verify span here: this guard's span reports the outcome, and
+      // a refused call's span tree must not show the action, credential id or
+      // issuer the caller wrote. Every date is read from this guard's own clock.
+      result = await verifyWithoutSpan(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoots: chainRoots(p.trust),
-        now: this.now(),
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
@@ -898,7 +1096,7 @@ export class Guard {
         // This engine decides issuer trust itself (step 2).
         requirePinnedDidKey: false,
         revokedList: listed,
-      });
+      }, clock, ends);
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
@@ -915,10 +1113,18 @@ export class Guard {
         else if (note === undefined && unusable.includes(NOT_ASKED_FOR)) note = LIST_NOT_FETCHED;
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
-      return [withExtra(refusal, { note }), undefined, undefined];
+      // The log says it ended during the check only when that is why it was refused.
+      if (note === undefined && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+        note = NOTE_ENDED;
+      }
+      return [withExtra(refusal, { note, code: result.code }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
+    for (const [url, end] of [...ends, ...aged]) {
+      const kept = listEnds.get(url);
+      listEnds.set(url, kept !== undefined && kept < end ? kept : end);
+    }
     return [undefined, passport, result.issuerKey];
   }
 
@@ -952,9 +1158,10 @@ export class Guard {
 
   /**
    * The status list fetch for one check. What is wrong with a list goes into
-   * `unusable`, and '' for one that came.
+   * `unusable`, and '' for one that came. `aged` gets, for each list handed
+   * on, the moment (nanoseconds) it becomes older than the tier accepts.
    */
-  private statusFetcher(tier: string, unusable: string[]): JsonFetcher | undefined {
+  private statusFetcher(tier: string, unusable: string[], aged?: Map<string, bigint>): JsonFetcher | undefined {
     const p = this.policy;
     const base = this.options.statusFetch;
     const maxAge = tierOf(p, tier).statusMaxAge;
@@ -985,9 +1192,43 @@ export class Guard {
       if ((this.now().getTime() - issued) / 1000 > maxAge) {
         refuse('the status list is older than this tier accepts');
       }
+      if (aged) {
+        const old = BigInt(issued) * 1_000_000n + BigInt(Math.round(maxAge * 1e9));
+        const kept = aged.get(url);
+        aged.set(url, kept !== undefined && kept < old ? kept : old);
+      }
       return document;
     };
     return Object.assign(fetch, { notAskedFor: () => unusable.push(NOT_ASKED_FOR) });
+  }
+
+  /** The session part of step 8, at the time now. */
+  private sessionRefusal(
+    tier: string,
+    call: Call,
+    issuer: string,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    try {
+      return askRefusal(core().guardSessionRefusal, {
+        requireSession: settings.requireSession,
+        trustThreshold: settings.trustThreshold,
+        voucher: call.sessionVoucher ?? null,
+        issuer,
+        issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
+        validators: this.validators,
+        quorum: p.heartbeat.quorum,
+        revokedList: listed,
+        now: this.now().toISOString(),
+        clockSkewSeconds: p.credential.clockSkew,
+      });
+    } catch {
+      // A validator key that cannot be used, or a voucher that cannot be read.
+      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
+    }
   }
 
   /**
@@ -1001,31 +1242,11 @@ export class Guard {
     passport: Record<string, unknown>,
     verifiedKey: string | undefined,
     listed: string | undefined,
+    authority: { facts?: AuthorityFacts },
   ): Promise<[string, string] | undefined> {
-    const p = this.policy;
-    const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
-    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
     const voucher = call.sessionVoucher ?? null;
-    const now = this.now().toISOString();
-    let session: [string, string] | undefined;
-    try {
-      session = askRefusal(core().guardSessionRefusal, {
-      requireSession: settings.requireSession,
-      trustThreshold: settings.trustThreshold,
-      voucher,
-      issuer,
-      issuerKey: issuerKey ?? null,
-      validators: this.validators,
-      quorum: p.heartbeat.quorum,
-      revokedList: listed,
-      now,
-      clockSkewSeconds: p.credential.clockSkew,
-      });
-    } catch {
-      // A validator key that cannot be used, or a voucher that cannot be read.
-      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
-    }
+    const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed);
     if (session) return session;
     const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
@@ -1037,6 +1258,25 @@ export class Guard {
       return [REASON_AUTHORITY, error instanceof Error ? error.name : 'Error'];
     }
     if (!facts || typeof facts !== 'object') return [REASON_AUTHORITY, 'the authority source gave no answer'];
+    authority.facts = facts;
+    return this.authorityRefusal(tier, call, passport, verifiedKey, listed, facts);
+  }
+
+  /** The authority part of step 8, on the authority source's answer `facts`, at the time now. */
+  private authorityRefusal(
+    tier: string,
+    call: Call,
+    passport: Record<string, unknown>,
+    verifiedKey: string | undefined,
+    listed: string | undefined,
+    facts: AuthorityFacts,
+  ): [string, string] | undefined {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    const issuer = passport.issuer as string;
+    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
+    const voucher = call.sessionVoucher ?? null;
+    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     const rule = authorityRule(settings);
     const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? []).map((link) => ({
       issuer: link?.issuer,
@@ -1053,12 +1293,21 @@ export class Guard {
         chain,
         facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
         revokedList: listed,
-        now,
+        now: this.now().toISOString(),
         clockSkewSeconds: p.credential.clockSkew,
       });
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
     }
+  }
+
+  /** The issuer's last pulse, asked for at most once per call. */
+  private lastPulseOnce(issuer: string, pulse: { read?: boolean; value?: string }): string | undefined {
+    if (!pulse.read) {
+      pulse.value = this.options.lastPulse?.(issuer);
+      pulse.read = true;
+    }
+    return pulse.value;
   }
 
   /**
@@ -1069,12 +1318,14 @@ export class Guard {
    * fresh" with the core's intent recheck reason as its note, or
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
    * key, by the DID its receipt names, or by a DID the policy pins that key for.
+   * `pulse` keeps the last pulse once it has been asked for.
    */
   private intentRefusal(
     tier: string,
     credential: Record<string, unknown>,
     issuer: string,
     listed: string | undefined,
+    pulse: { read?: boolean; value?: string } = {},
   ): [string, string] | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
@@ -1087,7 +1338,7 @@ export class Guard {
         fn: 'recheckIntentFreshness',
         credential,
         tier: SEAL_TIER[tier] ?? 4,
-        lastPulse: this.options.lastPulse?.(issuer) || NO_PULSE,
+        lastPulse: this.lastPulseOnce(issuer, pulse) || NO_PULSE,
         requirement: { requireFreshSeal: true, maxAgeSeconds: Math.trunc(maxAge) },
         now: this.now().toISOString(),
         clockSkewSeconds: this.policy.credential.clockSkew,
@@ -1114,23 +1365,43 @@ export class Guard {
   private log(decision: Decision, call: Call): void {
     const sink = this.options.log;
     if (sink === false) return;
-    const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
-    let detail = '';
-    if (!decision.allowed) {
-      // Each on its own, so that a long detail never hides the reason.
-      detail = loggable(decision.reason ?? '');
-      if (decision.detail) detail += ` (${loggable(cut(decision.detail))})`;
-      if (decision.note) detail += ` [${loggable(cut(decision.note, 400), 400)}]`;
+    let line: string;
+    if (decision.allowed) {
+      let shown = call.logResource;
+      const args = call.logArgs;
+      if (shown === undefined && args === undefined) {
+        shown = shortResource(call.resource) ?? '-';
+      }
+      const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
+      if (args !== undefined) parts.push(loggable(args));
+      // What the credential was verified for. A newline in one of these would
+      // forge a log line.
+      line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
+    } else {
+      // A refused call's claimed issuer, action and resource are the caller's
+      // own words, so each is a short digest. An issuer this policy names is
+      // the owner's own text. Each part on its own, so that a long detail never
+      // hides the reason.
+      // The detail and the note are shown only in fixed words.
+      const issuer = decision.issuer;
+      const named = typeof issuer === 'string' && this.named.has(issuer);
+      let detail = loggable(decision.reason ?? '');
+      const shownDetail = refusedDetail(decision.reason, decision.detail);
+      if (shownDetail) detail += ` (${shownDetail})`;
+      // A note about an except names the policy's own rule, so it is the
+      // owner's text and is shown as written.
+      if (decision.note) {
+        const note = this.fenceNotes.has(decision.note) ? decision.note : refusedNote(decision.note);
+        detail += ` [${loggable(note, 400)}]`;
+      }
+      // The exact code, only when it says more than the reason and the detail do.
+      if (decision.code !== undefined && decision.code !== codeFor(decision.reason, decision.detail)) {
+        detail += ` code=${decision.code}`;
+      }
+      const resource = refusedResource(call);
+      line =
+        `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();
     }
-    let shown = call.logResource;
-    if (shown === undefined) {
-      const r = call.resource;
-      shown = typeof r === 'string' && r.length <= 128 && /^[\x20-\x7e]*$/.test(r) ? r : '-';
-    }
-    // The action, the claimed issuer and the detail come from the caller or the
-    // credential: a newline in one would forge a log line.
-    const line =
-      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail}`.trimEnd();
     if (typeof sink === 'function') {
       try {
         sink(line, decision);
@@ -1152,6 +1423,107 @@ function loggable(value: unknown, limit = 160): string {
     ? value
     : '<unprintable>';
 }
+
+/**
+ * A refused line's resource: the digest of what the call acts on, and the
+ * arguments' digest after it when the adapter gave one (`Call.logArgs`).
+ */
+function refusedResource(call: Call): string {
+  const shown = call.logResource;
+  let args = call.logArgs;
+  if (args === undefined) return logDigest(shown !== undefined ? shown : call.resource);
+  // An adapter's args digest is shown as it is; anything else is digested.
+  if (typeof args !== 'string' || !ARGS_DIGEST.test(args)) args = logDigest(args);
+  return shown === undefined ? args : `${logDigest(shown)} ${args}`;
+}
+
+/**
+ * What an allowed log line shows a call acts on: the text when it is plain
+ * printable ASCII of at most 128 characters, else undefined. Every adapter in
+ * this package uses this one rule. (Python also shows printable letters from
+ * other languages.)
+ */
+export function shortResource(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 128 && /^[\x20-\x7e]*$/.test(value) ? value : undefined;
+}
+
+/**
+ * A refused line's detail in fixed words, or undefined. The details built from
+ * the call or the credential (the claimed issuer, the claimed intent's action
+ * or target) are never shown as written. Why the arguments do not fit a
+ * resource template is shown: it names only the owner's template and its
+ * fields, never an argument's value.
+ */
+export function refusedDetail(reason: string | undefined, detail: string | undefined): string | undefined {
+  if (!detail) return undefined;
+  if (detail.startsWith(`${DETAIL_TEMPLATE}: `)) return loggable(cut(detail));
+  const fixed = fixedDetail(detail);
+  if (fixed !== undefined) return fixed;
+  if (reason === REASON_MISMATCH) {
+    for (const name of ['intent.action', 'intent.target']) {
+      if (detail.startsWith(`${name} is `)) return `${name} differs`;
+    }
+  }
+  if (reason === REASON_UNTRUSTED_ISSUER && detail.endsWith(NO_GRANT)) return NO_GRANT.slice(2);
+  return undefined;
+}
+
+/**
+ * A refused line's note in fixed words. A note is a code, an error's type name
+ * (`...Error`), a count, or one of the fixed sentences; any other part of it
+ * (which could hold a URL, a DID or other text from the call) is a digest.
+ */
+export function refusedNote(note: string): string {
+  if (FIXED_NOTES.has(note) || CODE.test(note) || TYPE_NAME.test(note)) return note;
+  if (note.startsWith(RULES_FIRST) && RULE_REASONS.includes(note.slice(RULES_FIRST.length))) return note;
+  const colon = note.indexOf(':');
+  if (colon > 0 && CODE.test(note.slice(0, colon))) {
+    const head = note.slice(0, colon);
+    const tail = note.slice(colon + 1);
+    const parts = tail.split(',');
+    if (!parts.every((part) => TYPE_NAME.test(part) || COUNT.test(part))) return `${head}:${logDigest(tail)}`;
+    // A grant ahead of the epoch the guard knows: the grant's number is
+    // whatever its signer wrote, so only the guard's own number is shown.
+    if (head === NOTE_AHEAD) {
+      const kept = parts.filter((part) => !part.startsWith('grant='));
+      return kept.length > 0 ? `${head}:${kept.join(',')}` : head;
+    }
+    return note;
+  }
+  return logDigest(note);
+}
+
+const NO_GRANT = ', with no grant from a trusted root';
+const ARGS_DIGEST = /^args=(?:sha256:[0-9a-f]{16}|-)$/;
+const CODE = /^[a-z][a-z0-9_]{0,63}$/;
+const TYPE_NAME = /^[A-Z][A-Za-z0-9]{0,47}(?:Error|Exception|Warning)$/;
+const COUNT = /^[a-z]{1,16}=[0-9?]{1,20}$/;
+const RULES_FIRST = 'rules before verification: ';
+const SPIFFE_DETAILS = new Set([
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+  DETAIL_NO_BINDING,
+  DETAIL_BINDING_INVALID,
+  DETAIL_SPIFFE_MISMATCH,
+]);
+/** The notes a refused line shows as written: each is fixed text. */
+const FIXED_NOTES = new Set([
+  LIST_NOT_FETCHED,
+  NOTHING_FETCHES,
+  LIST_DOES_NOT_FIT,
+  'host not in fetchHosts',
+  'build the guard with spiffe: new SpiffeBindings(...)',
+  'the authority source gave no answer',
+  'the last seen epoch is not a whole number',
+  'a status list URL is https with no user name or password',
+  'the status list host is not in network.fetchHosts',
+  'the status list has no validFrom, so its age is not known',
+  'the status list is older than this tier accepts',
+  // Which proof of a grant was refused (the core's causes).
+  'a proof whose key is not known',
+  'a post-quantum proof is missing',
+]);
 
 /** The policy errors a guard is built against. */
 /** The epochs a guard checks grants against (see `GuardOptions.epochs`). */
@@ -1190,6 +1562,10 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   if (trust.acceptDelegates === true && trust.roots.length === 0) throw new PolicyError('accepting delegates needs trust.roots');
   if (policy.credential.maxLifetime < 1 || policy.credential.maxLifetime > 12 * 3600) {
     throw new PolicyError('credential.maxLifetime must be between 1s and 12h, so every accepted credential stays single use');
+  }
+  const grantLimit = policy.credential.maxGrantLifetime;
+  if (grantLimit !== undefined && !(grantLimit >= MIN_GRANT_LIFETIME && grantLimit <= MAX_GRANT_LIFETIME_LIMIT)) {
+    throw new PolicyError('credential.maxGrantLifetime must be between 1m and 400d');
   }
   for (const [name, tier] of policy.freshness.tiers) {
     if (!authoritySource && tier.authority && (tier.authority.enforceEpoch || tier.authority.requireLiveCosign)) {

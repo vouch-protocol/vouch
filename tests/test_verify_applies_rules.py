@@ -14,8 +14,8 @@ import json
 import pytest
 
 import vouch
-from vouch import AgentIdentity, Signer, generate_identity
-from vouch.policy import Rules
+from vouch import Agent, Signer, generate_identity
+from _rules_kit import Rules
 from vouch.replay import MemoryNonceTracker
 
 
@@ -46,7 +46,7 @@ def _answer(credential, policy):
         (_intent(resource="customers/7/notes"), None),
         (_intent(action="delete_all", resource="everything"), "no matching rule"),
         (_intent(resource="accounts/all"), "resource outside scope"),
-        (_intent(target="bank"), "no matching rule"),
+        (_intent(target="bank"), "intent.target is 'bank', this server is 'crm'"),
     ],
 )
 def test_rules_dict_and_file_give_the_same_answer(intent, reason, tmp_path):
@@ -60,7 +60,7 @@ def test_rules_dict_and_file_give_the_same_answer(intent, reason, tmp_path):
 
 
 def test_the_readme_example_refuses_what_the_rules_do_not_allow():
-    agent = AgentIdentity(persist=False)
+    agent = Agent(persist=False)
     rules = Rules(target="payments", issuers=[agent.did]).allow("pay", resource="invoice/*")
     paid = agent.sign(action="pay", target="payments", resource="invoice/42")
     ok, _ = vouch.verify(paid, policy=rules, replay_store=False)
@@ -75,7 +75,9 @@ def test_rules_with_no_allow_entry_allow_nothing(tmp_path):
     rules = Rules(target="crm", issuers=[s.did])
     credential = s.sign(intent=_intent())
     for kind, policy in _three(rules, tmp_path).items():
-        assert _answer(credential, policy) == (False, "unknown did"), kind
+        assert _answer(credential, policy) == (False, "no rule in the policy allows this caller"), (
+            kind
+        )
 
 
 def test_rules_for_another_did_do_not_cover_this_issuer():
@@ -83,7 +85,10 @@ def test_rules_for_another_did_do_not_cover_this_issuer():
     rules = Rules(target="crm", issuers=[s.did, other.did]).allow(
         "read", resource="customers/**", did=other.did
     )
-    assert _answer(s.sign(intent=_intent()), rules) == (False, "unknown did")
+    assert _answer(s.sign(intent=_intent()), rules) == (
+        False,
+        "no rule in the policy allows this caller",
+    )
     assert _answer(other.sign(intent=_intent()), rules) == (True, None)
 
 
@@ -182,8 +187,8 @@ def test_as_grant_refuses_a_credential_that_is_not_a_grant(tmp_path):
 
 
 def test_as_grant_still_checks_a_real_grant():
-    boss = AgentIdentity(persist=False)
-    worker = AgentIdentity(persist=False)
+    boss = Agent(persist=False)
+    worker = Agent(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", issuers=[boss.did]).allow("read", resource="customers/**")
     assert vouch.verify(grant, policy=rules, as_grant=True, replay_store=False).valid
@@ -236,8 +241,8 @@ def test_a_credential_the_rules_refuse_is_not_used_up():
 
 
 def test_a_delegate_is_held_to_the_rules_as_well_as_its_grant():
-    boss = AgentIdentity(persist=False)
-    worker = AgentIdentity(persist=False)
+    boss = Agent(persist=False)
+    worker = Agent(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/public/**")
     public = worker.sign(
@@ -254,8 +259,8 @@ def test_a_delegate_is_held_to_the_rules_as_well_as_its_grant():
 def test_a_grant_checked_as_a_grant_is_not_held_to_the_call_rules():
     # A grant hands on authority; it is not a call. Checked as a grant
     # (as_grant=True), the rules that decide calls do not apply to it.
-    boss = AgentIdentity(persist=False)
-    worker = AgentIdentity(persist=False)
+    boss = Agent(persist=False)
+    worker = Agent(persist=False)
     grant = boss.delegate(action="read", target="crm", resource="customers/", to=worker.did)
     rules = Rules(target="crm", issuers=[boss.did]).allow("read", resource="customers/**")
     out = vouch.verify(grant, policy=rules, as_grant=True, replay_store=False)
@@ -285,4 +290,233 @@ def test_to_dict_keeps_whether_a_policy_has_rules():
         {"version": 1, "target": "crm", "trust": {"issuers": [s.did]}, "rules": []}, env={}
     )
     assert empty.to_dict()["rules"] == []
-    assert _answer(anything, empty.to_dict()) == _answer(anything, empty) == (False, "unknown did")
+    assert (
+        _answer(anything, empty.to_dict())
+        == _answer(anything, empty)
+        == (False, "no rule in the policy allows this caller")
+    )
+
+
+# -- rules made in code, rules that did not load, and freshness tiers --------
+
+
+def _plain_policy(did):
+    from vouch.policy import Policy
+
+    return Policy.from_dict({"version": 1, "target": "crm", "trust": {"issuers": [did]}})
+
+
+def test_rules_made_in_code_apply_as_in_a_guard():
+    import dataclasses
+
+    from vouch.guard import Call, Guard
+    from vouch.policy.rules import load_rules
+
+    s = _signer()
+    narrow = load_rules(
+        {
+            "version": 2,
+            "deny_default": True,
+            "rules": [
+                {
+                    "did": "*",
+                    "allow": [{"action": "read", "target": "crm", "resource": "customers/**"}],
+                }
+            ],
+        }
+    )
+    policy = dataclasses.replace(_plain_policy(s.did), rules=narrow)
+    delete = s.sign(intent=_intent(action="delete", resource="salaries/1"))
+    out = vouch.verify(copy.deepcopy(delete), policy=policy, replay_store=False)
+    assert (out.valid, out.reason) == (False, "no matching rule")
+    said = Guard(policy).check(delete, Call("delete", "salaries/1", target="crm"))
+    assert not said.allowed and said.reason == "no matching rule"
+    read = s.sign(intent=_intent())
+    assert _answer(read, policy) == (True, None)
+
+
+def test_rules_that_did_not_load_allow_nothing():
+    import dataclasses
+
+    from vouch.exceptions import PolicyError
+    from vouch.guard import Guard
+    from vouch.policy.rules import load_rules
+
+    s = _signer()
+    broken = load_rules({"version": 2, "rules": "not a list"})
+    assert not broken.ok
+    policy = dataclasses.replace(_plain_policy(s.did), rules=broken)
+    anything = s.sign(intent=_intent(action="anything", resource="all/of/it"))
+    valid, reason = _answer(anything, policy)
+    assert not valid and reason == "malformed rules"
+    with pytest.raises(PolicyError):
+        Guard(policy)
+    # Written back and read again, it still allows nothing.
+    again = vouch.policy.Policy.from_dict(policy.to_dict())
+    assert again.rules.present and not again.rules.by_did
+    assert _answer(s.sign(intent=_intent()), again) == (
+        False,
+        "no rule in the policy allows this caller",
+    )
+
+
+def test_an_empty_rule_set_made_in_code_means_no_rules():
+    # RuleSet() is the one "no rules" value: the MCP signer's checking tools
+    # use it on purpose.
+    import dataclasses
+
+    from vouch.policy.rules import RuleSet
+
+    s = _signer()
+    policy = dataclasses.replace(_plain_policy(s.did), rules=RuleSet())
+    assert not policy.rules.present
+    assert "rules" not in policy.to_dict()
+    assert _answer(s.sign(intent=_intent(action="delete", resource="x/1")), policy) == (True, None)
+
+
+def test_a_rule_set_made_in_code_is_written_back():
+    import dataclasses
+
+    from vouch.policy import Policy
+    from vouch.policy.rules import load_rules
+
+    s = _signer()
+    rules = load_rules(
+        {
+            "version": 2,
+            "rules": [
+                {
+                    "did": "*",
+                    "allow": [{"action": "read", "target": "crm", "resource": "customers/**"}],
+                }
+            ],
+        }
+    )
+    policy = dataclasses.replace(_plain_policy(s.did), rules=rules)
+    again = Policy.from_dict(policy.to_dict())
+    delete = s.sign(intent=_intent(action="delete"))
+    assert _answer(delete, again) == (False, "no matching rule")
+
+
+def _tiered(s, tier_settings, rule_tier="critical", default_tier=None):
+    validator = _signer()
+    freshness = {"tiers": {"critical": tier_settings}}
+    if default_tier is not None:
+        freshness["defaultTier"] = default_tier
+    entry = {"action": "pay", "resource": "accounts/**"}
+    if rule_tier is not None:
+        entry["tier"] = rule_tier
+    return {
+        "version": 1,
+        "target": "bank",
+        "trust": {"issuers": [s.did]},
+        "heartbeat": {"trustedValidators": [validator.did]},
+        "freshness": freshness,
+        "rules": [{"did": "*", "allow": [entry]}],
+    }
+
+
+@pytest.mark.parametrize(
+    "tier_settings",
+    [
+        {"requireSession": True},
+        {"intentSealMaxAge": "60s"},
+        {"authority": {"enforceEpoch": True, "requireLiveCosign": False}},
+        {"authority": {"enforceEpoch": False, "requireLiveCosign": True}},
+    ],
+)
+@pytest.mark.parametrize("by_default", [False, True])
+def test_a_rule_whose_tier_only_a_guard_can_check_refuses(tier_settings, by_default):
+    s = _signer()
+    policy = (
+        _tiered(s, tier_settings, rule_tier=None, default_tier="critical")
+        if by_default
+        else _tiered(s, tier_settings)
+    )
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
+
+
+def test_a_tier_with_nothing_only_a_guard_sees_is_checked_here():
+    s = _signer()
+    # The critical tier's own defaults check the authority state only where
+    # a guard has an authority source, so they ask nothing of verify.
+    policy = _tiered(s, {"trustThreshold": 0.9})
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, policy) == (True, None)
+    # A guard-only tier that no matching rule names changes nothing.
+    other = _tiered(s, {"requireSession": True}, rule_tier="routine")
+    assert _answer(pay, other) == (True, None)
+
+
+def test_a_refusal_for_the_tier_comes_only_after_the_credential_verifies():
+    s = _signer()
+    policy = _tiered(s, {"requireSession": True})
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    pay["credentialSubject"]["intent"]["resource"] = "accounts/2"
+    assert _answer(pay, policy) == (False, "the signature does not verify")
+
+
+class _Span:
+    def __init__(self, name):
+        self.name, self.attributes, self.events = name, {}, []
+
+    def set_attribute(self, key, value):
+        self.attributes[key] = value
+
+    def add_event(self, name, attrs):
+        self.events.append((name, dict(attrs)))
+
+
+class _Tracer:
+    def __init__(self):
+        self.spans = []
+
+    def start_as_current_span(self, name, **_options):
+        import contextlib
+
+        span = _Span(name)
+        self.spans.append(span)
+        return contextlib.nullcontext(span)
+
+
+def test_one_span_records_what_the_rules_and_the_replay_store_decide(monkeypatch):
+    from vouch import telemetry
+
+    s = _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    store = MemoryNonceTracker()
+    inside = s.sign(intent=_intent())
+    outside = s.sign(intent=_intent(resource="accounts/1"))
+    tracer = _Tracer()
+    monkeypatch.setattr(telemetry, "_tracer", tracer)
+    assert vouch.verify(copy.deepcopy(inside), policy=rules, replay_store=store).valid
+    assert not vouch.verify(copy.deepcopy(inside), policy=rules, replay_store=store).valid
+    assert not vouch.verify(outside, policy=rules, replay_store=store).valid
+    decisions = [s.attributes.get(telemetry.ATTR_DECISION) for s in tracer.spans]
+    assert [s.name for s in tracer.spans] == ["vouch.verify"] * 3
+    assert decisions == [telemetry.ALLOW, telemetry.REFUSE, telemetry.REFUSE]
+    # A refused credential's span names no issuer.
+    assert telemetry.ATTR_DID not in tracer.spans[2].attributes
+
+
+def test_a_verification_started_inside_one_keeps_its_own_span(monkeypatch):
+    from vouch import telemetry
+
+    s, other = _signer(), _signer()
+    rules = Rules(target="crm", issuers=[s.did]).allow("read", resource="customers/**")
+    inside = s.sign(intent=_intent())
+    aside = other.sign(intent=_intent(action="list", target="files", resource="reports"))
+    nested = []
+
+    def resolver(did):
+        # A resolver that checks another credential on the way.
+        nested.append(vouch.verify(aside, replay_store=False, require_pinned_did_key=False).valid)
+        return None
+
+    tracer = _Tracer()
+    monkeypatch.setattr(telemetry, "_tracer", tracer)
+    assert vouch.verify(inside, policy=rules, replay_store=False, key_resolver=resolver).valid
+    assert nested == [True]
+    said = [(s.name, s.attributes.get(telemetry.ATTR_ACTION)) for s in tracer.spans]
+    assert said == [("vouch.verify", "read"), ("vouch.verify", "list")]

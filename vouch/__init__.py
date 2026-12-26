@@ -40,6 +40,7 @@ _LAZY = {
     "Verifier": "vouch.verifier",
     "verify": "vouch.verifier",
     "Passport": "vouch.verifier",
+    "CredentialPassport": "vouch.verifier",
     "VerifyOutcome": "vouch.verifier",
     "VerificationError": "vouch.verifier",
     # delegate

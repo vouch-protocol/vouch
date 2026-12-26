@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_found
 from vouch.exceptions import PolicyError
 from vouch.policy import Policy, TrustPolicy
 from vouch.policy import _textedit
@@ -70,7 +71,7 @@ def policy_in_use(
     source = os.environ if env is None else env
     personal = cli_policy_path(source)
     found = find_policy_file(path, source, cli=True) or personal
-    return found, os.path.abspath(found) == os.path.abspath(personal)
+    return found, path_as_found(found) == path_as_found(personal)
 
 
 def callers_without_a_grant(trust: TrustPolicy) -> Tuple[str, ...]:

@@ -148,6 +148,9 @@
                         <li>
                                 <a class="variable" href="#Accumulation.weights">weights</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Accumulation.classes">classes</a>
+                        </li>
                 </ul>
 
             </li>
@@ -202,6 +205,11 @@ nothing here checks them. An "external" receipt weighs more, so a verifier
 should accept that label only from performers it knows to be independent, for
 example by passing its own <code>independence_weights</code>. A label the weight table
 does not know weighs nothing.</p>
+
+<p>Which receipts are spent is kept in a <code><a href="#NonceLedger">NonceLedger</a></code>, in the memory of one
+process. Save its <code>remaining</code> and <code>consumed</code>, and pass them to the new
+ledger before it accepts receipts. Then a receipt spent before a restart stays
+spent, because a new ledger starts empty.</p>
 
 <p>The rule states in one line and verifies mechanically: capability may not scale
 faster than the verified oversight bound to it.</p>
@@ -503,7 +511,7 @@ receipt.</p>
                     <div class="decorator decorator-dataclass">@dataclass</div>
 
     <span class="def">class</span>
-    <span class="name">NonceLedger</span>:
+    <span class="name">NonceLedger</span><wbr>(<span class="base">vouch.profiles.pacing._common.LockedState</span>):
 
         
     </div>
@@ -514,6 +522,26 @@ receipt.</p>
 <p>Partial consumption lets a receipt whose measure exceeds one step's
 requirement carry its remainder to a later step, while preventing the same
 measure from being counted twice. Entries are keyed by <code><a href="#receipt_key">receipt_key()</a></code>.</p>
+
+<p>Threads may share one ledger: each change takes its turn, and
+<code><a href="#authorize_step">authorize_step()</a></code> checks and spends the receipts of a step in one turn.</p>
+
+<p>The ledger lives in this object only. After a restart a new ledger knows
+nothing: every receipt that was spent, in part or in full, counts at its
+full measure again. To keep what was spent, save <code><a href="#NonceLedger.remaining">remaining</a></code> and
+<code><a href="#NonceLedger.consumed">consumed</a></code> after each step and pass them back:
+<code>NonceLedger(remaining=saved_remaining, consumed=saved_consumed)</code>. Two
+processes with a ledger each do not see each other's spending.</p>
+
+<p>A saved amount never counts for more than the receipt's own measure.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  Saved state passed in is of the wrong kind: an amount
+that is not a finite number, zero or more, or spent receipts that
+are not a list or a set of keys.</li>
+</ul>
 </div>
 
 
@@ -562,6 +590,9 @@ measure from being counted twice. Entries are keyed by <code><a href="#receipt_k
     <a class="headerlink" href="#NonceLedger.register"></a>
     
             <div class="docstring"><p>Record a receipt's full measure as available.</p>
+
+<p>An amount the ledger holds already stays, cut down to the measure when
+it is larger: a receipt never backs more than it states.</p>
 </div>
 
 
@@ -592,6 +623,12 @@ measure from being counted twice. Entries are keyed by <code><a href="#receipt_k
     <a class="headerlink" href="#NonceLedger.spend"></a>
     
             <div class="docstring"><p>Spend part or all of a receipt's measure.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  <code>amount</code> is negative or not a finite number.</li>
+</ul>
 </div>
 
 
@@ -619,14 +656,17 @@ elsewhere.</p>
 
 <p><code><a href="#Accumulation.receipts_used">receipts_used</a></code> lists the nonces relied on. <code><a href="#Accumulation.receipt_keys">receipt_keys</a></code> lists the
 matching ledger keys, and <code><a href="#Accumulation.weights">weights</a></code> maps each key to the weight applied to
-it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each receipt by what it contributed.</p>
+it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each receipt by what it contributed.
+<code><a href="#Accumulation.classes">classes</a></code> maps each key to its work class, so <code><a href="#authorize_step">authorize_step()</a></code> can
+add the classes up again from what the ledger holds at that moment. A key
+with no class there counts toward the total and toward no class floor.</p>
 </div>
 
 
                             <div id="Accumulation.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Accumulation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">total</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">by_class</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">receipts_used</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">reasons</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">skipped</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">receipt_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">weights</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+        <span class="name">Accumulation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">total</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">by_class</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>,</span><span class="param">	<span class="n">receipts_used</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">reasons</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">skipped</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">receipt_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">weights</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">classes</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
 
         
     </div>
@@ -712,6 +752,17 @@ it, so <code><a href="#authorize_step">authorize_step()</a></code> debits each r
     
 
                             </div>
+                            <div id="Accumulation.classes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">classes</span><span class="annotation">: Dict[str, str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Accumulation.classes"></a>
+    
+    
+
+                            </div>
                 </section>
                 <section id="accumulate">
                     <div class="attr function">
@@ -768,8 +819,22 @@ every declared per-class floor is met.</p>
 <p>Consumption happens at issuance, so a subsequent step must be supported by
 oversight work that has not already been spent. Each receipt is debited by
 the raw measure that covers its weighted share of the requirement. The
-<code>ledger</code> must be the one passed to <code><a href="#accumulate">accumulate()</a></code>, and the step is
-refused when that ledger no longer backs the accumulation.</p>
+<code>ledger</code> must be the one passed to <code><a href="#accumulate">accumulate()</a></code>.</p>
+
+<p>The ratio and the class floors are checked against what the ledger holds
+at the moment of issuance, in the same turn as the spending. So when
+another step has spent part of the same receipts since the accumulation
+was made, this step is judged on what is left, and the authorization
+states what was left: <code>oversightMeasure</code>, <code>oversightByClass</code> and
+<code>receipts</code> are the live figures.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PacingError:</strong>  The predicate is not satisfied, or the ledger no longer
+holds enough unspent oversight for the ratio or for a class floor.
+Nothing is spent then.</li>
+</ul>
 </div>
 
 

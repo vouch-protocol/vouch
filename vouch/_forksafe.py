@@ -9,10 +9,18 @@ and define ``_after_fork()``; modules register a function with
 
 import os
 import weakref
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Tuple
 
 _hooks: List[Callable[[], None]] = []
 _live: Dict[int, "weakref.ref[Any]"] = {}
+_forks = 0
+
+
+def process_mark() -> Tuple[int, int]:
+    """A mark of this process: its id, and how many forks led to it. A forked
+    child has another mark than its parent, even when their ids are equal
+    (two process id namespaces, or an id used again)."""
+    return os.getpid(), _forks
 
 
 def on_fork(hook: Callable[[], None]) -> Callable[[], None]:
@@ -33,6 +41,8 @@ def track(obj: Any) -> None:
 
 
 def _in_child() -> None:
+    global _forks
+    _forks += 1
     for hook in list(_hooks):
         hook()
     for ref in list(_live.values()):

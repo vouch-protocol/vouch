@@ -17,7 +17,7 @@ The root is your durable anchor. Keep it off day-to-day devices.
 from vouch import AgentIdentity
 
 root = AgentIdentity("alice.example")
-trusted_roots = {root.did: root.public_key_jwk}
+trusted_root = {root.did: root.public_key_jwk}
 ```
 
 `AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
@@ -55,7 +55,7 @@ action = phone.sign(
     parent_credential=grant,
 )
 
-result = verify_delegated_chain([grant, action], trusted_roots=trusted_roots)
+result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
 assert result.ok
 ```
 
@@ -73,6 +73,10 @@ chain (the older nested form) ends that chain with the credential before it. A m
 or both together is refused as `credential {i}: malformed_delegation`. A credential with neither is read
 as before.
 
+When a chain is refused, `result.reason` says why, and `result.code` has one fixed word for it, such as
+`delegation_parent_mismatch`. The code is spelled the same in every language, so your program can match
+on it.
+
 ## 4. Revoke a lost device
 
 Track devices with a `DeviceRegistry` and revoke one when it is lost. Its actions
@@ -87,10 +91,12 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_roots=trusted_roots, revoked=registry.is_revoked
+    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
 )
 assert not result.ok
 ```
+
+Here `result.code` is `delegation_revoked`.
 
 The `revoked` argument also accepts a plain set of DIDs or credential ids, or any
 `is_revoked(id) -> bool` callable, so you can back it with your own store.

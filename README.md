@@ -125,6 +125,8 @@ Python, TypeScript, and Go are the full reference implementations. A Rust core w
 | Rust | `core/vouch-core` | The canonical crypto and decision code the bindings share |
 | Swift, JVM, .NET, C++, WebAssembly | `sdks/`, `core/wasm` | Wrappers over the Rust core |
 
+The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go. Earlier names keep working. The [list of shared names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
+
 ### Robots and embodied agents
 A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. See [Robots](#robots-across-languages) below.
 
@@ -372,7 +374,7 @@ From Python:
 import vouch
 
 agent_did = "did:key:z6Mk..."   # the DID you trust (`vouch whoami` prints yours)
-is_valid, passport = vouch.verify(credential, trusted_roots=[agent_did])
+is_valid, passport = vouch.verify(credential, trusted_root=[agent_did])
 # A did:key is accepted once you list it here, or pass its key with
 # public_key=.... A did:web issuer's key is read from its DID document.
 print(is_valid, passport.intent)
@@ -414,7 +416,7 @@ import json
 import vouch
 
 grant = json.load(open("grant.json"))
-credential = vouch.sign_intent("pay", target="payments", resource="invoice/42", amount=50, parent=grant)
+credential = vouch.sign_intent("pay", target="payments", resource="invoice/42", amount=50, parent_credential=grant)
 ```
 
 It can hand a helper agent a smaller grant by itself. This writes the file the helper signs under:
@@ -588,7 +590,7 @@ answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
 print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
 ```
 
-`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval and resends when a send fails.
+`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval, resends when a send fails, and starts a new session by itself after a lapse.
 
 ---
 
@@ -715,6 +717,8 @@ credential = sidecar.sign({"action": "transfer", "target": "payments", "resource
 print(vouch.verify(credential, replay_store=False)[0])
 ```
 
+The client talks to the sidecar itself: it uses no proxy and follows no redirect. Over plain http it sends the token only to a nearby sidecar: one on this machine, at a private address such as 172.18.0.2, or named by one word with no dot, such as `vouch-sidecar` in Docker Compose. Give a sidecar anywhere else an https address.
+
 An agent that holds a grant from a person or another agent passes it as `parent_credential`. The sidecar builds the delegation links itself and refuses anything outside the grant. The browser extension signs page content through the same sidecar, asking the person first when `signing.consent` says so.
 
 ---
@@ -819,14 +823,16 @@ Works with all major AI frameworks out-of-the-box:
 
 ```python
 # Optional profile, bundled with `pip install vouch-protocol`
-credential = signer.sign_hybrid(
+credential = signer.sign_post_quantum(
   action='submit_clinical_finding',
   target='trial:NCT00000001',
   resource='https://fda-submissions.example.com/api/findings',
 )
-# The credential's `proof` is an array of two independent Data Integrity proofs,
-# eddsa-jcs-2022 and mldsa44-jcs-2024, over the same document.
-# Verification REQUIRES both to validate.
+# The credential's `proof` is an array of independent Data Integrity proofs
+# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024, plus
+# slhdsa128-jcs-2024 when the signer holds an SLH-DSA key.
+# Verification REQUIRES every one to validate. (`sign_hybrid` is the earlier
+# name of `sign_post_quantum`, and still works.)
 
 # A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
 # key too, and name the did:key: a did:key counts only when you pin or list
@@ -834,7 +840,7 @@ credential = signer.sign_hybrid(
 # (`vouch did-document --post-quantum`).
 ok, passport = vouch.verify(
   credential,
-  trusted_roots=[signer.did],
+  trusted_root=[signer.did],
   mldsa44_public_key=signer.public_key_mldsa44(),
 )
 ```
@@ -848,7 +854,7 @@ Release 4.0 is a simplification. The same protocol, with fewer ways to do each t
 - One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
 - One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
 - One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
-- One package with extras. `import vouch` gives 43 names, and everything else is at its full module path.
+- One package with extras. `import vouch` gives 44 names, and everything else is at its full module path.
 
 The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 

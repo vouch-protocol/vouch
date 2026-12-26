@@ -28,7 +28,7 @@ Wire format (Specification §11.3):
    "issued_at": "<ISO-8601 UTC>",
    "actionMerkleRoot": "u<multibase>",
    "canaryCommitment": "u<multibase>",
-   "canaryReveal": "u<multibase>" (optional on first heartbeat),
+   "canaryReveal": "u<multibase>" (not on a session's first heartbeat),
    "canaryEarlierReveals": ["u<multibase>", ...] (optional),
    "behavioralDigest": { ... per §11.3 ... },
    "actionLeafHashes": ["u<multibase>", ...],
@@ -53,7 +53,10 @@ default.
 Validator policy (HeartbeatValidator):
 
 - `subject_did` must be a DID (DID syntax), and the request must be signed
-  by it;
+  by it, under a name its key is published by (for a did:key agent
+  `did:key:<key>#<key>` or `did:key:<key>#key-1`);
+- a session's first heartbeat (`interval_index` 0) reveals no canary, and only
+  that one names a `predecessor`;
 - `issued_at` must be within `max_request_age_seconds` of the validator's clock
   and no more than `max_clock_skew_seconds` ahead of it (in quorum mode, no
   more than 15 seconds behind it and no more than 2 seconds ahead);
@@ -103,7 +106,10 @@ same agent's oldest one.
 Agent side: when a send fails or its answer is lost, resend the same
 heartbeat with `HeartbeatSession.retry_request()` at the next tick instead of
 building a new one (not in a tight loop: each resend is dated a second later).
-`HeartbeatScheduler` does this on its own. A resend is answered once: an
+`HeartbeatScheduler` does this on its own. A heartbeat carries at most
+10,000 actions, and the rest go into the next one. A session belongs to the
+process that made it: a forked copy of that process makes a session of its
+own. A resend is answered once: an
 exact copy of it is a replay and is refused. A new heartbeat is never dated
 before the one sent last. The session remembers the heartbeats it signed, so
 the scheduler can tell a validator's evidence of a broken chain (a heartbeat
@@ -134,9 +140,10 @@ accepted, resends only when none did, and raises when fewer than its
 (it was down, or the send to it failed) takes the next one: it checks the
 canary chain with the earlier reveals the heartbeat carries, and counts the
 skipped intervals as missed, so missing more than `max_missed_intervals`
-still lapses the session there. When a member answers that the session
-lapsed, the scheduler starts a new session, and its next heartbeat opens it
-at every member. A broken chain is reported instead: it means a second copy
+still lapses the session there. When a validator answers that the session
+lapsed (one validator, or any member of a quorum), the scheduler starts a new
+session, and its next heartbeat opens it. So an agent recovers by itself
+after its computer slept. A broken chain is reported instead: it means a second copy
 of the agent's key is sending heartbeats in the session. It raises
 HeartbeatChainBroken when the member's evidence holds a heartbeat signed
 with the agent's key that the agent never signed, and a plain HeartbeatError
@@ -169,7 +176,7 @@ from vouch.heartbeat.behavioral import (
     validate_behavioral_digest,
 )
 from vouch.crypto import data_integrity, jcs, multikey
-from vouch import timefmt
+from vouch import _forksafe, timefmt
 from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES
 from vouch.heartbeat.canary import CanaryChain, CanaryChainError, CanaryVerifier, check_canary_value
 from vouch.crypto.merkle import (
@@ -235,6 +242,13 @@ STALE_REASON_PREFIX = "stale_interval_index"
 # (JCS) form is at most MAX_EVIDENCE_BYTES long. The scheduler reads no more.
 MAX_EVIDENCE_ITEMS = 2
 MAX_EVIDENCE_BYTES = 4096
+# The most actions one heartbeat reports (its `actionLeafHashes`). A validator
+# service takes no more. What is over goes into the next heartbeat.
+_MAX_ACTIONS_PER_HEARTBEAT = 10_000
+# When more actions than this wait to be reported, the session logs a
+# warning (once each time the number goes past it). Nothing is refused or
+# dropped: each waiting action is kept as its 32-byte leaf hash only.
+_WAITING_ACTIONS_WARNING = 4 * _MAX_ACTIONS_PER_HEARTBEAT
 # How many heartbeats a session remembers signing (the newest ones), so the
 # scheduler can tell its own heartbeats from those of another key holder.
 MAX_SIGNED_REMEMBERED = 64
@@ -371,6 +385,17 @@ class _CanaryShapeError(HeartbeatError):
 
 class SessionLimitError(HeartbeatError):
     """Opening one more session would go over a session cap."""
+
+
+def _process_copy_error() -> HeartbeatError:
+    """The error for a session used in a forked copy of its process."""
+    return HeartbeatError(
+        "this process is a copy (a fork) of the one that made this heartbeat session, and "
+        "two processes cannot share a session. Make a new HeartbeatSession in this process, "
+        "and open its AgentLineageStore here too if it keeps one. If the first process goes "
+        "on, give this one an identity of its own: "
+        "vouch.delegation.replica.issue_replica_identity(...)"
+    )
 
 
 def _is_safe_uint(value: Any) -> bool:
@@ -643,6 +668,18 @@ def _validate_request_shape(d: Dict[str, Any]) -> None:
         ) from exc
 
 
+def _first_heartbeat_problem(request: HeartbeatRequest) -> Optional[str]:
+    """Why a heartbeat does not fit its place in its session, or None: a
+    session's first heartbeat has nothing to reveal, and only that one names
+    the session it follows."""
+    if request.interval_index == 0:
+        if request.canary_reveal is not None or request.canary_earlier_reveals is not None:
+            return "a session's first heartbeat has no canary reveal"
+    elif request.predecessor is not None:
+        return "only a session's first heartbeat names a predecessor"
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Agent side: HeartbeatSession + HeartbeatScheduler
 # ---------------------------------------------------------------------------
@@ -711,6 +748,11 @@ class HeartbeatSession:
         the DID's lineage lock, so a second process with the same key cannot
         run.
 
+    A session belongs to the process that made it. In a forked copy of that
+    process every call that uses it (record_action included) raises
+    HeartbeatError: make a new session there, or record what the child
+    process did in the first process, which reports it.
+
     Example:
       ```python
       from vouch import AgentIdentity, HeartbeatSession
@@ -743,7 +785,11 @@ class HeartbeatSession:
     _opening_digests: List[str] = field(default_factory=list, init=False, repr=False)
     _resend_opening: Optional[Dict[str, Any]] = field(default=None, init=False, repr=False)
     _interval_index: int = field(default=0, init=False)
+    # The leaf hashes of the actions that wait to be reported, oldest first.
     _actions: List[bytes] = field(default_factory=list, init=False)
+    # The warning about many waiting actions was logged, and their number
+    # has not gone back down since.
+    _backlog_told: bool = field(default=False, init=False, repr=False)
     _pending: Optional[HeartbeatRequest] = field(default=None, init=False, repr=False)
     _sent_reveals: List[str] = field(default_factory=list, init=False, repr=False)
     # The heartbeats signed in this session, newest last: content digest ->
@@ -753,6 +799,10 @@ class HeartbeatSession:
         default_factory=OrderedDict, init=False, repr=False
     )
     _signed_forgotten_below: int = field(default=0, init=False, repr=False)
+    # The process this session belongs to.
+    _process: Tuple[int, int] = field(
+        default_factory=_forksafe.process_mark, init=False, repr=False, compare=False
+    )
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -798,14 +848,23 @@ class HeartbeatSession:
                 # name the same predecessor as an opening it never got.
                 self._resend_opening = pending
 
+    def _check_process(self) -> None:
+        """Refuse to go on in a forked copy of the session's process. Asked
+        before any lock: a lock held at the fork stays held in the copy."""
+        if _forksafe.process_mark() != self._process:
+            raise _process_copy_error()
+
     def set_authority_state(self, state: Dict[str, Any]) -> None:
         """Carry `state` (a signed AuthorityState) from the next heartbeat on.
 
         Raises:
           HeartbeatError: it is not an AuthorityState about this agent, or
-            larger than 8 KiB.
+            larger than 8 KiB, or this is a forked copy of the session's
+            process.
         """
         from vouch.status.authority import AuthorityStateError, authority_state_digest
+
+        self._check_process()
 
         subject = state.get("credentialSubject") if isinstance(state, dict) else None
         if not isinstance(subject, dict) or subject.get("id") != self.subject_did:
@@ -827,6 +886,7 @@ class HeartbeatSession:
         Raises:
           HeartbeatError: the session already sent its first heartbeat.
         """
+        self._check_process()
         predecessor = {"session": session_id}
         problem = predecessor_problem(predecessor)
         if problem is not None:
@@ -839,6 +899,7 @@ class HeartbeatSession:
     def take_opening_resend(self, *, now: Optional[datetime] = None) -> Optional[HeartbeatRequest]:
         """The unconfirmed opening found in the lineage store at start,
         signed again with a fresh time, once (None when there is none)."""
+        self._check_process()
         with self._lock:
             pending, self._resend_opening = self._resend_opening, None
         if pending is None:
@@ -858,6 +919,7 @@ class HeartbeatSession:
     def confirm_opening(self, session_id: str) -> None:
         """A validator accepted a heartbeat of `session_id`: its opening is
         confirmed in the lineage store."""
+        self._check_process()
         if self.lineage_store is not None:
             self.lineage_store.confirm(session_id)
 
@@ -879,12 +941,13 @@ class HeartbeatSession:
 
         A validator keeps a lapsed or broken session refused; the agent goes
         on in a new session instead (`HeartbeatScheduler` does this when a
-        quorum member answers that the session lapsed).
+        validator answers that the session lapsed).
 
         `follow` names another session as the one the new session follows
         (the chain head a validator showed to an agent that does not know
         its own history); by default it follows this session.
         """
+        self._check_process()
         predecessor = {"session": follow if follow is not None else self.session_id}
         problem = predecessor_problem(predecessor)
         if problem is not None:
@@ -973,6 +1036,7 @@ class HeartbeatSession:
         its interval and its canary values, so sending it again keeps the
         canary chain whole.
         """
+        self._check_process()
         with self._lock:
             if self.audience is None or self.audience != audience:
                 return False
@@ -994,6 +1058,7 @@ class HeartbeatSession:
         Raises:
           HeartbeatError: `audience` is not a validator DID or a list of them.
         """
+        self._check_process()
         if _audience_list(audience) is None:
             raise HeartbeatError(
                 f"audience must be a validator DID or a list of 1 to {MAX_AUDIENCE} of them"
@@ -1016,11 +1081,35 @@ class HeartbeatSession:
         The action is hashed into the actionMerkleRoot when the heartbeat
         is built. Callers serialize each action to a deterministic byte
         string (typically JCS canonical bytes of the action payload).
+        Only its leaf hash is kept (32 bytes). A heartbeat reports at most
+        10,000 actions, the oldest first, and the rest wait for the next
+        one. Every action is kept until a heartbeat reports it. When more
+        than 40,000 wait (four heartbeats' worth), a warning is logged once:
+        record fewer actions, or send heartbeats more often (a shorter
+        `interval_seconds`).
+
+        Raises:
+          HeartbeatError: `action_bytes` is not bytes, or this is a forked
+            copy of the session's process.
         """
+        self._check_process()
         if not isinstance(action_bytes, (bytes, bytearray)):
             raise HeartbeatError("action_bytes must be bytes")
+        leaf = hash_leaf(bytes(action_bytes))
         with self._lock:
-            self._actions.append(bytes(action_bytes))
+            self._actions.append(leaf)
+            waiting = len(self._actions)
+            warn = waiting > _WAITING_ACTIONS_WARNING and not self._backlog_told
+            if warn:
+                self._backlog_told = True
+        if warn:
+            _log().warning(
+                "%d actions wait to be reported, and a heartbeat carries at most %d: record "
+                "fewer actions, or send heartbeats more often (a shorter interval_seconds). "
+                "They are all kept until a heartbeat reports them",
+                waiting,
+                _MAX_ACTIONS_PER_HEARTBEAT,
+            )
 
     def build_request(self, *, now: Optional[datetime] = None) -> HeartbeatRequest:
         """
@@ -1029,8 +1118,9 @@ class HeartbeatSession:
         After this call:
         - The canary chain advances (a fresh secret is generated, the
          previous one is revealed).
-        - The behavioral collector and action list are reset, ready for
-         the next interval.
+        - The behavioral collector is reset, ready for the next interval.
+         The heartbeat takes the oldest 10,000 waiting actions; the rest
+         stay for the next one.
         - `interval_index` is incremented.
 
         Send each built request before building the next one. When a send
@@ -1050,6 +1140,7 @@ class HeartbeatSession:
         for an older interval dated after the newest one it accepted holds
         the chain broken.
         """
+        self._check_process()
         if self.authority_epoch is not None and not _is_safe_uint(self.authority_epoch):
             raise HeartbeatError("authority_epoch must be a whole number from 0 to 2^53 - 1")
         with self._lock:
@@ -1063,7 +1154,8 @@ class HeartbeatSession:
                 saved = (chain._pending_secret, chain._started)  # noqa: SLF001
             cm = chain.next_heartbeat()
             try:
-                action_root = compute_action_merkle_root(self._actions)
+                taken = self._actions[:_MAX_ACTIONS_PER_HEARTBEAT]
+                action_root, leaf_hashes = _action_fields(taken)
                 digest = self.collector.digest()
                 earlier = (
                     self._sent_reveals[-self.earlier_reveals :] if self.earlier_reveals else []
@@ -1078,7 +1170,7 @@ class HeartbeatSession:
                     canary_reveal=cm.reveal,
                     behavioral_digest=digest,
                     authority_epoch=self.authority_epoch,
-                    action_leaf_hashes=[_encode_multibase(hash_leaf(a)) for a in self._actions],
+                    action_leaf_hashes=leaf_hashes,
                     audience=self.audience,
                     canary_earlier_reveals=list(earlier) or None,
                 )
@@ -1106,7 +1198,9 @@ class HeartbeatSession:
                 self._sent_reveals.append(cm.reveal)
                 del self._sent_reveals[:-MAX_EARLIER_REVEALS]
             self._interval_index += 1
-            self._actions.clear()
+            del self._actions[: len(taken)]
+            if self._backlog_told and len(self._actions) <= _WAITING_ACTIONS_WARNING:
+                self._backlog_told = False
             self.collector.reset()
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
@@ -1134,8 +1228,10 @@ class HeartbeatSession:
         next tick.
 
         Raises:
-          HeartbeatError: no heartbeat has been built yet.
+          HeartbeatError: no heartbeat has been built yet, or this is a
+            forked copy of the session's process.
         """
+        self._check_process()
         with self._lock:
             if self._pending is None:
                 raise HeartbeatError("there is no heartbeat to retry: build one first")
@@ -1154,6 +1250,16 @@ class HeartbeatSession:
             self._pending = dataclasses.replace(req)
             self._note_signed(req)
             return req
+
+
+def _action_fields(leaves: List[bytes]) -> Tuple[str, List[str]]:
+    """A heartbeat's `action_merkle_root` and `action_leaf_hashes` for the
+    leaf hashes `leaves` (the root of no action when there is none)."""
+    if not leaves:
+        return compute_action_merkle_root([]), []
+    return _encode_multibase(root_from_leaf_hashes(leaves)), [
+        _encode_multibase(leaf) for leaf in leaves
+    ]
 
 
 def _fits(value: Any, limit: int, depth: int = 8) -> bool:

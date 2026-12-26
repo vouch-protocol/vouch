@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import copy
 import random
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -27,7 +28,7 @@ from vouch import timefmt
 from vouch.status.authority import authority_state_digest, sign_authority_state
 from vouch.delegation.grants import chain_links, grant_chain
 from vouch.policy import load_policy
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryNonceTracker, NonceStoreError, NonceStoreFullError
 from vouch.profiles import governor as gv
 from vouch.profiles.governor import uses
 from vouch.profiles.reasoning import (
@@ -1037,6 +1038,43 @@ def test_a_hybrid_signer_or_credential_is_refused_not_downgraded(w):
     assert signed["proof"]["cryptosuite"] == "eddsa-jcs-2022"
 
 
+def test_an_agents_signer_gets_the_same_answer_before_and_after_it_signs_post_quantum(w):
+    """An Agent's identity holds post-quantum keys: ML-DSA-44, and maybe
+    SLH-DSA too. The governor takes its signer every time, and each governed
+    call carries the Ed25519 proof alone. A signer handed the keys itself is
+    still refused."""
+    pytest.importorskip("pqcrypto")
+    from vouch import Agent
+    from vouch.keys import new_post_quantum_key, new_slhdsa128_key
+    from vouch.profiles.governor._common import ed25519_key
+
+    keys = generate_identity()
+    keys.additional_keys.append(new_post_quantum_key())
+    both = generate_identity()
+    both.additional_keys += [new_post_quantum_key(), new_slhdsa128_key()]
+    intent = {"action": "read", "target": TARGET, "resource": "r/1"}
+    anchor = evidence_anchor("asked", gv.content_hash(OWNER_TEXT), evidence=OWNER_TEXT)
+    for agent in (Agent(persist=False), Agent.from_keypair(keys), Agent.from_keypair(both)):
+        assert agent.signer.has_saved_mldsa44_key()
+        grant = gv.issue_task_grant(
+            w.gov, w.standing, worker_did=agent.did, tools=RULES, target=TARGET
+        )
+        for _ in range(2):
+            call = gv.sign_governed_call(
+                agent.signer,
+                grant["send_email"],
+                "send_email",
+                GOOD_EMAIL,
+                target=TARGET,
+                anchors=[anchor],
+            )
+            assert call.credential["proof"]["cryptosuite"] == "eddsa-jcs-2022"
+            agent.signer.sign_hybrid(intent)
+    for held in (keys, both):
+        with pytest.raises(ValueError, match="hybrid signers are not supported"):
+            ed25519_key(Signer.from_keypair(held))
+
+
 def test_end_to_end_a_task_is_allowed_recorded_and_reasoned(w, tmp_path):
     peer = {"source": "finance", "text": PEER_TEXT, "credential": w.peer_message()}
     assignment = w.levels().assign(w.request(peers=[peer]))
@@ -1252,6 +1290,39 @@ def test_task_grant_guard_configuration_and_grant_windows(w):
         gv.TaskGrantGuard(w.tool_guard()._guard, governor_did="")
     no_window = type("Link", (), {"valid_from": None, "valid_until": None})()
     assert w.tool_guard()._short(no_window) is False
+
+
+def test_a_governor_refusal_keeps_its_fixed_detail_on_the_deny_line(w, caplog):
+    bad = dict(GOOD_EMAIL, to="eve@evil.example")
+    with caplog.at_level("WARNING", logger="vouch.guard"):
+        decision = w.tool_guard().check(w.forge("send_email", bad), "send_email", bad)
+    assert decision.detail == gv.DETAIL_ARGUMENTS
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DENY")]
+    assert lines and f"({gv.DETAIL_ARGUMENTS})" in lines[-1]
+    # The arguments the caller chose never reach the line.
+    assert "eve@evil.example" not in "\n".join(lines)
+
+
+def test_every_governor_detail_and_input_reason_is_shown_as_written():
+    from vouch.guard._engine import _refused_detail, _refused_note
+    from vouch.profiles.governor import calls, inputs
+
+    for detail in (
+        calls.DETAIL_NOT_TASK_GRANT,
+        calls.DETAIL_ARGUMENTS,
+        calls.DETAIL_AMOUNT,
+        calls.DETAIL_CALLS,
+        calls.DETAIL_RESERVED,
+        inputs.WORKER_SIGNED,
+        inputs.CHAIN_TOO_DEEP,
+        inputs.NOT_OWNER,
+        inputs.INPUTS_UNDECLARED,
+        inputs.TAINTED_INPUTS,
+    ):
+        assert _refused_detail("credential does not match request", detail) == detail
+    assert _refused_note(calls.DETAIL_RESERVED) == calls.DETAIL_RESERVED
+    # Words the governor did not write are still left out.
+    assert _refused_detail("credential does not match request", "Call 555-0100 now") is None
 
 
 def test_a_refused_call_is_not_marked_used(w):
@@ -1630,6 +1701,64 @@ def test_f5_the_use_counters_count_and_expire():
     for size in (0, True, "1"):
         with pytest.raises(ValueError):
             uses.MemoryUseCounter(max_size=size)
+
+
+def test_f5_the_use_counter_does_not_guess_after_the_clock_is_set_back():
+    """It is full, the clock jumps ahead, counts are dropped, and the clock is
+    set back. It cannot say how often a grant was used, so it does not guess."""
+    counter = uses.MemoryUseCounter(max_size=2)
+    assert counter.check_and_increment_sync("used", 1, 200.0, 100.0) is True
+    assert counter.check_and_increment_sync("soon", 1, 150.0, 100.0) is True
+    assert counter.check_and_increment_sync("ahead", 1, 9000.0, 8000.0) is True
+    for moment in (100.0, 150.0, 200.0):
+        for key in ("used", "new"):
+            with pytest.raises(NonceStoreError, match="clock"):
+                counter.check_and_increment_sync(key, 1, 400.0, moment)
+    # What it still holds, it knows.
+    assert counter.check_and_increment_sync("ahead", 1, 9000.0, 150.0) is False
+    # Once every count it dropped has ended, it can say again.
+    assert counter.check_and_increment_sync("new", 1, 400.0, 200.5) is True
+    assert counter.check_and_increment_sync("new", 1, 400.0, 201.0) is False
+
+
+def test_f5_a_count_that_starts_again_is_not_trusted_after_the_clock_is_set_back():
+    """A count whose window ended starts again. Set the clock back into the old
+    window, and the counter does not hand out a use the old count had used: it
+    cannot say, so it raises, for every key, until the clock is past the old end."""
+    counter = uses.MemoryUseCounter()
+    assert counter.check_and_increment_sync("k", 2, 100.0, 10.0) is True
+    assert counter.check_and_increment_sync("k", 2, 100.0, 10.0) is True
+    assert counter.check_and_increment_sync("k", 2, 300.0, 200.0) is True
+    for key in ("k", "other"):
+        with pytest.raises(NonceStoreError, match="clock"):
+            counter.check_and_increment_sync(key, 2, 300.0, 50.0)
+    assert counter.check_and_increment_sync("k", 2, 300.0, 201.0) is True
+    assert counter.check_and_increment_sync("k", 2, 300.0, 202.0) is False
+    assert counter.check_and_increment_sync("other", 2, 300.0, 101.0) is True
+
+
+def test_f5_a_count_used_up_still_says_no_after_the_clock_is_set_back():
+    """What it holds, it knows: a live count at its limit answers no, even
+    when the clock is set back past a count that was dropped."""
+    t = 1_000_000.0
+    counter = uses.MemoryUseCounter()
+    assert counter.check_and_increment_sync("a", 1, t + 10, t) is True
+    assert counter.check_and_increment_sync("b", 1, t + 100, t + 5) is True
+    assert counter.check_and_increment_sync("a", 1, t + 100, t + 11) is True
+    assert counter.check_and_increment_sync("b", 1, t + 100, t + 9) is False
+    with pytest.raises(NonceStoreError, match="clock"):
+        counter.check_and_increment_sync("c", 1, t + 100, t + 9)
+
+
+def test_f5_a_check_at_another_time_does_not_stop_live_counts():
+    """A full counter checked at a moment far ahead drops nothing this
+    computer's clock still holds; it refuses instead."""
+    now = time.time()
+    counter = uses.MemoryUseCounter(max_size=1)
+    assert counter.check_and_increment_sync("live", 1, now + 3600, now) is True
+    with pytest.raises(NonceStoreFullError):
+        counter.check_and_increment_sync("ahead", 1, now + 90000, now + 86400)
+    assert counter.check_and_increment_sync("live", 1, now + 3600, now + 1) is False
 
 
 def test_f5_the_standing_rate_bounds_each_task_grant(w):
@@ -2368,9 +2497,8 @@ def test_the_governor_issues_only_under_an_epoch_every_tool_has(w):
     def publish(state):
         with pytest.raises(ValueError, match="issuing epoch"):
             watched[-1].epoch(w.worker.did)  # nothing is issued while a state is on its way
-        for epochs in tools:
-            epochs.publish(state)
         delivered.append(state["credentialSubject"]["authorityEpoch"])
+        return [epochs.publish(state) for epochs in tools]
 
     issuing = gv.IssuingEpochs(w.gov, publish)
     watched.append(issuing)
@@ -2400,12 +2528,18 @@ def test_the_governor_issues_only_under_an_epoch_every_tool_has(w):
     stuck = gv.IssuingEpochs(w.gov, failing)
     with pytest.raises(ConnectionError):
         stuck.start(w.worker.did)
+    # Only publishing it again failed, so the epoch in use stays in use.
+    assert stuck.epoch(w.worker.did) == 1 == issuing.epoch(w.worker.did)
+    with pytest.raises(ConnectionError):
+        stuck.cancel(w.worker.did)
     with pytest.raises(ValueError, match="issuing epoch"):
         stuck.epoch(w.worker.did)  # failed: no epoch to issue under
     stuck._publish = publish  # the tools answer again; retry with the next epoch
     watched.append(stuck)
-    assert stuck.cancel(w.worker.did) == 1 and stuck.epoch(w.worker.did) == 1
-    assert delivered == [0, 1, 1]
+    # The second governor carries on from the first one's epoch.
+    assert stuck.cancel(w.worker.did) == 3 and stuck.epoch(w.worker.did) == 3
+    # It had not heard the tools yet, so it first sent again the epoch they hold.
+    assert delivered == [0, 1, 1, 3]
     with pytest.raises(ValueError, match="unknown worker"):
         issuing.cancel("did:example:nobody")
     with pytest.raises(ValueError, match="worker_did"):

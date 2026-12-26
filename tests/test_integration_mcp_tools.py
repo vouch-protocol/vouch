@@ -117,6 +117,216 @@ def test_scan_reports_clean_text(server_with_identity):
     )
 
 
+def _answer(server, tool, arguments):
+    """What a client gets for a call, an error included."""
+    try:
+        return str(asyncio.run(server.mcp.call_tool(tool, arguments)))
+    except Exception as error:  # noqa: BLE001 - its words are what is checked
+        return f"{type(error).__name__}: {error}"
+
+
+def test_scan_never_repeats_a_key(server_with_identity):
+    """The key can come as text, as the JSON object itself, or under a name
+    the tool does not have."""
+    server, _ = server_with_identity
+    pair = generate_identity("leaked.example.com")
+    jwk = json.loads(pair.private_key_jwk)
+    seed = "0123456789abcdef" * 4
+    for arguments, found in (
+        ({"text": pair.private_key_jwk}, True),
+        ({"text": jwk}, True),
+        ({"text": {"keys": [jwk]}}, True),
+        ({"text": [f"ED25519_SEED={seed}"]}, True),
+        ({"words": jwk}, False),
+        ({"text": None, "words": pair.private_key_jwk}, False),
+    ):
+        said = _answer(server, "scan", arguments)
+        assert ("LEAK RISK" in said) is found, said
+        assert "CLEAN" not in said
+        for start in range(len(jwk["d"]) - 5):
+            assert jwk["d"][start : start + 6] not in said
+        assert seed[:10] not in said
+
+
+def test_an_argument_no_tool_can_read_is_not_repeated(server_with_identity):
+    server, _ = server_with_identity
+    key = json.loads(generate_identity("leaked.example.com").private_key_jwk)["d"]
+    for tool in ("verify", "sign", "decode_did", "check_action", "get_identity"):
+        for arguments in ({"no_such_name": key}, {"key": [key], "action": {"d": key}}):
+            said = _answer(server, tool, arguments)
+            for start in range(len(key) - 5):
+                assert key[start : start + 6] not in said, tool
+
+
+def _pasted_keys():
+    """A private key in the forms a person pastes: JWK text, YAML or TOML, a
+    private Multikey, a did:key made from it, a seed in a setting, a JWK cut
+    short, and a bare "d" or seed, on its own or inside a larger argument.
+    With the parts of each that must never come back."""
+    import base64
+
+    from vouch.keys import keyfile
+
+    pair = generate_identity("leaked.example.com")
+    d = json.loads(pair.private_key_jwk)["d"]
+    seed = base64.urlsafe_b64decode(d + "=")
+    multikey = keyfile.encode_secret("Ed25519", seed)
+    forms = {
+        "jwk": pair.private_key_jwk,
+        "multikey": multikey,
+        "did:key": "did:key:" + multikey,
+        "seed": "ED25519_SEED=" + seed.hex(),
+        "cut jwk": pair.private_key_jwk[:-5],
+        "bare d": d,
+        "bare seed": seed.hex(),
+        # A bare key inside a larger argument.
+        "d in a web address": "https://example.com/r?k=" + d,
+        "d in quotes": '"' + d + '"',
+        "d under another name": json.dumps({"key": d}),
+        "seed under another name": json.dumps({"seed": seed.hex()}),
+        "seed in a path": "/tmp/" + seed.hex() + ".txt",
+        "seed with 0x": "0x" + seed.hex(),
+        "d then more text": d + " was the key",
+        "d split by a space": d[:20] + " " + d[20:],
+        "seed in standard base64": base64.b64encode(seed).decode(),
+        # A JWK written as YAML lines, which an answer then holds as "\\n".
+        "flat yaml jwk": "kty: OKP\ncrv: Ed25519\nd: " + d + "\n",
+        "toml jwk": '[jwk]\nkty = "OKP"\ncrv = "Ed25519"\nd = "' + d + '"\n',
+    }
+    return forms, [d, multikey[4:], seed.hex(), base64.b64encode(seed).decode()]
+
+
+def test_no_tool_repeats_a_key_pasted_into_an_argument(server_with_identity):
+    """Answers that succeed are checked too. A signed credential carries what
+    the caller asked to sign, so it is left as it is."""
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    for tool in server.mcp._tool_manager.list_tools():
+        for name, spec in tool.parameters.get("properties", {}).items():
+            kinds = [spec.get("type")] + [one.get("type") for one in spec.get("anyOf", [])]
+            if "string" not in kinds:
+                continue
+            for form, value in forms.items():
+                said = _answer(server, tool.name, {name: value})
+                if '"proof"' in said:
+                    continue
+                for secret in secrets:
+                    for start in range(0, len(secret) - 9):
+                        part = secret[start : start + 10]
+                        assert part not in said, (tool.name, name, form)
+
+
+def test_a_reason_names_a_status_word_and_hides_anything_else(server_with_identity):
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    for value in [*forms.values(), secrets[0], secrets[2]]:
+        said = _answer(server, "check_authority_freshness", {"current_status": value})
+        for secret in secrets:
+            assert secret[:10] not in said
+    said = _answer(server, "check_authority_freshness", {"current_status": secrets[2]})
+    assert "status=other" in said
+    said = _answer(server, "check_authority_freshness", {"current_status": "suspended"})
+    assert "authority_status_not_active:status=suspended" in said
+
+
+@pytest.mark.parametrize("tool", ["sign", "delegate", "disclose_ai_origin"])
+def test_a_refusal_does_not_repeat_a_bare_key(server_with_identity, tool):
+    server, _ = server_with_identity
+    forms, secrets = _pasted_keys()
+    arguments = {
+        "sign": {"action": "pay", "target": "x", "resource": forms["bare d"]},
+        "delegate": {"action": "pay", "target": "x", "resource": forms["bare d"]},
+        "disclose_ai_origin": {"content_hash": forms["bare seed"]},
+    }[tool]
+    said = _answer(server, tool, arguments)
+    assert "[hidden]" in said
+    for secret in secrets:
+        assert secret[:10] not in said and secret[-10:] not in said
+
+
+def test_a_chain_of_signed_grants_comes_back_as_it_was_signed():
+    """A signature can start with the letters a private Multikey starts with."""
+    from vouch.servers import mcp_signer
+    from vouch.tools.scan.finders import hide_secrets
+
+    letters = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    signature = "z3u2" + "".join(letters[(n * 7) % 58] for n in range(84))
+    grant = {"type": ["VerifiableCredential"], "proof": {"proofValue": signature}}
+    chain = json.dumps([grant, grant], separators=(",", ":"))
+    assert mcp_signer._signed(chain)
+    assert mcp_signer._hiding_keys(lambda: chain)() == chain
+    # Inside any other answer the signature is left as it is too.
+    answer = json.dumps({"note": "made", "grant": grant})
+    assert hide_secrets(answer) == answer
+    # A list that is not all signed documents is not taken as signed.
+    assert not mcp_signer._signed(json.dumps([grant, {"a": 1}]))
+    assert not mcp_signer._signed("[]")
+
+
+@pytest.mark.parametrize("form", ["multikey", "did:key", "seed", "bare seed", "bare d", "jwk"])
+def test_the_signer_does_not_log_a_key_pasted_as_the_grant(form, monkeypatch, tmp_path):
+    """FastMCP sets up its log handler before the server starts, holding the
+    error stream of that time, or wrapping long lines. The grant's path is
+    logged with any key in it hidden all the same."""
+    import io
+    import logging
+
+    from vouch.servers import mcp_signer
+
+    forms, secrets = _pasted_keys()
+    monkeypatch.setenv("VOUCH_KEY", "ephemeral")
+    monkeypatch.setenv("VOUCH_GRANT", str(tmp_path / forms[form]))
+    early = io.StringIO()
+    handler = logging.StreamHandler(early)
+    logging.getLogger().addHandler(handler)
+    handlers = [handler]
+    try:
+        try:
+            from rich.console import Console
+            from rich.logging import RichHandler
+
+            wraps = RichHandler(console=Console(file=early, width=40))
+            logging.getLogger().addHandler(wraps)
+            handlers.append(wraps)
+        except ImportError:
+            pass
+        monkeypatch.setattr(mcp_signer, "_main", lambda argv: mcp_signer._check_grant_at_startup())
+        mcp_signer.main([])
+    finally:
+        for one in handlers:
+            logging.getLogger().removeHandler(one)
+    said = early.getvalue()
+    assert "VOUCH_GRANT" in said
+    flat = said.replace("\n", "").replace(" ", "").replace("│", "")
+    for secret in secrets:
+        for start in range(0, len(secret) - 9):
+            assert secret[start : start + 10] not in said, form
+        assert secret[:10] not in flat, form
+
+
+@pytest.mark.parametrize("where", ["VOUCH_POLICY", "--policy"])
+def test_the_signer_started_on_its_own_does_not_repeat_a_pasted_key(where, monkeypatch, capsys):
+    from vouch.servers import mcp_signer
+
+    forms, secrets = _pasted_keys()
+    pasted = [forms[form] for form in ("jwk", "multikey", "did:key", "cut jwk")]
+    for value in [*pasted, forms["multikey"][:-3]]:
+        monkeypatch.delenv("VOUCH_POLICY", raising=False)
+        if where == "VOUCH_POLICY":
+            monkeypatch.setenv("VOUCH_POLICY", value)
+            argv = []
+        else:
+            argv = ["--policy", value]
+        with pytest.raises(SystemExit) as stop:
+            mcp_signer.main(argv)
+        assert stop.value.code == 2
+        said = capsys.readouterr()
+        assert "cannot start" in said.err
+        for secret in secrets:
+            for start in range(0, len(secret) - 9):
+                assert secret[start : start + 10] not in said.err + said.out
+
+
 def test_decode_did_reports_ed25519(server_with_identity):
     server, kp = server_with_identity
     mk = _multikey_for(kp)

@@ -70,7 +70,8 @@ not allowed (wrong call, the rules, freshness), 503 when the guard could not
 answer (busy, status or replay store unavailable), and 413 for a header or
 bound body over ``credential.maxBytes``. The refusal JSON ends with ``help``:
 what the caller can do next, in one or two plain sentences (left out for a
-reason the help table does not know).
+reason the help table does not know). A refused chain of grants, or a credential
+used again, has ``code`` right before it: one fixed word.
 """
 
 from __future__ import annotations
@@ -83,7 +84,13 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional, Set, Tuple, Union
 
-from vouch._template import check_resource, field_names, fill_template
+from vouch._template import (
+    TemplateError,
+    check_resource,
+    field_names,
+    fill_template,
+    names_no_argument,
+)
 from vouch.guard._engine import (
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_TOO_LARGE,
@@ -111,6 +118,7 @@ from vouch.guard._resource import (
     BODY_BOUND_METHODS,
     DETAIL_TARGET,
     DETAIL_UNSIGNED_BODY,
+    STAR_FROM_FUNCTION,
     http_resource,
     request_url,
     resource_problem,
@@ -356,6 +364,8 @@ class RouteGuard:
             self._say_where(name, amount, place, spends)
         if resource is not None and bind_body and in_body:
             self._say_unsigned(name)
+        if names_no_argument(resource, request.path_params):
+            self._say_fixed(name, resource, sorted(request.path_params))
         call = Call(
             name,
             value,
@@ -395,6 +405,23 @@ class RouteGuard:
                 "Vouch Protocol: a signature for %s covers its resource and not the request's "
                 "body or query. Leave resource out, and it covers the whole request",
                 name,
+            )
+
+    def _say_fixed(self, name: str, resource: str, params: Any) -> None:
+        """Tell the owner, once for each route, that its template names none
+        of the route's path parameters."""
+        key = (name, "fixed", resource)
+        if key not in self._advised and len(self._advised) < 1000:
+            self._advised.add(key)
+            first = params[0] if params else "name"
+            logger.warning(
+                "Vouch Protocol: the resource %r for %s names none of the route's path "
+                "parameters (%s), so one signature covers the route whatever they hold. "
+                "Name one in it, such as %r",
+                resource,
+                name,
+                ", ".join(params),
+                f"{resource}/{{{first}}}",
             )
 
     def _say_gone(self, name: str) -> None:
@@ -447,6 +474,9 @@ class RouteGuard:
             value = resource(request)
             if not isinstance(value, str) or not value:
                 raise ValueError("resource= must give a non-empty string")
+            if "*" in value:
+                # A function's result is one name, as a filled template is.
+                raise TemplateError(STAR_FROM_FUNCTION)
             return value
         if not bind_body or request.method.upper() not in BODY_BOUND_METHODS:
             return f"{request.method.upper()} {url}"

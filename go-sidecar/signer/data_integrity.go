@@ -18,6 +18,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/proofrule"
 )
 
 const (
@@ -86,18 +88,7 @@ func SignerVerificationMethod(did string) string {
 // (the key value) or <did>#key-1. Any other DID, and every post-quantum
 // proof, needs the part before '#' to be the issuer.
 func ProofNamesIssuer(proof map[string]any, issuer string) bool {
-	named := map[string]any{}
-	for _, k := range []string{"cryptosuite", "verificationMethod"} {
-		if v, ok := proof[k].(string); ok {
-			named[k] = v
-		}
-	}
-	answer, err := proofRules("proofNamesIssuer", map[string]any{"proof": named, "issuer": issuer}, nil)
-	if err != nil {
-		return false
-	}
-	names, _ := answer["names"].(bool)
-	return names
+	return proofrule.NamesIssuer(proof, issuer)
 }
 
 // HashData computes the 64-byte W3C Data Integrity signing input for a JCS
@@ -225,6 +216,11 @@ func BuildDataIntegrityProof(
 // The aligned 64-byte signing input is tried first. If the signature does not
 // match, the pre-alignment 32-byte digest is tried, so credentials issued
 // before the Data Integrity alignment still verify.
+//
+// The answer is about the signature and the key you pass. Someone other than
+// the issuer may sign a document (an endorsement, a co-signature), so this
+// call does not compare the names: use ProofNamesIssuer for that, or
+// VerifyWithReason, which checks everything.
 func VerifyDataIntegrityProof(
 	credential map[string]any,
 	publicKey ed25519.PublicKey,

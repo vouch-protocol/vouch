@@ -197,7 +197,7 @@ def test_a_host_header_with_a_path_and_a_question_mark_is_refused():
         "reason": INVALID,
         "tool": "call",
         "detail": NOT_PLAIN_HOST,
-        "help": help_for(INVALID),
+        "help": help_for(INVALID, NOT_PLAIN_HOST),
     }
     assert ran == []
 
@@ -342,7 +342,7 @@ def test_a_host_header_that_is_not_a_plain_host_is_refused(host):
         "reason": INVALID,
         "tool": "call",
         "detail": NOT_PLAIN_HOST,
-        "help": help_for(INVALID),
+        "help": help_for(INVALID, NOT_PLAIN_HOST),
     }
     assert ran == []
 

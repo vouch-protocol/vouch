@@ -75,21 +75,24 @@ const signed = await signer.sign({
 ## Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. The credential gets two proofs: the usual Ed25519 one and an ML-DSA-44
-one.
+computers. `signPostQuantum` gives the credential the usual Ed25519 proof and an
+ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
+earlier name, `signHybrid`, still works.
 
 ```ts
-// The Signer manages its own ML-DSA-44 keypair. Call signHybrid
-// with the same options shape as sign.
-const signedHybrid = await signer.signHybrid({
+// A Signer built this way makes its own ML-DSA-44 key on first use. An Agent
+// signs with the key its identity holds: call agent.signer.signPostQuantum.
+// Call signPostQuantum with the same options shape as sign.
+const signedHybrid = await signer.signPostQuantum({
     intent: {
         action: 'submit_claim',
         target: 'claim:HC-001',
         resource: 'https://insurance.example.com/claims/HC-001',
     },
 });
-// signedHybrid.proof is an array of two proofs, one 'eddsa-jcs-2022'
-// and one 'mldsa44-jcs-2024', over the same document
+// signedHybrid.proof is an array of proofs over the same document: one
+// 'eddsa-jcs-2022' and one 'mldsa44-jcs-2024' (and 'slhdsa128-jcs-2024'
+// when the signer holds an SLH-DSA key)
 
 // The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its
 // DID document; for a local check, pass it.
@@ -122,8 +125,9 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoots`. A library
-  verifier reads only what it's given.
+- A credential carrying a delegation chain needs `trustedRoot`: one DID, a list
+  of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
+  works; giving both is refused. A library verifier reads only what it's given.
 - It accepts each credential once.
 
 **Single use.** Vouch Protocol remembers every short-lived credential it accepts
@@ -135,7 +139,7 @@ give them one shared store.
 - Single use covers credentials valid for 12 hours or less. A longer-lived one,
   such as a badge, isn't remembered (`maxReplayWindowSeconds` moves that line).
 
-**Trusted roots.** When you name `trustedRoots`, a credential from an issuer
+**Trusted roots.** When you name `trustedRoot`, a credential from an issuer
 outside those roots needs a delegation chain back to one of them. So leaving the
 chain off never steps outside a grant.
 
@@ -287,7 +291,10 @@ it from the query, write `amount: 'query:total'`. Call `checkRequest` before
 anything else reads the body, such as a validator.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,
-`httpResource`, `Refused`, and the types `Policy` and `Decision`.
+`httpResource`, `Refused`, and the types `Policy` and `Decision`. A refused
+result has a `code` when a chain of grants is the problem or the credential was
+already used. `REFUSAL_CODES` lists the codes, and `codeFor(reason, detail)`
+gives the code of a reason you already have.
 
 Every guard:
 
@@ -373,6 +380,10 @@ This keeps signing keys out of the TS / Node process entirely.
 
 - The token comes from `VOUCH_SIDECAR_TOKEN`, or from `~/.vouch/sidecar-token` in
   Node.
+- Over plain http the token goes only to a nearby sidecar: this machine, a
+  private address such as `10.0.0.5`, or a one-word service name such as
+  `vouch-sidecar`. To send it to any other host, give that sidecar an https
+  address.
 - To act under a grant, pass it as `parentCredential`. Or set `VOUCH_GRANT` to
   the grant's file where the sidecar runs, and leave it out here.
 - `npx vouch-sidecar-ts` finds and starts the Go binary for you (see
@@ -404,7 +415,7 @@ Anyone can make a did:key in a moment, so a verifier won't trust one until you
 say so.
 
 A verifier given no key source accepts a did:key issuer only once you name it:
-`verify(credential, undefined, { trustedRoots: [issuerDid] })`, or pass its key.
+`verify(credential, undefined, { trustedRoot: [issuerDid] })`, or pass its key.
 Otherwise it answers "the issuer is a did:key that was not pinned or listed"
 (`REASON_UNPINNED_DID_KEY`).
 
@@ -477,6 +488,13 @@ enableTelemetry(trace.getTracer('my-service'), {
 A span never carries call arguments, the resource, keys or proof values. A refused
 call's issuer is left off, unless it's exactly one of the `recordRefusedIssuers`
 DIDs. `disableTelemetry()` turns it off and forgets the list.
+
+On a refused call, the trace shows no text the caller chose: the action is
+`<action>`, and the credential and session ids stay off. A credential id or
+session id goes on a span only as plain printable text of up to 160
+characters. The guard's log line for a refused call shows a short digest of
+the issuer, the tool name and the resource, as in Python, and mcp-guard does
+the same. An issuer your policy names is shown as written.
 
 ## Keys, replicas and the intent recheck
 

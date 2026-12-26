@@ -63,7 +63,13 @@ from vouch._operator_grant import (
     signer_grant,
 )
 from vouch._help import help_for
-from vouch._template import FIELD, field_names, fill_template
+from vouch._template import (
+    FIELD,
+    NOT_SIGNED_FOR_FIXED,
+    field_names,
+    fill_template,
+    names_no_argument,
+)
 from vouch.autosign import (
     _parent_intent,
     call_amount,
@@ -413,6 +419,8 @@ class CallSigner:
         if template is None:
             resource = args_text(given)
         else:
+            if names_no_argument(template, given) and not spec.get("yours"):
+                raise ValueError(NOT_SIGNED_FOR_FIXED)
             filled = {**spec.get("defaults", {}), **given}
             for needed in field_names(template):
                 if filled.get(needed) is None:
@@ -828,7 +836,10 @@ class Relay:
         ``inputResponses`` (absent or null) starts a chain of its own. A later
         round goes on the chain whose server asked for it: the same tool,
         arguments and request state. Each question of the server lets one
-        round follow it.
+        round follow it. Calls alike that wait under one request state cannot
+        be told apart, here or by the server, so they share their rounds: the
+        next round goes on the chain with the fewest rounds signed, and each
+        call started adds at most ``MAX_ROUNDS`` signed rounds.
 
         Raises:
           NotSentError: the round follows no question of the server, or the
@@ -847,8 +858,9 @@ class Relay:
         waiting = self._waiting.get(_round_key(chain, state))
         if not waiting:
             raise NotSentError(NO_SUCH_ROUND.format(tool=name))
-        # Two calls alike may both wait: the one further along goes first.
-        signed, state_only = max(waiting)
+        # Two calls alike may both wait: the one with fewer rounds goes
+        # first, so neither uses up the other's rounds.
+        signed, state_only = min(waiting)
         waiting.remove((signed, state_only))
         self._waiting_count -= 1
         if not waiting:

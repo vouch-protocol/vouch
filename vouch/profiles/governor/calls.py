@@ -54,17 +54,19 @@ from vouch.delegation.attenuation import parse_duration_seconds
 from vouch.delegation.grants import grant_digest
 from vouch.guard import Call, Decision, Guard, Policy
 from vouch.guard._engine import (
+    DETAIL_FAILED,
     DETAIL_STORE_UNAVAILABLE,
+    NOTE_ENDED,
     REASON_ALREADY_USED,
     REASON_AUTHORITY,
     REASON_DID_NOT_VERIFY,
     REASON_MISMATCH,
 )
-from vouch.guard._engine import DETAIL_GRANT_EPOCH, that_counts
+from vouch.guard._engine import DETAIL_GRANT_EPOCH, add_fixed_words, that_counts
 from vouch.guard._epochs import grant_epoch_refusal
 from vouch.guard._resource import args_digest
 from vouch.replay import replay_expiry
-from vouch.verifier import replay_identity
+from vouch.verifier import _has_ended, replay_identity
 
 from vouch.profiles.governor._common import attach_justification, ed25519_key, reasoned_action
 from vouch.profiles.governor.grants import (
@@ -88,6 +90,10 @@ DETAIL_RESERVED = f"the argument name {RESERVED_ARGUMENT!r} is reserved"
 #: The core guard's grant-epoch detail (``vouch.guard``): the same refusal
 #: whether the tool's guard or this check finds it.
 DETAIL_EPOCH = DETAIL_GRANT_EPOCH
+# Fixed words, so a refused log line shows them as written.
+add_fixed_words(
+    DETAIL_NOT_TASK_GRANT, DETAIL_ARGUMENTS, DETAIL_AMOUNT, DETAIL_CALLS, DETAIL_RESERVED
+)
 
 _COUNTED = "tool-governor:counted:"
 _USES = "tool-governor:uses:"
@@ -359,7 +365,7 @@ class TaskGrantGuard:
             tool,
             resource,
             session_voucher=session_voucher,
-            log_resource=args_digest(payload) if error is None else "-",
+            log_args=args_digest(payload) if error is None else "args=-",
             resource_error=error,
         )
         return self._guard._checked(
@@ -436,6 +442,14 @@ class TaskGrantGuard:
             )
             skew = self._guard.policy.credential.clock_skew
             moment = self._guard._now()
+            ended = Decision(
+                False, REASON_DID_NOT_VERIFY, DETAIL_FAILED, issuer=decision.issuer, note=NOTE_ENDED
+            )
+            # First, since the replay identity of an ended proof cannot be
+            # read: a credential that ended while it was being checked uses
+            # no call.
+            if _has_ended(raw, moment, skew):
+                return ended
             key, until = replay_identity(raw, skew, moment)
             # The count lasts as long as a replay entry for the grant, plus a minute.
             keep = replay_expiry(task.valid_until, skew) + 60
@@ -443,6 +457,10 @@ class TaskGrantGuard:
             if not first_mark(self._guard.replay_store, _COUNTED + key, until, now):
                 return Decision(False, REASON_ALREADY_USED, issuer=decision.issuer)
             used = answer(self._counter.check_and_increment_sync(_USES + digest, limit, keep, now))
+            # The counter takes time too: one that ended while it answered is
+            # refused here, the same answer the guard gives next.
+            if _has_ended(raw, self._guard._now(), skew):
+                return ended
         except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
             return Decision(
                 False,

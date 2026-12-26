@@ -1003,7 +1003,9 @@ def test_refusal_payload_shape():
 def test_the_vocabulary_matches_the_typescript_engine():
     from pathlib import Path
 
-    ts = (Path(__file__).resolve().parents[1] / "packages/sdk-ts/src/guard/engine.ts").read_text()
+    src = Path(__file__).resolve().parents[1] / "packages/sdk-ts/src"
+    # The rules' reasons live in policy/rules.ts, which the engine imports.
+    ts = (src / "guard/engine.ts").read_text() + (src / "policy/rules.ts").read_text()
     for reason in REASONS:
         assert f"'{reason}'" in ts, reason
 

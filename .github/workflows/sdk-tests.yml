@@ -29,20 +29,68 @@ on:
 # on main and on tags are never cancelled or dropped.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # On a pull request, each SDK job runs only when the SDK, the Rust core, the
+  # shared vectors or something its tests read has changed. On main every job runs.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.changed.outputs.go }}
+      rust: ${{ steps.changed.outputs.rust }}
+      microcontrollers: ${{ steps.changed.outputs.microcontrollers }}
+      typescript: ${{ steps.changed.outputs.typescript }}
+      vouch-mcp-ts: ${{ steps.changed.outputs.vouch-mcp-ts }}
+      grader-worker: ${{ steps.changed.outputs.grader-worker }}
+      com-domain-worker: ${{ steps.changed.outputs.com-domain-worker }}
+      revocation-registry-worker: ${{ steps.changed.outputs.revocation-registry-worker }}
+      wasm: ${{ steps.changed.outputs.wasm }}
+      c: ${{ steps.changed.outputs.c }}
+      dotnet: ${{ steps.changed.outputs.dotnet }}
+      swift: ${{ steps.changed.outputs.swift }}
+      jvm: ${{ steps.changed.outputs.jvm }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changed
+        run: |
+          bash .github/scripts/changed.sh \
+            go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md)' \
+            rust='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
+            microcontrollers='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
+            typescript='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/sdk-ts/|go-sidecar/|sdks/cpp/include/|vouch/|scripts/|schemas/|tests/policy_files/|pyproject\.toml|MANIFEST\.in)' \
+            vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/)' \
+            grader-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(agent-trust-index/)' \
+            com-domain-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(com-domain-worker/)' \
+            revocation-registry-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(revocation-registry-worker/)' \
+            wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
+            c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/)' \
+            dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/)' \
+            swift='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/swift/)' \
+            jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/)'
+
   go:
     name: Go SDK
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
+          cache-dependency-path: go-sidecar/go.sum
       # The Go SDK runs its rules on the Rust core through cgo: build the
       # core's static library and header into go-sidecar/lib first.
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: uniffi
+          path: |
+            core/uniffi/target
       - name: Build the Rust core for cgo
         working-directory: go-sidecar
         run: bash build-native.sh
@@ -57,12 +105,21 @@ jobs:
 
   rust:
     name: Rust core and facades
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust
+          path: |
+            core/vouch-core/target
+            core/uniffi/target
+            core/wasm/target
       - name: Test the Rust core
         run: cargo test --manifest-path core/vouch-core/Cargo.toml
       - name: Test the Rust SDK (guard, policy, agent identity)
@@ -74,12 +131,20 @@ jobs:
 
   microcontrollers:
     name: Rust core without std (microcontrollers)
+    needs: changes
+    if: needs.changes.outputs.microcontrollers == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: thumbv6m-none-eabi, riscv32imc-unknown-none-elf
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: no-std
+          path: |
+            core/vouch-core/target
+            core/embedded-verify/target
       - name: Build the core for the Raspberry Pi Pico (RP2040, Cortex-M0+)
         run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
       - name: Build the core for the ESP32-C3 (RISC-V)
@@ -99,6 +164,8 @@ jobs:
 
   typescript:
     name: TypeScript SDK
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
     # The whole job takes a few minutes; a stuck test fails it instead of
     # running for hours.
@@ -108,11 +175,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: ts
+          path: |
+            core/python/target
+            core/uniffi/target
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
       - name: Install wasm-pack (pinned, from crates.io with its lockfile)
         run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            packages/sdk-ts/package-lock.json
       - name: Build the WASM core (for the optional FROST peer dependency)
         working-directory: core/wasm
         run: bash build-npm.sh
@@ -120,6 +200,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install the Python package for the interop tests
         run: python -m pip install -e .
       # The sidecar client tests run against the Go sidecar binary, which
@@ -127,6 +209,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
+          cache-dependency-path: go-sidecar/go.sum
       - name: Build the Go sidecar
         working-directory: go-sidecar
         env:
@@ -154,17 +237,31 @@ jobs:
 
   vouch-mcp-ts:
     name: MCP server wrapper (TypeScript)
+    needs: changes
+    if: needs.changes.outputs.vouch-mcp-ts == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: wasm
+          path: |
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
       - name: Install wasm-pack (pinned, from crates.io with its lockfile)
         run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v6
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            packages/sdk-ts/package-lock.json
+            packages/vouch-mcp-ts/package-lock.json
       - name: Build the WASM core the SDK runs on
         working-directory: core/wasm
         run: bash build-npm.sh
@@ -194,6 +291,8 @@ jobs:
 
   grader-worker:
     name: Web grader worker
+    needs: changes
+    if: needs.changes.outputs.grader-worker == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -205,6 +304,8 @@ jobs:
 
   com-domain-worker:
     name: Domain worker
+    needs: changes
+    if: needs.changes.outputs.com-domain-worker == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -216,12 +317,17 @@ jobs:
 
   revocation-registry-worker:
     name: Revocation registry worker
+    needs: changes
+    if: needs.changes.outputs.revocation-registry-worker == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            revocation-registry-worker/package-lock.json
       - name: Install, test and smoke-test the registry worker
         working-directory: revocation-registry-worker
         run: |
@@ -231,12 +337,22 @@ jobs:
 
   wasm:
     name: WASM core
+    needs: changes
+    if: needs.changes.outputs.wasm == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: wasm
+          path: |
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
       - name: Install wasm-pack (pinned, from crates.io with its lockfile)
         run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
@@ -250,10 +366,17 @@ jobs:
 
   c:
     name: C bindings
+    needs: changes
+    if: needs.changes.outputs.c == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: uniffi
+          path: |
+            core/uniffi/target
       - name: Build the C library
         run: cargo build --release --manifest-path core/uniffi/Cargo.toml
       - name: Build and run the C example
@@ -264,41 +387,38 @@ jobs:
           cd sdks/cpp/examples
           LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./example
       - name: Build and run the C++ tests
-        # Runs from sdks/cpp/test, because the did:webvh check reads a test
-        # vector by a path relative to that folder.
-        working-directory: sdks/cpp/test
         run: |
-          g++ -O2 -Wall -Wextra -std=c++17 -I../include test_agent.cpp -o test_agent \
-            -L"$GITHUB_WORKSPACE/core/uniffi/target/release" -lvouch_core_uniffi
-          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/core/uniffi/target/release" ./test_agent
+          mkdir -p sdks/cpp/lib
+          cp core/uniffi/target/release/libvouch_core_uniffi.so sdks/cpp/lib/
+          make -C sdks/cpp/test run
           # This file compiles only when every C++ name in sdks/features.json exists.
-          g++ -Wall -Wextra -std=c++17 -I../include -fsyntax-only test_feature_names.cpp
-      - name: Build and run the C++ guard and help tests
+          g++ -Wall -Wextra -std=c++17 -Isdks/cpp/include -fsyntax-only sdks/cpp/test/test_feature_names.cpp
+      - name: Run the C++ guard with the checks for memory faults
         # The guard runs every shared guard vector, then again with the checks
         # for memory faults turned on.
-        working-directory: sdks/cpp/test
-        run: |
-          LIB="$GITHUB_WORKSPACE/core/uniffi/target/release"
-          g++ -O2 -Wall -Wextra -Werror -std=c++17 -I../include test_guard.cpp -o test_guard \
-            -L"$LIB" -lvouch_core_uniffi -ldl -pthread
-          LD_LIBRARY_PATH="$LIB" ./test_guard
-          g++ -O1 -g -Wall -Wextra -Werror -std=c++17 -I../include \
-            -fsanitize=address,undefined -fno-sanitize-recover=all test_guard.cpp -o test_guard_memory \
-            -L"$LIB" -lvouch_core_uniffi -ldl -pthread
-          LD_LIBRARY_PATH="$LIB" ./test_guard_memory
-          g++ -O2 -Wall -Wextra -std=c++17 -I../include test_help.cpp -o test_help \
-            -L"$LIB" -lvouch_core_uniffi
-          LD_LIBRARY_PATH="$LIB" ./test_help
+        run: make -C sdks/cpp/test test_guard_memory && LD_LIBRARY_PATH=sdks/cpp/lib sdks/cpp/test/test_guard_memory
 
   dotnet:
     name: .NET SDK
+    needs: changes
+    if: needs.changes.outputs.dotnet == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('sdks/dotnet/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: uniffi
+          path: |
+            core/uniffi/target
       - name: Build the native core
         working-directory: sdks/dotnet
         run: bash build-native.sh
@@ -313,6 +433,8 @@ jobs:
     # Package.swift is never committed), then runs `swift build` and
     # `swift test`. The steps mirror swift-xcframework.yml, limited to the
     # macOS slice.
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -398,6 +520,8 @@ jobs:
 
   jvm:
     name: JVM SDK
+    needs: changes
+    if: needs.changes.outputs.jvm == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -405,7 +529,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            sdks/jvm/*.gradle.kts
+            sdks/jvm/gradle/wrapper/gradle-wrapper.properties
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: uniffi
+          path: |
+            core/uniffi/target
       - name: Build the native core and refresh the binding
         working-directory: sdks/jvm
         run: bash build-native.sh

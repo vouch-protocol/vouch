@@ -30,6 +30,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { aboutIdentity, linkOwnerProblem, privateFileProblem } from './file-mode';
+import { inFolder, realPath } from './paths';
 import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
@@ -783,8 +784,8 @@ export class EncryptedFileKeyStore implements KeyStore {
   private readonly formerDir?: string;
 
   constructor(opts?: { keyDir?: string; password?: string }) {
-    this.keyDir = opts?.keyDir ?? path.join(vouchDir(), 'keys');
-    if (opts?.keyDir === undefined) this.formerDir = path.join(vouchDir({}), 'keys');
+    this.keyDir = opts?.keyDir ?? inFolder(vouchDir(), 'keys');
+    if (opts?.keyDir === undefined) this.formerDir = inFolder(vouchDir({}), 'keys');
     this.password = opts?.password;
   }
 
@@ -817,7 +818,7 @@ export class EncryptedFileKeyStore implements KeyStore {
           : `the identity file ${file} is a link that leads to no file that can be opened. Put the file itself in its place, or remove the link`
       );
     }
-    if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) {
+    if (path.dirname(realPath(file)) !== realPath(this.keyDir)) {
       throw new Error(`unsafe key path for DID ${JSON.stringify(did)}`);
     }
     return file;
@@ -833,7 +834,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (!safe) return null;
     const file = inFolder(this.keyDir, `${safe}.json`);
     if (file === this.filename(did)) return null;
-    if (path.dirname(realpathLoose(file)) !== realpathLoose(this.keyDir)) return null;
+    if (path.dirname(realPath(file)) !== realPath(this.keyDir)) return null;
     return file;
   }
 
@@ -1018,6 +1019,7 @@ export class EncryptedFileKeyStore implements KeyStore {
    *   was given for a file that is not locked (it may have been replaced).
    * @throws IdentityDamagedError the file or a saved key is damaged. A damaged
    *   key is never replaced with a new one.
+   * @throws IdentityError the file names another DID than `did`.
    */
   async load(did: string): Promise<StoredIdentity> {
     const { data } = this.readFile(did);
@@ -1109,15 +1111,22 @@ export class EncryptedFileKeyStore implements KeyStore {
     };
   }
 
+  /** The file saved for `did`. It has to name this exact DID. */
   private readFile(did: string): { data: Record<string, unknown>; raw: Buffer } {
     const file = this.locate(did);
     if (!pathExists(file)) throw this.missing(did);
+    let found: { data: Record<string, unknown>; raw: Buffer };
     try {
-      return readIdentityFile(file, { ownerOnly: true });
+      found = readIdentityFile(file, { ownerOnly: true });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw this.missing(did);
       throw e;
     }
+    const member = isLegacyLayout(found.data) ? 'did' : 'id';
+    if (has(found.data, member) && found.data[member] !== did) {
+      throw new IdentityError(`the keystore file for ${did} names a different identity`);
+    }
+    return found;
   }
 
   /**
@@ -1156,9 +1165,6 @@ export class EncryptedFileKeyStore implements KeyStore {
       throw new IdentityError(`the identity file for ${did} is already in the layout vouch init uses`);
     }
     const identity = this.readLegacy(did, data);
-    if (identity.did !== did) {
-      throw new IdentityError(`the keystore file for ${did} names a different identity`);
-    }
     const text = pyJsonDumps(this.fileContents(identity, [], []), { indent: 2 });
     const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const fd = fs.openSync(temporary, 'wx', 0o600);
@@ -1351,108 +1357,6 @@ function isLegacyLayout(data: Record<string, unknown>): boolean {
 function withoutTrailingSlashes(file: string): string {
   const trimmed = file.replace(/\/+$/, '');
   return trimmed === '' && file.startsWith('/') ? '/' : trimmed;
-}
-
-/**
- * `name` inside the folder `dir`, joined as Python's `os.path.join` joins
- * them. Nothing is tidied: "link/../keys" stays as written, so the operating
- * system follows the link before it applies "..", as it does for Python.
- */
-function inFolder(dir: string, name: string): string {
-  if (path.sep !== '/') return path.join(dir, name);
-  if (dir === '' || dir.endsWith('/')) return dir + name;
-  return `${dir}/${name}`;
-}
-
-/** Python's `posixpath.join` for two parts. */
-function joinPosix(a: string, b: string): string {
-  if (b.startsWith('/')) return b;
-  if (a === '' || a.endsWith('/')) return a + b;
-  return `${a}/${b}`;
-}
-
-/** Python's `posixpath.split`. */
-function splitPosix(p: string): [string, string] {
-  const at = p.lastIndexOf('/') + 1;
-  let head = p.slice(0, at);
-  const tail = p.slice(at);
-  if (head && head !== '/'.repeat(head.length)) head = head.replace(/\/+$/, '');
-  return [head, tail];
-}
-
-/**
- * Python's `posixpath._joinrealpath` (not strict): the parts of `rest` are
- * added to `start` one at a time, each link is followed where it is met, and
- * ".." then takes away the last part of what was found. A part that cannot be
- * looked at is kept as written. A loop of links stops the walk, and the rest
- * is kept as written; the second value is then false.
- */
-function joinRealpath(start: string, rest: string, seen: Map<string, string | null>): [string, boolean] {
-  let found = start;
-  let remaining = rest;
-  if (remaining.startsWith('/')) {
-    remaining = remaining.slice(1);
-    found = '/';
-  }
-  while (remaining) {
-    const slash = remaining.indexOf('/');
-    const name = slash >= 0 ? remaining.slice(0, slash) : remaining;
-    remaining = slash >= 0 ? remaining.slice(slash + 1) : '';
-    if (!name || name === '.') continue;
-    if (name === '..') {
-      if (found) {
-        const [head, tail] = splitPosix(found);
-        found = tail === '..' ? joinPosix(joinPosix(head, '..'), '..') : head;
-      } else {
-        found = '..';
-      }
-      continue;
-    }
-    const next = joinPosix(found, name);
-    let isLink = false;
-    try {
-      isLink = fs.lstatSync(next).isSymbolicLink();
-    } catch {
-      isLink = false;
-    }
-    if (!isLink) {
-      found = next;
-      continue;
-    }
-    if (seen.has(next)) {
-      const known = seen.get(next);
-      if (known !== null && known !== undefined) {
-        found = known;
-        continue;
-      }
-      return [joinPosix(next, remaining), false];
-    }
-    seen.set(next, null);
-    const [linked, ok] = joinRealpath(found, fs.readlinkSync(next), seen);
-    if (!ok) return [joinPosix(linked, remaining), false];
-    found = linked;
-    seen.set(next, found);
-  }
-  return [found, true];
-}
-
-/**
- * The real path of `p`, the way Python's `os.path.realpath` finds it: each
- * link is followed before the ".." after it applies, and parts that do not
- * exist yet are kept as written.
- */
-function realpathLoose(p: string): string {
-  if (path.sep !== '/') {
-    try {
-      return fs.realpathSync.native(p);
-    } catch {
-      const parent = path.dirname(path.resolve(p));
-      if (parent === path.resolve(p)) return parent;
-      return path.join(realpathLoose(parent), path.basename(p));
-    }
-  }
-  // Python's abspath: made absolute, then tidied.
-  return path.resolve(joinRealpath('', p, new Map())[0]);
 }
 
 /**

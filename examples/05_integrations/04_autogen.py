@@ -150,7 +150,7 @@ signed_conversation = [
     ("Assistant -> UserProxy", token4),
 ]
 for label, credential in signed_conversation:
-    is_valid, passport = vouch.verify(credential, trusted_roots=[user_proxy.did])
+    is_valid, passport = vouch.verify(credential, trusted_root=[user_proxy.did])
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(f"   OK {label} | chain_depth={chain_depth} | DID={passport.issuer[:25]}...")
@@ -191,7 +191,7 @@ print(f"   Reason: {outcome.reason}")
 print(f"   Sender is a conversation member: {attacker.did in members}")
 
 # Real Coder message still verifies (replay_store=False: it was accepted above)
-is_valid, _ = vouch.verify(token3, trusted_roots=[user_proxy.did], replay_store=False)
+is_valid, _ = vouch.verify(token3, trusted_root=[user_proxy.did], replay_store=False)
 print(f"\n   Real Coder message still valid? {is_valid}")
 
 print("""

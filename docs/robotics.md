@@ -568,3 +568,7 @@ att = capture_presence_attestation(node, peer_did=peer, nonce=n,
 # on the verifier: check against its own live position
 ok, subject = verify_presence_live(att, peer_key, nav=my_gnss, expected_nonce=n)
 ```
+
+## Who counts, and what a permission names
+
+A member list alone trusts nobody. Node standing and quarantine count a member only when you give its key (`public_keys`) or name it in `trusted_issuers`. A robot permission names one robot by its DID.

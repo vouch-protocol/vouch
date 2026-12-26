@@ -8,7 +8,7 @@ the same reason string, and the same rule id.
 |---|---|
 | `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.json` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
-| `cases.json` | 1265 calls with their expected decisions. |
+| `cases.json` | 1348 calls with their expected decisions, and `strict_form`, the words a refusal gives when a call under an except is not in a strict form. |
 | `one-form.json` | Web addresses and the one form each is read in, as a call (`resource`) and as a rule (`pattern`); `null` means it is invalid or does not load. |
 | `host-letters.json` | The letters and marks a host may hold, and the upper-case ones among them. |
 
@@ -42,8 +42,9 @@ chain. `rule_id` is checked only when the case
 states it, so a case can assert a verdict without pinning which rule produced
 it. `under_fence`, when a case states it, is for a grant over the resource: the
 id of the entry whose `except` reaches anywhere under it, or `null` for none.
-`plain_problem`, when a case states it, is the words a refusal carries for the
-server's log when the resource is not written plain, as an `except` needs. A case carrying its own `rules` object uses that document instead of
+`not_plain`, when a case states it, says whether an `except` refused the call
+because its resource is not in a strict form; when it is `true`, the refusal
+carries the words in `strict_form` for the server's log. A case carrying its own `rules` object uses that document instead of
 `rules.json`, which is how load-time behaviour is covered without a file per
 case.
 
@@ -169,26 +170,33 @@ case.
   (`chain`), roots included. A fenced call gets `resource outside scope`, the
   same as any call outside what is allowed.
 
-  Under an except, the resource must be plain, as sent and in its one form.
-  Section 10.7 of the specification lists what that rules out: escapes,
-  wildcards, quotes, brackets (so every IPv6 address), stream and short names,
-  a dot or space at the end of a part, a `?` or an inner `#` in a name, a web
-  scheme inside a name, and a host that is a number in another form.
+  Under an except, the resource as sent must be in one of two strict forms,
+  and anything else is refused. A path: an optional `/`, then parts of
+  letters, digits, `.`, `_` and `-` joined by single `/`, with no `.` or `..`
+  part, no part that ends in `.`, no `/` at the end and no `-` at the start.
+  Or an https address: an optional method word in upper case, `https://`, a
+  host name of two or more lower-case labels (no port, no user name, no IP
+  address), a path of such parts or `/` alone, an optional query of letters,
+  digits, `. _ ~ = & -` and `%` escapes, and, after a method word, an optional
+  `#sha256:` body digest. The cases named `strict:` hold the round-by-round
+  bypasses, all refused, and ordinary calls in both forms, allowed.
 
-  An except compares ASCII letters in either case, and a part of a call whole
-  and up to each `:` in it. For a web address it sets aside the user name, the
-  query or fragment and a `/` at the end, reads http, https, ws and wss as one,
-  covers every port unless it names one and every method unless it names one,
-  and lets a `*` that is the first label of a host stand for one label or more.
-  A name is also read as a path on the computer (`file:///etc/x` for `/etc/x`)
-  and as an address with no scheme (`https://h.example/x` for `h.example/x`,
-  `ssh://git@h.example/x` for `git@h.example:x`), and a `file:` address as the
-  name of its path.
+  An except compares ASCII letters in either case. For a web address it sets
+  aside the query, reads every scheme but `file` as one, covers every port
+  unless it names one and every method unless it names one (one that names
+  `GET` also covers `HEAD`, and one that names any method also covers `POST`,
+  which servers may run as another method), and lets a `*`
+  that is the first label of a host stand for one label or more. A path is
+  also read as a file on the computer (`file:///etc/x` for `/etc/x`) and as an
+  address with no scheme on its first part (`https://h.example/x` for
+  `h.example/x`), with a number there read as an IPv4 address both the way a
+  URL reader and a decimal reader take it.
 
   An except that is not a list, an empty list, more than 64, an empty or
-  overlong pattern, a pattern that does not load, one with a query, one that is
-  not plain, one outside its entry or one that is all of it stops the rules
-  from loading. These cases are named `except:`, and the ones about loading
+  overlong pattern, a pattern that does not load, one with a query, one not in
+  a strict form (a path, or a web address with a host name, an IPv4 address
+  or `*`, each part as above with `*` allowed), one outside its entry or one
+  that is all of it stops the rules from loading. These cases are named `except:`, and the ones about loading
   `load:`.
 - **Exact matching.** Action, target, and DID are compared exactly and are case
   sensitive. A DID is never matched by prefix.

@@ -129,7 +129,7 @@ func TestGuardRefusesAFencedHostHoweverItIsWritten(t *testing.T) {
 			t.Errorf("%s: %+v", resource, d)
 		}
 	}
-	beside := "GET https://www.corp.example:8443/x"
+	beside := "GET https://www.corp.example/x"
 	if d := g.Check(credential(t, agent, "read", beside), call("read", beside)); !d.Allowed {
 		t.Errorf("another host: %+v", d)
 	}

@@ -116,7 +116,7 @@ except ImportError:
 
 from pydantic import BeforeValidator
 
-from vouch._help import help_for
+from vouch._help import code_for, help_for
 
 from vouch._operator_grant import (
     GRANT_ENV,
@@ -126,6 +126,7 @@ from vouch._operator_grant import (
     grant_for,
     grant_at_start,
 )
+from vouch._paths import path_as_found
 from vouch.autosign import (
     check_amount,
     NO_IDENTITY_PROBLEM,
@@ -145,7 +146,7 @@ from vouch.servers._signing_rules import (
     rules_problem,
     signing_refusal,
 )
-from vouch.verifier import REASON_NO_KEY
+from vouch.verifier import REASON_NO_KEY, _names_delegatee
 
 
 def _as_text(value: Any) -> Any:
@@ -702,11 +703,12 @@ def _answer(text: str, reason: Optional[str] = None) -> str:
 def with_help(answer: Any) -> Any:
     """A tool's answer, with what to do next added when it is a refusal.
 
-    A JSON refusal (``{"error": ...}``) gets ``"help"`` as its last key; the
-    keys before it, ``fix`` among them, stay exactly as they were. A refusal
+    A JSON refusal (``{"error": ...}``) gets ``"help"`` as its last key, and
+    ``"code"`` right before it when a grant is the reason; the keys before
+    them, ``fix`` among them, stay exactly as they were. A refusal
     in plain words (``REJECTED: ...``, ``DENY ...``) gets one more line,
-    ``What to do: <help>``. The help is fixed text from the help table, found
-    from the reason, so it never repeats what the caller sent. An answer the
+    ``What to do: <help>``. Both are fixed text from the help table, found
+    from the reason, so they never repeat what the caller sent. An answer the
     table has no help for, one that already ends with what to do, or one that
     is no refusal, is given back as it was.
     """
@@ -721,10 +723,16 @@ def with_help(answer: Any) -> Any:
             return answer
         if not isinstance(value, dict) or "error" not in value or "help" in value:
             return answer
-        found = help_for(value.get("reason"), value.get("detail"))
-        if found is None or not answer.endswith("}"):
+        said = value.get("reason"), value.get("detail")
+        added = {"code": code_for(*said), "help": help_for(*said)}
+        extra = "".join(
+            f",{json.dumps(key)}:{json.dumps(text)}"
+            for key, text in added.items()
+            if text is not None and key not in value
+        )
+        if not extra or not answer.endswith("}"):
             return answer
-        return f"{answer[:-1]},{json.dumps('help')}:{json.dumps(found)}}}"
+        return f"{answer[:-1]}{extra}}}"
     if not answer.startswith(_REFUSAL_STARTS):
         # A success answer, or a JSON list such as a grant chain, carries the
         # caller's own fields; it is given back exactly as it was.
@@ -775,7 +783,10 @@ def _operator_grant(signer: Any) -> Under:
 
 def _check_grant_at_startup() -> None:
     """Tell the operator now what every request would be told: that the grant
-    ``VOUCH_GRANT`` names cannot be used. It is read again for each request."""
+    ``VOUCH_GRANT`` names cannot be used. It is read again for each request.
+    A key pasted into the setting by mistake is not repeated."""
+    from vouch.tools.scan.finders import hide_secrets
+
     source = os.environ.get(GRANT_ENV)
     if source is None:
         return
@@ -784,10 +795,12 @@ def _check_grant_at_startup() -> None:
         path = grant_at_start(source, None if signer is None else signer.get_did())
     except OperatorGrantError as exc:
         logger.warning(
-            "%s: %s. Until then, this server signs nothing.", exc, exc.path or "(no file)"
+            "%s: %s. Until then, this server signs nothing.",
+            exc,
+            hide_secrets(exc.path) if exc.path else "(no file)",
         )
     else:
-        logger.info("Signing under the grant %s names: %s", GRANT_ENV, path)
+        logger.info("Signing under the grant %s names: %s", GRANT_ENV, hide_secrets(path))
 
 
 def _which_grant(under: Under) -> str:
@@ -882,7 +895,10 @@ def sign(
 
     Signing needs policy rules that allow the action. Without
     one every request is refused, and the refusal carries a "fix": what the
-    owner does to allow it. Show it to them.
+    owner does to allow it. Show it to them. A call that a rule's "except"
+    keeps closed is refused too. So is a call under a grant that lasts longer
+    than credential.maxGrantLifetime. A refusal can also carry a "code", one
+    fixed word to match on, and "help", what to do next.
 
     Returns:
         A compact JSON Vouch Credential to attach as a 'Vouch-Credential' header.
@@ -1003,9 +1019,13 @@ def verify(
         A human-readable verdict: the issuer DID and authorized intent when
         valid, "UNTRUSTED ISSUER" for an issuer this server does not trust, or
         a rejection reason. A credential with no issuer DID is rejected as
-        malformed. A credential that names a parent grant
-        (a sub-grant) adds the line "This is a sub-grant: verify it with its
-        grant chain." A JSON list (such as a grant chain) is rejected with a
+        malformed. A delegation grant (an intent that names a delegatee) is
+        checked as a grant: the verdict adds its delegatee and the line "This
+        is a delegation grant to <delegatee>: it is not a credential for a
+        call." A grant is rejected when any expected_* argument is given,
+        because a grant never authorizes a call itself. A credential that
+        names a parent grant (a sub-grant) adds the line "This is a
+        sub-grant: verify it with its grant chain." A JSON list (such as a grant chain) is rejected with a
         line that says to pass one grant or one credential instead.
     """
     # The module-level verify() finds the issuer's key from its DID (or this
@@ -1046,6 +1066,13 @@ def verify(
     }
     subject = credential.get("credentialSubject")
     claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+    # A grant (an intent that names a delegatee, read as vouch.verify and the
+    # guard read it) hands authority on; it never authorizes a call itself.
+    grant = _names_delegatee(credential)
+    if grant and not is_grant_intent(claimed_intent):
+        return f"REJECTED: {MALFORMED_GRANT}"
+    if grant and any(expected.values()):
+        return f"REJECTED: {GRANT_NOT_A_CALL}"
     mismatch = _intent_mismatch(claimed_intent, expected)
     if mismatch is not None:
         return mismatch
@@ -1067,8 +1094,8 @@ def verify(
             policy=_verify_policy(),
             status_fetch=_status_fetch,
             # This tool answers whether a credential is genuine, a grant
-            # included: a grant is checked as a grant.
-            as_grant=is_grant_intent(claimed_intent),
+            # included: a grant is checked as a grant, and the answer says so.
+            as_grant=grant,
         )
     except Exception as e:
         # The error type only: an error message may carry fetched data.
@@ -1093,6 +1120,12 @@ def verify(
         f"  target:   {intent.get('target')}\n"
         f"  resource: {intent.get('resource')}"
     )
+    if grant:
+        delegatee = intent.get("delegatee")
+        verdict += (
+            f"\n  delegatee: {delegatee}"
+            f"\n  This is a delegation grant to {delegatee}: it is not a credential for a call."
+        )
     if getattr(passport, "parent_grant_digest", None) is not None:
         # A sub-grant (any digest, an empty string included) verifies on its
         # own; its chain is checked apart.
@@ -1101,6 +1134,18 @@ def verify(
         verdict += f"\n  {SUB_GRANT_NOTE}"
     return verdict + note
 
+
+#: What the verify tool says for a grant when the caller names the call it
+#: expects: a grant never authorizes a call itself.
+GRANT_NOT_A_CALL = (
+    "this is a delegation grant, not a credential for a call. The delegatee signs "
+    "its own credential for each call: verify that one with expected_action, "
+    "expected_target and expected_resource"
+)
+
+#: What the verify tool says for an intent that names a delegatee that is not
+#: a DID.
+MALFORMED_GRANT = "the credential is a malformed grant (its delegatee is not a DID)"
 
 #: What the verify tool says when it does not use the caller's public_key.
 KEY_NOT_USED_NOTE = (
@@ -1328,7 +1373,8 @@ def _verify_policy():
 
     Its rules are left out. In this server's policy they say what this
     server may sign, and a checking tool answers whether a credential is
-    genuine and still good, whatever it is for."""
+    genuine and still good, whatever it is for. A caller who wants the
+    target checked passes ``expected_target``."""
     import dataclasses
 
     from vouch.policy import RuleSet
@@ -2134,36 +2180,39 @@ def verify_disconnected_edge(
 
 
 @mcp.tool()
-def scan(text: str) -> str:
+def scan(text: JsonText) -> str:
     """Scan text for leaked Vouch private keys and other key material.
 
     Run this over anything about to leave a trust boundary -- a diff, a log
     line, a chat message, a file the agent is about to paste or commit -- to
-    catch an Ed25519 private JWK, a private multibase key, a hybrid
-    post-quantum secret, a seed env var, or a DID document that embeds a
-    private key, before it is exposed.
+    catch an Ed25519 private JWK, a private Multikey, an identity or key file,
+    a PEM signing key, a post-quantum private key, a recovery share, a seed
+    env var, or a DID document that embeds a private key, before it is
+    exposed. The answer never repeats any part of a key.
 
     Args:
         text: The text to scan (source, config, log output, message body).
 
     Returns:
         'CLEAN' when nothing sensitive is found, or a list of findings with
-        their kind, severity, line, and remediation.
+        their kind, severity, line, short hash, and remediation. The hash is
+        left out when guesses could be checked against it.
     """
     from vouch.tools.scan import scan_text
 
     try:
         findings = scan_text(text)
     except Exception as e:
-        return f"Error scanning: {e}"
+        return f"Error scanning: {type(e).__name__}"
 
     if not findings:
         return "CLEAN: no leaked key material detected."
 
     lines = [f"LEAK RISK: {len(findings)} finding(s)."]
     for f in findings:
+        known_as = f" ({f.matched_hash})" if f.matched_hash else ""
         lines.append(
-            f"  [{f.severity.name}] {f.kind.name} at line {f.line}: "
+            f"  [{f.severity.name}] {f.kind.name} at line {f.line}{known_as}: "
             f"{f.description} -- {f.remediation}"
         )
     return "\n".join(lines)
@@ -2243,7 +2292,8 @@ def delegate(
         to: Optional DID of the intended sub-agent (audience binding). The
             rules must allow this DID the same action (see below).
         valid_seconds: Optional lifetime of the grant in seconds, at most
-            signing.maxValidity.
+            signing.maxValidity, and at most credential.maxGrantLifetime when
+            the policy sets it.
         reputation_score: Optional reputation score that this server (the
             issuer) states about itself on the grant. It is the issuer's own
             claim; nothing checks it, and it does not limit the sub-agent.
@@ -2285,9 +2335,20 @@ def delegate(
     signer = resolve_signer()
     if signer is None:
         return _no_identity_message()
+    requested = valid_seconds
     valid_seconds, problem = _lifetime(valid_seconds, _default_validity())
     if problem is not None:
         return problem
+    grant_limit = _policy().credential.max_grant_lifetime
+    if grant_limit is not None and requested is None:
+        # The default is cut to the limit; a longer one asked for is refused.
+        valid_seconds = min(valid_seconds, int(grant_limit))
+    if grant_limit is not None and valid_seconds > grant_limit:
+        # A server that holds grants to this limit makes none longer.
+        return (
+            f"Error: a grant may last at most {int(grant_limit)} seconds on this server "
+            "(credential.maxGrantLifetime in its policy)."
+        )
     under = NO_GRANT
     try:
         from vouch import delegate as _delegate
@@ -2358,6 +2419,8 @@ def check_action(
 
     Reads the policy's rules. Without a policy the rules
     holds no authority and everything is denied.
+
+    What a rule's "except" list covers is denied, whatever other rules allow.
 
     Args:
         action: The verb being gated, e.g. 'read_file'. Matched exactly.
@@ -2873,7 +2936,7 @@ class _StateError(Exception):
 
 def _state_dir() -> Optional[str]:
     """The state folder, as an absolute path, or None (in memory)."""
-    return os.path.abspath(_STATE_DIR) if _STATE_DIR else None
+    return path_as_found(_STATE_DIR) if _STATE_DIR else None
 
 
 def _prepare_state_dir(folder: str) -> None:
@@ -3655,22 +3718,129 @@ def _warn_if_http_exposed(host: str, port: int) -> bool:
     return True
 
 
+def _keep_arguments_out_of_errors() -> None:
+    """An argument a tool cannot read is named in the error, and its value is
+    left out: it can hold a key."""
+    for tool in mcp._tool_manager.list_tools():
+        model = getattr(getattr(tool, "fn_metadata", None), "arg_model", None)
+        if model is not None and not model.model_config.get("hide_input_in_errors"):
+            model.model_config["hide_input_in_errors"] = True
+            model.model_rebuild(force=True)
+
+
+_keep_arguments_out_of_errors()
+
+
+def _signed(answer: str) -> bool:
+    """True for an answer that is a signed document, such as a credential, or
+    a list of them, such as a grant chain: it carries what the caller asked
+    to sign, and changing it would break it."""
+    if not answer.startswith(("{", "[")):
+        return False
+    try:
+        document = json.loads(answer)
+    except (ValueError, RecursionError):
+        return False
+    if isinstance(document, list):
+        return bool(document) and all(
+            isinstance(item, dict) and "proof" in item for item in document
+        )
+    return isinstance(document, dict) and "proof" in document
+
+
+def _hiding_keys(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn``, with every private key in its answer or its error shown as
+    ``[hidden]``: a key in any form the scan knows, and any bare key in an
+    argument, on its own or inside it, as in a path or a web address. A
+    signed document is returned as it is."""
+    from vouch.tools.scan.finders import bare_keys_in
+    from vouch.tools.scan.finders import hide_keys as hide
+
+    def bare_keys(args: Any, kwargs: Dict[str, Any]) -> List[str]:
+        return bare_keys_in(list(args) + list(kwargs.values()))
+
+    def hidden_error(error: Exception, bare: List[str]) -> Optional[Exception]:
+        shown = hide(str(error), bare)
+        if shown == str(error):
+            return None
+        try:
+            return type(error)(shown)
+        except Exception:
+            return ValueError(shown)
+
+    def shown(answer: Any, bare: List[str]) -> Any:
+        if isinstance(answer, str) and not _signed(answer):
+            return hide(answer, bare)
+        return answer
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def run_async(*args: Any, **kwargs: Any) -> Any:
+            bare = bare_keys(args, kwargs)
+            try:
+                answer = await fn(*args, **kwargs)
+            except Exception as error:
+                hidden = hidden_error(error, bare)
+                if hidden is None:
+                    raise
+                raise hidden from None
+            return shown(answer, bare)
+
+        return run_async
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        bare = bare_keys(args, kwargs)
+        try:
+            answer = fn(*args, **kwargs)
+        except Exception as error:
+            hidden = hidden_error(error, bare)
+            if hidden is None:
+                raise
+            raise hidden from None
+        return shown(answer, bare)
+
+    return run
+
+
+def _keep_keys_out_of_answers() -> None:
+    """A key a caller pasted into an argument is not repeated in an answer:
+    every tool's answer is shown with its keys hidden. The ``scan`` tool's
+    answer holds no key to begin with."""
+    for tool in mcp._tool_manager.list_tools():
+        if not getattr(tool.fn, "_hides_keys", False):
+            tool.fn = _hiding_keys(tool.fn)
+            tool.fn._hides_keys = True  # type: ignore[attr-defined]
+
+
+_keep_keys_out_of_answers()
+
+#: The settings whose values a message may repeat, such as a path.
+_TYPED_SETTINGS = ("VOUCH_DID", "VOUCH_KEY", "VOUCH_GRANT", "VOUCH_POLICY", "VOUCH_DIR")
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     """Entry point of ``vouch-mcp-signer`` and ``vouch mcp-signer``; see
     :func:`_main`. A configuration error ends the process with one line per
     problem on stderr (``--traceback`` shows the traceback)."""
     from vouch.exceptions import PolicyError
+    from vouch.tools.scan.finders import keys_hidden_on_stderr
 
     args = list(sys.argv[1:] if argv is None else argv)
-    try:
-        _main(args)
-    except PolicyError as exc:
-        if "--traceback" in args:
-            raise
-        print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
-        if exc.help and sys.stderr is not None:
-            print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
-        raise SystemExit(2) from None
+    # A key pasted into a setting by mistake is not repeated in a message or
+    # a log line: MCP clients keep the server's error stream in their logs.
+    typed = args + [os.environ.get(name, "") for name in _TYPED_SETTINGS]
+    with keys_hidden_on_stderr(typed):
+        try:
+            _main(args)
+        except PolicyError as exc:
+            if "--traceback" in args:
+                raise
+            print(f"Vouch Protocol: the MCP server cannot start: {exc}", file=sys.stderr)
+            if exc.help and sys.stderr is not None:
+                print(f"{HELP_PREFIX}{exc.help}", file=sys.stderr)
+            raise SystemExit(2) from None
 
 
 def _main(argv: Optional[List[str]] = None) -> None:

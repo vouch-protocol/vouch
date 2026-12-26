@@ -13,7 +13,9 @@ refusal into what their framework expects:
 
 Every refusal also carries ``help`` (``Decision.help``, ``Refused.help``, the
 last key of the MCP and HTTP refusal JSON): what the caller can do next, in one
-or two plain sentences.
+or two plain sentences. A refused chain of grants, or a credential used again,
+also carries ``code``: one fixed word a program can match on, the same in every
+language.
 
 Importing this package loads no framework; each adapter imports its own when
 it is first imported.

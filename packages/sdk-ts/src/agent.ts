@@ -21,6 +21,11 @@
  * available store (or the caller is warned that it is memory-only). The raw
  * private key is not handed back unless `allowKeyExport: true` is set; signing
  * always works through the Agent.
+ *
+ * Post-quantum proofs (`agent.signer.signHybrid`) are made with the ML-DSA-44
+ * key the identity holds, so verifiers that know the identity can check them. A
+ * new identity holds one from the start, and it is saved with the identity. An
+ * identity loaded without one says how to get one.
  */
 
 import * as crypto from 'crypto';
@@ -31,12 +36,17 @@ import {
   IdentityExistsError,
   IdentityNotFoundError,
   KeyStore,
+  MLDSA44,
+  MLDSA44_KEY_ID,
   openKeystore,
+  SLHDSA128,
   StoredIdentity,
 } from './keystore';
+import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
+import { encodeMLDSA44Public } from './multikey';
 import { grantFor, signChecked } from './operator-grant';
-import { Signer, generateIdentity } from './signer';
+import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
@@ -99,11 +109,15 @@ export class Agent {
 
   private constructor(
     identity: StoredIdentity,
-    signer: Signer,
+    defaultExpirySeconds: number | undefined,
     allowKeyExport: boolean
   ) {
     this.identity = identity;
-    this.signerInstance = signer;
+    // It signs with the keys the identity holds, and makes none of its own.
+    this.signerInstance = Signer.fromKeypair(identity, { defaultExpirySeconds });
+    makesNoKeyOfItsOwn(this.signerInstance, () => {
+      throw new IdentityError(noPostQuantumKey(this.did, this.store));
+    });
     this.allowKeyExport = allowKeyExport;
   }
 
@@ -126,16 +140,17 @@ export class Agent {
 
     const gen = await generateIdentity(domain);
     const did = gen.did ?? `did:key:${gen.publicKeyMultikey}`;
+    // The identity holds its post-quantum key from the start, so it is saved with it.
+    const made = generateMLDSA44KeyPair();
     const identity: StoredIdentity = {
       privateKeyJwk: gen.privateKeyJwk,
       publicKeyJwk: gen.publicKeyJwk,
       did,
+      additionalKeys: [
+        { id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey },
+      ],
     };
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: identity.privateKeyJwk, did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
     if (persist && resolved) {
       try {
@@ -164,11 +179,7 @@ export class Agent {
     store: KeyStore,
     opts?: AgentCreateOptions
   ): Promise<Agent> {
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: saved.privateKeyJwk, did: saved.did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    const agent = new Agent(saved, signer, opts?.allowKeyExport ?? false);
+    const agent = new Agent(saved, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.storedAt = await store.save(saved);
     agent.store = store;
     return agent;
@@ -229,25 +240,24 @@ export class Agent {
     }
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk, did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    return new Agent(identity, signer, opts?.allowKeyExport ?? true);
+    return new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
   }
 
-  /** Load a previously persisted identity from a store (key stays gated). */
+  /**
+   * Load a previously persisted identity from a store (key stays gated).
+   *
+   * @throws IdentityError the store gave back the identity of another DID.
+   */
   static async fromStore(
     did: string,
     store: KeyStore,
     opts?: { defaultExpirySeconds?: number; allowKeyExport?: boolean }
   ): Promise<Agent> {
     const identity = await store.load(did);
-    const signer = Signer.fromKeypair(
-      { privateKeyJwk: identity.privateKeyJwk, did: identity.did },
-      { defaultExpirySeconds: opts?.defaultExpirySeconds }
-    );
-    const agent = new Agent(identity, signer, opts?.allowKeyExport ?? false);
+    if (identity.did !== did) {
+      throw new IdentityError(`the store's entry for ${did} names a different identity`);
+    }
+    const agent = new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
     agent.store = store;
     return agent;
   }
@@ -352,6 +362,7 @@ export class Agent {
 
   /**
    * Verify a credential. Uses this agent's own key for its own credentials,
+   * and the post-quantum keys it holds for the post-quantum proofs they carry,
    * otherwise resolves by DID (did:key) or uses an explicit key.
    */
   async verify(
@@ -361,7 +372,14 @@ export class Agent {
     const { publicKey, clockSkewSeconds, ...rest } = opts ?? {};
     const skew = clockSkewSeconds ?? 30;
     if (publicKey === undefined && issuerOf(credential) === this.did) {
-      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, rest);
+      // A key that is handed over makes its proof required, so only for the
+      // proofs the credential carries.
+      const carried = suitesOf(credential);
+      const held = (alg: string) => this.identity.additionalKeys?.find((row) => row.alg === alg)?.publicKey;
+      const own: VerifyOptions = { ...rest };
+      if (carried.some(isMlDsaCryptosuite)) own.mldsa44PublicKey ??= held(MLDSA44);
+      if (carried.includes(SLHDSA128_CRYPTOSUITE_ID)) own.slhdsa128PublicKey ??= held(SLHDSA128);
+      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, own);
     }
     return verify(credential, publicKey, { ...rest, clockSkewSeconds: skew });
   }
@@ -441,6 +459,36 @@ function issuerOf(
   } catch {
     return null;
   }
+}
+
+/** The cryptosuites a credential's proofs name, as far as it can be read. The verifier judges the proofs. */
+function suitesOf(credential: VouchCredential | Record<string, unknown> | string): string[] {
+  try {
+    const cred = (typeof credential === 'string' ? JSON.parse(credential) : credential) as Record<string, unknown>;
+    const proofs = Array.isArray(cred.proof) ? cred.proof : [cred.proof];
+    return proofs
+      .map((proof) => (proof as { cryptosuite?: unknown } | null | undefined)?.cryptosuite)
+      .filter((suite): suite is string => typeof suite === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Why an identity cannot sign post-quantum, and what to do. The command works
+ * on key files, so an identity kept anywhere else is saved to one first. Each
+ * way keeps the DID.
+ */
+function noPostQuantumKey(did: string, store: KeyStore | undefined): string {
+  const command = `\`vouch init --did ${did} --add-post-quantum-key\``;
+  const add =
+    store instanceof EncryptedFileKeyStore
+      ? `Add one to the saved identity with ${command} (set VOUCH_DIR when the keys are in another ` +
+        'folder), then open it again with Agent.fromStore.'
+      : `To keep this DID, save it to a key file with agent.save(), add one with ${command}, then ` +
+        'open it again with Agent.fromStore.';
+  return `${did} holds no post-quantum key, so it cannot sign with one. ${add} ` +
+    'A new identity made with Agent.create() holds one from the start.';
 }
 
 function publicJwkFromPrivate(privateKeyJwk: string): string {

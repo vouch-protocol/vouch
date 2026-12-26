@@ -169,7 +169,7 @@ def dotnet() -> Dict[str, Any]:
 def jvm() -> Dict[str, Any]:
     folder = SDKS / "jvm" / "src" / "main" / "java" / "com" / "vouchprotocol" / "core"
     type_re = re.compile(
-        r"^public (?:static |final |abstract )*(?P<kind>class|record|interface|enum) (?P<name>\w+)"
+        r"^public (?:static |final |abstract |sealed |non-sealed )*(?P<kind>class|record|interface|enum) (?P<name>\w+)"
     )
     member_re = re.compile(r"^    public ")
     types: List[Dict[str, Any]] = []

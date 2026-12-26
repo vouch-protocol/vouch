@@ -23,11 +23,54 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from typing import List, Optional, Protocol, runtime_checkable
 
 from vouch.keys import KeyManager, KeyPair, passphrase_from_env
 
 logger = logging.getLogger(__name__)
+
+#: The most bytes the Windows Credential Manager holds in one entry. keyring
+#: writes the text there as UTF-16, two bytes or more for each character.
+WINDOWS_ENTRY_BYTES = 2560
+
+_ON_WINDOWS = sys.platform == "win32"
+
+
+class KeyringEntryTooLargeError(ValueError):
+    """The OS keyring has no room for an identity's keys in one entry."""
+
+
+def _entry_limit() -> Optional[int]:
+    """The most bytes one keyring entry holds, or None when there is no known limit.
+
+    The Windows Credential Manager has one, and keyring does not split an
+    entry across several.
+    """
+    if not _ON_WINDOWS:
+        return None
+    import keyring
+
+    backend = keyring.get_keyring()
+    held = getattr(backend, "backends", None) or [backend]
+    if any(type(one).__name__ == "WinVaultKeyring" for one in held):
+        return WINDOWS_ENTRY_BYTES
+    return None
+
+
+def _check_entry_fits(did: str, entry: str, instead: str) -> None:
+    """Make sure the OS keyring has room for ``entry``, the keys of ``did``.
+
+    Raises:
+      KeyringEntryTooLargeError: it has none. The message ends with ``instead``.
+    """
+    limit = _entry_limit()
+    size = len(entry.encode("utf-16-le"))
+    if limit is not None and size > limit:
+        raise KeyringEntryTooLargeError(
+            f"the Windows Credential Manager holds at most {limit} bytes in one entry, "
+            f"and the keys of {did} need {size}: {instead}"
+        )
 
 
 @runtime_checkable
@@ -162,7 +205,13 @@ class KeyringKeyStore:
         kr = self._keyring()
         # The entry is a Multikey key file, the one key format: the sidecar
         # reads it with --key keyring:<did>.
-        kr.set_password(self._service, identity.did, keyfile.dumps(keyfile.from_key_pair(identity)))
+        entry = keyfile.dumps(keyfile.from_key_pair(identity))
+        _check_entry_fits(
+            identity.did,
+            entry,
+            "save them in an encrypted key file instead (set VOUCH_KEY_PASSPHRASE)",
+        )
+        kr.set_password(self._service, identity.did, entry)
         index = set(self.list())
         index.add(identity.did)
         kr.set_password(self._service, self._INDEX, json.dumps(sorted(index)))
@@ -235,6 +284,7 @@ def open_keystore(password: Optional[str] = None) -> Optional[KeyStore]:
 
 
 __all__ = [
+    "KeyringEntryTooLargeError",
     "KeyStore",
     "MemoryKeyStore",
     "EncryptedFileKeyStore",

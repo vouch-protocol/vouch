@@ -16,6 +16,7 @@ import { parse as parseYaml } from 'yaml';
 import {
   ALLOWED,
   RuleSet,
+  STRICT_FORM,
   loadRules,
   normalizePattern,
   normalizeResource,
@@ -31,7 +32,7 @@ interface Expectation {
   reason: string;
   rule_id?: string;
   under_fence?: string | null;
-  plain_problem?: string;
+  not_plain?: boolean;
 }
 
 interface Case {
@@ -48,6 +49,7 @@ interface Case {
 const doc = JSON.parse(readFileSync(join(VECTORS, 'cases.json'), 'utf8')) as {
   default_rules: string;
   did: string;
+  strict_form: string;
   cases: Case[];
 };
 
@@ -60,6 +62,10 @@ const defaultRules = parseRules(
 describe('Policy rules decision vectors', () => {
   it('loads the shared rules file', () => {
     expect(defaultRules.ok).toBe(true);
+  });
+
+  it('gives the shared words when a call is not in a strict form', () => {
+    expect(STRICT_FORM).toBe(doc.strict_form);
   });
 
   for (const testCase of doc.cases) {
@@ -82,9 +88,11 @@ describe('Policy rules decision vectors', () => {
       if (testCase.expect.rule_id !== undefined) {
         expect(decision.ruleId).toBe(testCase.expect.rule_id);
       }
-      if (testCase.expect.plain_problem !== undefined) {
-        // The words the server's log gets when the resource is not plain.
-        expect(decision.plainProblem).toBe(testCase.expect.plain_problem);
+      if (testCase.expect.not_plain !== undefined) {
+        // Whether an except refused it as not in a strict form, and then the
+        // words the server's log gets.
+        expect(decision.notPlain).toBe(testCase.expect.not_plain);
+        expect(decision.plainProblem).toBe(testCase.expect.not_plain ? doc.strict_form : undefined);
       }
       if (testCase.expect.under_fence !== undefined) {
         // For a grant: the entry whose except reaches anywhere under the resource.

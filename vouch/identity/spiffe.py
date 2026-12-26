@@ -55,6 +55,7 @@ from typing import (
 )
 
 from vouch import timefmt
+from vouch._paths import path_as_found, path_as_written
 from vouch._readfile import read_regular_file
 from vouch.crypto import data_integrity
 
@@ -1163,12 +1164,7 @@ def _binding_fields(binding: Any) -> Tuple[str, str, str, str, Dict[str, Any]]:
     proof = binding.get("proof")
     if not isinstance(proof, dict):
         raise SpiffeError(REASON_BINDING_MALFORMED)
-    vm = proof.get("verificationMethod")
-    if (
-        proof.get("proofPurpose") != "assertionMethod"
-        or not isinstance(vm, str)
-        or vm.split("#", 1)[0] != issuer
-    ):
+    if not data_integrity._proof_bound_to_issuer(proof, issuer):
         raise SpiffeError(REASON_BINDING_MALFORMED)
     return issuer, str(spiffe_id), valid_from, valid_until, proof
 
@@ -1406,7 +1402,7 @@ class SpiffeBindings:
         self._read: Tuple[Optional[bytes], _Kept] = (None, {})
         self._told: Optional[str] = None
         if isinstance(bindings, (str, os.PathLike)):
-            self._file = os.path.abspath(os.path.expanduser(bindings))
+            self._file = path_as_written(os.path.expanduser(bindings))
             text = _read_bindings(self._file)
             held, wrong = self._verified(_bindings_in(text), _asked_once(self._resolver))
             if wrong:
@@ -1474,7 +1470,8 @@ class SpiffeBindings:
 
                 issuer = binding.get("issuer") if isinstance(binding, dict) else None
                 by = f", by {issuer}" if showable_did(issuer) else ""
-                wrong.append(SpiffeError(exc.reason, f"number {number} in {self._file}{by}"))
+                where = path_as_found(self._file or "")
+                wrong.append(SpiffeError(exc.reason, f"number {number} in {where}{by}"))
         return kept, wrong
 
     def _in_the_file(self) -> _Kept:
@@ -1500,7 +1497,7 @@ class SpiffeBindings:
                 "Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it "
                 "counts: %s (%s)",
                 why,
-                self._file,
+                path_as_found(self._file),
             )
         return {}
 
@@ -1568,15 +1565,39 @@ class SpiffeBindings:
         one). A binding carries the Ed25519 proof alone, so for such an issuer
         only a binding configured here counts; one that came with the call
         does not."""
+        return self._refusal_until(
+            did,
+            peer_spiffe_id,
+            clock=lambda: timefmt.resolve_now(now),
+            presented=presented,
+            post_quantum=post_quantum,
+            issuer_key=issuer_key,
+        )[0]
+
+    def _refusal_until(
+        self,
+        did: str,
+        peer_spiffe_id: Optional[str],
+        *,
+        clock: Callable[[], datetime],
+        presented: Any = None,
+        post_quantum: bool = False,
+        issuer_key: Any = None,
+    ) -> Tuple[Optional[str], Optional[int]]:
+        """What :meth:`refusal` answers, and with a yes the last moment the
+        binding that counted still counts (its validUntil plus the clock
+        skew, in nanoseconds since the epoch), else None. A binding counts
+        only while its window holds after its key was looked up: ``clock`` is
+        read again then. For the guard only."""
         if not peer_spiffe_id:
-            return DETAIL_NO_PEER
+            return DETAIL_NO_PEER, None
         try:
             peer = str(_workload_id(peer_spiffe_id))
         except SpiffeError:
-            return DETAIL_PEER_MALFORMED
+            return DETAIL_PEER_MALFORMED, None
         if self._trust is not None and parse_spiffe_id(peer).trust_domain not in self._trust:
-            return DETAIL_TRUST_DOMAIN
-        moment = timefmt.resolve_now(now)
+            return DETAIL_TRUST_DOMAIN, None
+        moment = clock()
         key = issuer_key if self._resolver is None else None
 
         resolver = _asked_once(self._resolver, did)
@@ -1590,11 +1611,15 @@ class SpiffeBindings:
         # The bindings that name this workspace come first: one of them is enough.
         current.sort(key=lambda held: held.spiffe_id != peer)
         bound: List[str] = []
+        matched: Optional[int] = None
         for held in current:
-            if self._signed(held, did, key, resolver, moment):
-                if held.spiffe_id == peer:
-                    return None
-                bound.append(held.spiffe_id)
+            if not self._signed(held, did, key, resolver, moment) or not self._counts_until(
+                held.valid_until, clock()
+            ):
+                continue
+            if held.spiffe_id == peer:
+                return None, self._last_moment(held.valid_until)
+            bound.append(held.spiffe_id)
         stale = bool(kept) and not bound
         if presented is not None and self._accept_presented and not post_quantum:
             check = verify_binding(
@@ -1606,17 +1631,36 @@ class SpiffeBindings:
                 clock_skew_seconds=self._skew,
                 max_lifetime_seconds=self._max,
             )
-            if check.valid and check.did == did and check.spiffe_id is not None:
+            if (
+                check.valid
+                and check.did == did
+                and check.spiffe_id is not None
+                and check.valid_until is not None
+                and self._counts_until(check.valid_until, clock())
+            ):
                 bound.append(check.spiffe_id)
+                if check.spiffe_id == peer:
+                    matched = self._last_moment(check.valid_until)
             else:
                 stale = True
         elif presented is not None and self._accept_presented:
             stale = True
         if peer in bound:
-            return None
+            return None, matched
         if bound:
-            return DETAIL_MISMATCH
-        return DETAIL_BINDING_INVALID if stale else DETAIL_NO_BINDING
+            return DETAIL_MISMATCH, None
+        return (DETAIL_BINDING_INVALID if stale else DETAIL_NO_BINDING), None
+
+    def _counts_until(self, valid_until: str, moment: datetime) -> bool:
+        """Whether a binding that ends at ``valid_until`` still counts at
+        ``moment``, with this check's clock skew."""
+        return timefmt.window_state(moment, None, valid_until, self._skew) != "expired"
+
+    def _last_moment(self, valid_until: str) -> int:
+        """The last moment (nanoseconds since the epoch) a binding that ends
+        at ``valid_until`` still counts: its end plus this check's clock
+        skew."""
+        return timefmt.parse_protocol_time_ns(valid_until) + int(self._skew * 10**9)
 
 
 def binding_digest(binding: Dict[str, Any]) -> str:

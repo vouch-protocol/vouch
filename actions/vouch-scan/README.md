@@ -43,8 +43,21 @@ Example pinning the version and lowering the threshold:
 
 ## What it detects
 
-The same engine as the `vouch scan` CLI and the Gatekeeper App: Vouch-shaped
-Ed25519 private JWKs, seed environment variables, post-quantum private
-keys, and DID documents that mistakenly include private key material. See
+The same engine as the `vouch scan` CLI and the Gatekeeper App: Ed25519 private
+JWKs with their members in any order, saved identities and key files, private
+Multikeys, PEM signing keys, seed environment variables, post-quantum private
+keys, recovery shares, and DID documents that mistakenly include private key
+material. It looks inside folders such as `.github` and `.vscode` too.
+
+The build log stays safe to share. Each finding names the kind of key, the file,
+the line and a short hash, and shows the key itself as `[hidden]`.
+
+The check also fails when a file or folder could not be read. So a clean
+result means every file it looks at was read. A link to a folder outside the
+scan is not followed: the log names it, and the folder it leads to can be
+scanned on its own. Files of any size are read. It
+leaves out build output, installed packages and tool caches (such as `.git`,
+`node_modules`, `.venv`, `build`, `dist`, `target` and `.cache`), lock files
+and files of a binary format, such as pictures. See
 [PAD-058](../../docs/disclosures/PAD-058-automated-key-rotation-on-leak-detection.md)
 for the detection pattern set.

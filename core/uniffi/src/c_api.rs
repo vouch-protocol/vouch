@@ -218,6 +218,31 @@ pub extern "C" fn vouch_help_for(reason: *const c_char, detail: *const c_char) -
     .unwrap_or(ptr::null())
 }
 
+/// The fixed code for a refusal reason, such as "scope_exceeds_parent" or
+/// "nonce_replay": one word, spelled the same in every language. `detail` may
+/// be NULL. Returns NULL when the refusal has no code, or when an argument is
+/// not valid UTF-8. For showing, logging and testing: never decide on it
+/// whether a call may run. The returned string is fixed, lives for the whole
+/// program, and must NOT be freed.
+#[no_mangle]
+pub extern "C" fn vouch_code_for(reason: *const c_char, detail: *const c_char) -> *const c_char {
+    catch_unwind(|| {
+        let reason = match cstr_in(reason) {
+            Ok(r) => r,
+            Err(_) => return ptr::null(),
+        };
+        let detail = match cstr_in_opt(detail) {
+            Ok(d) => d,
+            Err(_) => return ptr::null(),
+        };
+        match vouch_core::help::code_for(&reason, detail.as_deref()) {
+            Some(code) => help_cstr(code),
+            None => ptr::null(),
+        }
+    })
+    .unwrap_or(ptr::null())
+}
+
 /// Help for an error a command or server prints, by its text. `has_exit` says
 /// whether `exit_code` is a real exit code. Always returns help, except NULL
 /// when `text` is NULL or not valid UTF-8. The returned string must NOT be freed.
@@ -501,7 +526,9 @@ pub extern "C" fn vouch_verify_with_keys(
 /// the list fetched from it}, "maxDepth": the most grants above the leaf};
 /// an option that is present must be well formed. Returns JSON {"ok",
 /// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
-/// reason is verifier_budget_exceeded. Before any credential is
+/// reason is verifier_budget_exceeded, and "code" on a refusal that has one
+/// (see vouch_code_for; it can say more than the reason does, so it is for
+/// your own log). Before any credential is
 /// verified, a text that is not a JSON object is refused ("credential {i} is
 /// not a JSON object"), then the binding rule runs (see
 /// vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -670,6 +697,23 @@ pub extern "C" fn vouch_replay_key(
         let issuer = cstr_in(issuer)?;
         let pv = cstr_in(proof_value)?;
         core::replay_key(issuer, pv).map_err(|e| e.to_string())
+    })
+}
+
+/// The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+/// *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+/// usable Ed25519 public key (not on the curve, spelled two ways, or of small
+/// order). The same rule every core check uses to read a did:key.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_from_did_key(
+    did: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let did = cstr_in(did)?;
+        vouch_core::keys::did_key_to_ed25519(&did)
+            .map(|raw| b64(&raw))
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -4889,6 +4933,55 @@ mod tests {
     }
 
     #[test]
+    fn fleet_codes_through_the_c_abi_match_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/fleet-codes.json"
+        );
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = v["cases"].as_array().unwrap();
+        assert!(cases.len() >= 17);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"});
+            if let Some(revoked) = case.get("revoked") {
+                opts["revoked"] = revoked.clone();
+            }
+            let opts = opts.to_string();
+            let texts: Vec<String> = case["credentials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect();
+            let mut roots = serde_json::Map::new();
+            for did in case["trustedRoots"].as_object().unwrap().keys() {
+                roots.insert(did.clone(), Value::String(did_key_b64(did)));
+            }
+            let got: Value = serde_json::from_str(
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &serde_json::to_string(&texts).unwrap(),
+                    &Value::Object(roots).to_string(),
+                    &opts,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(got["ok"], Value::Bool(false), "{name}");
+            // A two-fault case carries the core's own answer.
+            let (reason, code) = if case.get("coreReason").is_some() {
+                (&case["coreReason"], &case["coreCode"])
+            } else {
+                (&case["reason"], &case["code"])
+            };
+            assert_eq!(&got["reason"], reason, "{name}");
+            assert_eq!(got["code"].as_str(), code.as_str(), "{name}");
+            assert_eq!(got.get("code").is_some(), !code.is_null(), "{name}");
+        }
+    }
+
+    #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
         assert!(v["fleet"].as_array().unwrap().len() >= 12);
@@ -4951,6 +5044,7 @@ mod tests {
                 }
                 None => {
                     assert_eq!(got["ok"], Value::Bool(true), "{name}: {got}");
+                    assert!(got.get("code").is_none(), "{name}: {got}");
                     assert_eq!(
                         &got["leaf"],
                         case["credentials"].as_array().unwrap().last().unwrap()
@@ -5034,7 +5128,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             empty,
-            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
+            serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null,
+                "code": "malformed_delegation"})
         );
         // A depth budget is checked before anything else, and the refusal
         // names the limit reached.
@@ -5849,7 +5944,9 @@ pub extern "C" fn vouch_voucher_authority_problem(
 ///   subject};
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential;
+///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   "intent" must be this intent, else an error whose message names
+///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
 ///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
 ///   verifies; with "now" the seal times are also checked against it);
@@ -6122,6 +6219,74 @@ mod decision_abi_tests {
         let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_string();
         vouch_string_free(out);
         Ok(s)
+    }
+
+    /// Whole numbers in a signed document (test-vectors/exact-numbers): the
+    /// C ABI and the UniFFI bindings refuse one outside the 64-bit range,
+    /// signing and verifying, with one message.
+    #[test]
+    fn a_signed_document_holds_only_exact_whole_numbers() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/exact-numbers/vector.json"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let text = |name: &str| v[name].as_str().unwrap().to_string();
+        let (key, seed, method) = (
+            text("publicKeyB64"),
+            text("seedB64"),
+            text("verificationMethod"),
+        );
+        let now = "2026-12-24T00:00:00Z";
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let document = case["document"].as_str().unwrap();
+            let unsigned = case["unsigned"].as_str().unwrap();
+            let raw = |b64: &str| unb64(b64).unwrap();
+            let verified = [
+                call(
+                    vouch_proof_rules,
+                    &format!(r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#),
+                )
+                .map(|a| a == r#"{"valid":true}"#),
+                core::proof_rules(format!(
+                    r#"{{"op":"verify","publicKey":"{key}","document":{document}}}"#
+                ))
+                .map(|a| a == r#"{"valid":true}"#)
+                .map_err(|e| e.to_string()),
+                core::verify_proof(document.into(), raw(&key)).map_err(|e| e.to_string()),
+            ];
+            let prepare = format!(
+                r#"{{"op":"prepare","created":"{now}","verificationMethod":"{method}","document":{unsigned}}}"#
+            );
+            let built = [
+                call(vouch_proof_rules, &prepare),
+                core::proof_rules(prepare.clone()).map_err(|e| e.to_string()),
+                core::sign(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+                core::build_proof(unsigned.into(), raw(&seed), method.clone(), now.into())
+                    .map_err(|e| e.to_string()),
+            ];
+            if case["accepted"] == true {
+                assert!(
+                    verified.iter().all(|a| a == &Ok(true)),
+                    "{name}: {verified:?}"
+                );
+                assert!(built.iter().all(Result::is_ok), "{name}: {built:?}");
+                continue;
+            }
+            let message = case["message"].as_str().unwrap();
+            for answer in verified {
+                assert!(answer.unwrap_err().ends_with(message), "{name}");
+            }
+            for answer in built {
+                match answer {
+                    Ok(_) => assert!(case.get("proofOnly").is_some(), "{name}"),
+                    Err(e) => assert!(e.ends_with(message), "{name}: {e}"),
+                }
+            }
+        }
     }
 
     #[test]
@@ -6514,6 +6679,37 @@ mod wave4_abi_tests {
     }
 
     #[test]
+    fn signing_a_reasoned_action_matches_the_shared_justification_vector() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/justification/vector.json"
+        );
+        let vector = json(&std::fs::read_to_string(path).unwrap());
+        for case in vector["sign"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let signed = one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "signReasonedAction", "seed": vector["seed_b64"],
+                    "issuerDid": vector["did"], "verificationMethod": vector["verification_method"],
+                    "intent": case["intent"], "justification": case["justification"],
+                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1"})
+                .to_string(),
+            );
+            match case["expected_reason"].as_str() {
+                None => {
+                    let signed = json(&signed.unwrap());
+                    let block = &signed["credentialSubject"]["justification"];
+                    assert_eq!(
+                        block["commitment"]["digest"], case["expected_digest"],
+                        "{name}"
+                    );
+                }
+                Some(reason) => assert!(signed.unwrap_err().contains(reason), "{name}"),
+            }
+        }
+    }
+
+    #[test]
     fn reasoning_rules_sign_reseal_and_refuse_malformed_requests() {
         let (ed, _) = keys();
         let did = ed["did_key"].as_str().unwrap();
@@ -6568,6 +6764,31 @@ mod wave4_abi_tests {
             assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
         }
     }
+
+    #[test]
+    fn ed25519_from_did_key_reads_only_usable_keys() {
+        let raw = vouch_core::keys::Ed25519KeyPair::from_seed(&[7u8; 32]).public_key();
+        let did = vouch_core::keys::ed25519_to_did_key(&raw).unwrap();
+        assert_eq!(
+            one(vouch_ed25519_from_did_key, &did).unwrap(),
+            STANDARD.encode(&raw)
+        );
+        for bad in [
+            // Small-order points: all zero, and 01 00..00.
+            "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP",
+            "did:key:z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj",
+            "did:web:example.com",
+            "did:key:",
+            "did:key:zNOTBASE58!",
+            "did:key:z6Mk",
+            "",
+        ] {
+            assert!(one(vouch_ed25519_from_did_key, bad).is_err(), "{bad}");
+        }
+        let mut err: *mut c_char = ptr::null_mut();
+        assert!(vouch_ed25519_from_did_key(ptr::null(), &mut err).is_null());
+        vouch_string_free(err);
+    }
 }
 
 #[cfg(test)]
@@ -6609,8 +6830,53 @@ mod help_abi_tests {
     }
 
     #[test]
+    fn code_for_matches_the_shared_cases() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/refusal-help/cases.json"
+        );
+        let cases: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut seen = 0;
+        for row in cases["reasons"].as_array().unwrap() {
+            let Some(reason) = row["reason"].as_str() else {
+                continue;
+            };
+            let detail = row.get("detail").and_then(|d| d.as_str());
+            let want = row["code"].as_str();
+            if reason.contains('\0') || detail.is_some_and(|d| d.contains('\0')) {
+                // A C string ends at its first zero byte, so the C ABI cannot
+                // carry this text. The core gives it no code.
+                assert_eq!(want, None, "{row}");
+                assert_eq!(
+                    crate::code_for(reason.into(), detail.map(str::to_owned)),
+                    None
+                );
+                continue;
+            }
+            let c_reason = CString::new(reason).unwrap();
+            let c_detail = detail.map(|d| CString::new(d).unwrap());
+            let detail_ptr = c_detail.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+            let got = vouch_code_for(c_reason.as_ptr(), detail_ptr);
+            assert_eq!(text(got).as_deref(), want, "{row}");
+            assert_eq!(got, vouch_code_for(c_reason.as_ptr(), detail_ptr));
+            assert_eq!(
+                crate::code_for(reason.into(), detail.map(str::to_owned)).as_deref(),
+                want,
+                "{row}"
+            );
+            seen += usize::from(want.is_some());
+        }
+        assert!(seen > 50);
+        assert!(vouch_code_for(ptr::null(), ptr::null()).is_null());
+    }
+
+    #[test]
     fn invalid_utf8_gives_null() {
         let bad = CString::new(vec![0xffu8, 0xfe]).unwrap();
+        let known = CString::new("credential already used").unwrap();
+        assert!(vouch_code_for(bad.as_ptr(), ptr::null()).is_null());
+        assert!(vouch_code_for(known.as_ptr(), bad.as_ptr()).is_null());
         assert!(vouch_help_for(bad.as_ptr(), ptr::null()).is_null());
         assert!(vouch_help_for_message(bad.as_ptr(), 0, false).is_null());
     }

@@ -79,10 +79,10 @@ print("   Worker signed: read the users table")
 
 print("\nVerifying the credential:")
 
-# trusted_roots names who the verifier trusts to start a chain. Here it is the
+# trusted_root names who the verifier trusts to start a chain. Here it is the
 # human. The signature of every link is checked, and the verifier checks that
 # each link only narrows the one above it.
-is_valid, passport = vouch.verify(credential, trusted_roots=[human.did])
+is_valid, passport = vouch.verify(credential, trusted_root=[human.did])
 
 print(f"   Valid: {is_valid}")
 if passport:
@@ -118,7 +118,7 @@ second = worker.sign(
     resource="https://db.example.com/users",
     parent_credential=handoff,
 )
-outcome = vouch.verify(second, trusted_roots=[outsider.did])
+outcome = vouch.verify(second, trusted_root=[outsider.did])
 print(f"   Untrusted root valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""

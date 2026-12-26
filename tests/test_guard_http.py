@@ -167,7 +167,10 @@ def test_a_resource_template_is_filled_from_the_path(caplog):
     assert get("/reports/%2e%2e/payroll", "reports/../payroll") == 403
     # The path is the caller's, and may not write lines of its own in the log.
     assert get("/reports/a%1b%5b31m%e2%80%a8ALLOW", "x") == 403
-    assert "<unprintable>" in caplog.text and "\x1b" not in caplog.text
+    # A refused line shows the path's digest, never the path.
+    last = [r.getMessage() for r in caplog.records if r.name == "vouch.guard"][-1]
+    assert last.startswith("DENY ") and "sha256:" in last and "ALLOW" not in last
+    assert "\x1b" not in caplog.text and "\u2028" not in caplog.text
     assert ran == ["q3", "2026/q3"]
     # A name the route does not have never lets a call through, and says why.
     with pytest.raises(ValueError, match="names {nam}"):
@@ -176,6 +179,104 @@ def test_a_resource_template_is_filled_from_the_path(caplog):
     for bad in ("", "reports/{name", "{a}{b}", 5):
         with pytest.raises((ValueError, TypeError), match="resource"):
             route_guard(resource=bad)
+
+
+@pytest.mark.parametrize("event", ["*", "**", "a*b"])
+def test_a_route_resource_function_with_a_star_is_refused(event):
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, signer = identity()
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "calendar/*"}]}]
+    route_guard = RouteGuard(make_guard({"issuers": [did]}, rules))
+    api = FastAPI()
+
+    def which(request):
+        return "calendar/" + request.query_params["event"]
+
+    @api.get("/cal")
+    async def show(_=Depends(route_guard("show", resource=which))):  # noqa: B008
+        return {"shown": True}
+
+    client = TestClient(api, raise_server_exceptions=False)
+    signed = header(signer, "show", f"calendar/{event}")
+    r = client.get("/cal", params={"event": event}, headers=signed)
+    assert r.status_code == 403
+    assert r.json() != {"shown": True}
+    # One name still works.
+    r = client.get(
+        "/cal", params={"event": "standup"}, headers=header(signer, "show", "calendar/standup")
+    )
+    assert r.status_code == 200
+
+
+def test_a_route_template_that_names_no_path_parameter_is_logged(caplog):
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, signer = identity()
+    route_guard = RouteGuard(make_guard({"issuers": [did]}))
+    api = FastAPI()
+
+    @api.get("/files/{name}")
+    async def read(name: str, _=Depends(route_guard("read", resource="trash"))):  # noqa: B008
+        return {"name": name}
+
+    @api.get("/named/{name}")
+    async def named(name: str, _=Depends(route_guard("read", resource="files/{name}"))):  # noqa: B008
+        return {"name": name}
+
+    client = TestClient(api, raise_server_exceptions=False)
+    with caplog.at_level("WARNING"):
+        client.get("/files/a", headers=header(signer, "read", "trash"))
+        client.get("/named/a", headers=header(signer, "read", "files/a"))
+    said = [r.getMessage() for r in caplog.records if "path parameters" in r.getMessage()]
+    assert len(said) == 1
+    assert "'trash'" in said[0] and "(name)" in said[0] and "'trash/{name}'" in said[0]
+
+
+def test_the_route_log_uses_the_shared_rule_and_tells_routes_apart(caplog):
+    """A path parameter named credential is no argument, as in TypeScript, and
+    two routes with one action and different templates are each logged."""
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, signer = identity()
+    route_guard = RouteGuard(make_guard({"issuers": [did]}))
+    api = FastAPI()
+
+    @api.get("/keys/{credential}")
+    async def keys(credential: str, _=Depends(route_guard("read", resource="trash"))):  # noqa: B008
+        return {"ok": True}
+
+    @api.get("/a/{name}")
+    async def a(name: str, _=Depends(route_guard("open", resource="first"))):  # noqa: B008
+        return {"ok": True}
+
+    @api.get("/b/{name}")
+    async def b(name: str, _=Depends(route_guard("open", resource="second"))):  # noqa: B008
+        return {"ok": True}
+
+    client = TestClient(api, raise_server_exceptions=False)
+    with caplog.at_level("WARNING"):
+        client.get("/keys/x", headers=header(signer, "read", "trash"))
+        said = [r.getMessage() for r in caplog.records if "path parameters" in r.getMessage()]
+        assert said == []
+        client.get("/a/x", headers=header(signer, "open", "first"))
+        client.get("/b/x", headers=header(signer, "open", "second"))
+        client.get("/b/y", headers=header(signer, "open", "second"))
+    said = [r.getMessage() for r in caplog.records if "path parameters" in r.getMessage()]
+    assert len(said) == 2
+    assert "'first'" in said[0] and "'second'" in said[1]
 
 
 def test_a_route_holds_a_spending_cap_to_what_the_request_spends(caplog):

@@ -247,6 +247,7 @@ The same credential passes a guard once. A second check of it is refused with
 
 - When the verified state's status isn't `active`, the check fails with
   `authority_status_not_active:status=suspended` (or whatever status it has).
+  A status that is not a short lowercase word shows as `status=other`.
 - `verify_authority_state` checks that the proof was made by the authority named
   as the issuer, for the assertion purpose, and that the status and epoch are
   well formed. Every language binding applies the same checks.
@@ -553,8 +554,11 @@ proof = tree.proof(leaf_index=1)
 # proof.steps = [ProofStep(sibling, is_right), ...]
 
 # Verify
-ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root())
+ok = verify_inclusion(leaf=b"action_2", proof=proof, root=tree.root(), tree_size=len(tree))
 ```
+
+The check covers the leaf's position too. Pass `tree_size` whenever you know it:
+it settles the position exactly.
 
 An unpaired node at the end of a level moves up to the next level unchanged (the
 RFC 6962 tree shape). So a list of leaves, and the same list with its last leaf
@@ -682,6 +686,19 @@ heartbeat in `scheduler.latest_voucher`.
   lost heartbeat doesn't break the chain.
 - If signing fails (a remote signer that times out), the chain stays where it
   was, and the next tick builds the same interval again.
+- After a pause it recovers by itself. Say the computer slept, and the validator
+  answers that the session lapsed. The scheduler then starts a new session that
+  follows the lapsed one, and the next heartbeat opens it and gets a voucher.
+- One heartbeat reports up to 10,000 actions. The rest go into the next one.
+  Actions that wait are kept as short hashes, and none is dropped. Past 40,000
+  waiting, the session logs a warning: record fewer actions, or send heartbeats
+  more often.
+
+**One process, one session.** Make the session in the process that sends the
+heartbeats. If your program forks, make a new `HeartbeatSession` in the child: the
+parent's session refuses to work there, and the error says what to do. When both
+processes go on, give the child an identity of its own
+(`vouch.delegation.replica.issue_replica_identity`).
 
 **Naming the validator.** The scheduler also names the validator for you. When
 the session has no `audience`:
@@ -714,6 +731,10 @@ The one exception is an agent the operator hasn't listed
 (`heartbeat.validator.agents`, or the store's `exempt`). Its latch is let go a day
 after it happened, or sooner when such latches fill their share of the room (see
 the session limits).
+
+A lapse doesn't stop the agent. The scheduler goes on in a new session that names
+the lapsed one. A broken chain is reported to you instead, because it means a
+second copy of the key is running.
 
 A lapse is caught only while the validator still keeps the session. A session
 that stays quiet past the idle time (10 intervals, 10 minutes with the defaults)
@@ -1118,7 +1139,8 @@ async def submit(request):
 - A member that missed a heartbeat takes the next one, with the earlier reveals
   it carries (see Canary Commitments).
 - When a member answers that the session lapsed, the scheduler starts a new
-  session, and its next heartbeat opens it at every member.
+  session, and its next heartbeat opens it at every member. One validator on its
+  own works the same way.
 - It does the same when one member has refused more than `max_missed_intervals`
   heartbeats in a row (default 2). Out-of-order and broken-chain answers don't
   count toward that.
@@ -1316,7 +1338,15 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   reported by the scheduler: another copy of the key is ahead of this one.
 - **`session_lapsed`**: the session missed more than `maxMissed`
   (`heartbeat.validator`) intervals. It stays refused until `POST /reset` (or
-  `reset_session`).
+  `reset_session`). The scheduler goes on in a new session by itself.
+- **`audience_missing`**: the heartbeat names no validator, and this one takes only
+  heartbeats that name it. Set `audience` on the session to the validator's DID
+  (`GET /healthz` shows it). The answer from `vouch validator` lists the names to
+  use.
+- **`signature_invalid`**: the heartbeat's proof doesn't verify under the agent's
+  key, or it names the key in another way than the agent publishes it. A did:key
+  agent's key is named `did:key:<key>#<key>` or `did:key:<key>#key-1`. The SDK's
+  signers do this for you.
 - **`voucher_missing`**: the verifier asked for a voucher and the call carried
   none.
 - **`voucher_self_issued`**: the voucher names its own subject as issuer, or its
@@ -1324,7 +1354,9 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
 - **`behavioral_digest_invalid`**: malformed digest. Check it against the schema
   before sending.
 - **`schema_invalid`**: the heartbeat request shape doesn't match §11.3. Check
-  `HeartbeatRequest.from_dict` validation.
+  `HeartbeatRequest.from_dict` validation. A session's first heartbeat carries no
+  canary reveal, and only the first one names the session it follows.
+  `HeartbeatSession` already builds it this way.
 - **`authority_epoch_stale:seen=N,voucher=M`**: the voucher was minted under an
   older authority epoch than the one in the verified AuthorityState. The agent
   carries the newer state in its next heartbeat.
@@ -1352,6 +1384,7 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
   Confirm the voucher carries `authorityEpoch`, and that the verifier passed the
   epoch of a verified AuthorityState as `last_seen_authority_epoch`.
 - **`authority_status_not_active:status=suspended`**: the authority's current
-  status is something other than `active`.
+  status is something other than `active`. A status that is not a short
+  lowercase word shows as `status=other`.
 - **`live_cosign_required:tier=critical`**: a `critical` action needs a live M-of-N
   co-sign read at action time. None was supplied, or it didn't verify.

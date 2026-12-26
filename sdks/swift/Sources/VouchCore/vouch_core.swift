@@ -836,15 +836,17 @@ public struct FleetResult {
     public var leafJson: String?
     public var rootDid: String?
     public var limit: String?
+    public var code: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?, limit: String?) {
+    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?, limit: String?, code: String? = nil) {
         self.ok = ok
         self.reason = reason
         self.leafJson = leafJson
         self.rootDid = rootDid
         self.limit = limit
+        self.code = code
     }
 }
 
@@ -867,6 +869,9 @@ extension FleetResult: Equatable, Hashable {
         if lhs.limit != rhs.limit {
             return false
         }
+        if lhs.code != rhs.code {
+            return false
+        }
         return true
     }
 
@@ -876,6 +881,7 @@ extension FleetResult: Equatable, Hashable {
         hasher.combine(leafJson)
         hasher.combine(rootDid)
         hasher.combine(limit)
+        hasher.combine(code)
     }
 }
 
@@ -891,7 +897,8 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
                 reason: FfiConverterOptionString.read(from: &buf), 
                 leafJson: FfiConverterOptionString.read(from: &buf), 
                 rootDid: FfiConverterOptionString.read(from: &buf), 
-                limit: FfiConverterOptionString.read(from: &buf)
+                limit: FfiConverterOptionString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -901,6 +908,7 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.leafJson, into: &buf)
         FfiConverterOptionString.write(value.rootDid, into: &buf)
         FfiConverterOptionString.write(value.limit, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
     }
 }
 
@@ -1461,6 +1469,14 @@ public func checkStructureOnly(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_structure_only(
         FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+public func codeFor(reason: String, detail: String?) -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_code_for(
+        FfiConverterString.lower(reason),
+        FfiConverterOptionString.lower(detail),$0
     )
 })
 }
@@ -3713,6 +3729,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_check_structure_only() != 37267) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {

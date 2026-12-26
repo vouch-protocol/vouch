@@ -14,14 +14,15 @@
  * cannot answer are refused too, before anything is marked used.
  */
 
-import { createRequire } from 'node:module';
-
+import { nodeBuiltin } from '../node-builtin';
 import type { AuthoritySource } from './engine';
 
 /** Where a grant records its delegate's authority epoch: `intent.delegateeEpoch`. */
 export const GRANT_EPOCH_KEY = 'delegateeEpoch';
 /** The largest epoch, held exactly by every JSON reader and binding. */
 export const MAX_GRANT_EPOCH = Number.MAX_SAFE_INTEGER;
+/** The note for a grant ahead of the epoch the guard knows. */
+export const NOTE_AHEAD = 'grant_epoch_ahead';
 
 type LeftOut = (did: string) => boolean;
 
@@ -31,27 +32,22 @@ interface LeftOutStore {
 }
 
 function newStore(): LeftOutStore {
-  try {
-    const url = (import.meta as { url?: string }).url;
-    const builtin = (globalThis.process as unknown as { getBuiltinModule?: NodeRequire }).getBuiltinModule;
-    const load = builtin ?? (typeof url === 'string' && url ? createRequire(url) : require);
-    return new (load('async_hooks').AsyncLocalStorage)() as LeftOutStore;
-  } catch {
-    // A browser has no such module. This serves a source that answers at once.
-    let now: LeftOut | undefined;
-    return {
-      getStore: () => now,
-      run: (leftOut, ask) => {
-        const before = now;
-        now = leftOut;
-        try {
-          return ask();
-        } finally {
-          now = before;
-        }
-      },
-    };
-  }
+  const hooks = nodeBuiltin('async_hooks');
+  if (typeof hooks?.AsyncLocalStorage === 'function') return new hooks.AsyncLocalStorage() as LeftOutStore;
+  // A browser has no such module. This serves a source that answers at once.
+  let now: LeftOut | undefined;
+  return {
+    getStore: () => now,
+    run: (leftOut, ask) => {
+      const before = now;
+      now = leftOut;
+      try {
+        return ask();
+      } finally {
+        now = before;
+      }
+    },
+  };
 }
 
 const LEFT_OUT = Symbol.for('vouch-protocol.epochs-left-out');
@@ -122,7 +118,7 @@ export async function grantEpochRefusal(
     const current = epochValue(known);
     if (current === undefined) return note('authority_epoch_unknown', ...where);
     if (recorded < current) return note('grant_epoch_stale', ...where, `grant=${recorded}`, `current=${current}`);
-    if (recorded > current) return note('grant_epoch_ahead', ...where, `grant=${recorded}`, `current=${current}`);
+    if (recorded > current) return note(NOTE_AHEAD, ...where, `grant=${recorded}`, `current=${current}`);
   }
   return undefined;
 }

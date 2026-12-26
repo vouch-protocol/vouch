@@ -12,7 +12,9 @@
         ]
     },
     "include": [
-        "tests/agent-identity-name.test.ts"
+        "tests/agent-identity-name.test.ts",
+        "tests/uniform-names.test.ts",
+        "tests/names-vector.test.ts"
     ],
     "exclude": [
         "node_modules",

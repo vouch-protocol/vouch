@@ -45,6 +45,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { othersCanWrite } from '../file-mode';
+import { inFolder } from '../paths';
 import pinnedHashesFile from './sidecar-hashes.json';
 
 export const BINARY_ENV = 'VOUCH_SIDECAR_BIN';
@@ -208,7 +209,7 @@ export function assetName(tag: string): string {
 
 /** Where downloaded binaries are kept: ~/.vouch/bin. */
 export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(home(env), '.vouch', 'bin');
+  return inFolder(inFolder(home(env), '.vouch'), 'bin');
 }
 
 function sidecarVersion(env: NodeJS.ProcessEnv): string {
@@ -221,7 +222,7 @@ function sidecarVersion(env: NodeJS.ProcessEnv): string {
 }
 
 function cachedPath(env: NodeJS.ProcessEnv, v: string, osTag: string): string {
-  return path.join(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
+  return inFolder(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
 }
 
 /**
@@ -336,11 +337,26 @@ function allowed(url: string): boolean {
   return parts.protocol === 'https:' || (parts.protocol === 'http:' && loopback(parts.hostname));
 }
 
+/** An address for a message: a password can stand before an `@`, and a key
+ * after a `?`. */
+function shown(url: string): string {
+  const [address, query] = url.replace(/\/\/[^/]*@/, '//...@').split('#')[0].split('?', 2);
+  return query === undefined ? address : `${address}?...`;
+}
+
 function releasesUrl(env: NodeJS.ProcessEnv): string {
   const base = (env[RELEASES_ENV] || RELEASES_URL).replace(/\/+$/, '');
+  if (base.includes('@')) {
+    // A password can hold a mark that ends the name of a host, so no part of
+    // such an address is safe to show.
+    throw new DownloadRefusedError(
+      `${RELEASES_ENV} has an @ in it. A download address takes no user name and no ` +
+        'password: leave them out'
+    );
+  }
   if (!allowed(base)) {
     throw new DownloadRefusedError(
-      `${RELEASES_ENV} is ${JSON.stringify(base)}: binaries are downloaded over https only ` +
+      `${RELEASES_ENV} is ${JSON.stringify(shown(base))}: binaries are downloaded over https only ` +
         '(plain http only from this machine)'
     );
   }
@@ -352,7 +368,7 @@ function releasesUrl(env: NodeJS.ProcessEnv): string {
 function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, hops = 0): Promise<void> {
   return new Promise((resolve, reject) => {
     if (!allowed(url)) {
-      reject(new DownloadRefusedError(`${url} is not https`));
+      reject(new DownloadRefusedError(`${shown(url)} is not https`));
       return;
     }
     const secure = new URL(url).protocol === 'https:';
@@ -362,19 +378,19 @@ function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, ho
       if (status >= 300 && status < 400 && response.headers.location) {
         response.resume();
         if (hops >= MAX_REDIRECTS) {
-          reject(new DownloadRefusedError(`${url} redirected too many times`));
+          reject(new DownloadRefusedError(`${shown(url)} redirected too many times`));
           return;
         }
         let next: string;
         try {
           next = new URL(response.headers.location, url).toString();
         } catch {
-          reject(new DownloadRefusedError(`${url} redirected to a location that is not a URL`));
+          reject(new DownloadRefusedError(`${shown(url)} redirected to a location that is not a URL`));
           return;
         }
         // Never from https to plain http, not even to this machine.
         if (!allowed(next) || (secure && new URL(next).protocol !== 'https:')) {
-          reject(new DownloadRefusedError(`${url} redirected to ${next}, which is not https`));
+          reject(new DownloadRefusedError(`${shown(url)} redirected to ${shown(next)}, which is not https`));
           return;
         }
         fetchInto(next, limit, sink, hops + 1).then(resolve, reject);
@@ -382,7 +398,7 @@ function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, ho
       }
       if (status !== 200) {
         response.resume();
-        reject(new DownloadRefusedError(`${url} could not be downloaded (HTTP ${status})`));
+        reject(new DownloadRefusedError(`${shown(url)} could not be downloaded (HTTP ${status})`));
         return;
       }
       let total = 0;
@@ -397,7 +413,7 @@ function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, ho
         if (done) return;
         total += chunk.length;
         if (total > limit) {
-          fail(new DownloadRefusedError(`${url} is larger than ${limit} bytes`));
+          fail(new DownloadRefusedError(`${shown(url)} is larger than ${limit} bytes`));
           return;
         }
         try {
@@ -409,17 +425,17 @@ function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, ho
       response.on('end', () => {
         if (done) return;
         if (!response.complete) {
-          fail(new DownloadRefusedError(`${url} could not be downloaded: the connection was cut`));
+          fail(new DownloadRefusedError(`${shown(url)} could not be downloaded: the connection was cut`));
           return;
         }
         done = true;
         resolve();
       });
-      response.on('error', (error) => fail(new DownloadRefusedError(`${url} could not be downloaded: ${error.message}`)));
-      response.on('aborted', () => fail(new DownloadRefusedError(`${url} could not be downloaded: the connection was cut`)));
+      response.on('error', (error) => fail(new DownloadRefusedError(`${shown(url)} could not be downloaded: ${error.message}`)));
+      response.on('aborted', () => fail(new DownloadRefusedError(`${shown(url)} could not be downloaded: the connection was cut`)));
     });
     request.on('timeout', () => request.destroy(new Error('timed out')));
-    request.on('error', (error) => reject(new DownloadRefusedError(`${url} could not be downloaded: ${error.message}`)));
+    request.on('error', (error) => reject(new DownloadRefusedError(`${shown(url)} could not be downloaded: ${error.message}`)));
   });
 }
 
@@ -568,7 +584,7 @@ export async function downloadSidecarBinary(
   log(`vouch-sidecar-ts: downloading ${asset} (sidecar-v${v})`);
   const folder = prepareCache(env);
   const final = cachedPath(env, v, osTag);
-  const partial = path.join(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
+  const partial = inFolder(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
   const fd = fs.openSync(partial, 'wx', 0o600);
   let installed = false;
   try {
@@ -592,7 +608,7 @@ export async function downloadSidecarBinary(
     if (pinnedAssets === undefined) {
       // A version with no pin keeps the hash it was checked against, so the
       // cached binary is checked again before every run.
-      const recordPart = path.join(folder, `.digest.${randomBytes(8).toString('hex')}.part`);
+      const recordPart = inFolder(folder, `.digest.${randomBytes(8).toString('hex')}.part`);
       try {
         fs.writeFileSync(recordPart, `${expected}\n`, { mode: 0o600, flag: 'wx' });
         fs.renameSync(recordPart, final + DIGEST_SUFFIX);
@@ -696,7 +712,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   const osTag = osName(opts.platform);
   const exe = BINARY_NAME + exeSuffix(osTag);
   for (const folder of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
-    const candidate = path.join(folder, exe);
+    const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
   const cached = checkedCache(env, opts);
@@ -704,11 +720,11 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   const folders: string[] = [];
   if (env.GOBIN) folders.push(env.GOBIN);
   for (const gopath of (env.GOPATH ?? '').split(path.delimiter).filter(Boolean)) {
-    folders.push(path.join(gopath, 'bin'));
+    folders.push(inFolder(gopath, 'bin'));
   }
-  folders.push(path.join(home(env), 'go', 'bin'));
+  folders.push(inFolder(inFolder(home(env), 'go'), 'bin'));
   for (const folder of folders) {
-    const candidate = path.join(folder, exe);
+    const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
   throw new BinaryNotFoundError(INSTALL_HELP);

@@ -1,0 +1,122 @@
+# The checks that answer within a few minutes: sign-off, trailers, lint, the
+# claims index, the generated developer reference and the shared test vectors.
+# One job on one runner, cheapest first. Every step runs even when an earlier
+# one failed, so one run shows every problem.
+name: Quick checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the older run. Runs on main
+# each get their own group, so they are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quick:
+    name: Sign-off, lint, claims, reference and vectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the base branch too, to check only this pull request's commits
+          persist-credentials: false
+
+      - name: Check DCO sign-off
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && github.actor != 'github-actions[bot]'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base="origin/${BASE_REF}"
+          fail=0
+          while read -r sha; do
+            [ -z "$sha" ] && continue
+            author="$(git log -1 --format='%an <%ae>' "$sha")"
+            expected="Signed-off-by: ${author}"
+            if ! git log -1 --format='%B' "$sha" | grep -qxF "$expected"; then
+              echo "::error::Commit ${sha} is not signed off by its author (${author})."
+              echo "  Expected a trailer: ${expected}"
+              fail=1
+            fi
+          done < <(git rev-list --no-merges "${base}..HEAD")
+          if [ "$fail" -ne 0 ]; then
+            echo ""
+            echo "DCO check failed. Sign off each commit with: git commit -s"
+            echo "(or amend existing commits: git rebase --signoff ${base})"
+            exit 1
+          fi
+          echo "All commits are signed off. ✅"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Lint and formatting
+        if: ${{ !cancelled() }}
+        run: |
+          pip install ruff==0.15.17
+          ruff check vouch/ tests/ examples/
+          ruff format --check vouch/ tests/ examples/
+
+      - name: Every security claim has a test
+        if: ${{ !cancelled() }}
+        run: python tests/claims/check_claims.py
+
+      # Every feature goes into every language, or the list says why not. This
+      # reads the source of all eight languages and builds nothing.
+      - name: Check that every feature reaches every language
+        if: ${{ !cancelled() }}
+        run: |
+          # The number of missing entries only goes down: compare it with main.
+          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+          python3 scripts/reference/check_features.py
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !cancelled() }}
+      - uses: ./.github/actions/cargo-cache
+        if: ${{ !cancelled() }}
+        with:
+          name: py
+          path: |
+            core/python/target
+
+      - name: Install the package
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,mcp-signer,media-server]"
+
+      # A full did:key trailer on an SSH-signed commit must be the key that
+      # signed it (this fails the job when it is not). Older short
+      # did:vouch: trailers are accepted as legacy. A missing trailer, or a
+      # did:key trailer on a commit that is not SSH-signed, is advisory
+      # until --strict is added. Only this pull request's own commits.
+      - name: Verify Vouch trailers
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/verify_git_history.py --range "origin/${BASE_REF}..HEAD" --report
+
+      - name: The generated developer reference is current
+        if: ${{ !cancelled() }}
+        run: python scripts/reference/build_all.py --check
+
+      - name: Shared test vectors
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pytest -q tests/test_jcs.py tests/test_jcs_interop.py \
+            tests/test_issuance_vector.py tests/test_verify_decision_vector.py \
+            tests/test_delegation_attenuation.py tests/test_delegation_chain_vectors.py \
+            tests/test_flat_delegation_vectors.py tests/test_authority_state_vectors.py \
+            tests/test_trusted_roots_vector.py tests/test_replay_key_vector.py \
+            tests/test_vector_runners.py tests/test_runtime_vectors.py

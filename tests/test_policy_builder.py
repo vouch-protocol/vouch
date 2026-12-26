@@ -93,7 +93,10 @@ def test_rules_and_the_json_give_the_same_decision(case, document, did):
         return
     assert from_json.ok
     caller = case.get("did", did)
-    call = (caller, case["action"], case["target"], case["resource"], case.get("chain", []))
+    # A case about a delegation chain names its DIDs, root first; any other
+    # case is about a caller with no chain, as the shared vector runner reads it.
+    chain = case.get("chain", [])
+    call = (caller, case["action"], case["target"], case["resource"], chain)
     want = from_json.check(*call)
     got = built.policy(env={}).rules.check(*call)
     assert (got.allow, got.reason, got.rule_id, got.tier) == (

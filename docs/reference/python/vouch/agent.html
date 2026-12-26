@@ -71,10 +71,16 @@
                                 <a class="function" href="#Agent.verify">verify</a>
                         </li>
                         <li>
+                                <a class="function" href="#Agent.call">call</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Agent.save">save</a>
                         </li>
                 </ul>
 
+            </li>
+            <li>
+                    <a class="variable" href="#AgentIdentity">AgentIdentity</a>
             </li>
     </ul>
 
@@ -93,23 +99,26 @@
                     <h1 class="modulename">
 <a href="./../vouch.html">vouch</a><wbr>.agent    </h1>
 
-                        <div class="docstring"><p>The <code><a href="#Agent">Agent</a></code> wrapper: one object that holds an identity and signs/verifies.</p>
+                        <div class="docstring"><p>The <code><a href="#AgentIdentity">AgentIdentity</a></code> wrapper: one object that holds an identity and signs/verifies.</p>
+
+<p><code><a href="#AgentIdentity">AgentIdentity</a></code> and <code><a href="#Agent">Agent</a></code> are two names for the same class. <code><a href="#Agent">Agent</a></code> is
+the older name and keeps working everywhere, with no warning.</p>
 
 <p>The minimal flow mints keys, builds a Signer from two unpacked fields, then
-carries the public key around separately to verify. <code><a href="#Agent">Agent</a></code> collapses that
+carries the public key around separately to verify. <code><a href="#AgentIdentity">AgentIdentity</a></code> collapses that
 into a single object you pass around::</p>
 
-<pre><code>agent = <a href="#Agent">vouch.Agent</a>("agent.example")          # mints identity, holds signer
+<pre><code>agent = <a href="#AgentIdentity">vouch.AgentIdentity</a>("agent.example")  # mints identity, holds signer
 signed = agent.sign(action="read", target="did:web:files",
                     resource="https://files/x")
 ok, who = agent.verify(signed)                 # knows its own key
 agent.did, agent.public_key_jwk               # plain attributes
 
 # rehydrate from stored keys / env, no new identity minted:
-agent2 = <a href="#Agent.load">vouch.Agent.load</a>(private_key_jwk, did)
+agent2 = vouch.AgentIdentity.load(private_key_jwk, did)
 </code></pre>
 
-<p><code><a href="#Agent">Agent</a></code> is sugar over the existing <code>~<a href="../vouch.html#Signer">vouch.signer.Signer</a></code>,
+<p><code><a href="#AgentIdentity">AgentIdentity</a></code> is sugar over the existing <code>~<a href="../vouch.html#Signer">vouch.signer.Signer</a></code>,
 <code>~<a href="../vouch.html#Verifier">vouch.verifier.Verifier</a></code>, and <code>~<a href="../vouch.html#generate_identity">vouch.keys.generate_identity()</a></code>.
 The credential it signs is the same dict those produce; nothing about the wire
 format changes.</p>
@@ -148,13 +157,21 @@ clearly, since an unsaved identity disappears on exit). See
 so an end user does not accidentally pass the raw key around. Signing always
 works regardless, through <code><a href="#Agent.sign">sign()</a></code>.</p>
 
+<p>Post-quantum proofs (<code>agent.signer.sign_hybrid</code>) are made with the
+ML-DSA-44 key the identity holds, so verifiers that know the identity can
+check them. A new identity holds one from the start, and it is saved with
+the identity. An identity loaded without one says how to get one.</p>
+
+<p><code><a href="#AgentIdentity">AgentIdentity</a></code> is another name for this class: <code>AgentIdentity is Agent</code>.
+Use either one.</p>
+
 <h6 id="example">Example:</h6>
 
 <blockquote>
   <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span>
 
-<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># a did:key identity, kept in memory only</span>
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># a did:key identity, kept in memory only</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
 <span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
@@ -239,6 +256,12 @@ is another key's.</li>
 
 <p>The raw key stays gated by default (<code>allow_key_export=False</code>): the
 Agent can sign, but does not hand the key back.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>IdentityError:</strong>  the store gave back the identity of another DID.</li>
+</ul>
 </div>
 
 
@@ -369,7 +392,7 @@ the whole chain (a list), ready to hand to the delegatee.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="verifier.html#CredentialPassport">vouch.verifier.CredentialPassport</a></span><span class="p">]]</span>:</span></span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../vouch.html#CredentialPassport">vouch.CredentialPassport</a></span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -377,15 +400,77 @@ the whole chain (a list), ready to hand to the delegatee.</p>
     
             <div class="docstring"><p>Verify a credential.</p>
 
-<p>A credential that carries a delegation chain needs its trusted
-starting points: <code>trusted_roots</code> (from the policy's <code>trust.roots</code>,
-say).</p>
+<p>A credential that carries a delegation chain needs to know who you
+trust to start it: <code>trusted_root</code>, which is one DID, a list of
+DIDs, or a <code>{did: key}</code> map (from the policy's <code>trust.roots</code>,
+say). <code>trusted_roots</code> is its earlier name and means the same. Give
+one of the two: both in one call is a <code>TypeError</code>. An empty list
+trusts nobody.</p>
 
 <p>If it was issued by this agent (issuer matches <code><a href="#Agent.did">did</a></code>), it is
-verified offline against this agent's own public key. Otherwise the
-issuer key is resolved by DID (<code>did:web</code> / <code>did:key</code> / trusted
-roots), exactly like <code><a href="../vouch.html#verify">vouch.verify()</a></code>. An explicit <code>public_key</code>
-always overrides and forces offline verification.</p>
+verified offline against this agent's own public key, and a
+post-quantum proof it carries against the post-quantum key this agent
+holds. Otherwise the issuer key is resolved by DID (<code>did:web</code> /
+<code>did:key</code> / trusted roots), exactly like <code><a href="../vouch.html#verify">vouch.verify()</a></code>. An
+explicit <code>public_key</code> always overrides and forces offline
+verification.</p>
+
+<p>Which signatures: the key here is an Ed25519 key, and the Ed25519
+signature is always checked. This call takes no ML-DSA-44 or SLH-DSA
+key. A credential this agent signed is checked with the post-quantum
+key it holds; any other credential that carries one of those
+signatures is checked with the key its issuer's DID document
+publishes. To give that key yourself, use <code><a href="../vouch.html#verify">vouch.verify()</a></code>
+(<code>mldsa44_public_key</code>, <code>slhdsa128_public_key</code>).</p>
+
+<p>A credential with a post-quantum signature and no key at hand to
+check it is refused: the answer is not valid, and says so.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>trusted_root</code> and <code>trusted_roots</code> are both given.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.call" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">session</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">tool</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">arguments</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">/</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">more_arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.call"></a>
+    
+            <div class="docstring"><p>Call a tool on a guarded MCP server: signed, then sent, in one line.</p>
+
+<p><code>await agent_id.call(session, "read_customer", id=1, target="crm")</code>.
+The arguments go by name, or in a dict (<code>{"id": 1}</code>) for any name,
+<code>target</code> included. <code>session</code> is an MCP <code>ClientSession</code>, or on
+MCP 2.x a <code>Client</code>.</p>
+
+<p>What is signed is what the server publishes for the tool: a resource
+template filled from the arguments, or all the arguments. The target
+is <code>target=</code>, or the one the agent's grant is for, and never what
+the server says. Each call (and on MCP 2.x each round of one, up to
+three rounds for one call) gets a credential of its own, valid for 60
+seconds, sent in the call's <code>_meta</code>.</p>
+
+<p>Returns what <code>session.call_tool</code> returns; a refusal by the server
+comes back the same way, as an error result.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong><a href="exceptions.html#CallNotSent">vouch.exceptions.CallNotSent</a>:</strong>  the call was not sent, because the
+server says nothing clear about what to sign for the tool, the
+arguments do not fit it, or the call is outside the grant. Or a
+later round was not sent, because the server asked for more
+rounds than one call may take.</li>
+</ul>
 </div>
 
 
@@ -409,6 +494,18 @@ to the on-disk encrypted keystore (<code>~/.vouch/keys</code>); pass a
 
 
                             </div>
+                </section>
+                <section id="AgentIdentity">
+                    <div class="attr variable">
+            <span class="name">AgentIdentity</span>        =
+<span class="default_value">&lt;class &#39;<a href="#Agent">Agent</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AgentIdentity"></a>
+    
+    
+
                 </section>
     </main>
 </body>

@@ -14,14 +14,32 @@
 import * as crypto from 'crypto';
 
 import { capabilityView, inherit, nonExpansion } from './attenuation';
+import { ed25519KeyFromDidKey } from './did-resolve';
 import type { ReplayStore } from './replay';
-import { tryParseProtocolTimeNs } from './timefmt';
+import { resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 
 import { presentedChainProblem } from './grant-chain';
+import { codeFor, grantCodeFor, type RefusalCode } from './help';
+import { trustedRootOf } from './names';
+import { TrustedRootError } from './trusted-roots';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
-import { MISSING_MLDSA_KEY, chooseReplayStore, rememberOnce, verify } from './verifier';
+import {
+  MISSING_MLDSA_KEY,
+  REASON_EXPIRED,
+  chooseReplayStore,
+  hasEnded,
+  rememberOnce,
+  resolveRoots,
+  rootMapEntries,
+  statusRefusal,
+  verify,
+  verifyOnClock,
+  type PublicKeyInput,
+  type TrustedRoot,
+  type VerifyOptions,
+} from './verifier';
 
 type RootLike = Signer | { signer: Signer };
 
@@ -70,9 +88,73 @@ export interface FleetResult {
   leaf?: CredentialPassport;
   rootDid?: string;
   reason?: string;
+  /**
+   * One fixed word for the refusal, the same in every language (see `REFUSAL_CODES`). It can say more than `reason`
+   * does, so it is for your own code and your log. Left out when `ok`, or when the refusal has no code.
+   */
+  code?: RefusalCode;
+}
+
+/**
+ * A refusal. Its code is the one given by the check that refused, else the one its reason has in the table. Each
+ * check gives its code here, so a long value inside the reason never hides it.
+ */
+function refused(reason: string, more: { leaf?: CredentialPassport; code?: RefusalCode } = {}): FleetResult {
+  const out: FleetResult = { ok: false, ...(more.leaf && { leaf: more.leaf }), reason };
+  const code = more.code ?? codeFor(reason);
+  if (code !== undefined) out.code = code;
+  return out;
+}
+
+/**
+ * The refusal for a trusted root named by DID alone that is not an Ed25519
+ * did:key whose key reads back. The same text in every Vouch Protocol SDK.
+ */
+export const TRUSTED_ROOT_NEEDS_KEY =
+  'a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold';
+
+/**
+ * The roots named by DID alone (one DID, or a list, a Set too), as a map from each DID to
+ * the key read from it. Null when one is not an Ed25519 did:key whose key
+ * reads back, or is text that is not a DID at all.
+ *
+ * @throws TypeError an entry of the list is not text.
+ */
+function rootsByDid(dids: string | Iterable<unknown>): Record<string, PublicKeyInput> | null {
+  let named: string[];
+  try {
+    named = resolveRoots(dids as TrustedRoot)[1] ?? [];
+  } catch (error) {
+    if (error instanceof TrustedRootError) return null;
+    throw error;
+  }
+  const roots: Record<string, PublicKeyInput> = {};
+  for (const did of named) {
+    try {
+      roots[did] = ed25519KeyFromDidKey(did);
+    } catch {
+      return null;
+    }
+  }
+  return roots;
 }
 
 export interface VerifyDelegatedChainOptions {
+  /**
+   * Who may issue the first credential of the chain. A `{did: key}` map names
+   * them with their keys, and its keys are also used for later issuers. One
+   * did:key DID or a list of them names them alone, because a did:key carries
+   * its own key. Any other DID given without its key (a bare domain means its
+   * did:web), a did:key whose key does not read back, or text that is not a
+   * DID at all, is refused with {@link TRUSTED_ROOT_NEEDS_KEY}: give its key
+   * in the map. Left out, or an empty list or map: nobody, so nothing passes.
+   * The same name in every Vouch Protocol SDK.
+   */
+  trustedRoot?: TrustedRoot;
+  /**
+   * The earlier name of `trustedRoot`, for the `{did: key}` map. It keeps
+   * working and means the same. Give one of the two names, never both.
+   */
   trustedRoots?: Record<string, crypto.KeyObject | string | Record<string, unknown>>;
   allowDidResolution?: boolean;
   revoked?: Iterable<string> | ((id: string) => boolean);
@@ -114,23 +196,52 @@ export interface VerifyDelegatedChainOptions {
  * Each credential's issuer is read as the `issuer` string, the first entry of
  * an issuer list, or an issuer object's string `id`; anything else is
  * `"credential {i} has no issuer"`. A credential with a proof set whose issuer
- * is in `trustedRoots` (so its key is pinned) and has no ML-DSA-44 key to
+ * is in the `trustedRoot` map (so its key is pinned) and has no ML-DSA-44 key to
  * check the post-quantum proof with is `"credential {i} needs an ML-DSA-44 key"`.
+ *
+ * Each credential's proofs are checked as `verify` checks them: the Ed25519
+ * proof always, and the ML-DSA-44 and SLH-DSA proofs too when the credential
+ * carries them.
+ *
+ * @throws TypeError `trustedRoot` and `trustedRoots` are both given, or
+ *   `trustedRoot` is not text, a list of text or a map (a number, true or
+ *   false, or a list with an entry that is not text).
  */
 export async function verifyDelegatedChain(
   presented: Iterable<VouchCredential | Record<string, unknown>>,
   opts: VerifyDelegatedChainOptions = {}
 ): Promise<FleetResult> {
+  // Checked first, before any credential is read.
+  const named = trustedRootOf(opts);
+  // One DID or a list, under the shared name: a did:key carries its own key,
+  // which is read from it and pinned, as in a map. Any other DID named this
+  // way is refused: a fleet root is always a key the caller holds. A map is
+  // used as it is, under both names.
+  // Under the shared name a Map is a map and a Set is a list, as in Python,
+  // and a value that is neither (a number, true or false) is a TypeError.
+  // The earlier name takes the map alone, as before.
+  let trustedRoots: Record<string, PublicKeyInput>;
+  const shared: unknown = opts.trustedRoot;
+  const pairs = shared !== undefined && shared !== null ? rootMapEntries(shared) : undefined;
+  if (pairs === null) {
+    const byDid = rootsByDid(shared as string | Iterable<unknown>);
+    if (byDid === null) return refused(TRUSTED_ROOT_NEEDS_KEY);
+    trustedRoots = byDid;
+  } else if (shared instanceof Map) {
+    trustedRoots = Object.fromEntries(pairs ?? []);
+  } else {
+    trustedRoots = (named as Record<string, PublicKeyInput> | null | undefined) ?? {};
+  }
   // Read once: a generator or other one-pass iterable is walked several
   // times below.
   const read: unknown[] = presented === null || presented === undefined ? [] : Array.from(presented);
   if (read.length === 0) {
-    return { ok: false, reason: 'empty chain' };
+    return refused('empty chain', { code: 'malformed_delegation' });
   }
   for (let index = 0; index < read.length; index++) {
     const cred = read[index];
     if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) {
-      return { ok: false, reason: `credential ${index} is not a JSON object` };
+      return refused(`credential ${index} is not a JSON object`, { code: 'malformed_delegation' });
     }
   }
   const credentials = read as Array<VouchCredential | Record<string, unknown>>;
@@ -139,9 +250,8 @@ export async function verifyDelegatedChain(
   const unbound = presentedChainProblem(credentials);
   if (unbound !== null) {
     const [index, code] = unbound;
-    return { ok: false, reason: `credential ${index}: ${code}` };
+    return refused(`credential ${index}: ${code}`);
   }
-  const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);
   const skew = opts.clockSkewSeconds ?? 30;
   // The leaf is marked as used only after every chain check passes, so a
@@ -149,24 +259,30 @@ export async function verifyDelegatedChain(
   const store = chooseReplayStore(opts.replayStore);
 
   const passports: CredentialPassport[] = [];
+  // For each credential, the last moment each status list its check used
+  // still counts: judged again before the mark and after the store answers.
+  const listEnds: Array<Map<string, bigint>> = [];
   for (let index = 0; index < credentials.length; index++) {
     const cred = credentials[index];
     const issuer = issuerOf(cred);
-    if (!issuer) return { ok: false, reason: `credential ${index} has no issuer` };
+    if (!issuer) return refused(`credential ${index} has no issuer`, { code: 'malformed_delegation' });
 
     const key = rootKey(trustedRoots, issuer);
     if (index === 0 && key === undefined) {
-      return { ok: false, reason: `root issuer ${issuer} is not in trustedRoots` };
+      return refused(`root issuer ${issuer} is not in trustedRoots`, { code: 'untrusted_principal' });
     }
     if (index > 0) {
       // The grant above, already verified, must name this issuer as its
       // delegatee before anything is resolved or fetched for it.
       const problem = linkProblem(index - 1, passports[index - 1], issuer, isRevoked);
-      if (problem !== null) return { ok: false, reason: problem };
+      if (problem !== null) return problem;
     }
 
-    const result: CredentialVerificationResult = await verify(cred, key, {
-      clockSkewSeconds: skew,
+    // Every credential above the leaf is a grant: checked in the grant role,
+    // where intent.target may be left out, and refused with a grant's code.
+    const isGrant = index + 1 < credentials.length;
+    const ends = new Map<string, bigint>();
+    const options: VerifyOptions = {
       // Grants embedded in a credential's own chain resolve from the trusted
       // roots first (did:key issuers resolve offline), and a chain must start
       // at one of them.
@@ -180,26 +296,29 @@ export async function verifyDelegatedChain(
       // The fleet walk itself binds each issuer: the first to a trusted root,
       // every later one to the delegatee the credential before it names.
       requirePinnedDidKey: false,
-      // Every credential above the leaf is a grant: checked in the grant
-      // role, where intent.target may be left out.
-      asGrant: index + 1 < credentials.length,
-    });
+      asGrant: isGrant,
+    };
+    const result: CredentialVerificationResult = await verifyOnClock(cred, key, skew, options, undefined, ends);
     if (!result.isValid || !result.passport) {
+      const code = isGrant ? grantCodeFor(result.error) : codeFor(result.error);
       // The key was pinned from trustedRoots, so nothing can supply the
       // post-quantum half of a proof set.
       if (result.error === MISSING_MLDSA_KEY) {
-        return { ok: false, reason: `credential ${index} needs an ML-DSA-44 key` };
+        return refused(`credential ${index} needs an ML-DSA-44 key`, { code });
       }
-      return { ok: false, reason: `credential ${index} failed verification` };
+      return refused(`credential ${index} failed verification`, { code });
     }
 
     if (isRevoked(result.passport.issuer)) {
-      return { ok: false, reason: `credential ${index} issuer ${result.passport.issuer} is revoked` };
+      return refused(`credential ${index} issuer ${result.passport.issuer} is revoked`, { code: 'delegation_revoked' });
     }
     if (result.passport.credentialId && isRevoked(result.passport.credentialId)) {
-      return { ok: false, reason: `credential ${index} (${result.passport.credentialId}) is revoked` };
+      return refused(`credential ${index} (${result.passport.credentialId}) is revoked`, {
+        code: 'delegation_revoked',
+      });
     }
     passports.push(result.passport);
+    listEnds.push(ends);
   }
 
   // Each child is compared against its parent's effective capability
@@ -210,7 +329,7 @@ export async function verifyDelegatedChain(
     const child = passports[i + 1];
 
     const problem = linkProblem(i, parent, child.issuer, isRevoked);
-    if (problem !== null) return { ok: false, reason: problem };
+    if (problem !== null) return problem;
 
     // No step may be broader than the one before it on action, target,
     // resource, rate, or policy (the same rule as embedded chains).
@@ -220,14 +339,14 @@ export async function verifyDelegatedChain(
     if (dimension !== null) {
       const granted = (parent.intent as Record<string, unknown>)?.[dimension];
       const asked = (child.intent as Record<string, unknown>)?.[dimension];
-      return {
-        ok: false,
-        reason: `link ${i}: ${dimension} ${JSON.stringify(asked)} is not within the granted ${JSON.stringify(granted)}`,
-      };
+      return refused(
+        `link ${i}: ${dimension} ${JSON.stringify(asked)} is not within the granted ${JSON.stringify(granted)}`,
+        { code: 'scope_exceeds_parent' }
+      );
     }
 
     if (!windowWithin(child, parent)) {
-      return { ok: false, reason: `link ${i}: child validity is outside the grant window` };
+      return refused(`link ${i}: child validity is outside the grant window`, { code: 'scope_exceeds_parent' });
     }
   }
 
@@ -239,39 +358,49 @@ export async function verifyDelegatedChain(
   ];
   for (const [field, expected, actual] of checks) {
     if (expected !== undefined && actual !== expected) {
-      return { ok: false, leaf, reason: `leaf intent.${field} != ${expected}` };
+      return refused(`leaf intent.${field} != ${expected}`, { leaf });
     }
   }
 
-  // Replay: only the leaf, only after every chain check passed.
-  if (store) {
-    const marked = await rememberOnce(
-      store,
-      leaf.rawCredential as unknown as Record<string, unknown>,
-      leaf.issuer,
-      skew
-    );
-    if (marked !== null) return { ok: false, leaf, reason: marked };
-  }
+  // Replay: only the leaf, only after every chain check passed. A leaf, or a
+  // grant above it, that ended meanwhile is refused, before the mark and after
+  // the store answers, and so is a chain with a status list that stopped
+  // counting meanwhile (what checking it now would say).
+  const ended = (): string | null => {
+    const nowNs = resolveNowNs();
+    const raw = passports.map((p) => p.rawCredential as unknown as Record<string, unknown>);
+    if (raw.some((credential) => hasEnded(credential, nowNs, skew))) return REASON_EXPIRED;
+    const index = raw.findIndex((credential, i) => statusRefusal(credential, listEnds[i], nowNs) !== null);
+    return index < 0 ? null : `credential ${index} failed verification`;
+  };
+  const marked =
+    ended() ??
+    (await rememberOnce(store, leaf.rawCredential as unknown as Record<string, unknown>, leaf.issuer, skew)) ??
+    ended();
+  if (marked !== null) return refused(marked, { leaf });
 
   return { ok: true, leaf, rootDid: passports[0].issuer };
 }
 
 /**
- * Why the verified grant `parent` (link `i`) does not hand authority to
- * `childIssuer`, or null when it does.
+ * The refusal when the verified grant `parent` (link `i`) does not hand
+ * authority to `childIssuer`, or null when it does.
  */
 function linkProblem(
   i: number,
   parent: CredentialPassport,
   childIssuer: string,
   isRevoked: (id: string) => boolean
-): string | null {
+): FleetResult | null {
   const delegatee = (parent.intent as Record<string, unknown>)?.delegatee as string | undefined;
-  if (!delegatee) return `link ${i} (grant by ${parent.issuer}) names no delegatee`;
-  if (isRevoked(delegatee)) return `link ${i}: delegatee ${delegatee} is revoked`;
+  if (!delegatee) {
+    return refused(`link ${i} (grant by ${parent.issuer}) names no delegatee`, { code: 'malformed_delegation' });
+  }
+  if (isRevoked(delegatee)) return refused(`link ${i}: delegatee ${delegatee} is revoked`, { code: 'delegation_revoked' });
   if (childIssuer !== delegatee) {
-    return `link ${i}: child issuer ${childIssuer} is not the delegatee ${delegatee}`;
+    return refused(`link ${i}: child issuer ${childIssuer} is not the delegatee ${delegatee}`, {
+      code: 'subject_issuer_mismatch',
+    });
   }
   return null;
 }

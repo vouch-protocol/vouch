@@ -31,6 +31,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from vouch._paths import path_as_written
 from vouch.exceptions import PolicyError
 
 from vouch.policy._file import (
@@ -82,6 +83,7 @@ __all__ = [
     "policy_schema",
     "DEFAULT_MAX_LIFETIME",
     "DEFAULT_POLICY_FILES",
+    "grant_too_long",
 ]
 
 #: The longest validity window a single-use call accepts by default, in seconds.
@@ -92,6 +94,10 @@ MAX_LIFETIME_LIMIT = 12 * 3600
 #: The default and the limit of ``credential.maxPresentationLifetime``.
 DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400
 MAX_PRESENTATION_LIFETIME_LIMIT = 366 * 86400
+#: The bounds of ``credential.maxGrantLifetime``, the longest a grant may last:
+#: one minute to 400 days. No default: without it, a grant may last any time.
+MIN_GRANT_LIFETIME = 60
+MAX_GRANT_LIFETIME_LIMIT = 400 * 86400
 #: The default ``credential.maxBytes`` (256 KiB).
 DEFAULT_MAX_BYTES = 262144
 #: The default ``robotics.maxInputBytes``: the largest log or history the
@@ -182,6 +188,10 @@ class CredentialPolicy:
     # the order written. Empty: no such rule.
     require_suites: Tuple[str, ...] = ()
     max_bytes: int = DEFAULT_MAX_BYTES
+    #: The longest a grant may last (``maxGrantLifetime``), in seconds, or
+    #: None for no limit. With it, every grant in a chain must end, and end
+    #: at most this long after it starts.
+    max_grant_lifetime: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -507,6 +517,11 @@ class Policy:
                         else {}
                     ),
                     "maxBytes": self.credential.max_bytes,
+                    **(
+                        {"maxGrantLifetime": _human(self.credential.max_grant_lifetime)}
+                        if self.credential.max_grant_lifetime is not None
+                        else {}
+                    ),
                 },
                 "checks": {
                     "revocation": self.checks.revocation,
@@ -518,9 +533,11 @@ class Policy:
                         else {}
                     ),
                 },
-                # Only a policy with a rules section writes one: a policy
-                # without one reads back the same (see RuleSet.written).
-                **({"rules": rules} if self.rules.written or rules else {}),
+                # Only a policy with rules writes a rules section: a policy
+                # without one reads back the same (see RuleSet.present). Rules
+                # that did not load allow nothing, and so does the empty
+                # section written for them.
+                **({"rules": rules} if self.rules.present else {}),
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,
@@ -635,6 +652,7 @@ _DAY = 86400
 _LIMITS = {
     "maxLifetime": (1, MAX_LIFETIME_LIMIT),
     "maxPresentationLifetime": (1, MAX_PRESENTATION_LIFETIME_LIMIT),
+    "maxGrantLifetime": (MIN_GRANT_LIFETIME, MAX_GRANT_LIFETIME_LIMIT),
     "clockSkew": (0, 120),
     "statusMaxAge": (0, 366 * _DAY),
     "intentSealMaxAge": (1, _DAY),
@@ -1035,6 +1053,7 @@ class _Reader:
                 "requirePostQuantum",
                 "requireSuites",
                 "maxBytes",
+                "maxGrantLifetime",
             ),
         )
         return CredentialPolicy(
@@ -1050,6 +1069,7 @@ class _Reader:
             require_post_quantum=self.boolean(s, "requirePostQuantum", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),
+            max_grant_lifetime=self.seconds(s, "maxGrantLifetime", p, None, "maxGrantLifetime"),
         )
 
     def checks(self, value: Any) -> ChecksPolicy:
@@ -1490,7 +1510,7 @@ def load_policy(
         raise PolicyError(no_policy_message(cli=cli))
     document, problems = read_policy_document(file)
     policy = Policy.from_dict(document, source=file, env=source_env, _problems=problems)
-    return replace(policy, file=os.path.abspath(file))
+    return replace(policy, file=path_as_written(file))
 
 
 def resolve_policy(
@@ -1508,6 +1528,47 @@ def resolve_policy(
     if policy is None or isinstance(policy, (str, os.PathLike)):
         return load_policy(None if policy is None else os.fspath(policy), env=env, cli=cli)
     raise PolicyError(f"a policy is a Policy, Rules, a path or a dict, not {type(policy).__name__}")
+
+
+def grant_too_long(windows: Any, limit: Optional[float]) -> Optional[int]:
+    """Which grant breaks ``credential.maxGrantLifetime``.
+
+    ``windows`` holds one ``(validFrom, validUntil)`` pair per grant, root
+    first. A grant breaks the limit when it lasts longer than ``limit``
+    seconds, or when its start or end is missing or unreadable, because then
+    nobody can say how long it lasts. A grant that lasts exactly ``limit`` is
+    fine. The test vectors in ``test-vectors/grant-lifetime`` hold every
+    language to the same answers.
+
+    Args:
+      windows: the grants' validity windows, root first.
+      limit: the policy's ``max_grant_lifetime`` in seconds, or None.
+
+    Returns:
+      The index of the first grant that breaks the limit, or None when every
+      grant keeps it (always None when there is no limit).
+
+    Example:
+      ```python
+      from vouch.policy import grant_too_long
+
+      windows = [("2026-01-01T00:00:00Z", "2026-03-01T00:00:00Z")]
+      print(grant_too_long(windows, 30 * 86400))  # 0
+      ```
+    """
+    if limit is None:
+        return None
+    from vouch.timefmt import parse_protocol_time_ns
+
+    most = int(limit) * 1_000_000_000
+    for index, (valid_from, valid_until) in enumerate(windows):
+        try:
+            span = parse_protocol_time_ns(valid_until) - parse_protocol_time_ns(valid_from)
+        except ValueError:  # a window that cannot be read has no known length
+            return index
+        if span > most:
+            return index
+    return None
 
 
 def check_signer(policy: Policy, did: str) -> None:

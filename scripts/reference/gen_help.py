@@ -2,7 +2,7 @@
 
 The one table is ``scripts/reference/help.json``. This script checks every help
 text against the house rules, checks that every refusal reason the code gives
-has help, and writes:
+has help, checks the fixed codes, and writes:
 
 - ``vouch/_help_data.py`` (Python);
 - ``packages/sdk-ts/src/help-data.ts`` (TypeScript);
@@ -11,6 +11,15 @@ has help, and writes:
   .NET, JVM, Swift and WASM);
 - ``test-vectors/refusal-help/cases.json``, the shared cases every language
   runs, made with the Python lookup.
+
+``refusalCodes`` lists the fixed codes, in order, each with one plain line on
+what it means (gen_refusals.py puts those lines on the website). A row can also
+carry one of these codes:
+
+- ``code``: the code of this reason, whatever the detail is;
+- ``detailCodes``: the code of this reason with one exact detail;
+- ``grantCode``: the code of this reason when it refuses a grant inside a chain
+  of credentials (null when it has none there). Only on a row with no ``code``.
 
     python3 scripts/reference/gen_help.py [--check]
 """
@@ -108,6 +117,54 @@ def check_help(where: str, text: Any, problems: List[str]) -> None:
             problems.append(f"{where}: help {why}: {text!r}")
 
 
+def check_codes(table: Dict[str, Any], problems: List[str]) -> None:
+    """The fixed codes: each one is on the list, each one is used, and each sits
+    on a row where it can only mean one thing."""
+    meanings = table.get("refusalCodes")
+    if not isinstance(meanings, dict) or not meanings:
+        problems.append("refusalCodes is missing")
+        return
+    codes = list(meanings)
+    for code, meaning in meanings.items():
+        if not re.fullmatch(r"[a-z]+(_[a-z]+)*", code):
+            problems.append(f"refusalCodes: {code!r} is not a plain word with underscores")
+        if not isinstance(meaning, str) or not meaning.strip():
+            problems.append(f"refusalCodes: {code!r} needs one plain line on what it means")
+    known = set(codes)
+    used = set()
+
+    def check(where: str, code: Any) -> None:
+        if not isinstance(code, str) or code not in known:
+            problems.append(f"{where}: {code!r} is not in refusalCodes")
+        else:
+            used.add(code)
+
+    for key, entry in table["reasons"].items():
+        where = f"reason {key!r}"
+        if "code" in entry:
+            check(f"{where} code", entry["code"])
+            if key in table["kinds"]:
+                # A kind stands for every error of that kind, so it has no code.
+                problems.append(f"{where}: a core error kind has no code")
+        for detail, code in entry.get("detailCodes", {}).items():
+            check(f"{where} detail {detail!r} code", code)
+            if detail not in entry.get("details", {}):
+                problems.append(f"{where}: detailCodes names {detail!r}, which has no detail row")
+            elif split_template(detail) is not None:
+                problems.append(f"{where}: detailCodes names the template {detail!r}")
+        if "grantCode" in entry:
+            if "code" in entry or "detailCodes" in entry:
+                problems.append(f"{where}: has a code, so it needs no grantCode")
+            if entry["grantCode"] is not None:
+                check(f"{where} grantCode", entry["grantCode"])
+    for name, group in table["groups"].items():
+        if "code" in group:
+            problems.append(f"group {name!r}: a message group has no code")
+    for code in codes:
+        if code not in used:
+            problems.append(f"refusalCodes: no row has the code {code!r}")
+
+
 def load() -> Dict[str, Any]:
     table = json.loads(TABLE.read_text())
     problems: List[str] = []
@@ -131,6 +188,7 @@ def load() -> Dict[str, Any]:
     for alias, kind in table["kindAliases"].items():
         if kind not in table["kinds"]:
             problems.append(f"kind alias {alias!r} names {kind!r}, which is not a kind")
+    check_codes(table, problems)
     if problems:
         raise SystemExit("\n".join(problems))
     return table
@@ -147,12 +205,12 @@ def compiled(table: Dict[str, Any]) -> Dict[str, Any]:
     templates.sort(key=lambda t: (-specificity(t[0]), t[1]))
     details: Dict[str, Tuple[Dict[str, str], List[Tuple[List[str], str]]]] = {}
     for key, entry in table["reasons"].items():
-        rows = entry.get("details")
-        if not rows:
+        texts = entry.get("details")
+        if not texts:
             continue
-        exact = {d: h for d, h in rows.items()}
+        exact = {d: h for d, h in texts.items()}
         dtemplates = []
-        for d, h in rows.items():
+        for d, h in texts.items():
             parts = split_template(d)
             if parts is not None:
                 dtemplates.append((parts, h, d))
@@ -174,7 +232,12 @@ def compiled(table: Dict[str, Any]) -> Dict[str, Any]:
                 [int(x) for x in group.get("exit", [])],
             )
         )
+    rows = table["reasons"].items()
     return {
+        "refusalCodes": list(table["refusalCodes"]),
+        "codes": {k: v["code"] for k, v in rows if "code" in v},
+        "detailCodes": [(k, d, c) for k, v in rows for d, c in v.get("detailCodes", {}).items()],
+        "grantCodes": {k: v["grantCode"] for k, v in rows if "grantCode" in v},
         "reasons": reasons,
         "templates": templates,
         "details": details,
@@ -263,6 +326,28 @@ def write_python(c: Dict[str, Any]) -> str:
     lines.append(")")
     lines.append("")
     lines.append("GROUP_HELP = {name: text for name, text, _p, _c, _e in GROUPS}")
+    lines.append("")
+    lines.append("# The fixed codes: the list, by reason, by reason and exact detail, and for a")
+    lines.append("# reason that refuses a grant inside a chain (None: no code there).")
+    lines.append("REFUSAL_CODES = (")
+    for code in c["refusalCodes"]:
+        lines.append(f"    {q(code)},")
+    lines.append(")")
+    lines.append("")
+    lines.append("CODES = {")
+    for k, code in c["codes"].items():
+        lines.append(f"    {q(k)}: {q(code)},")
+    lines.append("}")
+    lines.append("")
+    lines.append("DETAIL_CODES = {")
+    for k, d, code in c["detailCodes"]:
+        lines.append(f"    ({q(k)}, {q(d)}): {q(code)},")
+    lines.append("}")
+    lines.append("")
+    lines.append("GRANT_CODES = {")
+    for k, code in c["grantCodes"].items():
+        lines.append(f"    {q(k)}: {q(code) if code is not None else None},")
+    lines.append("}")
     lines.append("# fmt: on")
     return "\n".join(lines) + "\n"
 
@@ -329,6 +414,40 @@ def write_ts(c: Dict[str, Any]) -> str:
             f"  [{q(name)}, {q(text)}, {arr(prefixes)}, {arr(contains)}, [{', '.join(str(e) for e in exits)}]],"
         )
     lines.append("];")
+    lines.append("")
+    lines.append("/** The fixed codes a refusal can carry. */")
+    lines.append("export const REFUSAL_CODES = [")
+    for code in c["refusalCodes"]:
+        lines.append(f"  {q(code)},")
+    lines.append("] as const;")
+    lines.append("")
+    lines.append("/** Codes by reason: [reason key, code]. */")
+    lines.append(
+        "export const CODES: ReadonlyArray<readonly [string, (typeof REFUSAL_CODES)[number]]> = ["
+    )
+    for k, code in c["codes"].items():
+        lines.append(f"  [{q(k)}, {q(code)}],")
+    lines.append("];")
+    lines.append("")
+    lines.append("/** Codes by reason and exact detail: [reason key, detail, code]. */")
+    lines.append(
+        "export const DETAIL_CODES: ReadonlyArray<\n"
+        "  readonly [string, string, (typeof REFUSAL_CODES)[number]]\n> = ["
+    )
+    for k, d, code in c["detailCodes"]:
+        lines.append(f"  [{q(k)}, {q(d)}, {q(code)}],")
+    lines.append("];")
+    lines.append("")
+    lines.append(
+        "/** Codes for a reason that refuses a grant inside a chain: [reason key, code, or null for none]. */"
+    )
+    lines.append(
+        "export const GRANT_CODES: ReadonlyArray<\n"
+        "  readonly [string, (typeof REFUSAL_CODES)[number] | null]\n> = ["
+    )
+    for k, code in c["grantCodes"].items():
+        lines.append(f"  [{q(k)}, {q(code) if code is not None else 'null'}],")
+    lines.append("];")
     return "\n".join(lines) + "\n"
 
 
@@ -372,6 +491,8 @@ def write_go(c: Dict[str, Any]) -> str:
     lines.append("\texits              []int")
     lines.append("}")
     lines.append("")
+    lines.append("type detailCode struct{ reason, detail, code string }")
+    lines.append("")
     lines.append("var reasonRows = []pair{")
     for k, v in c["reasons"].items():
         lines.append(f"\t{{{q(k)}, {q(v)}}},")
@@ -413,6 +534,24 @@ def write_go(c: Dict[str, Any]) -> str:
     for name, text, prefixes, contains, exits in c["groups"]:
         ex = "[]int{" + ", ".join(str(e) for e in exits) + "}"
         lines.append(f"\t{{{q(name)}, {q(text)}, {arr(prefixes)}, {arr(contains)}, {ex}}},")
+    lines.append("}")
+    lines.append("")
+    lines.append("// refusalCodes are the fixed codes a refusal can carry.")
+    lines.append("var refusalCodes = []string{")
+    for code in c["refusalCodes"]:
+        lines.append(f"\t{q(code)},")
+    lines.append("}")
+    lines.append("")
+    lines.append("// codeRows are the codes by reason: the reason key, then the code.")
+    lines.append("var codeRows = []pair{")
+    for k, code in c["codes"].items():
+        lines.append(f"\t{{{q(k)}, {q(code)}}},")
+    lines.append("}")
+    lines.append("")
+    lines.append("// detailCodeRows are the codes by reason and exact detail.")
+    lines.append("var detailCodeRows = []detailCode{")
+    for k, d, code in c["detailCodes"]:
+        lines.append(f"\t{{{q(k)}, {q(d)}, {q(code)}}},")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -473,6 +612,32 @@ def write_rust(c: Dict[str, Any]) -> str:
         ex = "&[" + ", ".join(str(e) for e in exits) + "]"
         lines.append(f"        ({q(name)}, {q(text)}, {arr(prefixes)}, {arr(contains)}, {ex}),")
     lines.append("    ];")
+    lines.append("")
+    lines.append("    /// The fixed codes a refusal can carry.")
+    lines.append("    pub static REFUSAL_CODES: &[&str] = &[")
+    for code in c["refusalCodes"]:
+        lines.append(f"        {q(code)},")
+    lines.append("    ];")
+    lines.append("")
+    lines.append("    /// Codes by reason: (reason key, code).")
+    lines.append("    pub static CODES: &[(&str, &str)] = &[")
+    for k, code in c["codes"].items():
+        lines.append(f"        ({q(k)}, {q(code)}),")
+    lines.append("    ];")
+    lines.append("")
+    lines.append("    /// Codes by reason and exact detail: (reason key, detail, code).")
+    lines.append("    pub static DETAIL_CODES: &[(&str, &str, &str)] = &[")
+    for k, d, code in c["detailCodes"]:
+        lines.append(f"        ({q(k)}, {q(d)}, {q(code)}),")
+    lines.append("    ];")
+    lines.append("")
+    lines.append(
+        "    /// Codes for a reason that refuses a grant inside a chain: (reason key, code or None)."
+    )
+    lines.append("    pub static GRANT_CODES: &[(&str, Option<&str>)] = &[")
+    for k, code in c["grantCodes"].items():
+        lines.append(f"        ({q(k)}, {f'Some({q(code)})' if code is not None else 'None'}),")
+    lines.append("    ];")
     lines.append("}")
     lines.append("")
     lines.append("pub(crate) use data::*;")
@@ -500,6 +665,7 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         if detail is not None:
             case["detail"] = detail
         case["help"] = help_for(reason, detail)
+        case["code"] = lookup.code_for(reason, detail)
         if why:
             case["why"] = why
         reason_cases.append(case)
@@ -537,6 +703,23 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         add(prefix, why="prefix alone")
     for kind in table["kinds"]:
         add(kind + ": something went wrong", why="core error kind")
+        add(kind + ": scope_exceeds_parent:resource", why="core error kind around a known text")
+    for text in [
+        "json error: Delegation refused: the parent grant has expired",
+        "json error:Delegation refused: the parent grant has expired",
+        "json error:  Delegation refused: the parent grant has expired",
+        "json error: credential already used",
+        "json error: ",
+        "json: delegation_cycle",
+        "invalid did: json error: delegation_cycle",
+    ]:
+        add(text, why="core error kind, the text after it")
+    bound = (
+        "Delegation refused: grant 2 of the grant chain is not bound to the grant before it "
+        "(malformed_delegation)"
+    )
+    add(bound + " (the grant VOUCH_GRANT names)", why="operator grant ending")
+    add(bound + ". The grant is the one VOUCH_GRANT names", why="operator grant ending")
     for alias in table["kindAliases"]:
         add(alias + ": something went wrong", why="kind alias")
     for text, why in [
@@ -558,6 +741,15 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         ("REJECTED: ", "a wrapper with nothing inside"),
     ]:
         add(text, why=why)
+    # The C ABI reads a text only up to a zero byte, so a text that holds one
+    # has no row in any language.
+    add("credential already used\x00 x", why="a zero byte")
+    add("credential 0 issuer did:example:a\x00 is revoked", why="a zero byte in a template gap")
+    add(
+        "credential did not verify",
+        "delegation chain required\x00",
+        why="a zero byte in the detail",
+    )
     add(None, why="not text")
     add(5, why="not text")
     add("no credential", 5, why="detail not text")
@@ -608,7 +800,7 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
         ("/home/a/connections/a.json: cannot read the saved connection (not a regular file)", None),
         ("/srv/vouch-policy.json: not valid JSON at line 3", "policy-syntax"),
         ("Error: credential is not valid JSON: Expecting value", "input-file"),
-        ("Error: file not found: cred.json", "input-file"),
+        ("Error: file not found: cred.json", "input-file-missing"),
         ("Error: the file is empty: cred.json", "input-file"),
         ("Error: VOUCH_DID did:key:z6Mk is the did:key of a different key", "identity-choice"),
         (
@@ -640,14 +832,28 @@ def make_cases(table: Dict[str, Any], lookup) -> Dict[str, Any]:
     addm("", why="empty")
     addm(None, why="not text")
     addm("x" * (MAX_LOOKUP_BYTES + 1), 2, why="too long, exit code still counts")
+    grant_reasons: List[Any] = [
+        key if split_template(key) is None else fill(key, "x")
+        for key, entry in table["reasons"].items()
+        if "grantCode" in entry
+    ]
+    # A reason with a code of its own keeps it, any other text means the grant
+    # has the wrong shape, and what is not text has no code.
+    grant_reasons += ["delegation_expired", "intent.action is missing", "", None, 5]
     return {
         "about": (
-            "Shared cases for the refusal help lookup. Every language must give exactly this help "
-            "for each reason, detail and message. null means no help. Made by scripts/reference/gen_help.py."
+            "Shared cases for the refusal help and code lookups. Every language must give exactly "
+            "this help and this code for each reason and detail, and this help for each message. "
+            "grantCodes is the code when the reason refuses a grant inside a chain of credentials. "
+            "null means none. Made by scripts/reference/gen_help.py."
         ),
         "maxLookupBytes": MAX_LOOKUP_BYTES,
+        "refusalCodes": list(table["refusalCodes"]),
         "reasons": reason_cases,
         "messages": message_cases,
+        "grantCodes": [
+            {"reason": reason, "code": lookup.grant_code_for(reason)} for reason in grant_reasons
+        ],
     }
 
 

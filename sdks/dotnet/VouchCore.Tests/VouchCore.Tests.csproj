@@ -39,6 +39,18 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>proof-set-all-suites.json</Link>
     </None>
+    <None Include="../../../test-vectors/proof-set/issuer.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>proof-set-issuer.json</Link>
+    </None>
+    <None Include="../../../test-vectors/exact-numbers/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>exact-numbers-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/agent-verify/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>agent-verify-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/strict-profile.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-strict-vector.json</Link>
@@ -78,6 +90,10 @@
     <None Include="../../../test-vectors/intent-recheck/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>intent-recheck-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/justification/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>justification-vector.json</Link>
     </None>
     <None Include="../../../test-vectors/did-webvh/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

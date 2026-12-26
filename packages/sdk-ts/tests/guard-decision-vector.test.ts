@@ -525,7 +525,7 @@ function readToolCall(given: Obj): Obj {
   } catch (error) {
     call.resourceError = resourceProblem(error);
     // As the guard does: a call it cannot read is refused, whatever it says.
-    const whole = error instanceof Error && error.message.includes('range every language reads');
+    const whole = error instanceof Error && /range every language reads|64-bit range/.test(error.message);
     if (!call.resourceError.startsWith('TemplateError') || whole) return { refused: true };
   }
   const spends = callSpend(args, given.amount ?? undefined);

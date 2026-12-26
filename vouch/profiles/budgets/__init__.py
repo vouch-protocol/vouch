@@ -3,9 +3,15 @@ Budget-validator credential and a reference payment verifier (Specification §15
 
 A budget credential binds an agent to spending limits: per transaction, per day,
 per month, and per counterparty. The reference verifier enforces those limits
-against a running tally, and can check that an external signed payment mandate
+against a running total, and can check that an external signed payment mandate
 (for example an AP2-style mandate, or an x402 payment requirement) stays within
 the agent's budget before any money moves.
+
+The day's and the month's total belong to the issuer, the agent, the currency
+and the scopes, not to one credential, so a renewed budget carries them on. They
+are kept in a limit store (:mod:`vouch.limit_store`). By default that is one
+memory store for the whole process. Give the verifier a ``FileLimitStore``, or
+a store of your own, to keep them across a restart or between processes.
 
 This is the open primitive plus a reference verifier. The hosted
 spend-authorization gateway, metering, and billing are out of scope here.
@@ -13,17 +19,18 @@ spend-authorization gateway, metering, and billing are out of scope here.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 import stringprep
-import threading
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 from decimal import Context, Decimal, Inexact, InvalidOperation, Overflow
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from vouch.crypto import data_integrity
-from vouch import timefmt
+from vouch import limit_store, timefmt
+from vouch.crypto import data_integrity, jcs
 from vouch._lifetime import check_valid_seconds
 
 CONTEXT = "https://vouch-protocol.com/budget/v1"
@@ -66,7 +73,13 @@ def build_budget_credential(
     agent the budget applies to. All limits are optional; only the ones present
     are enforced. Amounts are in the given currency's minor or major units, the
     verifier just compares numbers, so be consistent. Every amount must be a
-    finite number above zero; anything else is refused here.
+    finite number above zero; anything else is refused here. A whole number too
+    long for a JSON number is written as text, so it is signed digit for digit.
+
+    A cap in ``per_counterparty`` limits that counterparty only. Anyone it does
+    not name can be paid up to the other limits, so set a ``daily`` limit too.
+    The caps count for the life of this one credential. The day's and the
+    month's total carry on when the budget is renewed.
 
     ``scope`` lists what the budget may be spent on (default ``["payments"]``).
     Every payment check names the scope it needs, and a scope the credential
@@ -92,13 +105,15 @@ def build_budget_credential(
     now = datetime.now(timezone.utc)
     budget: Dict[str, Any] = {"currency": currency}
     if per_transaction is not None:
-        budget["perTransaction"] = per_transaction
+        budget["perTransaction"] = _for_signing(per_transaction)
     if daily is not None:
-        budget["daily"] = daily
+        budget["daily"] = _for_signing(daily)
     if monthly is not None:
-        budget["monthly"] = monthly
+        budget["monthly"] = _for_signing(monthly)
     if per_counterparty:
-        budget["perCounterparty"] = dict(per_counterparty)
+        budget["perCounterparty"] = {
+            name: _for_signing(cap) for name, cap in per_counterparty.items()
+        }
 
     credential = {
         "@context": [VC_CONTEXT_V2, CONTEXT],
@@ -131,12 +146,17 @@ _TALLY = Context(prec=80, traps=[Inexact, InvalidOperation, Overflow])
 30 decimal places, so a sum is exact with 80 digits until a tally passes 10**50;
 past that the addition raises instead of rounding."""
 
+_AMOUNT_TEXT = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")
+"""An amount written as text: the digits 0 to 9 and at most one point, so every
+reader sees the same number."""
+
 
 def _amount(value: Any, name: str = "amount") -> Decimal:
     """Parse an amount into an exact Decimal. Finite, above zero, not a bool.
 
     Floats go through their shortest repr, so 0.1 is 0.1 and binary rounding
-    cannot leak into the tally. An amount must be below 10**30, carry at most
+    cannot leak into the tally. Text holds the digits 0 to 9 and at most one
+    point, such as "40.25". An amount must be below 10**30, carry at most
     64 significant digits and at most 30 decimal places (trailing zeros do not
     count), so a running tally stays exact (see ``_TALLY``). Raises ValueError
     on anything else.
@@ -151,8 +171,8 @@ def _amount(value: Any, name: str = "amount") -> Decimal:
         except (InvalidOperation, ValueError, OverflowError):
             raise ValueError(f"{name} is not a number")
     elif isinstance(value, str):
-        text = value.strip()
-        if not text or len(text) > 64:
+        text = value.strip(" \t\r\n")
+        if len(text) > 64 or not _AMOUNT_TEXT.fullmatch(text):
             raise ValueError(f"{name} is not a number")
         try:
             d = Decimal(text)
@@ -169,6 +189,35 @@ def _amount(value: Any, name: str = "amount") -> Decimal:
     if _decimal_places(d) > _MAX_PLACES:
         raise ValueError(f"{name} is out of range")
     return d
+
+
+def _signed_amount(value: Any, name: str = "amount") -> Decimal:
+    """:func:`_amount` for a value inside a signed record. A number is read as the
+    text that was signed: JSON writes whole numbers past 64 bits as the nearest
+    double, so those are read as that double."""
+    amount = _amount(value, name)
+    if isinstance(value, int) and not _fits_json(value):
+        return _amount(Decimal(jcs.canonicalize_str(value)), name)
+    return amount
+
+
+def _fits_json(value: int) -> bool:
+    """True when a JSON number holds this whole number digit for digit. A
+    whole number outside the 64-bit range has no exact JSON reading, so the
+    core refuses to sign it as a number (see vouch._corecall)."""
+    if not -(2**63) <= value < 2**64:
+        return False
+    try:
+        return Decimal(jcs.canonicalize_str(value)) == value
+    except (ArithmeticError, TypeError, ValueError):
+        return False
+
+
+def _for_signing(value: Any) -> Any:
+    """``value``, or its digits as text when a JSON number would not hold them all."""
+    if isinstance(value, int) and not _fits_json(value):
+        return str(value)
+    return value
 
 
 def _decimal_places(d: Decimal) -> int:
@@ -512,6 +561,22 @@ def _public_key(key: Any) -> Any:
     return _coerce_ed25519_public_key(key)
 
 
+def _proof_is_the_issuers(proof: Any, issuer: str, key: Any) -> bool:
+    """True when ``proof`` names a key of ``issuer`` and, for a did:key issuer,
+    ``key`` (the key that checked the proof) is the key that DID names."""
+    from vouch.crypto import multikey
+    from vouch.crypto.ed25519_check import raw_public_key
+    from vouch.signer import did_key_mismatch
+
+    if not data_integrity.proof_names_issuer(proof, issuer):
+        return False
+    try:
+        own = multikey.encode_ed25519_public(raw_public_key(key))
+    except (TypeError, ValueError):
+        return False
+    return did_key_mismatch(issuer, own) is None
+
+
 @dataclass
 class BudgetVerdict:
     allowed: bool
@@ -521,10 +586,133 @@ class BudgetVerdict:
         return {"allowed": self.allowed, "reasons": list(self.reasons)}
 
 
+def _next_month(moment: datetime) -> datetime:
+    """Midnight on the first day of the month after ``moment``."""
+    first = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return (first + timedelta(days=32)).replace(day=1)
+
+
+def _payee_key(name: str) -> str:
+    """The name a payee has in the record: a digest, so the store shows no names."""
+    digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+_TOTAL_TEXT = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+def _total(text: Any) -> Decimal:
+    """A total as :class:`_Totals` wrote it. Raises ValueError on anything else."""
+    if not isinstance(text, str) or len(text) > 100 or not _TOTAL_TEXT.fullmatch(text):
+        raise ValueError("not a total")
+    return Decimal(text)
+
+
+def _moment(text: Any) -> datetime:
+    """A time as :class:`_Totals` wrote it. Raises ValueError on anything else."""
+    moment = timefmt.parse_protocol_time(text)
+    if _iso(moment) != text:
+        raise ValueError("not a time")
+    return moment
+
+
+class _Totals:
+    """What the record of one budget says: the latest time a payment counted at,
+    the total of that day and of that month, and the total of each capped payee
+    under each live credential.
+
+    The day and month never go back. A moment before the latest one counts on
+    the latest one's day.
+    """
+
+    def __init__(self, key: str, text: Optional[str], now: datetime) -> None:
+        # Whole seconds, as the record writes them, so that what is judged
+        # here is what the next reader sees.
+        now = now.replace(microsecond=0)
+        self.key = key
+        self.count = 0
+        self.at = now
+        self.day = self.month = Decimal(0)
+        #: How long the store has to keep the record, or None for good.
+        self.keep_until: Optional[datetime] = now
+        #: credential digest -> {"spent": {payee key: total}, "until": time or None}
+        self.caps: Dict[str, Dict[str, Any]] = {}
+        if text is None:
+            return
+        record = limit_store._read_record(text, key)
+        try:
+            if set(record) != {"caps", "day", "format", "keepUntil", "key", "latest", "month", "n"}:
+                raise ValueError("unknown members")
+            latest = _moment(record["latest"])
+            at = max(now, latest)
+            day, month = _total(record["day"]), _total(record["month"])
+            keep = record["keepUntil"]
+            self.keep_until = None if keep is None else _moment(keep)
+            for digest, held in record["caps"].items():
+                if set(held) != {"spent", "until"}:
+                    raise ValueError("unknown members")
+                until = held["until"]
+                if until is not None and _moment(until) < at:
+                    continue  # that credential has ended, so its caps make room
+                for spent in held["spent"].values():
+                    _total(spent)
+                self.caps[digest] = held
+            if day > month:
+                raise ValueError("a day holds more than its month")
+        except (AttributeError, TypeError, ValueError):
+            raise limit_store.LimitRecordError(
+                "the record of this budget is not one Vouch Protocol wrote"
+            ) from None
+        self.count = record["n"]
+        self.at = at
+        if self.at.date() == latest.date():
+            self.day = day
+        if (self.at.year, self.at.month) == (latest.year, latest.month):
+            self.month = month
+
+    def paid(self, digest: str, payee: str) -> Decimal:
+        """What a capped payee got under one credential."""
+        held = self.caps.get(digest)
+        return _total(held["spent"].get(_payee_key(payee), "0")) if held else Decimal(0)
+
+    def add(self, amount: Decimal, digest: str, payee: Optional[str], ends: Any) -> None:
+        """Count a payment. ``payee`` is None for one without a cap, and ``ends``
+        is when the credential ends. Raises ValueError, changing nothing, when a
+        total would leave the range it can be kept exact in."""
+        day, month = _tally_add(self.day, amount), _tally_add(self.month, amount)
+        if payee is not None:
+            paid = _tally_add(self.paid(digest, payee), amount)
+            until = None if ends is None else _iso(ends)
+            held = self.caps.setdefault(digest, {"spent": {}, "until": until})
+            held["spent"][_payee_key(payee)] = format(paid, "f")
+        self.day, self.month = day, month
+
+    def written(self, ends: Optional[datetime]) -> "Tuple[str, Optional[float]]":
+        """The record's new text, and how long the store has to keep it: to the
+        end of the month in which the budget ends, and a day more."""
+        keep = self.keep_until
+        try:
+            if ends is None or keep is None:
+                keep = None
+            else:
+                keep = max(keep, _next_month(max(ends, self.at)) + timedelta(days=1))
+        except OverflowError:  # past the year 9999
+            keep = None
+        fields = {
+            "caps": self.caps,
+            "day": format(self.day, "f"),
+            "keepUntil": None if keep is None else _iso(keep),
+            "latest": _iso(self.at),
+            "month": format(self.month, "f"),
+        }
+        text = limit_store._write_record(self.key, self.count + 1, fields)
+        return text, None if keep is None else keep.timestamp()
+
+
 class BudgetVerifier:
     """
-    Enforces a budget credential against a running tally of spend. In-memory
-    reference: tracks spend per day, per month, per counterparty.
+    Enforces a budget credential against a running total of spend per day, per
+    month and per counterparty.
 
     The verifier needs the principal's public key and the DID of the agent that
     is paying. It checks the credential's proof, that the credential's subject
@@ -532,26 +720,85 @@ class BudgetVerifier:
     validFrom / validUntil window. A credential that fails any of these denies
     every payment with the reason. Amounts are exact (Decimal).
 
-    To spend, call ``check_and_record``: it checks and records under one lock,
-    so two concurrent payments cannot both pass the same remaining headroom.
+    To spend, call ``check_and_record``: it checks and records in one step, so
+    two concurrent payments cannot both pass the same remaining headroom.
     Calling ``check_payment`` and then ``record_payment`` separately leaves a
-    race and is only for dry runs. The tally lives in this process only.
+    race and is only for dry runs.
+
+    The totals are kept in ``store``, not in this object. The total of the day
+    and of the month belong to the issuer, the agent, the currency and the
+    scopes, so every verifier for those shares them, a renewed budget included.
+    To keep two budgets for one agent apart, give each its own scope. A cap on
+    one counterparty counts for the life of one credential. With no ``store``,
+    all verifiers in this process share one in memory, and the totals end with
+    the process. The memory store is for one process: where several processes
+    pay for one agent, give each the same
+    :class:`vouch.limit_store.FileLimitStore`. A service that takes budgets
+    from principals it does not already know should pass ``issuer_did``, or
+    give each principal's verifiers a store of their own, so one principal
+    cannot fill the store that the others use.
+
+    Because the store keeps the totals, a new verifier starts from what was
+    already spent. Code that puts earlier payments back with
+    ``record_payment`` each time it makes a verifier would count them twice:
+    take that out, or give that verifier ``store=MemoryLimitStore()`` (from
+    ``vouch.limit_store``).
+
+    A total the store cannot give is a refusal: ``limit_store_unavailable``,
+    ``limit_store_busy``, ``limit_record_unreadable`` or ``limit_record_full``.
+    One record holds the totals of one agent, with the caps of each of its live
+    budgets, in 1 MiB at most. That is room for several thousand live budgets
+    with capped counterparties. Past it, a payment that needs more room is
+    refused with ``limit_record_full`` until older budgets end.
+
+    The day never goes back. After a payment counted on one day, a clock set to
+    an earlier day still counts on the later one, and a budget ends by the
+    later of the clock and the last payment counted. A payment refused for
+    that also carries ``clock_behind_last_payment:<time>``. It passes once the
+    clock reaches that time. If the clock was ahead by mistake,
+    :meth:`reset_totals` starts the totals again.
+
+    A cap on one counterparty does not limit the others, so set a daily limit
+    too.
 
     Every check names the scope the payment needs (``scope``, default
     ``"payments"``) and is refused with ``scope_not_granted:<scope>`` when the
     credential's ``scope`` list does not include it.
 
+    The totals are found by the issuer the credential names, so the credential
+    has to be that issuer's own. Its proof must name a key of its issuer, and a
+    ``did:key`` issuer must be the key that checked the proof. Anything else is
+    refused with ``budget_issuer_mismatch``. For any other kind of DID, pass
+    as ``public_key`` the key you looked up for the credential's own issuer,
+    and name that issuer in ``issuer_did``.
+
     Args:
         credential: The signed budget credential.
-        public_key: The issuer's key (Ed25519 key object, Multikey string or JWK).
+        public_key: The key of the credential's issuer (Ed25519 key object,
+            Multikey string or JWK).
         agent_did: The DID of the agent making the payments.
+        store: Where the totals are kept (see :class:`vouch.limit_store.LimitStore`).
+            Default: one memory store for the whole process.
+        issuer_did: The DID of the principal whose key ``public_key`` is. A
+            credential that names another issuer is refused with
+            ``budget_issuer_mismatch``. Default: not checked.
     """
 
-    def __init__(self, credential: Dict[str, Any], *, public_key: Any, agent_did: str) -> None:
-        self._lock = threading.RLock()
-        self._by_day: Dict[str, Decimal] = {}
-        self._by_month: Dict[str, Decimal] = {}
-        self._by_counterparty: Dict[str, Decimal] = {}
+    def __init__(
+        self,
+        credential: Dict[str, Any],
+        *,
+        public_key: Any,
+        agent_did: str,
+        store: Optional[limit_store.LimitStore] = None,
+        issuer_did: Optional[str] = None,
+    ) -> None:
+        if issuer_did is not None and (not isinstance(issuer_did, str) or not issuer_did):
+            raise ValueError("issuer_did must be a DID, or left out")
+        self._issuer_did = issuer_did
+        self._store = limit_store._store_or_default(store)
+        self._key = ""
+        self._digest = ""
         self._credential_failures: List[str] = []
         self.budget: Dict[str, Any] = {}
         self.currency: Optional[str] = None
@@ -561,6 +808,34 @@ class BudgetVerifier:
         self._valid_until: Any = None
         self._scopes: List[str] = []
         self._init_credential(credential, public_key, agent_did)
+        self._ends = self._end()
+        if self._credential_failures:
+            # Every payment is refused, and nothing it says touches a shared total.
+            self._store = limit_store.MemoryLimitStore()
+        else:
+            self._name_totals(credential, agent_did)
+
+    def _name_totals(self, credential: Dict[str, Any], agent_did: str) -> None:
+        """The key the totals are kept under, from the signed fields, and the
+        digest the caps on counterparties are kept under."""
+        issuer = credential.get("issuer")
+        named = {
+            "agent": agent_did,
+            "currency": self.currency,
+            "issuer": issuer.get("id") if isinstance(issuer, dict) else issuer,
+            "scope": sorted(set(self._scopes)),
+        }
+        self._key = limit_store._key("budget", named)
+        digest = b"\x12\x20" + data_integrity.content_digest(credential)
+        self._digest = "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+    def _end(self) -> Optional[datetime]:
+        """When the credential ends, rounded up to a whole second, or None."""
+        try:
+            end = timefmt.parse_protocol_time(self._valid_until)
+            return end if not end.microsecond else end.replace(microsecond=0) + timedelta(seconds=1)
+        except (timefmt.ProtocolTimeError, OverflowError):
+            return None
 
     def _init_credential(self, credential: Any, public_key: Any, agent_did: Any) -> None:
         f = self._credential_failures
@@ -579,14 +854,27 @@ class BudgetVerifier:
 
         # proof, with a mandatory key
         key = _public_key(public_key) if public_key is not None else None
+        verified = False
         if key is None:
             f.append("budget_public_key_missing_or_unusable")
         else:
             try:
-                if not data_integrity.verify_proof(credential, key):
+                verified = bool(data_integrity.verify_proof(credential, key))
+                if not verified:
                     f.append("budget_credential_proof_invalid")
             except Exception as exc:
                 f.append(f"budget_credential_proof_error:{type(exc).__name__}")
+
+        # The totals are found by the issuer's name, so the proof has to be the
+        # issuer's own.
+        issuer = credential.get("issuer")
+        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
+        if not isinstance(issuer, str) or not issuer:
+            f.append("budget_issuer_missing")
+        elif self._issuer_did is not None and issuer != self._issuer_did:
+            f.append("budget_issuer_mismatch")
+        elif verified and not _proof_is_the_issuers(credential.get("proof"), issuer, key):
+            f.append("budget_issuer_mismatch")
 
         # subject bound to the paying agent
         if not isinstance(agent_did, str) or not agent_did:
@@ -614,7 +902,7 @@ class BudgetVerifier:
         for name in ("perTransaction", "daily", "monthly"):
             if budget.get(name) is not None:
                 try:
-                    self._limits[name] = _amount(budget[name], name)
+                    self._limits[name] = _signed_amount(budget[name], name)
                 except ValueError:
                     f.append(f"budget_limit_malformed:{name}")
         caps = budget.get("perCounterparty") or {}
@@ -627,19 +915,11 @@ class BudgetVerifier:
                 f.append("budget_limit_malformed:perCounterparty")
                 continue
             try:
-                cap = _amount(value, "perCounterparty")
+                cap = _signed_amount(value, "perCounterparty")
             except ValueError:
                 f.append("budget_limit_malformed:perCounterparty")
                 continue
             self._cp_caps[norm] = min(cap, self._cp_caps.get(norm, cap))
-
-    @staticmethod
-    def _day_key(now: datetime) -> str:
-        return now.astimezone(timezone.utc).strftime("%Y-%m-%d")
-
-    @staticmethod
-    def _month_key(now: datetime) -> str:
-        return now.astimezone(timezone.utc).strftime("%Y-%m")
 
     def _window_failures(self, now: datetime) -> List[str]:
         try:
@@ -656,8 +936,11 @@ class BudgetVerifier:
         counterparty: Optional[str],
         currency: Optional[str],
         now: datetime,
-        scope: Any = DEFAULT_SCOPE,
-    ) -> "tuple[BudgetVerdict, Optional[Decimal], Optional[str]]":
+        scope: Any,
+        totals: Optional[_Totals],
+    ) -> "Tuple[BudgetVerdict, Optional[Decimal], Optional[str]]":
+        """Judge one payment. ``totals`` is None when the store did not say, and
+        then only what needs no total is checked."""
         reasons: List[str] = list(self._credential_failures)
         try:
             amt: Optional[Decimal] = _amount(amount)
@@ -666,7 +949,15 @@ class BudgetVerifier:
             reasons.append("amount_invalid")
         if reasons and amt is None:
             return BudgetVerdict(False, reasons), None, None
-        reasons += self._window_failures(now)
+        window = self._window_failures(now)
+        # True when the refusal comes from a payment counted at a later time
+        # than this computer's clock shows.
+        behind = False
+        if not window and totals is not None and totals.at > now:
+            # It started by this computer's clock. It ends by the later time.
+            window = self._window_failures(totals.at)
+            behind = bool(window)
+        reasons += window
 
         if currency is None:
             reasons.append("currency_missing")
@@ -689,29 +980,49 @@ class BudgetVerifier:
             per_tx = self._limits.get("perTransaction")
             if per_tx is not None and amt > per_tx:
                 reasons.append(f"over_per_transaction:{amt}>{per_tx}")
-            spent_day = self._by_day.get(self._day_key(now), Decimal(0))
-            spent_month = self._by_month.get(self._month_key(now), Decimal(0))
-            spent_cp = (
-                self._by_counterparty.get(norm_cp, Decimal(0)) if norm_cp is not None else None
-            )
+        if amt is not None and totals is not None:
+            cap = self._cp_caps.get(norm_cp) if norm_cp is not None else None
+            spent_cp = totals.paid(self._digest, norm_cp) if cap is not None else Decimal(0)
             try:
-                day_total = _tally_add(spent_day, amt)
-                month_total = _tally_add(spent_month, amt)
-                cp_total = _tally_add(spent_cp, amt) if spent_cp is not None else None
+                day_total = _tally_add(totals.day, amt)
+                month_total = _tally_add(totals.month, amt)
+                cp_total = _tally_add(spent_cp, amt)
             except ValueError:
                 reasons.append("tally_out_of_range")
                 return BudgetVerdict(False, reasons), amt, norm_cp
+            at = totals.at
             daily = self._limits.get("daily")
             if daily is not None and day_total > daily:
-                reasons.append(f"over_daily:{spent_day}+{amt}>{daily}")
+                reasons.append(f"over_daily:{totals.day}+{amt}>{daily}")
+                behind = behind or at.date() != now.date()
             monthly = self._limits.get("monthly")
             if monthly is not None and month_total > monthly:
-                reasons.append(f"over_monthly:{spent_month}+{amt}>{monthly}")
-            if norm_cp is not None and norm_cp in self._cp_caps and cp_total is not None:
-                limit = self._cp_caps[norm_cp]
-                if cp_total > limit:
-                    reasons.append(f"over_counterparty:{norm_cp}:{spent_cp}+{amt}>{limit}")
+                reasons.append(f"over_monthly:{totals.month}+{amt}>{monthly}")
+                behind = behind or (at.year, at.month) != (now.year, now.month)
+            if cap is not None and cp_total > cap:
+                reasons.append(f"over_counterparty:{norm_cp}:{spent_cp}+{amt}>{cap}")
+        if behind and totals is not None:
+            reasons.append(f"clock_behind_last_payment:{_iso(totals.at)}")
         return BudgetVerdict(allowed=not reasons, reasons=reasons), amt, norm_cp
+
+    def _refused_by_store(
+        self,
+        amount: Any,
+        counterparty: Optional[str],
+        currency: Optional[str],
+        now: datetime,
+        scope: Any,
+        error: limit_store.LimitStoreError,
+    ) -> BudgetVerdict:
+        """The verdict when the totals are not known: always a refusal."""
+        verdict = self._evaluate(amount, counterparty, currency, now, scope, None)[0]
+        return BudgetVerdict(False, verdict.reasons + [error.reason])
+
+    def _add(self, totals: _Totals, amt: Decimal, norm_cp: Optional[str]) -> Any:
+        """Count a payment, and give back what the store has to write."""
+        capped = norm_cp if norm_cp in self._cp_caps else None
+        totals.add(amt, self._digest, capped, self._ends)
+        return totals.written(self._ends)
 
     def check_payment(
         self,
@@ -735,8 +1046,12 @@ class BudgetVerifier:
         use ``check_and_record``.
         """
         moment = timefmt.resolve_now(now)
-        with self._lock:
-            return self._evaluate(amount, counterparty, currency, moment, scope)[0]
+        payment = (amount, counterparty, currency, moment, scope)
+        try:
+            totals = _Totals(self._key, limit_store._read(self._store, self._key), moment)
+        except limit_store.LimitStoreError as e:
+            return self._refused_by_store(*payment, e)
+        return self._evaluate(*payment, totals)[0]
 
     def record_payment(
         self,
@@ -745,32 +1060,72 @@ class BudgetVerifier:
         counterparty: Optional[str] = None,
         now: Optional[datetime] = None,
     ) -> None:
-        """Record a completed payment in the running tally.
+        """Record a completed payment in the running total.
+
+        The time of the payment (``now``, or the current time) has to fall
+        inside the budget's validFrom / validUntil window, because every
+        budget that shares the totals counts on from that time.
 
         Raises ValueError for an amount that is not a finite number above zero
-        (a refund can not lower the tally).
+        (a refund can not lower the total) or a time outside the window, and
+        :class:`vouch.limit_store.LimitStoreError` when the store did not take
+        it.
         """
         amt = _amount(amount)
-        now = timefmt.resolve_now(now)
+        moment = timefmt.resolve_now(now)
+        if not self._credential_failures:
+            outside = self._window_failures(moment)
+            if outside:
+                raise ValueError(
+                    f"the payment's time {_iso(moment)} is outside this budget ({outside[0]})"
+                )
         norm_cp = _norm_cp(counterparty) if counterparty is not None else None
-        with self._lock:
-            self._add(amt, norm_cp, now)
 
-    def _add(self, amt: Decimal, norm_cp: Optional[str], now: datetime) -> None:
-        """Add a payment to the tallies exactly. Raises ValueError, changing nothing,
-        when a tally would leave the range it can be kept exact in."""
-        dk, mk = self._day_key(now), self._month_key(now)
-        day = _tally_add(self._by_day.get(dk, Decimal(0)), amt)
-        month = _tally_add(self._by_month.get(mk, Decimal(0)), amt)
-        counterparty = (
-            _tally_add(self._by_counterparty.get(norm_cp, Decimal(0)), amt)
-            if norm_cp is not None
-            else None
-        )
-        self._by_day[dk] = day
-        self._by_month[mk] = month
-        if norm_cp is not None and counterparty is not None:
-            self._by_counterparty[norm_cp] = counterparty
+        def add(text: Optional[str]) -> Any:
+            written, keep = self._add(_Totals(self._key, text, moment), amt, norm_cp)
+            return written, keep, None
+
+        limit_store._change(self._store, self._key, add)
+
+    def reset_totals(self, *, now: Optional[datetime] = None) -> None:
+        """Start the totals again at zero, from the current time: the day's,
+        the month's and each counterparty's, for every budget that shares them
+        with this one.
+
+        This is for the person who runs the verifier. Use it when the
+        computer's clock was ahead by mistake and a payment was counted at
+        that time (``clock_behind_last_payment``), or when the record cannot
+        be read (``limit_record_unreadable``). It forgets what was spent, so
+        put that back with ``record_payment`` where you know it.
+
+        The time (``now``, or the current time) has to fall inside the
+        budget's validFrom / validUntil window, as for ``record_payment``.
+
+        Raises:
+          ValueError: the credential failed its checks, so it has no totals,
+            or the time is outside the window.
+          vouch.limit_store.LimitStoreError: the store did not take it.
+        """
+        if self._credential_failures:
+            raise ValueError("this budget credential failed its checks, so it has no totals")
+        moment = timefmt.resolve_now(now)
+        outside = self._window_failures(moment)
+        if outside:
+            raise ValueError(f"the time {_iso(moment)} is outside this budget ({outside[0]})")
+
+        def again(text: Optional[str]) -> Any:
+            if text is None:
+                return None, None, None
+            fresh = _Totals(self._key, None, moment)
+            try:
+                held = _Totals(self._key, text, moment)
+                fresh.count, fresh.keep_until = held.count, held.keep_until
+            except limit_store.LimitRecordError:
+                pass  # a record that cannot be read is replaced as well
+            written, keep = fresh.written(self._ends)
+            return written, keep, None
+
+        limit_store._change(self._store, self._key, again)
 
     def check_and_record(
         self,
@@ -781,17 +1136,30 @@ class BudgetVerifier:
         now: Optional[datetime] = None,
         scope: str = DEFAULT_SCOPE,
     ) -> BudgetVerdict:
-        """Check a payment and, if allowed, record it, atomically under one lock.
+        """Check a payment and, if allowed, record it, in one step.
 
-        The current time is resolved once, so the check and the record fall in
-        the same day and month even across a boundary.
+        The new total is written only if the total it was checked against is
+        still there. When another payment was counted first, this one is checked
+        again on the new total. A payment is allowed only once it is counted, so
+        a crash can leave too much counted, never too little. The current time
+        is resolved once, so the check and the record fall in the same day and
+        month even across a boundary.
         """
         moment = timefmt.resolve_now(now)
-        with self._lock:
-            verdict, amt, norm_cp = self._evaluate(amount, counterparty, currency, moment, scope)
-            if verdict.allowed and amt is not None:
-                self._add(amt, norm_cp, moment)
-            return verdict
+        payment = (amount, counterparty, currency, moment, scope)
+
+        def spend(text: Optional[str]) -> Any:
+            totals = _Totals(self._key, text, moment)
+            verdict, amt, norm_cp = self._evaluate(*payment, totals)
+            if not verdict.allowed or amt is None:
+                return None, None, verdict
+            written, keep = self._add(totals, amt, norm_cp)
+            return written, keep, verdict
+
+        try:
+            return limit_store._change(self._store, self._key, spend)
+        except limit_store.LimitStoreError as e:
+            return self._refused_by_store(*payment, e)
 
 
 def _mandate_counterparty(mandate: Dict[str, Any]) -> "tuple[Any, Optional[str]]":
@@ -846,14 +1214,22 @@ def verify_mandate_within_budget(
 
     A `payee` that is not a string (or an object with a string `id`) is refused
     with `counterparty_invalid`. `scope` is what the payment is for and must be
-    in the budget's scope list. A malformed mandate is a denial with a reason,
+    in the budget's scope list. A whole-number `amount` has to be one a JSON
+    number holds digit for digit. Send a longer one as text, such as
+    `"10000000000000000500000000"`; as a number it is refused with
+    `amount_invalid`. A malformed mandate is a denial with a reason,
     never an exception. This checks one payment against the per-transaction and
     per-counterparty limits; it does not consult a running tally (use
     BudgetVerifier.check_and_record for that).
     """
     if not isinstance(mandate, dict):
         return BudgetVerdict(allowed=False, reasons=["mandate_malformed"])
-    verifier = BudgetVerifier(budget_credential, public_key=budget_public_key, agent_did=agent_did)
+    verifier = BudgetVerifier(
+        budget_credential,
+        public_key=budget_public_key,
+        agent_did=agent_did,
+        store=limit_store.MemoryLimitStore(),  # one payment, on its own
+    )
     prefix = list(verifier._credential_failures)
     for key in ("payer", "agent"):
         if key in mandate and mandate[key] is not None and mandate[key] != agent_did:
@@ -864,6 +1240,10 @@ def verify_mandate_within_budget(
     payee, failure = _mandate_counterparty(mandate)
     if failure is not None:
         return BudgetVerdict(allowed=False, reasons=prefix + [failure])
+    if isinstance(amount, int) and not isinstance(amount, bool) and not _fits_json(amount):
+        # A mandate travels as JSON, and a JSON number does not hold this many
+        # digits. As text it is exact for every reader.
+        return BudgetVerdict(allowed=False, reasons=prefix + ["amount_invalid"])
     return verifier.check_payment(
         amount,
         counterparty=payee,

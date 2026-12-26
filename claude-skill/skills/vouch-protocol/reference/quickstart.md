@@ -103,7 +103,7 @@ agent_tools[0]("INV-42", 99.0)
 # is accepted once it is listed (or its key is passed), and a did:web is read
 # from its DID document. Here the agent is your own.
 credential = current_credential()
-ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
+ok, passport = verify(credential, trusted_root=[credential["issuer"]])
 assert ok
 ```
 

@@ -151,7 +151,7 @@ agents = [
     ("Reviewer", review_credential),
 ]
 for name, credential in agents:
-    is_valid, passport = vouch.verify(credential, trusted_roots=[researcher.did])
+    is_valid, passport = vouch.verify(credential, trusted_root=[researcher.did])
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(

@@ -1,4 +1,8 @@
-"""Help for refusals and errors: one or two plain sentences on what to do next.
+"""Help and codes for refusals and errors.
+
+Help is one or two plain sentences on what to do next. A code is one fixed word
+for a refused chain of grants or a credential used again, spelled the same in
+every language, so a program can match on it.
 
 The wording lives in one table, ``scripts/reference/help.json``. The generator
 ``scripts/reference/gen_help.py`` copies it into ``vouch/_help_data.py`` and into
@@ -6,10 +10,12 @@ the TypeScript, Go and Rust tables. The shared cases in
 ``test-vectors/refusal-help/cases.json`` check that every language finds the
 same help for the same text.
 
-Help is fixed text. It never repeats what the caller sent, and it is never part
-of anything that is signed or canonicalized.
+Help and codes are fixed text. They never repeat what the caller sent, they are
+never part of anything that is signed or canonicalized, and nothing reads a code
+to decide whether a call may run.
 
-How a text finds its help, in this order:
+How a text finds its row, in this order. The help and the code are both read
+from that one row:
 
 1. The exact reason. A detail with its own row wins over the reason's row.
 2. A reason written as a template, such as ``credential <index> failed
@@ -18,19 +24,40 @@ How a text finds its help, in this order:
    wrapper that fits decides, and the text inside is looked up.
 4. A code with a ``root_``, ``recognized_issuer_`` or ``identity_`` prefix uses
    the code after the prefix.
-5. A core error uses its kind, the text before the first colon.
+5. A core error, such as ``json error: <text>``, uses the row of the text
+   after its kind (one space after the colon is skipped) when that text has
+   one, and else the row of its kind, the text before the first colon.
+
+A detail with a row of its own gives that row's help. The detail row is the
+exact detail, or else the detail template it fits. A code comes from an exact
+detail only.
 
 Steps 2 to 5 run only on texts of at most ``MAX_LOOKUP_BYTES`` bytes of UTF-8,
 so the lookup stays fast whatever the text is.
+
+A reason or detail that holds a zero byte has no row, so it has no help and no
+code. The C ABI reads a text only up to a zero byte, so this keeps every
+language on the same answer.
 """
 
 from __future__ import annotations
 
-from typing import List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import _help_data as _d
 
-__all__ = ["help_for", "help_for_message", "help_for_group", "is_table_text"]
+__all__ = [
+    "REFUSAL_CODES",
+    "code_for",
+    "grant_code_for",
+    "help_for",
+    "help_for_group",
+    "help_for_message",
+    "is_table_text",
+]
+
+#: The fixed codes a refusal can carry, spelled the same in every language.
+REFUSAL_CODES: Tuple[str, ...] = _d.REFUSAL_CODES
 
 
 def _utf8_len(text: str) -> int:
@@ -89,31 +116,39 @@ def _detail_help(key: str, detail: str) -> Optional[str]:
     return None
 
 
-def _lookup(reason: str, detail: Optional[str], depth: int) -> Optional[str]:
+def _find(reason: str, detail: Optional[str], depth: int) -> Optional[Tuple[str, Optional[str]]]:
+    """The table row a text belongs to: its key, and the detail that still counts."""
     small = _utf8_len(reason) <= _d.MAX_LOOKUP_BYTES
     key = _reason_key(reason, small)
     if key is not None:
-        if detail is not None:
-            found = _detail_help(key, detail)
-            if found is not None:
-                return found
-        return _d.REASONS[key]
+        return key, detail
     if not small or depth >= _d.MAX_DEPTH:
         return None
     for parts, inner in _d.WRAPPERS:
         gaps = _fit(parts, reason)
         if gaps is not None:
-            return _lookup(gaps[inner], None, depth + 1)
+            return _find(gaps[inner], None, depth + 1)
     for prefix in _d.PREFIXES:
         if reason.startswith(prefix) and len(reason) > len(prefix):
-            return _lookup(reason[len(prefix) :], None, depth + 1)
-    head, colon, _ = reason.partition(":")
+            return _find(reason[len(prefix) :], None, depth + 1)
+    head, colon, rest = reason.partition(":")
     if colon:
         head = head.strip()
         head = _d.KIND_ALIASES.get(head, head)
         if head in _d.KINDS:
-            return _d.REASONS[head]
+            if rest.startswith(" "):
+                rest = rest[1:]
+            inner = _find(rest, None, depth + 1) if rest else None
+            return inner if inner is not None else (head, None)
     return None
+
+
+def _row(reason: object, detail: object) -> Optional[Tuple[str, Optional[str]]]:
+    if not isinstance(reason, str) or not reason or "\x00" in reason:
+        return None
+    if isinstance(detail, str) and "\x00" in detail:
+        return None
+    return _find(reason, detail if isinstance(detail, str) and detail else None, 0)
 
 
 def help_for(reason: object, detail: object = None) -> Optional[str]:
@@ -122,9 +157,97 @@ def help_for(reason: object, detail: object = None) -> Optional[str]:
     Returns None when the table has no help for the text. A refusal is never
     held back for want of help.
     """
+    row = _row(reason, detail)
+    if row is None:
+        return None
+    key, found_detail = row
+    if found_detail is not None:
+        found = _detail_help(key, found_detail)
+        if found is not None:
+            return found
+    return _d.REASONS[key]
+
+
+def code_for(reason: object, detail: object = None) -> Optional[str]:
+    """The fixed code for a refusal reason, and its detail when there is one.
+
+    One of ``REFUSAL_CODES``, or None when the refusal has no code. For showing,
+    logging and testing only: never decide on it whether a call may run.
+
+    Example:
+      ```python
+      from vouch.refusals import code_for
+
+      print(code_for("credential already used"))  # nonce_replay
+      print(code_for("scope_exceeds_parent:resource"))  # scope_exceeds_parent
+      print(code_for("no credential"))  # None
+      ```
+    """
+    row = _row(reason, detail)
+    if row is None:
+        return None
+    key, found_detail = row
+    if found_detail is not None:
+        found = _d.DETAIL_CODES.get((key, found_detail))
+        if found is not None:
+            return found
+    return _d.CODES.get(key)
+
+
+def grant_code_for(reason: object) -> Optional[str]:
+    """The fixed code when ``reason`` refuses a grant inside a chain.
+
+    A text that says nothing about chains on its own, such as "the signature
+    does not verify", has a code here because the credential it refuses is a
+    grant. The table says which texts no code fits. Any other text, listed
+    or not, is about the grant's shape.
+    """
     if not isinstance(reason, str) or not reason:
         return None
-    return _lookup(reason, detail if isinstance(detail, str) and detail else None, 0)
+    code = code_for(reason)
+    if code is not None:
+        return code
+    row = _row(reason, None)
+    if row is not None and row[0] in _d.GRANT_CODES:
+        return _d.GRANT_CODES[row[0]]
+    return "malformed_delegation"
+
+
+class _KeepsCode:
+    """Keeps a code given where a refusal is made with the words it is for.
+
+    ``Decision`` and ``FleetResult`` both use this, so they follow one rule.
+    The code sits in a slot, outside the dataclass fields and outside
+    ``vars()``, so how a result prints, what it equals and what ``vars()``
+    holds stay as they were. It is read back only while the reason and detail
+    are the words it was given for, and else the code comes from the words.
+    ``copy`` and ``pickle`` keep it. A new object made from the fields, such as
+    ``dataclasses.replace(x)`` or ``X(**vars(x))``, reads its code from its
+    own words.
+    """
+
+    __slots__ = ("_given",)
+
+    def _keep_code(self, code: Optional[str], reason: Optional[str], detail: Optional[str]) -> None:
+        given = (code, (reason, detail)) if code in REFUSAL_CODES else None
+        object.__setattr__(self, "_given", given)
+
+    def _code_of(self, reason: Optional[str], detail: Optional[str]) -> Optional[str]:
+        given = getattr(self, "_given", None)
+        if given is not None and given[1] == (reason, detail) and given[0] in REFUSAL_CODES:
+            return given[0]
+        return code_for(reason, detail)
+
+    def __getstate__(self) -> Tuple[Dict[str, Any], Any]:
+        return dict(self.__dict__), getattr(self, "_given", None)
+
+    def __setstate__(self, state: Any) -> None:
+        own, given = state if isinstance(state, tuple) and len(state) == 2 else (state, None)
+        if isinstance(own, dict):
+            self.__dict__.update(own)
+        if not (isinstance(given, tuple) and len(given) == 2 and isinstance(given[1], tuple)):
+            given = None
+        object.__setattr__(self, "_given", given)
 
 
 def _message(text: str, exit_code: Optional[int], depth: int) -> Optional[str]:

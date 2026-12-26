@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -21,6 +22,7 @@ import (
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -58,6 +60,7 @@ const (
 	GuardDetailGrantNotYetValid = "a delegating grant is not valid yet"
 	GuardDetailGrantWindow      = "validity window reaches outside the delegating grant's"
 	GuardDetailLifetime         = "validity window is longer than this server accepts"
+	GuardDetailGrantLifetime    = "a grant in the chain lasts longer than this server accepts"
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
 	GuardDetailResource         = "intent.resource does not match these arguments"
@@ -223,6 +226,7 @@ type GuardPolicy struct {
 	Revocation              bool
 	MaxLifetime             int64  // seconds, for a call (default 3600)
 	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
+	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
 	RequireSuites           []string // credential.requireSuites
@@ -256,6 +260,11 @@ type GuardPolicy struct {
 	// Revoked is the server's own list of revoked agents and grants, or nil
 	// for none. It is asked for every call.
 	Revoked GuardRevokedList
+	// ReplayStore is network.replayStore: "" or "memory" for the in-memory
+	// store, else a Redis URL. This package does not open a Redis store, so
+	// NewGuard refuses a Redis URL unless WithGuardReplayStore gives a
+	// shared store.
+	ReplayStore string
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -305,6 +314,18 @@ type PeerCheck interface {
 	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
 }
 
+// peerCheckUntil is a PeerCheck that reads the guard's clock and, with a
+// yes, says the last moment the binding that counted still counts.
+// spiffe.Bindings is one. The guard judges that moment again before and
+// after it marks the credential used.
+type peerCheckUntil interface {
+	RefusalUntil(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time)
+}
+
+// guardDetailBindingEnded is the peer check's detail for a binding that ended
+// during the check (spiffe.DetailBindingInvalid).
+const guardDetailBindingEnded = "the SPIFFE binding did not verify"
+
 // notCounted stands in for a binding that came with a call and cannot count,
 // so the peer check answers as for any other that does not verify.
 type notCounted struct{}
@@ -322,6 +343,15 @@ type GuardDecision struct {
 	// the help table. Empty when the call is allowed or the table has none
 	// for this reason. It is never built from what the caller sent.
 	Help string
+	// Code is the exact fixed code when a chain of grants was refused or the
+	// credential was already used, spelled the same in every language, such as
+	// "scope_exceeds_parent" or "nonce_replay" (help.RefusalCodes lists them).
+	// It can say more than Reason and Detail do, so it is for this server's own
+	// use and its log. To a caller send help.CodeFor(d.Reason, d.Detail), the
+	// code of the text the caller gets. "" when the call is allowed or the
+	// refusal has no code. Read Allowed to decide, never the code. It is left
+	// out when the decision is written as JSON.
+	Code string `json:"-"`
 }
 
 // GuardOption configures NewGuard.
@@ -459,6 +489,14 @@ type Guard struct {
 	// The actions sayUncounted has spoken of.
 	uncounted     map[string]bool
 	uncountedLock sync.Mutex
+
+	// The notes the rules gave about an except (policy.Decision.FenceNote):
+	// they name the policy's own rule, so a refused log line shows them as
+	// written.
+	fenceNotes sync.Map
+	// How many fenceNotes holds, so rules of an embedder's own that return a
+	// new note for every call cannot grow it without end.
+	fenceNoteCount atomic.Int64
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -498,6 +536,9 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	}
 	if p.MaxPresentationLifetime == 0 {
 		p.MaxPresentationLifetime = 30 * 86400
+	}
+	if p.MaxGrantLifetime != 0 && (p.MaxGrantLifetime < MinGrantLifetime || p.MaxGrantLifetime > MaxGrantLifetimeLimit) {
+		return nil, fmt.Errorf("%w: credential.maxGrantLifetime must be between 1m and 400d", ErrGuardPolicy)
 	}
 	skew := int64(30)
 	if p.ClockSkew != nil {
@@ -566,6 +607,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		opt(g)
 	}
 	if isNilStore(g.store) {
+		if p.ReplayStore != "" && p.ReplayStore != "memory" {
+			// Never echo the value: a Redis URL can carry a password.
+			return nil, fmt.Errorf("%w: network.replayStore names a Redis store, which this package cannot open by itself: "+
+				"pass a shared store in code (signer.WithGuardReplayStore)", ErrGuardPolicy)
+		}
 		// One store for every guard in the process, as in Python and
 		// TypeScript, so two guards never both accept one credential.
 		g.store = DefaultReplayStore()
@@ -580,10 +626,15 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 			decision.Note = "panic"
 		}
-		// Every refusal gets its help, the one a panic turned into too.
-		if !decision.Allowed && decision.Help == "" {
-			if h, ok := help.For(decision.Reason, decision.Detail); ok {
-				decision.Help = h
+		// Every refusal gets its help, the one a panic turned into too, and
+		// the code of its reason and detail unless the verifier gave the exact
+		// one.
+		if !decision.Allowed {
+			if decision.Help == "" {
+				decision.Help, _ = help.For(decision.Reason, decision.Detail)
+			}
+			if decision.Code == "" {
+				decision.Code, _ = help.CodeFor(decision.Reason, decision.Detail)
 			}
 		}
 		g.log(decision, call)
@@ -625,10 +676,15 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		detail := shown
 		if shown != "" && len(g.policy.Roots) > 0 {
 			// What is missing is a grant, not a line in this server's policy.
-			detail += ", with no grant from a trusted root"
+			detail += guardNoGrant
 		}
 		d := guardDeny(GuardReasonUntrustedIssuer, detail)
 		d.Issuer = shown
+		if g.policy.DelegatesAccepted && len(g.policy.Roots) > 0 && !hasDelegationChain(credential) {
+			// The verifier's code for a credential that needs a chain, only
+			// when this guard takes delegates and this one came with none.
+			d.Code = "delegation_chain_required"
+		}
 		return d
 	}
 
@@ -657,6 +713,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	// verification failure, never the rules' reason. The excepts of the DIDs
 	// in its chain wait for step 7, once the chain is verified.
 	allow, reason, ruleID, tier, note := p.rules(claimed, nil, call.Action, target, call.Resource)
+	g.keepFenceNote(note)
 	// The tier whose statusMaxAge applies to the status lists fetched while
 	// verifying, as step 8 will pick it.
 	statusTier := tier
@@ -667,17 +724,19 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed)
+		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
 		failed.Issuer = shown
-		failed.Note = "rules before verification: " + reason
+		failed.Note = guardRulesFirst + reason
 		return *failed
 	}
 
-	// 6. Verify, without marking.
-	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed)
+	// 6. Verify, without marking. listEnds keeps, for each status list used,
+	// the last moment it counts, to judge it again below.
+	listEnds := map[string]time.Time{}
+	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed, listEnds)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -688,11 +747,23 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		d.Issuer, d.Passport = shown, passport
 		return d
 	}
+	// credential.maxGrantLifetime, on the verified grants: their windows come
+	// from the signed grants, so a forged one has already failed.
+	if g.policy.MaxGrantLifetime != 0 {
+		windows := make([][2]any, len(passport.DelegationChain))
+		for i, link := range passport.DelegationChain {
+			windows[i] = [2]any{link.ValidFrom, link.ValidUntil}
+		}
+		if GrantTooLong(windows, g.policy.MaxGrantLifetime) >= 0 {
+			return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailGrantLifetime, Issuer: shown, Passport: passport}
+		}
+	}
 	var chain []string
 	for _, link := range passport.DelegationChain {
 		chain = append(chain, link.Issuer, link.Subject)
 	}
 	allow, reason, ruleID, tier, note = p.rules(passport.Issuer, chain, call.Action, target, call.Resource)
+	g.keepFenceNote(note)
 	if !allow {
 		return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 	}
@@ -708,7 +779,9 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
-	if note := g.sealRefusal(tier, credential, passport.Issuer, listed); note != "" {
+	// The last pulse is asked for once: the checks after the look-ups reuse it.
+	pulse := &onePulse{}
+	if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
 		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
 	}
 	// Grant epochs, on every tier, when the guard was given an epoch source:
@@ -719,6 +792,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
 		}
 	}
+	var bindingUntil time.Time
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
@@ -732,7 +806,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
 			presented = notCounted{}
 		}
-		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC()); detail != "" {
+		var detail string
+		if timed, ok := g.peer.(peerCheckUntil); ok {
+			// The end of the binding that counted, to judge it again below.
+			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, func() time.Time { return g.now().UTC() })
+		} else {
+			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC())
+		}
+		if detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
 		}
 	} else if call.PeerRead || call.PeerSpiffeID != "" {
@@ -743,15 +824,54 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		}
 	}
 
-	// 9. Mark it used, last.
+	// The look-ups take time, and so does the store: a credential, grant,
+	// status list, session voucher, intent seal or workspace binding that
+	// ended meanwhile no longer counts. Nothing is fetched again.
+	ended := GuardDecision{
+		Reason: GuardReasonDidNotVerify, Detail: GuardDetailFailed,
+		Note: noteEnded, Issuer: shown, Passport: passport,
+	}
+	late := func() (GuardDecision, bool) {
+		if hasEnded(credential, g.skew, g.now()) {
+			return ended, true
+		}
+		if reason := statusRefusal(credential, listEnds, g.now()); reason != "" {
+			d := guardVerifyRefusal(reason)
+			d.Note, d.Issuer, d.Passport = noteListEnded, shown, passport
+			return d, true
+		}
+		if call.SessionVoucher != nil {
+			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
+				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			}
+		}
+		if note := g.sealRefusal(tier, credential, passport.Issuer, listed, pulse); note != "" {
+			return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}, true
+		}
+		if !bindingUntil.IsZero() && g.now().After(bindingUntil) {
+			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: guardDetailBindingEnded, Issuer: shown, Passport: passport}, true
+		}
+		return GuardDecision{}, false
+	}
+	if d, refused := late(); refused {
+		return d
+	}
+
+	// 9. Mark it used, last. A store keeps a key until its credential ends, so
+	// its answer counts only up to then.
 	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, g.skew, g.now().UTC()); refusal != "" {
+		if refusal := rememberOnce(passport, g.store, g.skew, g.now); refusal != "" {
 			switch refusal {
 			case ErrCredentialAlreadyUsed.Error():
 				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
+			case reasonExpired:
+				return ended
 			default:
 				return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}
 			}
+		}
+		if d, refused := late(); refused {
+			return d
 		}
 	}
 
@@ -962,14 +1082,33 @@ func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][
 	return ml, slh
 }
 
+// noteEnded is the log note for a credential that ended while it was being
+// checked.
+const noteEnded = "the credential ended while it was being checked"
+
+// noteListEnded is the log note when a status list stops counting while the
+// call is checked.
+const noteListEnded = "a status list stopped counting while the call was being checked"
+
+// endReasons are what the verifier says when a credential, a proof or a
+// grant has ended.
+var endReasons = map[string]bool{reasonExpired: true, "a proof expired": true, "delegation_expired": true}
+
 // verified checks a credential without marking it used: the refusal, or its
 // passport and the Ed25519 key it was checked with.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
+//
+// listEnds is filled with the last moment each status list used still counts:
+// its own end, or the tier's statusMaxAge, whichever comes first.
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
 	p := g.policy
+	// The moment each list handed on becomes older than the tier accepts, and
+	// each list's own end.
+	aged, ends := map[string]time.Time{}, map[string]time.Time{}
 	opts := []VerifyOption{
 		// The core decides on the text as received, not on Go's reading of it.
 		WithCredentialText(text),
-		WithNow(formatProtocolTime(g.now())),
+		// Every date is read from this guard's own clock.
+		withClock(g.now),
 		WithClockSkew(g.skew),
 		WithoutReplayStore(),
 		// The guard decides issuer trust itself (step 2).
@@ -994,8 +1133,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}),
 	}
 	// One time budget for every fetch of this check (network.fetchBudget).
-	ends := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
-	spent := func() bool { return !g.wall().Before(ends) }
+	budgetEnds := g.wall().Add(time.Duration(p.FetchBudget) * time.Second)
+	spent := func() bool { return !g.wall().Before(budgetEnds) }
 	opts = append(opts, g.didFetchers(spent)...)
 	// The claimed issuer's key comes from a pin, through the key resolver
 	// above, or from its DID document. VerifyWithReason asks for the last two
@@ -1075,6 +1214,10 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			if g.now().Sub(issued) > maxAge {
 				return refuse("the status list is older than this tier accepts")
 			}
+			kept := issued.Add(maxAge)
+			if old, there := aged[url]; !there || kept.Before(old) {
+				aged[url] = kept
+			}
 			handedOn = true
 			return list, nil
 		}
@@ -1083,6 +1226,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if listed.there {
 		opts = append(opts, WithRevokedList(listed.text))
 	}
+	opts = append(opts, func(c *verifyConfig) { c.listEnds = ends })
+	started := g.now()
 	outcome, err := VerifyWithOutcome(credential, opts...)
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
@@ -1097,6 +1242,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		// The exact code stays with the decision, for this server and its log.
+		d.Code = outcome.Code
 		// Which proof a grant or a status list was refused over, for the log
 		// only.
 		d.Note = outcome.Cause
@@ -1110,11 +1257,23 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 				d.Note = "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list"
 			}
 		}
+		// The log says it ended during the check only when that is why it
+		// was refused.
+		if d.Note == "" && endReasons[reason] && !hasEnded(credential, g.skew, started) {
+			d.Note = noteEnded
+		}
 		return &d, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 		return &d, nil, nil
+	}
+	for _, found := range []map[string]time.Time{ends, aged} {
+		for url, end := range found {
+			if kept, there := listEnds[url]; !there || end.Before(kept) {
+				listEnds[url] = end
+			}
+		}
 	}
 	algorithm, key, err := MultikeyDecode(outcome.IssuerKey)
 	if err != nil || algorithm != "Ed25519" {
@@ -1217,6 +1376,32 @@ func didWebHost(did string) (string, bool) {
 	}
 	return strings.ToLower(decoded), true
 }
+
+// keepFenceNote remembers a note the rules gave about an except, so the log
+// shows it as written. It names a rule of the policy, so there are at most
+// two for each rule with an except.
+//
+// Only the two shapes policy.Decision.FenceNote writes are kept, and at most
+// maxFenceNotes of them: any other note is logged in fixed words.
+func (g *Guard) keepFenceNote(note string) {
+	if !strings.HasPrefix(note, fenceNoteStart) && !strings.HasPrefix(note, fenceNoteStrictStart) {
+		return
+	}
+	if _, known := g.fenceNotes.Load(note); known || g.fenceNoteCount.Load() >= maxFenceNotes {
+		return
+	}
+	if _, had := g.fenceNotes.LoadOrStore(note, true); !had {
+		g.fenceNoteCount.Add(1)
+	}
+}
+
+// The start of each note policy.Decision.FenceNote writes, and how many
+// notes a guard keeps (two for each rule with an except).
+const (
+	fenceNoteStart       = "an except in rule "
+	fenceNoteStrictStart = "the resource is not in a strict form, which the except in rule "
+	maxFenceNotes        = 2 * 4096
+)
 
 // rules asks ChainRules when it is set, else Rules, which takes no chain.
 func (p GuardPolicy) rules(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {
@@ -1335,6 +1520,12 @@ func guardVerifyRefusal(reason string) GuardDecision {
 // (vouch_guard_session_refusal): ("", "") when the call may go on.
 // verifiedKey is the key the credential was checked with.
 func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
+	// As VerifySessionVoucher: a voucher read with json.Unmarshal that holds a
+	// whole float outside the 64-bit range has no exact reading, so the
+	// signature would be checked over another number than its text holds.
+	if call.SessionVoucher != nil && core.CheckExactJSON(call.SessionVoucher) != nil {
+		return GuardReasonNoSession, "voucher_malformed:ValueError"
+	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
 	validators := map[string]any{}
@@ -1391,27 +1582,37 @@ var guardSealTier = map[string]int{"routine": TierRoutine, "sensitive": TierHigh
 // so only the receipt and the tier's intentSealMaxAge decide.
 const noPulseKnown = "1970-01-01T00:00:00Z"
 
+// onePulse holds an issuer's last pulse, asked for at most once per call.
+type onePulse struct {
+	read  bool
+	value string
+}
+
 // sealRefusal is step 8's intent seal part: when the tier sets
 // intentSealMaxAge, the verified credential must carry an escrow receipt
 // that verifies under the guard's escrow key and is fresh enough (the Rust
 // core's intent recheck). It returns "" when the call may go on, else the
 // core's reason, for the log, or "escrow_revoked" for an escrow this server
 // revoked: by the did:key of its key, by the DID its receipt names, or by a
-// DID the policy pins that key for.
-func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading) string {
+// DID the policy pins that key for. pulse keeps the last pulse once it has
+// been asked for.
+func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string, listed revokedReading, pulse *onePulse) string {
 	settings, name := g.policy.tierSettings(tier)
 	if settings.IntentSealMaxAge == nil {
 		return ""
 	}
-	pulse := ""
-	if g.lastPulse != nil {
-		pulse = g.lastPulse(issuer)
+	if !pulse.read {
+		if g.lastPulse != nil {
+			pulse.value = g.lastPulse(issuer)
+		}
+		pulse.read = true
 	}
-	if pulse == "" {
-		pulse = noPulseKnown
+	last := pulse.value
+	if last == "" {
+		last = noPulseKnown
 	}
 	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
-	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], pulse, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
 	if err != nil {
 		return "intent_recheck_error"
 	}
@@ -1443,27 +1644,45 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 	if g.logSet && g.logf == nil {
 		return
 	}
-	verdict := "ALLOW"
-	detail := ""
-	if !decision.Allowed {
-		verdict = "DENY "
-		detail = decision.Reason
-		if decision.Detail != "" {
-			detail += " (" + loggable(decision.Detail) + ")"
+	var line string
+	if decision.Allowed {
+		// What the credential was verified for.
+		issuer := decision.Issuer
+		if issuer == "" {
+			issuer = "-"
+		}
+		resource := call.Resource
+		if len(resource) > 128 || !printableASCII(resource) {
+			resource = "-"
+		}
+		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
+	} else {
+		// A refused call's claimed issuer, action and resource are the
+		// caller's own words, so each is a short digest. An issuer this policy
+		// names is the owner's own text.
+		issuer := shown.Digest(decision.Issuer)
+		if decision.Issuer != "" && g.names(decision.Issuer) {
+			issuer = loggable(decision.Issuer)
+		}
+		// The detail and the note are shown only in fixed words.
+		detail := loggable(decision.Reason)
+		if fixed := refusedDetail(decision.Reason, decision.Detail); fixed != "" {
+			detail += " (" + fixed + ")"
 		}
 		if decision.Note != "" {
-			detail += " [" + loggable(decision.Note) + "]"
+			note := refusedNote(decision.Note)
+			if _, owners := g.fenceNotes.Load(decision.Note); owners {
+				note = decision.Note
+			}
+			detail += " [" + loggable(note) + "]"
 		}
+		// The exact code, only when it says more than the reason and the
+		// detail do.
+		if sent, _ := help.CodeFor(decision.Reason, decision.Detail); decision.Code != "" && decision.Code != sent {
+			detail += " code=" + decision.Code
+		}
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), shown.Digest(call.Resource), detail), " ")
 	}
-	issuer := decision.Issuer
-	if issuer == "" {
-		issuer = "-"
-	}
-	shown := call.Resource
-	if len(shown) > 128 || !printableASCII(shown) {
-		shown = "-"
-	}
-	line := strings.TrimRight(fmt.Sprintf("%s  %s  %s  %s  %s", verdict, loggable(issuer), loggable(call.Action), shown, detail), " ")
 	if g.logf != nil {
 		func() {
 			defer func() { _ = recover() }()
@@ -1472,6 +1691,15 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		return
 	}
 	log.Print(line)
+}
+
+// names reports whether this guard's policy names did: in trust.issuers,
+// trust.keys or trust.roots.
+func (g *Guard) names(did string) bool {
+	if _, pinned := g.policy.Keys[did]; pinned {
+		return true
+	}
+	return containsDID(g.policy.Issuers, did) || containsDID(g.policy.Roots, did)
 }
 
 // loggable is a caller's text for a log line, cut when it is long. Text with a

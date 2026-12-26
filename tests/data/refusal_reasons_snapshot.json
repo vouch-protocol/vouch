@@ -74,7 +74,14 @@
     "REASON_REVOKED": "credential revoked",
     "REASON_STATUS_UNAVAILABLE": "revocation status unavailable",
     "REASON_SUSPENDED": "credential suspended",
-    "REASON_UNTRUSTED_ISSUER": "untrusted issuer"
+    "REASON_UNTRUSTED_ISSUER": "untrusted issuer",
+    "DETAIL_GRANT_LIFETIME": "a grant in the chain lasts longer than this server accepts",
+    "DETAIL_STAR_FROM_FUNCTION": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+    "REASON_INVALID_RESOURCE": "invalid resource",
+    "REASON_MALFORMED_RULES": "malformed rules",
+    "REASON_NO_MATCHING_RULE": "no matching rule",
+    "REASON_RESOURCE_OUTSIDE_SCOPE": "resource outside scope",
+    "REASON_UNKNOWN_DID": "unknown did"
   },
   "rules": {
     "REASON_INVALID_RESOURCE": "invalid resource",
@@ -129,7 +136,16 @@
     "REASON_REPLAYED": "this credential was already used",
     "REASON_START_NOT_LISTED": "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)",
     "REASON_UNPINNED_DID_KEY": "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots",
-    "REASON_UNTRUSTED_START": "the chain's starting point is not trusted: run `vouch trust <root DID>`"
+    "REASON_UNTRUSTED_START": "the chain's starting point is not trusted: run `vouch trust <root DID>`",
+    "REASON_EXPIRED": "the credential expired",
+    "REASON_POLICY_GRANT": "a delegation grant is not a call credential: to check a grant, pass as_grant=True",
+    "REASON_POLICY_GRANT_LIFETIME": "a grant lasts longer than the policy's credential.maxGrantLifetime, or has no end date",
+    "REASON_POLICY_GRANT_RULES_ALLOW_NOTHING": "the policy's rules allow nothing, so no call can be made under this grant",
+    "REASON_POLICY_GUARD_TIER": "the rule that allows this needs a live session, a fresh intent seal or an authority check, which only a guard makes",
+    "REASON_POLICY_NOT_GRANT": "as_grant=True checks a delegation grant, and this credential is not one (its intent names no delegatee)",
+    "REASON_POLICY_NO_INTENT": "the credential does not say the action, target and resource the policy's rules check",
+    "REASON_POLICY_NO_RULE_FOR_CALLER": "no rule in the policy allows this caller",
+    "REASON_POLICY_STAR": "intent.resource holds '*', which a rule reads as a pattern for many names: a credential names one resource"
   },
   "httpStatus": {
     "no credential": 401,

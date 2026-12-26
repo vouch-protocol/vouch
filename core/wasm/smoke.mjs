@@ -253,6 +253,31 @@ ok('intent-recheck reseal is a valid action', (core.reasoningCheckReasonedAction
 ok('intent-recheck high tier needs a witnessed seal',
   core.reasoningRecheckIntentFreshness(resealed, 3, '2026-08-02T10:05:00Z', '2026-08-02T10:05:00Z', 30, null) === 'intent_seal_missing:tier=3');
 
+// A justification is signed only for the action it names.
+const justified = rd('../../test-vectors/justification/vector.json');
+for (const c of justified.sign) {
+  const sign = [
+    () => core.reasoningRules(JSON.stringify({
+      fn: 'signReasonedAction', seed: justified.seed_b64, issuerDid: justified.did,
+      verificationMethod: justified.verification_method, intent: c.intent, justification: c.justification,
+      validFrom: justified.signed_at, credentialId: 'urn:uuid:1',
+    })),
+    () => core.reasoningSignReasonedAction(justified.seed_b64, justified.did, justified.verification_method,
+      JSON.stringify(c.intent), JSON.stringify(c.justification), justified.signed_at, 'urn:uuid:1', true),
+  ];
+  for (const one of sign) {
+    let digest = null;
+    let error = '';
+    try {
+      digest = JSON.parse(one()).credentialSubject.justification.commitment.digest;
+    } catch (e) {
+      error = String(e?.message ?? e);
+    }
+    ok(`justification signing matches: ${c.name}`,
+      digest === c.expected_digest && error.includes(c.expected_reason ?? ''));
+  }
+}
+
 // Trusted roots: a credential without a chain needs none; the strict status check.
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
 ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);
@@ -574,6 +599,18 @@ for (const c of decisionVec.cases) {
 }
 ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
   (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+// Whole numbers in a signed document: refused outside the 64-bit range, with
+// one message. The document goes in as text, so JavaScript changes no number.
+const numbers = rd('../../test-vectors/exact-numbers/vector.json');
+const numbersBad = numbers.cases.filter((c) => {
+  let got;
+  try {
+    got = JSON.parse(core.proofRules(`{"op":"verify","publicKey":"${numbers.publicKeyB64}","document":${c.document}}`)).valid;
+  } catch (e) { got = String(e.message || e); }
+  return c.accepted ? got !== true : got !== `json error: ${c.message}`;
+}).map((c) => c.name);
+ok(`a signed document holds only exact whole numbers in ${numbers.cases.length} cases` +
+  (numbersBad.length ? ` (differs: ${numbersBad.join('; ')})` : ''), numbersBad.length === 0);
 const compatVec = rd('../../test-vectors/compat-4.3.0/vector.json');
 const compatBad = compatVec.cases.filter((c) => {
   const got = JSON.parse(core.verifyDecision(JSON.stringify(c.request)));
@@ -623,6 +660,7 @@ ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
 // and the requireSuites setting, against the vectors the core wrote.
 const slhVec = rd('../../test-vectors/slhdsa128-jcs-2024/vector.json');
 const allVec = rd('../../test-vectors/proof-set/all-suites.json');
+const issuerVec = rd('../../test-vectors/proof-set/issuer.json');
 const requireVec = rd('../../test-vectors/require-suites/vector.json');
 ok(`slhdsa128Verify matches ${slhVec.signatureCases.length} signature cases`, slhVec.signatureCases.every((c) =>
   JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: c.publicKey_b64, message: c.message_b64, signature: c.signature_b64 }))).valid === c.valid));
@@ -683,6 +721,24 @@ ok(`verifyDecision matches the post-quantum suite vectors on ${pqDecisionCount} 
     withKeys(undefined).proofValid === false && withKeys(null).proofValid === false);
   ok(`verifyProofSet set cases (${allVec.setCases.length})`, allVec.setCases.length >= 20 && setBad.length === 0);
   if (setBad.length) console.log('    ' + setBad.join('; '));
+  // Who a proof speaks for: every signature in the file is a real one, and a
+  // set verifies only when every proof in it names a key of the issuer. The
+  // one-proof check answers for the signature and the key it is given.
+  const issuerBad = [];
+  const issuerKeys = [keyOf(issuerVec.publicKey), keyOf(issuerVec.mldsa44PublicKey), keyOf(issuerVec.slhdsa128PublicKey)];
+  for (const c of issuerVec.cases) {
+    const text = JSON.stringify(c.credential);
+    const got = core.verifyProofSet(text, issuerKeys[0],
+      c.keys.includes('mldsa44-jcs-2024') ? issuerKeys[1] : undefined,
+      c.keys.includes('slhdsa128-jcs-2024') ? issuerKeys[2] : undefined);
+    if (got !== c.valid || core.verifyDual(text, issuerKeys[0], issuerKeys[1]) !== c.dual) issuerBad.push(c.name);
+  }
+  for (const c of issuerVec.singleCases) {
+    if (core.verifyProof(JSON.stringify(c.credential), issuerKeys[0]) !== c.valid) issuerBad.push(c.name);
+  }
+  ok(`a proof set speaks for the issuer it names (${issuerVec.cases.length + issuerVec.singleCases.length} cases)`,
+    issuerVec.cases.length >= 40 && issuerVec.singleCases.length >= 6 && issuerBad.length === 0);
+  if (issuerBad.length) console.log('    ' + issuerBad.join('; '));
 }
 
 // Fleet chains, trusted root keys and recovery: the exports the C ABI and
@@ -836,12 +892,17 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
 {
   const cases = rd('../../test-vectors/refusal-help/cases.json');
   let bad = 0;
+  let badCodes = 0;
   for (const r of cases.reasons) {
     // A reason that is not text has no help; JavaScript callers check the type first.
     const got = typeof r.reason === 'string'
       ? core.helpFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
       : undefined;
     if ((got === undefined ? null : got) !== r.help) bad++;
+    const code = typeof r.reason === 'string'
+      ? core.codeFor(r.reason, typeof r.detail === 'string' ? r.detail : undefined)
+      : undefined;
+    if ((code === undefined ? null : code) !== r.code) badCodes++;
   }
   for (const m of cases.messages) {
     const text = typeof m.message === 'string' ? m.message : '';
@@ -849,6 +910,28 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   }
   ok('helpFor and helpForMessage match the shared refusal-help cases', bad === 0 && cases.reasons.length > 0);
   ok('unknown reason has no help', core.helpFor('no such reason anywhere') === undefined);
+  ok('codeFor matches the shared refusal-help cases', badCodes === 0);
+  ok('unknown reason has no code', core.codeFor('no such reason anywhere') === undefined);
+
+  // A refused chain names its code, and a verified one has none.
+  const chains = rd('../../test-vectors/refusal-help/fleet-codes.json').cases;
+  let badChains = 0;
+  for (const c of chains) {
+    const roots = {};
+    for (const [did, multikey] of Object.entries(c.trustedRoots)) {
+      roots[did] = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey }))).publicKey;
+    }
+    const got = JSON.parse(core.verifyDelegatedChain(
+      JSON.stringify(c.credentials.map((x) => JSON.stringify(x))),
+      JSON.stringify(roots),
+      JSON.stringify({ nowIso: '2026-11-10T12:00:00Z', revoked: c.revoked ?? [] })
+    ));
+    // The WASM build runs the Rust core, so a case with coreReason and
+    // coreCode expects the core's answer.
+    const [reason, code] = 'coreReason' in c ? [c.coreReason, c.coreCode] : [c.reason, c.code];
+    if (got.ok !== false || got.reason !== reason || (got.code ?? null) !== code) badChains++;
+  }
+  ok('verifyDelegatedChain matches the shared fleet codes', badChains === 0 && chains.length > 0);
 }
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);

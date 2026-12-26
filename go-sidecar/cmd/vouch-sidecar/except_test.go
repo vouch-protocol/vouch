@@ -123,7 +123,7 @@ func TestARefusalByAnExceptOffersNoCommand(t *testing.T) {
 		}
 		got = policyRefusal(p, rootDID, "read", "reports", grantRS+"/a&b", false)
 		if strings.Contains(got, "vouch policy init") || !strings.Contains(got, "needs a resource of its own") ||
-			!strings.Contains(got, `(it holds "&", which ends a command in a shell)`) {
+			!strings.Contains(got, "not: "+policy.StrictForm+".") {
 			t.Errorf("any action %v, not plain: %q", anyAction, got)
 		}
 		got = handOnRefusal(p, testDID, "read", "reports", grantRS, true, rootDID, testDID)

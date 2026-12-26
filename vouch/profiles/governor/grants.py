@@ -53,7 +53,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Protocol, Tuple
 
-from vouch.crypto import jcs
+from vouch._corecall import WholeNumberError, exact_canonical_text
 from vouch.delegation.attenuation import _is_number, parse_duration_seconds
 from vouch.delegation.grants import grant_chain
 from vouch.guard import CREDENTIAL_ARG, GRANT_EPOCH_KEY
@@ -100,17 +100,22 @@ def call_resource(arguments: Mapping[str, Any]) -> str:
     arguments.
 
     Raises:
-      ValueError: the arguments have no JSON form, or use the reserved
-        argument name ``credential`` (the credential travels apart from the
-        arguments).
+      ValueError: the arguments have no JSON form, hold a whole number
+        outside the 64-bit range (write such an amount as text), or use the
+        reserved argument name ``credential`` (the credential travels apart
+        from the arguments).
     """
     if RESERVED_ARGUMENT in arguments:
         raise ValueError(f"the argument name {RESERVED_ARGUMENT!r} is reserved")
     try:
-        canonical = jcs.canonicalize(json_ready(dict(arguments)))
+        # The same rule as the guard's call resource: write a whole number
+        # past 64 bits as text. The core's message says so.
+        canonical = exact_canonical_text(json_ready(dict(arguments)), floats=True)
+    except WholeNumberError:
+        raise
     except (TypeError, ValueError, RecursionError, UnicodeError) as exc:
         raise ValueError(f"the arguments have no JSON form ({type(exc).__name__})") from None
-    return f"{CALL_RESOURCE}/sha256:{hashlib.sha256(canonical).hexdigest()}"
+    return f"{CALL_RESOURCE}/sha256:{hashlib.sha256(canonical.encode('utf-8')).hexdigest()}"
 
 
 def _count(value: Any) -> bool:

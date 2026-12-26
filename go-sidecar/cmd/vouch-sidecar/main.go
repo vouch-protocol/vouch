@@ -72,13 +72,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -162,7 +162,7 @@ func main() {
 		if err != nil {
 			fatal(fmt.Errorf("network.allowedOrigins needs %s or a home folder for the token file", tokenEnv))
 		}
-		if token, tokenFile, err = tokenFromFile(filepath.Join(home, ".vouch")); err != nil {
+		if token, tokenFile, err = tokenFromFile(paths.Join(home, ".vouch")); err != nil {
 			fatal(err)
 		}
 	}
@@ -278,9 +278,9 @@ func main() {
 		// It is read again for each request; this tells the operator now what
 		// every request would be told.
 		if err := grantAtStart(grant, id.did, time.Now()); err != nil {
-			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", grant)
+			logger.Warn("every request is refused until this is fixed: "+err.Error(), "grant", shownSetting(grant))
 		} else {
-			logger.Info("signing under the grant "+grantEnv+" names", "grant", grant)
+			logger.Info("signing under the grant "+grantEnv+" names", "grant", shownSetting(grant))
 		}
 	}
 	if id.source == keyEphemeral {

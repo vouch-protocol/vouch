@@ -7,15 +7,19 @@ Integrates with the existing Vouch auditor infrastructure.
 
 import os
 import json
-import time
 import logging
+import math
 from typing import Optional, List, Dict, Any
-from dataclasses import dataclass, asdict
-from datetime import datetime
+from dataclasses import dataclass, asdict, fields
+from datetime import datetime, timezone
 from pathlib import Path
 from enum import Enum
 
 logger = logging.getLogger(__name__)
+
+#: How many entries the recorder keeps while it cannot write its log. Past
+#: this, it drops the oldest ones, so memory stays bounded on a full disk.
+MAX_KEPT_ENTRIES = 10_000
 
 
 class EventType(Enum):
@@ -45,13 +49,69 @@ class LogEntry:
         return {k: v for k, v in asdict(self).items() if v is not None}
 
     def to_json(self) -> str:
-        """Convert to JSON string."""
-        return json.dumps(self.to_dict())
+        """Convert to JSON string. A value with no JSON form is written as text."""
+        given = {f.name: getattr(self, f.name) for f in fields(self)}
+        given = {k: v for k, v in given.items() if v is not None}
+        try:
+            return json.dumps(given, default=str, allow_nan=False)
+        except Exception:  # noqa: BLE001 - logging never stops the agent
+            # NaN or an infinity, a dict key that is not text, or a value
+            # that holds itself: each such value is written as text.
+            try:
+                return json.dumps(_as_text_where_needed(given, 0, frozenset()), allow_nan=False)
+            except Exception:  # noqa: BLE001 - logging never stops the agent
+                # Still no JSON form: keep the time and the event.
+                return json.dumps({"timestamp": _text(self.timestamp), "event": _text(self.event)})
+
+
+_NO_JSON_FORM = "(no JSON form)"
+
+
+def _text(value: Any) -> str:
+    try:
+        return str(value)
+    except Exception:  # noqa: BLE001 - logging never stops the agent
+        return _NO_JSON_FORM
+
+
+def _as_text_where_needed(value: Any, depth: int, seen: frozenset) -> Any:
+    """``value`` as plain JSON, with each value that has no JSON form (NaN,
+    an infinity, a key that is not text, a value that holds itself, an object
+    of another type) written as text, and the rest kept."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else _text(value)
+    if isinstance(value, int) and not isinstance(value, bool):
+        try:
+            int.__repr__(value)  # how JSON writes it
+        except ValueError:  # too many digits to write
+            return _NO_JSON_FORM
+        return value
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, (dict, list, tuple)):
+        if id(value) in seen or depth > 64:
+            return _NO_JSON_FORM
+        inside = seen | {id(value)}
+        if isinstance(value, dict):
+            return {
+                (k if isinstance(k, str) else _text(k)): _as_text_where_needed(v, depth + 1, inside)
+                for k, v in value.items()
+            }
+        return [_as_text_where_needed(v, depth + 1, inside) for v in value]
+    return _text(value)
 
 
 class FlightRecorder:
     """
     Records all agent actions for audit and compliance.
+
+    Each entry is in the file when the call returns. Pass ``buffer_size`` to
+    write several at a time instead; entries still waiting are lost if the
+    program ends before :meth:`flush` or :meth:`shutdown`. An entry that cannot
+    be written (a full disk, say) is kept and written again with the next one,
+    so it may appear twice. Up to 10,000 entries are kept this way
+    (``MAX_KEPT_ENTRIES``). Past that, the oldest ones are dropped, and the
+    count of dropped entries is logged as an error.
 
     Example:
         >>> recorder = FlightRecorder()
@@ -64,7 +124,7 @@ class FlightRecorder:
         self,
         log_path: Optional[str] = None,
         max_file_size: int = 10 * 1024 * 1024,  # 10 MB
-        buffer_size: int = 100,
+        buffer_size: int = 1,
     ):
         """
         Initialize the flight recorder.
@@ -72,12 +132,14 @@ class FlightRecorder:
         Args:
             log_path: Path to the log file.
             max_file_size: Maximum size before rotation (bytes).
-            buffer_size: Number of entries to buffer before flush.
+            buffer_size: How many entries to write at a time. 1 writes each
+                entry as it is logged. At most ``MAX_KEPT_ENTRIES`` wait.
         """
         self._log_path = log_path or self._default_log_path()
         self._max_file_size = max_file_size
         self._buffer_size = buffer_size
-        self._buffer: List[LogEntry] = []
+        self._buffer: List[str] = []  # lines not written yet
+        self._dropped = 0  # lines dropped since the last write that worked
 
         self._ensure_directory()
 
@@ -102,7 +164,7 @@ class FlightRecorder:
     ) -> None:
         """Log an event."""
         entry = LogEntry(
-            timestamp=datetime.utcnow().isoformat() + "Z",
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
             event=event.value,
             did=did,
             tool=tool,
@@ -111,12 +173,23 @@ class FlightRecorder:
             metadata=metadata,
         )
 
-        self._buffer.append(entry)
+        self._buffer.append(entry.to_json() + "\n")
+        if len(self._buffer) > MAX_KEPT_ENTRIES:
+            # The log cannot be written: keep the newest entries only.
+            del self._buffer[0]
+            if not self._dropped:
+                logger.error(
+                    "Flight recorder cannot write its log, so it keeps only the newest "
+                    f"{MAX_KEPT_ENTRIES} entries"
+                )
+            self._dropped += 1
 
         # Immediate flush for important events
         if event in (EventType.BLOCKED, EventType.ERROR):
             self.flush()
-        elif len(self._buffer) >= self._buffer_size:
+        elif len(self._buffer) >= min(self._buffer_size, MAX_KEPT_ENTRIES):
+            # Never more than MAX_KEPT_ENTRIES wait, so an entry is dropped
+            # only when the log cannot be written.
             self.flush()
 
     def allowed(self, did: str, tool: str, args: Optional[Dict[str, Any]] = None) -> None:
@@ -146,32 +219,43 @@ class FlightRecorder:
         self.log(EventType.SESSION_END, metadata=metadata)
 
     def flush(self) -> None:
-        """Flush buffer to disk."""
+        """Write the entries that wait to the file. On a failure they are kept
+        for the next try, and the failure is logged."""
         if not self._buffer:
             return
-
+        lines = "".join(self._buffer).encode("utf-8")
         try:
-            entries = self._buffer[:]
-            self._buffer.clear()
-
-            with open(self._log_path, "a") as f:
-                for entry in entries:
-                    f.write(entry.to_json() + "\n")
-
-            self._rotate_if_needed()
-        except Exception as e:
+            with open(self._log_path, "a+b") as f:
+                if f.seek(0, os.SEEK_END):
+                    f.seek(-1, os.SEEK_END)
+                    if f.read(1) != b"\n":
+                        # An earlier write broke off part way: start a new line.
+                        lines = b"\n" + lines
+                f.write(lines)
+        except Exception as e:  # noqa: BLE001 - logging never stops the agent
             logger.error(f"Flight recorder flush failed: {e}")
+            return
+        self._buffer.clear()
+        if self._dropped:
+            logger.error(f"Flight recorder dropped {self._dropped} entries it could not write")
+            self._dropped = 0
+        self._rotate_if_needed()
 
     def _rotate_if_needed(self) -> None:
-        """Rotate log file if it exceeds max size."""
+        """Rename the log file when it passes the size limit, to a name of its
+        own next to it: ``name.<time>.log``."""
         try:
-            if os.path.getsize(self._log_path) > self._max_file_size:
-                timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-                rotated = self._log_path.replace(".log", f".{timestamp}.log")
-                os.rename(self._log_path, rotated)
-                logger.info(f"Rotated log to {rotated}")
-        except Exception:
-            pass
+            if os.path.getsize(self._log_path) <= self._max_file_size:
+                return
+            stem, extension = os.path.splitext(self._log_path)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            rotated, n = f"{stem}.{stamp}{extension}", 1
+            while os.path.lexists(rotated):
+                rotated, n = f"{stem}.{stamp}_{n}{extension}", n + 1
+            os.rename(self._log_path, rotated)
+            logger.info(f"Rotated log to {rotated}")
+        except OSError as e:
+            logger.error(f"Flight recorder could not rotate its log: {e}")
 
     def read_recent(self, count: int = 100) -> List[LogEntry]:
         """Read recent log entries."""

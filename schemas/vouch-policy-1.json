@@ -143,6 +143,13 @@
             "7d"
           ]
         },
+        "maxGrantLifetime": {
+          "$ref": "#/$defs/duration",
+          "description": "The longest a grant may last, from its validFrom to its validUntil: from 1 minute to 400 days. When set, a call is refused if any grant in its delegation chain lasts longer or has no end date, and a grant that lasts longer is refused when it is checked or made. Not set: no such limit.",
+          "examples": [
+            "30d"
+          ]
+        },
         "clockSkew": {
           "$ref": "#/$defs/duration",
           "description": "How much clock drift is allowed when reading validity windows.",
@@ -312,7 +319,7 @@
                     "minLength": 1,
                     "maxLength": 4096
                   },
-                  "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, must have no query or fragment, and must be written plain: printable ASCII with no escape, quote, bracket or shell sign such as $name, & or ~, and no wildcard but *. A call this entry's action and target cover must then be written plain too, so that every tool reads it one way. A call a tool may read as another name is refused. Section 10.7 of the specification lists every form. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one other than its scheme's own. One written as a name that starts with a host, such as 169.254.169.254, also covers that host on every scheme.",
+                  "description": "Parts of this entry's resource to leave out, written like resource. Each covers the names it matches and everything under them. What they cover is refused for this entry's action and target, whatever any other entry allows: in this block, in the \"*\" block, and in the block of every DID in the caller's grant. Each must lie inside resource, must not be all of it, and must be a path of letters, digits, \".\", \"_\", \"-\" and \"*\", or a web address with a host name, an IPv4 address or \"*\" and no user name, query or fragment. A call this entry's action and target cover must then be a plain path such as reports/q3.txt or an https address with a host name such as https://api.example/items, and anything else is refused. Section 10.7 of the specification gives both forms. Letters compare in either case, and a web address covers every scheme but file: and every port unless it names one.",
                   "examples": [
                     [
                       "invoices/archive/**"

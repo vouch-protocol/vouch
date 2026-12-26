@@ -35,6 +35,12 @@
                     <a class="variable" href="#logger">logger</a>
             </li>
             <li>
+                    <a class="class" href="#ReputationStoreError">ReputationStoreError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#ActionType">ActionType</a>
                             <ul class="memberlist">
                         <li>
@@ -274,6 +280,9 @@
 
 <p>Provides reputation scoring, history tracking, and slashing for AI agents.
 Implements a dynamic scoring algorithm with decay toward baseline.</p>
+
+<p>A store that cannot answer raises <code><a href="#ReputationStoreError">ReputationStoreError</a></code>. Read it as
+"the score is unknown", never as a score.</p>
 </div>
 
                 
@@ -291,6 +300,36 @@ Implements a dynamic scoring algorithm with decay toward baseline.</p>
     
     
 
+                </section>
+                <section id="ReputationStoreError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ReputationStoreError</span><wbr>(<span class="base"><a href="../../exceptions.html#VouchError">vouch.exceptions.VouchError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#ReputationStoreError"></a>
+    
+            <div class="docstring"><p>A reputation store could not read: it did not answer, or what it holds
+cannot be read.</p>
+
+<p>The score is unknown. Treat the agent as one you know nothing good about,
+or try again later.</p>
+
+<p>Import it with <code>from <a href="">vouch.profiles.reputation.engine</a> import ReputationStoreError</code>.</p>
+</div>
+
+
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="../../exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="ReputationStoreError.help" class="variable"><a href="../../exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="ActionType">
                     <div class="attr class">
@@ -712,6 +751,11 @@ Implements a dynamic scoring algorithm with decay toward baseline.</p>
     <a class="headerlink" href="#MemoryReputationStore"></a>
     
             <div class="docstring"><p>In-memory reputation store for testing and single-instance deployments.</p>
+
+<p>Threads may share one store. With <code><a href="#ReputationEngine">ReputationEngine</a></code>, a change is
+one step: changes that arrive together are all counted. It holds
+everything in this process, so a restart starts every agent at the base
+score again.</p>
 </div>
 
 
@@ -804,6 +848,11 @@ Implements a dynamic scoring algorithm with decay toward baseline.</p>
             <div class="docstring"><p>Redis-backed reputation store for distributed deployments (10K-50K RPS).</p>
 
 <p>Provides sub-millisecond reads and fast writes suitable for production.</p>
+
+<p>When Redis does not answer, or holds a value the store did not write,
+reads raise <code><a href="#ReputationStoreError">ReputationStoreError</a></code> and never give a score. It works
+with a client that answers in bytes and with one made with
+<code>decode_responses=True</code>.</p>
 
 <p>Requires: pip install redis</p>
 
@@ -1305,6 +1354,14 @@ from Kafka and update Redis.</p>
 <blockquote>
   <p>New score after slashing.</p>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>amount</code> is infinite, not a number (NaN), or a
+whole number too large for a float.</li>
+<li><strong>TypeError:</strong>  <code>amount</code> is not an int or a float (a bool is refused too).</li>
+</ul>
 </div>
 
 
@@ -1335,6 +1392,14 @@ from Kafka and update Redis.</p>
 <blockquote>
   <p>New score after boost.</p>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>amount</code> is infinite, not a number (NaN), or a
+whole number too large for a float.</li>
+<li><strong>TypeError:</strong>  <code>amount</code> is not an int or a float (a bool is refused too).</li>
+</ul>
 </div>
 
 

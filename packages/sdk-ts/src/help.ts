@@ -9,7 +9,12 @@
  * Help is fixed text. It never repeats what the caller sent, and it is never
  * part of anything that is signed or canonicalized.
  *
- * How a text finds its help, in this order:
+ * The same table holds the fixed codes ({@link REFUSAL_CODES}): one short word
+ * for each kind of problem with a chain of grants, and one for a credential
+ * that was already used. `codeFor` finds the code the same way `helpFor` finds
+ * the help, so the two never disagree on which row a text belongs to.
+ *
+ * How a text finds its row, in this order:
  *
  * 1. The exact reason. A detail with its own row wins over the reason's row.
  * 2. A reason written as a template, such as `credential <index> failed
@@ -18,7 +23,13 @@
  *    wrapper that fits decides, and the text inside is looked up.
  * 4. A code with a `root_`, `recognized_issuer_` or `identity_` prefix uses the
  *    code after the prefix.
- * 5. A core error uses its kind, the text before the first colon.
+ * 5. A core error, such as `json error: <text>`, uses the row of the text
+ *    after its kind (one space after the colon is skipped) when that text has
+ *    one, and else the row of its kind, the text before the first colon.
+ *
+ * A detail with a row of its own gives that row's help. The detail row is the
+ * exact detail, or else the detail template it fits. A code comes from an
+ * exact detail only.
  *
  * Steps 2 to 5 run only on texts of at most `MAX_LOOKUP_BYTES` bytes of UTF-8,
  * so the lookup stays fast whatever the text is.
@@ -30,6 +41,15 @@ const REASON_HELP: ReadonlyMap<string, string> = new Map(d.REASONS);
 const DETAIL_ROWS = new Map(d.DETAILS.map(([key, exact, templates]) => [key, { exact: new Map(exact), templates }] as const));
 const ALIASES: ReadonlyMap<string, string> = new Map(d.KIND_ALIASES);
 const GROUP_HELP: ReadonlyMap<string, string> = new Map(d.GROUPS.map((g) => [g[0], g[1]] as const));
+
+/** Every fixed refusal code, spelled the same in every language of Vouch Protocol. */
+export const REFUSAL_CODES = d.REFUSAL_CODES;
+
+/** One of the fixed refusal codes, such as `scope_exceeds_parent`. */
+export type RefusalCode = (typeof REFUSAL_CODES)[number];
+
+const CODE_ROWS: ReadonlyMap<string, RefusalCode> = new Map(d.CODES);
+const GRANT_CODE_ROWS: ReadonlyMap<string, RefusalCode | null> = new Map(d.GRANT_CODES);
 
 /** Length in UTF-8 bytes; a lone surrogate counts as 3 bytes, as Python's surrogatepass does. */
 function utf8Len(text: string): number {
@@ -112,33 +132,47 @@ function detailHelp(key: string, detail: string): string | undefined {
   return undefined;
 }
 
-function lookup(reason: string, detail: string | undefined, depth: number): string | undefined {
+/** The table row a text belongs to, and the detail that still counts for that row. */
+interface Row {
+  key: string;
+  detail?: string;
+}
+
+/** The one walk through the table: help and code both start from the row it finds. */
+function find(reason: string, detail: string | undefined, depth: number): Row | undefined {
   const small = utf8Len(reason) <= d.MAX_LOOKUP_BYTES;
   const key = reasonKey(reason, small);
-  if (key !== undefined) {
-    if (detail !== undefined) {
-      const found = detailHelp(key, detail);
-      if (found !== undefined) return found;
-    }
-    return REASON_HELP.get(key);
-  }
+  if (key !== undefined) return { key, detail };
   if (!small || depth >= d.MAX_DEPTH) return undefined;
   for (const [parts, inner] of d.WRAPPERS) {
     const gaps = fit(parts, reason);
-    if (gaps !== undefined) return lookup(gaps[inner], undefined, depth + 1);
+    if (gaps !== undefined) return find(gaps[inner], undefined, depth + 1);
   }
   for (const prefix of d.PREFIXES) {
     if (reason.startsWith(prefix) && reason.length > prefix.length) {
-      return lookup(reason.slice(prefix.length), undefined, depth + 1);
+      return find(reason.slice(prefix.length), undefined, depth + 1);
     }
   }
   const colon = reason.indexOf(':');
   if (colon >= 0) {
     let head = pyStrip(reason.slice(0, colon));
     head = ALIASES.get(head) ?? head;
-    if (d.KINDS.includes(head)) return REASON_HELP.get(head);
+    if (d.KINDS.includes(head)) {
+      let rest = reason.slice(colon + 1);
+      if (rest.startsWith(' ')) rest = rest.slice(1);
+      return (rest === '' ? undefined : find(rest, undefined, depth + 1)) ?? { key: head };
+    }
   }
   return undefined;
+}
+
+/** {@link find} for what a caller gives: nothing for a reason that is no text, and an odd detail counts as none. */
+// A reason or detail that holds a zero byte has no row, because the C ABI
+// reads a text only up to a zero byte.
+function rowOf(reason: unknown, detail?: unknown): Row | undefined {
+  if (typeof reason !== 'string' || reason === '' || reason.includes('\0')) return undefined;
+  if (typeof detail === 'string' && detail.includes('\0')) return undefined;
+  return find(reason, typeof detail === 'string' && detail !== '' ? detail : undefined, 0);
 }
 
 /**
@@ -156,8 +190,48 @@ function lookup(reason: string, detail: string | undefined, depth: number): stri
  * ```
  */
 export function helpFor(reason: unknown, detail?: unknown): string | undefined {
+  const row = rowOf(reason, detail);
+  if (row === undefined) return undefined;
+  return (row.detail === undefined ? undefined : detailHelp(row.key, row.detail)) ?? REASON_HELP.get(row.key);
+}
+
+/**
+ * The fixed code for a refusal reason, and its detail when there is one: one of
+ * {@link REFUSAL_CODES}, or `undefined` when the refusal has no code.
+ *
+ * A code names a problem with a chain of grants, or a credential that was
+ * already used. It is a word from the list and never holds any of the text it
+ * was asked about. Use it in logs, tests and programs; the answer to a call is
+ * always decided by the check itself, never by a code.
+ *
+ * @example
+ * ```ts
+ * import { codeFor } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(codeFor('scope_exceeds_parent:resource')); // scope_exceeds_parent
+ * console.log(codeFor('credential already used')); // nonce_replay
+ * console.log(codeFor('no credential')); // undefined
+ * ```
+ */
+export function codeFor(reason: unknown, detail?: unknown): RefusalCode | undefined {
+  const row = rowOf(reason, detail);
+  if (row === undefined) return undefined;
+  return d.DETAIL_CODES.find(([key, text]) => key === row.key && text === row.detail)?.[2] ?? CODE_ROWS.get(row.key);
+}
+
+/**
+ * The code when `reason` refuses a grant that was handed over as part of a
+ * chain. A plain credential's own fault is then a fault of the chain, so a
+ * reason with no code of its own gets one here. The few reasons no code fits
+ * truthfully stay without, and anything else says the grant has the wrong
+ * shape. Internal: not exported from the package.
+ */
+export function grantCodeFor(reason: unknown): RefusalCode | undefined {
   if (typeof reason !== 'string' || reason === '') return undefined;
-  return lookup(reason, typeof detail === 'string' && detail !== '' ? detail : undefined, 0);
+  const row = rowOf(reason);
+  const code = row && (CODE_ROWS.get(row.key) ?? GRANT_CODE_ROWS.get(row.key));
+  // null: the table says that no code fits.
+  return code === null ? undefined : (code ?? 'malformed_delegation');
 }
 
 function message(text: string, exitCode: number | undefined, depth: number): string | undefined {

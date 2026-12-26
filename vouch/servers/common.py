@@ -262,8 +262,8 @@ def _identity_from_keystore(
         raise SetupError(f"wrong passphrase for {did}") from None
     except IdentityDamagedError as e:
         raise SetupError(f"the identity for {did} is damaged: {e}") from None
-    if keys.did != did:
-        raise SetupError(f"the keystore file for {did} names a different identity")
+    except IdentityError as e:  # the file is not the one that was read above
+        raise SetupError(str(e)) from None
     added = False
     if need_post_quantum and keys.key_for(MLDSA44) is None:
         # An identity from before post-quantum keys were saved gains one here,

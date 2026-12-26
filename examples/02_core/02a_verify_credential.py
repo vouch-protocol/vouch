@@ -79,7 +79,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     unnamed = vouch.verify(issue())
     print(f"\nCase 4 (did:key nobody named): valid={unnamed.valid} ({unnamed.reason})")
-    is_valid, _ = vouch.verify(issue(), trusted_roots=[issuer.did])
+    is_valid, _ = vouch.verify(issue(), trusted_root=[issuer.did])
     print(f"Case 4 (key from the named did:key): valid={is_valid}")
 
 

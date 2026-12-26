@@ -21,14 +21,17 @@ import pytest
 
 from _guard_kit import identity
 from vouch import cli
+from vouch._help import help_for
 from vouch.guard import Call, Guard
+from vouch.guard._resource import call_resource
 from vouch.policy import Policy, load_policy
 from vouch.policy.rules import (
     REASON_RESOURCE_OUTSIDE_SCOPE,
+    STRICT_FORM,
     RuleSet,
-    _plain_problem,
     load_policy_rules,
     load_rules,
+    strict_problem,
 )
 from vouch.replay import MemoryNonceTracker
 from vouch.servers._signing_rules import rules_problem, signing_refusal
@@ -179,7 +182,7 @@ def test_a_fenced_host_is_refused_at_the_guard_however_it_is_written(resource):
     guard = guard_for({"issuers": [did]}, [{"did": did, "allow": [entry]}])
     decision = guard.check(call(agent, resource), Call("read", resource))
     assert (decision.allowed, decision.reason) == (False, REASON_RESOURCE_OUTSIDE_SCOPE)
-    beside = "GET https://www.corp.example:8443/x"
+    beside = "GET https://www.corp.example/x"
     assert guard.check(call(agent, beside), Call("read", beside)).allowed
 
 
@@ -210,6 +213,25 @@ def test_a_resource_hidden_by_an_encoding_is_refused_at_the_guard(world):
     credential = call(world["helper"], "reports/%70rivate/q3", parent_credential=world["grant"])
     decision = world["guard"].check(credential, Call("read", "reports/%70rivate/q3"))
     assert (decision.allowed, decision.reason) == (False, REASON_RESOURCE_OUTSIDE_SCOPE)
+
+
+def test_a_call_that_signs_its_arguments_is_refused_where_an_except_holds():
+    """A tool with no resource of its own signs its arguments as JSON. Where an
+    except holds that is refused, even for arguments that name a file beside
+    the fence; with no except the same call is allowed."""
+    did, agent = identity()
+    resource = call_resource({"path": "reports/q3.txt"})
+    entry = {"action": "read", "resource": "**"}
+    fenced_guard = guard_for(
+        {"issuers": [did]}, [{"did": did, "allow": [{**entry, "except": ["reports/private"]}]}]
+    )
+    decision = fenced_guard.check(call(agent, resource), Call("read", resource))
+    assert (decision.allowed, decision.reason) == (False, REASON_RESOURCE_OUTSIDE_SCOPE)
+    assert decision.detail is None
+    open_guard = guard_for({"issuers": [did]}, [{"did": did, "allow": [entry]}])
+    assert open_guard.check(call(agent, resource), Call("read", resource)).allowed
+    plain = "reports/q3.txt"
+    assert fenced_guard.check(call(agent, plain), Call("read", plain)).allowed
 
 
 # -- the rules on their own ---------------------------------------------------
@@ -261,45 +283,79 @@ def test_without_a_chain_the_excepts_of_every_block_hold():
 
 
 @pytest.mark.parametrize(
-    "written, plain",
+    "written, strict",
     [
         ("reports/q3.txt", True),
-        ("reports/my file (1).txt", True),
-        ("slack/#general", True),
-        ("#general", True),
-        ("C:/reports/q3.txt", True),
-        ("GET https://api.example:8443/items?page=2&q=*", True),
-        ("ssh://git@github.com/org", True),
-        ("s3://bucket/key", True),
-        ("sqlite:///data/app.db", True),
-        ("", True),
+        ("/etc/hosts", True),
+        ("reports/v1.2.3/notes_final-2.txt", True),
+        ("api.example/items", True),
+        ("https://api.example/items?page=2&q=%2A", True),
+        ("GET https://api.example/items", True),
+        ("POST https://api.example/charge#sha256:" + "0" * 64, True),
+        ("https://api.example", True),
+        ("https://api.example/", True),
+        ("reports/my file (1).txt", False),
+        ("slack/#general", False),
+        ("C:/reports/q3.txt", False),
+        ("ssh://git@github.com/org", False),
+        ("http://api.example/x", False),
+        ("https://api.example:8443/x", False),
+        ("https://169.254.169.254/x", False),
+        ("https://localhost/x", False),
+        ("https://API.example/x", False),
+        ("https://api.example/x/", False),
+        ("https://api.example/x?a=b+c", False),
+        ("https://api.example/x#sha256:" + "0" * 64, False),
+        ("", False),
+        ("/", False),
+        ("reports//x", False),
+        ("reports/", False),
+        ("-f/etc/passwd", False),
+        ("reports/private./x", False),
         ("reports/%70rivate", False),
-        ("reports/a;b", False),
-        ("reports/a?b", False),
-        ("a#b", False),
         ("reports/*", False),
-        ("reports/a.", False),
-        ("reports/a.:b", False),
-        ("a::$DATA", False),
-        ("PRIVAT~1", False),
-        ("GET https://api.example./x", False),
-        ("GET https://api.example.:8443/x", False),
-        ("GET https://api.example/*", False),
-        ("GET http://[::1]/x", False),
-        ("ssh://127.1/x", False),
-        ("ssh://git@127.1:22/x", False),
+        ("local://reports/private/x", False),
+        ("u@localhost:/etc/shadow", False),
         ("reports/caf\u00e9", False),
     ],
 )
-def test_plain_problem(written, plain):
-    assert (_plain_problem(written) is None) is plain
+def test_strict_problem(written, strict):
+    assert strict_problem(written) == (None if strict else STRICT_FORM)
 
 
-def test_a_star_is_plain_in_an_except_alone():
-    assert _plain_problem("reports/*/pay*", pattern=True) is None
-    assert _plain_problem("reports/*/pay*") is not None
-    assert _plain_problem("* https://*.example:*/x/**", pattern=True) is None
-    assert _plain_problem("reports/*.", pattern=True) is not None
+def test_a_web_guard_call_may_name_any_host_on_http():
+    assert strict_problem("GET http://localhost:8000/admin", any_host=True) is None
+    assert strict_problem("GET http://[::1]:8000/a?b=1", any_host=True) is None
+    assert strict_problem("GET http://localhost:8000/admin") == STRICT_FORM
+    assert strict_problem("GET http://u@h/admin", any_host=True) == STRICT_FORM
+    assert strict_problem("GET ftp://h.example/admin", any_host=True) == STRICT_FORM
+
+
+@pytest.mark.parametrize(
+    "written, loads",
+    [
+        ("reports/*/pay*", True),
+        ("* https://*.example:*/x/**", True),
+        ("file:///etc/**", True),
+        ("ssh://db.example:22/**", True),
+        ("http://169.254.169.254/**", True),
+        ("reports/*.", False),
+        ("ssh://git@h.example/org", False),
+        ("ssh://127.1/**", False),
+        ("127.0.0.1:8080/admin", False),
+        ("C:/secret", False),
+        ("slack/#private", False),
+        ("reports/my file", False),
+    ],
+)
+def test_an_except_loads_only_in_a_strict_form(written, loads):
+    from vouch.policy.rules import RuleError, normalize_except
+
+    if loads:
+        normalize_except(written, None)
+    else:
+        with pytest.raises(RuleError, match="must be a path whose parts hold only"):
+            normalize_except(written, None)
 
 
 def test_64_long_excepts_against_a_long_name_answer_at_once():
@@ -431,6 +487,7 @@ def test_a_signer_of_any_action_still_holds_every_except():
 
 
 def test_check_action_holds_the_excepts_its_signing_tools_do(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
@@ -447,9 +504,11 @@ def test_check_action_holds_the_excepts_its_signing_tools_do(monkeypatch):
 
         assert ask(me_did, "reports/public/x").startswith("ALLOW")
         denied = ask(me_did, "reports/private/x")
-        # No command can open a fence; the refusal ends with what to do.
-        assert denied.splitlines()[0] == "DENY: resource outside scope"
-        assert denied.splitlines()[1].startswith("What to do: ")
+        # No command can open a fence: only the fixed help line follows.
+        assert (
+            denied
+            == f"DENY: resource outside scope\nWhat to do: {help_for(REASON_RESOURCE_OUTSIDE_SCOPE)}"
+        )
         # Another DID gets the guard's answer for a caller with no grant, and
         # is told that a grant brings the excepts of its DIDs.
         assert ask(other, "reports/public/x").startswith("ALLOW")
@@ -537,6 +596,7 @@ def test_a_did_the_words_say_to_write_always_loads():
 
 
 def test_check_action_speaks_of_excepts_only_for_a_policy_that_has_one(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
@@ -561,6 +621,7 @@ class NoGrant:
 def test_who_receives_a_grant_is_held_to_its_own_excepts(monkeypatch):
     """The delegate tool asks the delegatee's block and the "*" block. An
     except in some other agent's block says nothing about this grant."""
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     helper, other = "did:web:helper.example", "did:web:other.example"
@@ -685,11 +746,16 @@ def test_policy_init_writes_except_like_resource(here, capsys):
     entry = read()["rules"][0]["allow"][0]
     assert entry["resource"] == "reports/**"
     assert entry["except"] == ["reports/private", "reports/hr/*"]
-    assert "a resource of its own, written plain, such as reports/q3.txt." in out
+    assert "as a plain path or an https address with a host name, such as reports/q3.txt." in out
     lines = out.splitlines()
-    note = next(at for at, line in enumerate(lines) if "a resource of its own" in line)
+    note = next(at for at, line in enumerate(lines) if "Where an except holds" in line)
     assert note > next(at for at, line in enumerate(lines) if "Who may call" in line)
     assert lines[note].endswith("refused there.")
+    grant_at = next(at for at, line in enumerate(lines) if "vouch delegate --to" in line)
+    assert "--resource reports --out" in lines[grant_at]
+    assert lines[grant_at + 1].strip() == (
+        "The grant may cover what --except leaves out: the guard still refuses each call into it."
+    )
     rules = load_policy("vouch-policy.json").rules
     assert not rules.check(root, "read", "anything", "reports/private/q3")
     assert not rules.check(root, "read", "anything", "reports/hr/eu/q3")
@@ -722,7 +788,7 @@ def test_the_except_note_drops_its_example_when_none_fits(here, capsys):
     argv = ["policy", "init", "--root", root, "--resource", "data/*.csv"]
     code, out, err = run(capsys, *argv, "--except", "data/a.csv")
     assert code == 0, err
-    assert "a resource of its own, written plain. A tool" in out
+    assert "an https address with a host name. A tool" in out
     assert "such as" not in out
 
 
@@ -752,6 +818,40 @@ def test_policy_init_keeps_an_except_inside_a_one_level_resource(here, capsys):
     assert read()["rules"][0]["allow"][0]["except"] == ["reports/private"]
 
 
+@pytest.mark.parametrize("extra", [[], ["--resource", "reports"]])
+def test_policy_init_says_an_except_with_no_action_holds_for_every_tool(here, capsys, extra):
+    root, _ = identity()
+    code, out, err = run(
+        capsys, "policy", "init", "--root", root, *extra, "--except", "reports/private"
+    )
+    assert code == 0, err
+    assert "With no --action, that holds for every tool here." in out
+    rules = load_policy("vouch-policy.json").rules
+    # It does: another tool's call with a name that is not plain is refused.
+    assert not rules.check(root, "search", "anything", "cats & dogs")
+    assert not rules.check(root, "send_email", "anything", "reports/private/q3")
+
+
+def test_policy_init_keeps_quiet_on_every_tool_when_an_action_is_named(here, capsys):
+    root, _ = identity()
+    argv = ["policy", "init", "--root", root, "--action", "read_file", "--resource", "reports"]
+    code, out, err = run(capsys, *argv, "--except", "reports/salaries.csv")
+    assert code == 0, err
+    assert "With no --action" not in out
+    assert "as a plain path or an https address with a host name, such as reports/q3.txt." in out
+    rules = load_policy("vouch-policy.json").rules
+    assert not rules.check(root, "read_file", "anything", "reports/salaries.csv")
+    assert not rules.check(root, "read_file", "anything", "reports/SALARIES.csv")
+    assert rules.check(root, "read_file", "anything", "reports/q3.txt")
+
+
+def test_policy_init_without_an_except_says_nothing_about_tools(here, capsys):
+    root, _ = identity()
+    code, out, err = run(capsys, "policy", "init", "--root", root)
+    assert code == 0, err
+    assert "With no --action" not in out and "Where an except holds" not in out
+
+
 @pytest.mark.parametrize(
     "resource,given", [("reports", "reports"), ("reports/*", "reports/**"), ("reports", "*")]
 )
@@ -774,7 +874,7 @@ def test_policy_init_refuses_an_except_outside_every_resource(here, capsys):
 
 @pytest.mark.parametrize(
     "given,words",
-    [("C:secret", "write C:/secret"), ("reports/~u", 'holds a "~"'), ("reports/%70", 'holds "%"')],
+    [("C:secret", "letters, digits"), ("reports/~u", "letters, digits"), ("reports/a b", "a host")],
 )
 def test_policy_init_says_why_an_except_does_not_load(here, capsys, given, words):
     """The command line asks the policy loader's own check, so it gives the
@@ -782,7 +882,7 @@ def test_policy_init_says_why_an_except_does_not_load(here, capsys, given, words
     root, _ = identity()
     argv = ["policy", "init", "--root", root, "--resource", "**", "--except", given]
     code, _out, err = run(capsys, *argv)
-    assert code == 1 and f"--except {given} must be written plain" in err and words in err, err
+    assert code == 1 and f"--except {given} must be a path whose parts" in err and words in err, err
     assert not os.path.exists("vouch-policy.json")
 
 
@@ -964,21 +1064,22 @@ def test_the_go_starter_gate_starts_only_on_rules_it_reads_in_full(tmp_path):
 # -- what the server's log and the owner's tools say --------------------------
 
 
-def test_the_log_says_when_a_resource_is_not_written_plain(world, caplog):
+def test_the_log_says_when_a_resource_is_not_in_a_strict_form(world, caplog):
     """The log tells a call the except covers from one it refuses only because
-    the resource is not written plain."""
+    the resource is not in a strict form, and says which forms are."""
     guard = world["guard"]
     with caplog.at_level(logging.WARNING, logger="vouch.guard"):
         credential = call(world["root"], "reports/$x/q3")
         assert not guard.check(credential, Call("read", "reports/$x/q3")).allowed
-    assert "not written plain, which the except in rule root-fence needs" in caplog.text
-    # The log says why, and the caller is told only resource outside scope.
-    assert 'needs: it holds "$x", which is a variable to a shell' in caplog.text
+    assert "not in a strict form, which the except in rule root-fence needs" in caplog.text
+    # The log says which forms are allowed; the caller is told only resource
+    # outside scope.
+    assert f"needs: {STRICT_FORM}" in caplog.text
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="vouch.guard"):
         credential = call(world["root"], "reports/private/q3")
         assert not guard.check(credential, Call("read", "reports/private/q3")).allowed
-    assert "an except in rule root-fence" in caplog.text and "not written plain" not in caplog.text
+    assert "an except in rule root-fence" in caplog.text and "strict form" not in caplog.text
 
 
 def test_the_rules_say_which_kind_of_fence_refused():
@@ -988,18 +1089,18 @@ def test_the_rules_say_which_kind_of_fence_refused():
     assert (covered.fence, covered.not_plain) == ("root-fence", False)
     unplain = rules.check(*asked, "reports/$x/q3", ())
     assert (unplain.fence, unplain.not_plain) == ("root-fence", True)
-    assert unplain.plain_problem == 'it holds "$x", which is a variable to a shell'
+    assert unplain.plain_problem == STRICT_FORM
     assert covered.plain_problem is None
 
 
-def test_the_caller_is_never_told_why_a_resource_is_not_plain(world):
+def test_the_caller_is_never_told_why_a_resource_is_not_in_a_strict_form(world):
     """The words are for the server's log and the owner. The caller gets the
     same refusal as for any resource outside what is allowed."""
     credential = call(world["root"], "reports/$x/q3")
     decision = world["guard"].check(credential, Call("read", "reports/$x/q3"))
     assert not decision.allowed
-    assert "variable" not in (decision.detail or "")
-    assert "variable" not in str(decision.reason)
+    assert "strict" not in (decision.detail or "")
+    assert "strict" not in str(decision.reason)
 
 
 @pytest.mark.parametrize("any_action", [False, True])
@@ -1027,15 +1128,14 @@ def test_a_signer_refused_by_an_except_offers_no_command(any_action):
     unplain = problem('{"path": "notes.txt"}')
     assert "vouch policy init" not in unplain
     assert "needs a resource of its own" in unplain
-    # The owner is told why the resource is not plain.
-    shell = problem("reports/a&b")
-    assert '(it holds "&", which ends a command in a shell)' in shell
-    folder = problem("//fs.example@SSL/hr")
-    assert "Windows web folder" in folder
+    # The owner is told which forms are allowed.
+    assert f"not: {STRICT_FORM}." in problem("reports/a&b")
+    assert f"not: {STRICT_FORM}." in problem("//fs.example@SSL/hr")
     assert problem("reports/q3") is None
 
 
 def test_the_mcp_signer_refusal_offers_no_command_for_an_except(monkeypatch):
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me = "did:web:me.example"
@@ -1132,18 +1232,43 @@ def test_a_web_guard_call_is_fenced_on_every_host():
     )
     for host in ("api.example:8443", "evil.example:8443", "10.0.0.5", "evil.example"):
         url = f"GET https://{host}/a/private/x"
+        # Without any_host only a host name with no port is in the https form.
         assert rules.check("did:web:x.example", "call", TARGET, url).allow is (
-            host != "api.example:8443"
+            host == "evil.example"
         )
         assert rules.check("did:web:x.example", "call", TARGET, url, any_host=True).fence == "web"
         beside = f"GET https://{host}/a/public/x"
         assert rules.check("did:web:x.example", "call", TARGET, beside, any_host=True).allow
 
 
+def test_a_web_guard_path_call_keeps_its_first_part_as_a_host():
+    """With any_host, only a web address's host counts for nothing. A path's
+    first part, read as a host, still has to be the except's host."""
+    rules = rules_of(
+        {
+            "did": "*",
+            "allow": [
+                {
+                    "id": "web",
+                    "action": "*",
+                    "target": "*",
+                    "resource": "**",
+                    "except": ["169.254.169.254", "GET https://api.example/admin/**"],
+                }
+            ],
+        }
+    )
+    for path in ("reports/public", "x/admin/y"):
+        assert rules.check("did:web:x.example", "call", TARGET, path, any_host=True).allow
+    for path in ("169.254.169.254/x", "api.example/admin/y"):
+        assert rules.check("did:web:x.example", "call", TARGET, path, any_host=True).fence == "web"
+
+
 def test_the_mcp_signer_gives_no_command_for_any_refusal_outside_scope(monkeypatch):
     """With an except in the policy, a refusal for a resource no rule allows
     reads the same as one an except makes, so the model cannot map the
     excepts by asking."""
+    pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.servers import mcp_signer
 
     me_did, me = identity()
@@ -1165,9 +1290,11 @@ def test_the_mcp_signer_gives_no_command_for_any_refusal_outside_scope(monkeypat
     monkeypatch.setattr(mcp_signer, "_policy", lambda: policy)
     fenced_off = mcp_signer.check_action("read", TARGET, "reports/private/x", me_did)
     outside = mcp_signer.check_action("read", TARGET, "other/x", me_did)
-    assert fenced_off == outside
-    first, then = fenced_off.split("\n", 1)
-    assert first == "DENY: resource outside scope" and then.startswith("What to do: ")
+    assert (
+        fenced_off
+        == outside
+        == f"DENY: resource outside scope\nWhat to do: {help_for(REASON_RESOURCE_OUTSIDE_SCOPE)}"
+    )
     for resource in ("reports/private/x", "other/x"):
         refusal = json.loads(mcp_signer._signing_refusal(me_did, "read", TARGET, resource))
         assert "fix" not in refusal
