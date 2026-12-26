@@ -10,6 +10,190 @@
       "source": "sdks/dotnet/VouchCore",
       "types": [
         {
+          "name": "Accountability",
+          "kind": "class",
+          "summary": "The audit trail's signed papers, the public log, outcomes and history. Each method takes one JSON object and answers in JSON text; a refusal to run throws a `VouchException`.",
+          "members": [
+            {
+              "signature": "public static string VerifyExport(string paramsJson)",
+              "summary": "{\"document\", \"publicKey\"}: is a signed export whole and signed by this key?"
+            },
+            {
+              "signature": "public static string BuildOversight(string paramsJson)",
+              "summary": "{\"signer\", \"reviewer\", \"actionRef\", \"decision\", \"note\"?, \"reviewedAt\"?}: record that a person looked."
+            },
+            {
+              "signature": "public static string VerifyOversight(string paramsJson)",
+              "summary": "{\"document\", \"publicKey\"}: is it signed by this key?"
+            },
+            {
+              "signature": "public static string EntryDigest(string paramsJson)",
+              "summary": "{\"entry\" | \"entryText\" | \"entryBytes\"}: the digest a public log keeps."
+            },
+            {
+              "signature": "public static string LogRoot(string paramsJson)",
+              "summary": "{\"digests\"}: the root of the log."
+            },
+            {
+              "signature": "public static string InclusionProof(string paramsJson)",
+              "summary": "{\"digests\", \"index\", \"treeSize\"?}: that an entry is in the log."
+            },
+            {
+              "signature": "public static string ConsistencyProof(string paramsJson)",
+              "summary": "{\"digests\", \"oldSize\"}: that nothing was taken out of the log."
+            },
+            {
+              "signature": "public static string SignTreeHead(string paramsJson)",
+              "summary": "{\"digests\", \"logId\", \"signer\"}: the log signs where it stands."
+            },
+            {
+              "signature": "public static string VerifyTreeHead(string paramsJson)",
+              "summary": "{\"treeHead\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static string CheckInclusion(string paramsJson)",
+              "summary": "{\"entry\", \"index\", \"treeHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static string CheckConsistency(string paramsJson)",
+              "summary": "{\"oldHead\", \"newHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static string CommitOutcome(string paramsJson)",
+              "summary": "{\"signer\", \"claim\", \"settlement\", ...}: say what you expect, before the action."
+            },
+            {
+              "signature": "public static string VerifyCommitment(string paramsJson)",
+              "summary": "{\"commitment\", \"publicKey\"}."
+            },
+            {
+              "signature": "public static string AttestOutcome(string paramsJson)",
+              "summary": "{\"signer\", \"commitment\", \"outcome\", ...}: sign what came of it."
+            },
+            {
+              "signature": "public static string VerifyAttestation(string paramsJson)",
+              "summary": "{\"attestation\", \"publicKey\", \"commitment\"?, \"committerPublicKey\"?}."
+            },
+            {
+              "signature": "public static string TimestampAnchor(string paramsJson)",
+              "summary": "{\"method\", \"reference\", ...}: a proof that a commitment existed by a time."
+            },
+            {
+              "signature": "public static string AccountabilityPointer(string paramsJson)",
+              "summary": "{\"ledger\", ...}: where the records of an agent are kept."
+            },
+            {
+              "signature": "public static string BuildHistory(string paramsJson)",
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+            },
+            {
+              "signature": "public static string RenderTable(string paramsJson)",
+              "summary": "{\"did\", \"records\"}: the history as a plain text table."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Accountability.cs"
+        },
+        {
+          "name": "Reasoning",
+          "kind": "class",
+          "summary": "Reasoned actions, limits on a permission, and actions that wait. Each method takes one JSON object and answers in JSON text; a refusal to run throws a `VouchException`.",
+          "members": [
+            {
+              "signature": "public static string SignReasonedAction(string paramsJson)",
+              "summary": "sign an action together with its reason."
+            },
+            {
+              "signature": "public static string CheckReasonedAction(string paramsJson)",
+              "summary": "why a reasoned action is refused, if it is."
+            },
+            {
+              "signature": "public static string VerifyJustification(string paramsJson)",
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+            },
+            {
+              "signature": "public static string BuildCapability(string paramsJson)",
+              "summary": "one link of a permission with limits."
+            },
+            {
+              "signature": "public static string EvaluateCaveat(string paramsJson)",
+              "summary": "{\"caveat\", \"context\"}: does this limit allow the action?"
+            },
+            {
+              "signature": "public static string ChainCaveats(string paramsJson)",
+              "summary": "{\"chain\"}: every limit of the chain."
+            },
+            {
+              "signature": "public static string CommitIntent(string paramsJson)",
+              "summary": "announce a big action, and start its waiting time."
+            },
+            {
+              "signature": "public static string VerifyIntent(string paramsJson)",
+              "summary": "{\"credential\", \"publicKey\"}: is the announcement genuine?"
+            },
+            {
+              "signature": "public static string VetoIntent(string paramsJson)",
+              "summary": "stop an announced action."
+            },
+            {
+              "signature": "public static string Execute(string paramsJson)",
+              "summary": "say the waiting time is over and the action runs."
+            },
+            {
+              "signature": "public static string CheckExecution(string paramsJson)",
+              "summary": "may the action run? {\"ok\", \"reason\"}. A witness of the announcement time is required unless \"requireWitness\" is false; \"minClass\" and \"minWaitSeconds\" are your own rule."
+            },
+            {
+              "signature": "public static string VerifyCapability(string paramsJson, Func<string, string?>? keyOf = null, Func<string, bool>? revoked = null)",
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoots\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}. keyOf gives an issuer's key (a Multikey, or null for none: a did:key then uses the key it holds). revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Accountability.cs"
+        },
+        {
+          "name": "AuditTrail",
+          "kind": "class",
+          "summary": "A file where each line is chained to the one before, so a changed or missing line shows. Programs in every language can share one trail.",
+          "members": [
+            {
+              "signature": "public AuditTrail(string path, string? signedHead = null, string? publicKey = null)",
+              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's key, the file must hold at least what the head covers."
+            },
+            {
+              "signature": "public string State",
+              "summary": "Where the chain stands: {\"count\", \"head\"}."
+            },
+            {
+              "signature": "public long ProvenCount",
+              "summary": "How many entries the signed head given at open covers."
+            },
+            {
+              "signature": "public string Append(string action, string? actor = null, string? resource = null, string? decision = null, string? metadataJson = null, string? timestamp = null)",
+              "summary": "Write one entry and return {\"line\", \"entryHash\", \"state\"}. The time is now unless given. An entry that is refused (a whole number past 64 bits, say) writes nothing."
+            },
+            {
+              "signature": "public string Verify(string? signedHead = null, string? publicKey = null)",
+              "summary": "Read the file and check every line now."
+            },
+            {
+              "signature": "public string SignedHead(string signerJson)",
+              "summary": "The state, signed: keep it apart from the trail, so a trail that was cut short shows."
+            },
+            {
+              "signature": "public string SignedExport(string signerJson)",
+              "summary": "The whole trail as one signed document."
+            },
+            {
+              "signature": "public static string Read(string path, string? signedHead = null, string? publicKey = null)",
+              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"provenCount\", \"text\", ...}."
+            },
+            {
+              "signature": "public static string TruncateTornTail(string path)",
+              "summary": "Cut off a last line that a crash left half written. {\"removed\"}."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Accountability.cs"
+        },
+        {
           "name": "AgentIdentity",
           "kind": "class",
           "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
@@ -17,6 +201,14 @@
             {
               "signature": "public static new AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
               "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
+            },
+            {
+              "signature": "public static new AgentIdentity Load(string? did = null)",
+              "summary": "The identity this computer saved (see `VouchAgent.Load(string?)`)."
+            },
+            {
+              "signature": "public static new AgentIdentity FromBackend(string did, string publicKey, System.Func<byte[], byte[]> sign)",
+              "summary": "An identity whose key is held elsewhere (see `VouchAgent.FromBackend`)."
             },
             {
               "signature": "public static new AgentIdentity Load(string did, string seedB64, string publicB64)",
@@ -464,6 +656,274 @@
           "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
         },
         {
+          "name": "ProtocolTimeException",
+          "kind": "class",
+          "summary": "A protocol time, a clock or a clock skew is not acceptable.",
+          "members": [
+            {
+              "signature": "public ProtocolTimeException(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "ProtocolTime",
+          "kind": "class",
+          "summary": "Read and write times the one way every language does.",
+          "members": [
+            {
+              "signature": "public static ProtocolInstant ParseProtocolTimeNs(string value)",
+              "summary": "Read \"YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)\" at full precision."
+            },
+            {
+              "signature": "public static DateTimeOffset ParseProtocolTime(string value)",
+              "summary": "The same as a UTC time. A `DateTimeOffset` holds 100 ns steps."
+            },
+            {
+              "signature": "public static bool IsProtocolTime(string value)",
+              "summary": ""
+            },
+            {
+              "signature": "public static long CheckClockSkew(long seconds)",
+              "summary": "The clock skew when it is allowed: 0 to 120 whole seconds."
+            },
+            {
+              "signature": "public static string WindowState(string now, string? validFrom, string? validUntil, long clockSkewSeconds = 0)",
+              "summary": "\"ok\", \"not_yet_valid\", \"expired\" or \"inverted\". A null bound is open."
+            },
+            {
+              "signature": "public static string FormatProtocolTime(DateTimeOffset time)",
+              "summary": "\"YYYY-MM-DDTHH:MM:SSZ\", whole seconds, UTC."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "Multikey",
+          "kind": "class",
+          "summary": "A public key as one short text.",
+          "members": [
+            {
+              "signature": "public static string EncodeEd25519Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static string EncodeMldsa44Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static string EncodeSlhdsa128Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Decoded Decode(string multikey)",
+              "summary": "Read a public key. A private key, a wrong length or a weak Ed25519 key throws."
+            },
+            {
+              "signature": "public static string AlgorithmOf(string multikey)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "DidKey",
+          "kind": "class",
+          "summary": "A did:key is the public key itself, so it needs no registry and no network.",
+          "members": [
+            {
+              "signature": "public static bool IsDidKey(string? did)",
+              "summary": ""
+            },
+            {
+              "signature": "public static string DidKeyFromEd25519Public(byte[] publicKey)",
+              "summary": "The did:key of a 32-byte Ed25519 public key."
+            },
+            {
+              "signature": "public static byte[] Ed25519PublicFromDidKey(string did)",
+              "summary": "The Ed25519 public key a did:key carries."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "StatusListException",
+          "kind": "class",
+          "summary": "A status list operation was refused.",
+          "members": [
+            {
+              "signature": "public StatusListException(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "StatusList",
+          "kind": "class",
+          "summary": "A list of bits, one per credential. A set bit means revoked, suspended or message-bit-on. Bit i is the most significant bit first in byte i / 8.",
+          "members": [
+            {
+              "signature": "public const int DefaultLength = 131072",
+              "summary": ""
+            },
+            {
+              "signature": "public StatusList(string statusListId, string statusPurpose = \"revocation\", int length = DefaultLength)",
+              "summary": ""
+            },
+            {
+              "signature": "public string StatusListId",
+              "summary": ""
+            },
+            {
+              "signature": "public string StatusPurpose",
+              "summary": ""
+            },
+            {
+              "signature": "public long Length",
+              "summary": ""
+            },
+            {
+              "signature": "public static StatusList Decode(string encoded, string statusListId, string statusPurpose = \"revocation\")",
+              "summary": "Read a list from its encodedList. Verify the list credential's proof first."
+            },
+            {
+              "signature": "public long AllocateIndex()",
+              "summary": ""
+            },
+            {
+              "signature": "public void SetStatus(long index, bool value = true)",
+              "summary": ""
+            },
+            {
+              "signature": "public bool GetStatus(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public void Revoke(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public void Reinstate(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public bool IsSet(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public string Encode()",
+              "summary": "The encodedList text, the same in every language."
+            },
+            {
+              "signature": "public string ToStateDict()",
+              "summary": "Everything needed to build this list again (JSON), the next index included."
+            },
+            {
+              "signature": "public static StatusList FromStateDict(string stateJson)",
+              "summary": "A list from `ToStateDict`."
+            },
+            {
+              "signature": "public static string BuildStatusListCredential(string issuerDid, StatusList list, long validSeconds = 30 * 24 * 60 * 60, DateTimeOffset? validFrom = null, string? credentialId = null)",
+              "summary": "The unsigned BitstringStatusListCredential (JSON) for list, to be signed with a Data Integrity proof."
+            },
+            {
+              "signature": "public static string BuildStatusListEntry(string statusListCredential, long statusListIndex, string statusPurpose = \"revocation\", string? entryId = null)",
+              "summary": "The credentialStatus (JSON) of a credential that points at one bit of a published list."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "Attenuation",
+          "kind": "class",
+          "summary": "Check that each permission in a chain is no wider than the one before.",
+          "members": [
+            {
+              "signature": "public static string ValidateChainJson(string requestJson)",
+              "summary": "The same verdict text every language gives for a request (see the vectors)."
+            },
+            {
+              "signature": "public static Verdict ValidateChain(IReadOnlyList<string> chain, Options? options = null)",
+              "summary": "Check a chain of links (each a JSON object), root first."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "TrustEntropyException",
+          "kind": "class",
+          "summary": "A voucher or a threshold is not usable.",
+          "members": [
+            {
+              "signature": "public TrustEntropyException(string message) : base(message)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "SessionVoucher",
+          "kind": "class",
+          "summary": "Verify session vouchers and work out how much trust is left in them.",
+          "members": [
+            {
+              "signature": "public static Check Verify(string voucherJson, string? validatorKey, DateTimeOffset? at = null, long clockSkewSeconds = 30, bool allowSelfIssued = false, string? subjectPublicKey = null)",
+              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; null means none was given."
+            },
+            {
+              "signature": "public static Check VerifyQuorum(string voucherJson, IReadOnlyList<string> validators, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
+              "summary": "At least threshold of the validators (did:key DIDs) signed the voucher."
+            },
+            {
+              "signature": "public static Check VerifyQuorum(string voucherJson, IReadOnlyDictionary<string, string> validators, long threshold, DateTimeOffset? at = null, long clockSkewSeconds = 30, string? subjectPublicKey = null)",
+              "summary": "The same with a key for each validator DID."
+            },
+            {
+              "signature": "public static TrustEvaluation EvaluateTrust(string voucherJson, double threshold, DateTimeOffset? at = null)",
+              "summary": "How much trust is left in a voucher, against a threshold."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
+          "name": "RootOfTrust",
+          "kind": "class",
+          "summary": "Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.",
+          "members": [
+            {
+              "signature": "public const string ActionIssueAgentIdentity = \"issueAgentIdentity\"",
+              "summary": ""
+            },
+            {
+              "signature": "public static AgentIdentity GenerateDidKeyIdentity()",
+              "summary": "A fresh did:key identity."
+            },
+            {
+              "signature": "public static string BuildRootOfTrust(VouchAgent root, string name, IReadOnlyList<string>? scope = null, BuildOptions? options = null)",
+              "summary": "The root's own credential. No scope is [\"ai-agent\", \"robot\"]."
+            },
+            {
+              "signature": "public static string BuildRecognizedIssuer(VouchAgent root, string issuerDid, IReadOnlyList<string>? recognizedActions = null, BuildOptions? options = null)",
+              "summary": "The root recognizes issuerDid. No actions is [\"issueAgentIdentity\"]."
+            },
+            {
+              "signature": "public static string BuildAgentIdentity(VouchAgent issuer, string subjectDid, string attributesJson, BuildOptions? options = null)",
+              "summary": "A recognized issuer binds an agent's DID to its attributes (a JSON object)."
+            },
+            {
+              "signature": "public static string BuildAgentIdentityCredential(VouchAgent issuer, string subjectDid, string attributesJson, BuildOptions? options = null)",
+              "summary": "The same call under the name every Vouch Protocol SDK shares."
+            },
+            {
+              "signature": "public static ChainResult VerifyIdentityChain(string identityCredential, string recognizedIssuerCredential, string trustedRoot, ChainOptions? options = null)",
+              "summary": "Verify an agent identity against one pinned Vouch Protocol root: the root recognizes the issuer, the issuer names the agent, and the action (when given) is the agent's own."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Trust.cs"
+        },
+        {
           "name": "VerifyOptions",
           "kind": "class",
           "summary": "The options of `Vouch.VerifyWithKeys(string, VerifyOptions)`. The C++, Java and Swift SDKs use the same option names.",
@@ -820,6 +1280,94 @@
           "file": "sdks/dotnet/VouchCore/Vouch.cs"
         },
         {
+          "name": "SignOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.Sign(string, string, string, SignOptions)` can also say.",
+          "members": [
+            {
+              "signature": "public double? Amount",
+              "summary": "What the action spends. Needed under a grant that caps spending."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": "How long the credential lasts, in place of the identity's own default."
+            },
+            {
+              "signature": "public int? ReputationScore",
+              "summary": "This agent's own score, from 0 to 100."
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant, or the grant chain, you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": "A proof for each post-quantum key the identity holds. It never makes a key up."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchAgent.cs"
+        },
+        {
+          "name": "DelegateOptions",
+          "kind": "class",
+          "summary": "What `VouchAgent.Delegate` can also say.",
+          "members": [
+            {
+              "signature": "public double? MaxSpend",
+              "summary": "The most one action under the grant may spend."
+            },
+            {
+              "signature": "public int? ValidSeconds",
+              "summary": ""
+            },
+            {
+              "signature": "public int? ReputationScore",
+              "summary": ""
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The grant you hold, to pass on part of it."
+            },
+            {
+              "signature": "public bool PostQuantum",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchAgent.cs"
+        },
+        {
+          "name": "AgentVerifyOptions",
+          "kind": "class",
+          "summary": "How `VouchAgent.VerifyWithOptions` judges a credential.",
+          "members": [
+            {
+              "signature": "public IReadOnlyList<string>? TrustedRoot",
+              "summary": "The DIDs that may start a chain of grants. Left out, they are this identity and the issuers it trusts."
+            },
+            {
+              "signature": "public bool RequirePostQuantum",
+              "summary": ""
+            },
+            {
+              "signature": "public IReadOnlyList<string>? RequireSuites",
+              "summary": ""
+            },
+            {
+              "signature": "public string? ExpectedResource",
+              "summary": ""
+            },
+            {
+              "signature": "public IReadOnlyDictionary<string, string>? Documents",
+              "summary": "DID documents you fetched: DID to document, as JSON text. Nothing is fetched for you."
+            },
+            {
+              "signature": "public IReadOnlyDictionary<string, string>? StatusLists",
+              "summary": "Status lists you fetched: URL to list, as JSON text. A list not given counts as a failed fetch."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VouchAgent.cs"
+        },
+        {
           "name": "VouchAgent",
           "kind": "class",
           "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and the crypto goes through the core. The wire format is unchanged.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
@@ -827,6 +1375,34 @@
             {
               "signature": "public static VouchAgent Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
               "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
+            },
+            {
+              "signature": "public static VouchAgent Load(string? did = null)",
+              "summary": "The identity this computer saved, the one vouch init made: the key VOUCH_KEY names, else the identity did (or VOUCH_DID) names in the keystore, else the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws."
+            },
+            {
+              "signature": "public static VouchAgent FromBackend(string did, string publicKey, Func<byte[], byte[]> sign)",
+              "summary": "An identity whose Ed25519 key is held elsewhere (a cloud key service, a hardware key) and never comes here. publicKey is a Multikey, a JWK or PEM text. sign gets the 64 bytes to sign and gives back the 64-byte signature, which is checked before the credential is handed out. It signs, delegates and verifies; it cannot sign post-quantum or be saved."
+            },
+            {
+              "signature": "public string Save(string? passphrase = null, string? keyDir = null)",
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in keyDir, locked with passphrase. With none the private key is written in the clear. Returns where."
+            },
+            {
+              "signature": "public string Sign(string action, string target, string resource, SignOptions options)",
+              "summary": "Sign with an amount, under a grant, or with post-quantum proofs."
+            },
+            {
+              "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
+              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+            },
+            {
+              "signature": "public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)",
+              "summary": "Verify with whom you trust named: a chain of grants must start at `AgentVerifyOptions.TrustedRoot`. One use, as `Verify(string, StatusCheck)` is."
+            },
+            {
+              "signature": "public static VerifyOutcome CheckStructureOnly(string credentialJson, string? expectedResource = null, int clockSkewSeconds = 30)",
+              "summary": "Check a credential's shape and dates WITHOUT checking any signature. It never says who made the credential: anyone can write one that passes. Use it to reject junk early, never to trust one."
             },
             {
               "signature": "public static VouchAgent Load(string did, string seedB64, string publicB64)",
@@ -1892,8 +2468,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 425,
-      "undocumented": 40
+      "memberCount": 537,
+      "undocumented": 67
     },
     {
       "id": "jvm",
@@ -1905,10 +2481,106 @@
       "source": "sdks/jvm",
       "types": [
         {
+          "name": "Accountability",
+          "kind": "class",
+          "summary": "The audit trail's signed papers, the public log, outcomes and history.\n\n<p>Each method takes one JSON object as text and answers in JSON text. A member that is a signed record (\"commitment\", \"treeHead\" ...) is that record's JSON text, so no number in it changes on the way. A signer is {\"did\", \"verificationMethod\", \"created\", \"seed\"}, the seed in standard base64. A request that cannot be used, or a rule that refuses to sign, throws `Vouch.VouchException`.",
+          "members": [
+            {
+              "signature": "public static String verifyExport(String paramsJson)",
+              "summary": "{\"document\", \"publicKey\"}: is a signed export whole and signed by this key?"
+            },
+            {
+              "signature": "public static String buildOversight(String paramsJson)",
+              "summary": "{\"signer\", \"reviewer\", \"actionRef\", \"decision\", \"note\"?, \"reviewedAt\"?}: record that a person looked."
+            },
+            {
+              "signature": "public static String verifyOversight(String paramsJson)",
+              "summary": "{\"document\", \"publicKey\"}: is it signed by this key?"
+            },
+            {
+              "signature": "public static String entryDigest(String paramsJson)",
+              "summary": "{\"entry\" | \"entryText\" | \"entryBytes\"}: the digest a public log keeps."
+            },
+            {
+              "signature": "public static String logRoot(String paramsJson)",
+              "summary": "{\"digests\"}: the root of the log."
+            },
+            {
+              "signature": "public static String inclusionProof(String paramsJson)",
+              "summary": "{\"digests\", \"index\", \"treeSize\"?}: that an entry is in the log."
+            },
+            {
+              "signature": "public static String consistencyProof(String paramsJson)",
+              "summary": "{\"digests\", \"oldSize\"}: that nothing was taken out of the log."
+            },
+            {
+              "signature": "public static String signTreeHead(String paramsJson)",
+              "summary": "{\"digests\", \"logId\", \"signer\"}: the log signs where it stands."
+            },
+            {
+              "signature": "public static String verifyTreeHead(String paramsJson)",
+              "summary": "{\"treeHead\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static String checkInclusion(String paramsJson)",
+              "summary": "{\"entry\", \"index\", \"treeHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static String checkConsistency(String paramsJson)",
+              "summary": "{\"oldHead\", \"newHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static String commitOutcome(String paramsJson)",
+              "summary": "{\"signer\", \"claim\", \"settlement\", ...}: say what you expect, before the action."
+            },
+            {
+              "signature": "public static String verifyCommitment(String paramsJson)",
+              "summary": "{\"commitment\", \"publicKey\"}."
+            },
+            {
+              "signature": "public static String attestOutcome(String paramsJson)",
+              "summary": "{\"signer\", \"commitment\", \"outcome\", ...}: sign what came of it."
+            },
+            {
+              "signature": "public static String verifyAttestation(String paramsJson)",
+              "summary": "{\"attestation\", \"publicKey\", \"commitment\"?, \"committerPublicKey\"?}."
+            },
+            {
+              "signature": "public static String timestampAnchor(String paramsJson)",
+              "summary": "{\"method\", \"reference\", ...}: a proof that a commitment existed by a time."
+            },
+            {
+              "signature": "public static String accountabilityPointer(String paramsJson)",
+              "summary": "{\"ledger\", ...}: where the records of an agent are kept."
+            },
+            {
+              "signature": "public static String buildHistory(String paramsJson)",
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+            },
+            {
+              "signature": "public static String renderTable(String paramsJson)",
+              "summary": "{\"did\", \"records\"}: the history as a plain text table."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Accountability.java"
+        },
+        {
           "name": "AgentIdentity",
           "kind": "class",
           "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
           "members": [
+            {
+              "signature": "public static AgentIdentity load()",
+              "summary": "The identity this computer saved (see `VouchAgent#load()`)."
+            },
+            {
+              "signature": "public static AgentIdentity load(String did)",
+              "summary": "The saved identity of `did`."
+            },
+            {
+              "signature": "public static AgentIdentity fromBackend(String did, String publicKey, java.util.function.Function<byte[], byte[]> sign)",
+              "summary": "An identity whose key is held elsewhere (see `VouchAgent#fromBackend`)."
+            },
             {
               "signature": "public static AgentIdentity create(String domain)",
               "summary": "Mint a fresh identity. With a domain it is did:web, without one (null) did:key."
@@ -1923,6 +2595,86 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java"
+        },
+        {
+          "name": "Attenuation",
+          "kind": "class",
+          "summary": "Check that each permission in a chain is no wider than the one before.",
+          "members": [
+            {
+              "signature": "public static final class Options",
+              "summary": "What a chain is checked against."
+            },
+            {
+              "signature": "public static final class Verdict",
+              "summary": "`code` is such as scope_exceeds_parent, null when valid. `json` is the whole verdict."
+            },
+            {
+              "signature": "public static String validateChainJson(String requestJson)",
+              "summary": "The same verdict text every language gives for a request (see the vectors)."
+            },
+            {
+              "signature": "public static Verdict validateChain(List<String> chain)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Verdict validateChain(List<String> chain, Options options)",
+              "summary": "Check a chain of links (each a JSON object), root first."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Attenuation.java"
+        },
+        {
+          "name": "AuditTrail",
+          "kind": "class",
+          "summary": "A file where each line is chained to the one before, so a changed or missing line shows. Programs in every language can share one trail.",
+          "members": [
+            {
+              "signature": "public AuditTrail(String path)",
+              "summary": "Open (a missing file is a new trail) and check every line."
+            },
+            {
+              "signature": "public AuditTrail(String path, String signedHead, String publicKey)",
+              "summary": "Open, checking that the file holds at least what a signed head covers."
+            },
+            {
+              "signature": "public synchronized String state()",
+              "summary": "Where the chain stands: {\"count\", \"head\"}."
+            },
+            {
+              "signature": "public long provenCount()",
+              "summary": "How many entries the signed head given at open covers."
+            },
+            {
+              "signature": "public synchronized String append(String action, String actor, String resource, String decision, String metadataJson, String timestamp)",
+              "summary": "Write one entry and return {\"line\", \"entryHash\", \"state\"}. Any of actor, resource, decision, metadataJson and timestamp may be null; the time is now unless given. An entry that is refused (a whole number past 64 bits, say) writes nothing."
+            },
+            {
+              "signature": "public String append(String action, String actor, String resource, String decision)",
+              "summary": "Write an entry with just its action, actor, resource and decision."
+            },
+            {
+              "signature": "public String verify()",
+              "summary": "Read the file and check every line now."
+            },
+            {
+              "signature": "public String signedHead(String signerJson)",
+              "summary": "The state, signed: keep it apart from the trail, so a trail that was cut short shows."
+            },
+            {
+              "signature": "public String signedExport(String signerJson)",
+              "summary": "The whole trail as one signed document."
+            },
+            {
+              "signature": "public static String read(String path, String signedHead, String publicKey)",
+              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"text\", ...}."
+            },
+            {
+              "signature": "public static String truncateTornTail(String path)",
+              "summary": "Cut off a last line that a crash left half written. {\"removed\"}."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AuditTrail.java"
         },
         {
           "name": "Call",
@@ -2011,6 +2763,26 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Decision.java"
+        },
+        {
+          "name": "DidKey",
+          "kind": "class",
+          "summary": "A did:key is the public key itself, so it needs no registry and no network.",
+          "members": [
+            {
+              "signature": "public static boolean isDidKey(String did)",
+              "summary": ""
+            },
+            {
+              "signature": "public static String didKeyFromEd25519Public(byte[] publicKey)",
+              "summary": "The did:key of a 32-byte Ed25519 public key."
+            },
+            {
+              "signature": "public static byte[] ed25519PublicFromDidKey(String did)",
+              "summary": "The Ed25519 public key a did:key carries."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/DidKey.java"
         },
         {
           "name": "Guard",
@@ -2225,6 +2997,38 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/MemoryReplayStore.java"
         },
         {
+          "name": "Multikey",
+          "kind": "class",
+          "summary": "A public key as one short text.",
+          "members": [
+            {
+              "signature": "public static final class Decoded",
+              "summary": "A decoded public key: \"Ed25519\", \"ML-DSA-44\" or \"SLH-DSA-SHA2-128s\", and its bytes."
+            },
+            {
+              "signature": "public static String encodeEd25519Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static String encodeMldsa44Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static String encodeSlhdsa128Public(byte[] publicKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Decoded decode(String multikey)",
+              "summary": "Read a public key. A private key, a wrong length or a weak Ed25519 key throws."
+            },
+            {
+              "signature": "public static String algorithmOf(String multikey)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Multikey.java"
+        },
+        {
           "name": "Policy",
           "kind": "class",
           "summary": "The policy a `Guard` decides by: who may call, and what each caller may do. It is the same `vouch-policy.json` that every Vouch Protocol SDK reads, with the same checks and the same messages. Nothing is allowed unless a rule allows it.\n\nTo write the rules in code instead, see `Rules`.",
@@ -2281,6 +3085,98 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/PolicyException.java"
         },
         {
+          "name": "ProtocolTime",
+          "kind": "class",
+          "summary": "Read and write times the one way every Vouch Protocol SDK does.",
+          "members": [
+            {
+              "signature": "public static final class ProtocolTimeException extends RuntimeException",
+              "summary": "A protocol time, a clock or a clock skew is not acceptable."
+            },
+            {
+              "signature": "public static Instant parseProtocolTime(String value)",
+              "summary": "Read \"YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)\" at full precision."
+            },
+            {
+              "signature": "public static boolean isProtocolTime(String value)",
+              "summary": ""
+            },
+            {
+              "signature": "public static long checkClockSkew(long seconds)",
+              "summary": "The clock skew when it is allowed: 0 to 120 whole seconds."
+            },
+            {
+              "signature": "public static String windowState(String now, String validFrom, String validUntil, long clockSkewSeconds)",
+              "summary": "\"ok\", \"not_yet_valid\", \"expired\" or \"inverted\". A null bound is open."
+            },
+            {
+              "signature": "public static String formatProtocolTime(Instant time)",
+              "summary": "\"YYYY-MM-DDTHH:MM:SSZ\", whole seconds, UTC."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ProtocolTime.java"
+        },
+        {
+          "name": "Reasoning",
+          "kind": "class",
+          "summary": "Reasoned actions, limits on a permission, and actions that wait.\n\n<p>Each method takes one JSON object as text and answers in JSON text. A member that is a signed record (\"credential\", \"context\" ...) is that record's JSON text. A request that cannot be used throws `Vouch.VouchException`.",
+          "members": [
+            {
+              "signature": "public static String signReasonedAction(String paramsJson)",
+              "summary": "sign an action together with its reason."
+            },
+            {
+              "signature": "public static String checkReasonedAction(String paramsJson)",
+              "summary": "why a reasoned action is refused, if it is."
+            },
+            {
+              "signature": "public static String verifyJustification(String paramsJson)",
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+            },
+            {
+              "signature": "public static String buildCapability(String paramsJson)",
+              "summary": "one link of a permission with limits."
+            },
+            {
+              "signature": "public static String evaluateCaveat(String paramsJson)",
+              "summary": "{\"caveat\", \"context\"}: does this limit allow the action?"
+            },
+            {
+              "signature": "public static String chainCaveats(String paramsJson)",
+              "summary": "{\"chain\"}: every limit of the chain."
+            },
+            {
+              "signature": "public static String commitIntent(String paramsJson)",
+              "summary": "announce a big action, and start its waiting time."
+            },
+            {
+              "signature": "public static String verifyIntent(String paramsJson)",
+              "summary": "{\"credential\", \"publicKey\"}: is the announcement genuine?"
+            },
+            {
+              "signature": "public static String vetoIntent(String paramsJson)",
+              "summary": "stop an announced action."
+            },
+            {
+              "signature": "public static String execute(String paramsJson)",
+              "summary": "say the waiting time is over and the action runs."
+            },
+            {
+              "signature": "public static String checkExecution(String paramsJson)",
+              "summary": "may the action run? {\"ok\", \"reason\"}. A witness of the announcement time is required unless \"requireWitness\" is false; \"minClass\" and \"minWaitSeconds\" are your own rule."
+            },
+            {
+              "signature": "public static String verifyCapability(String paramsJson, Function<String, String> keyOf, Predicate<String> revoked)",
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoots\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}.\n\nholds); may be null\n\nthrows refuses"
+            },
+            {
+              "signature": "public static String verifyCapability(String paramsJson)",
+              "summary": "`#verifyCapability(String, Function, Predicate)` with no lookups."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Reasoning.java"
+        },
+        {
           "name": "RefusedException",
           "kind": "class",
           "summary": "The guard refused a call, so `Guard#run` did not run it. The message is the reason: one of the fixed texts in `GuardReason`.",
@@ -2306,6 +3202,58 @@
           "summary": "Remembers the credentials a `Guard` has accepted, so that each one is good for one call. Servers that share their work must share one store. Write one over a database your servers already use, such as Redis, or use `MemoryReplayStore` for a single process.",
           "members": [],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplayStore.java"
+        },
+        {
+          "name": "RootOfTrust",
+          "kind": "class",
+          "summary": "Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.",
+          "members": [
+            {
+              "signature": "public static final String ACTION_ISSUE_AGENT_IDENTITY = \"issueAgentIdentity\"",
+              "summary": ""
+            },
+            {
+              "signature": "public static final class BuildOptions",
+              "summary": "When a trust credential starts and how long it lasts."
+            },
+            {
+              "signature": "public static final class ChainOptions",
+              "summary": "What a chain is checked with."
+            },
+            {
+              "signature": "public static final class ChainResult",
+              "summary": ""
+            },
+            {
+              "signature": "public static VouchAgent generateDidKeyIdentity()",
+              "summary": "A fresh did:key identity."
+            },
+            {
+              "signature": "public static String buildRootOfTrust(VouchAgent root, String name, List<String> scope, BuildOptions options)",
+              "summary": "The root's own credential. A null scope is [\"ai-agent\", \"robot\"]."
+            },
+            {
+              "signature": "public static String buildRecognizedIssuer(VouchAgent root, String issuerDid, List<String> recognizedActions, BuildOptions options)",
+              "summary": "The root recognizes `issuerDid`. Null actions is [\"issueAgentIdentity\"]."
+            },
+            {
+              "signature": "public static String buildAgentIdentity(VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options)",
+              "summary": "A recognized issuer binds an agent's DID to its attributes (a JSON object)."
+            },
+            {
+              "signature": "public static String buildAgentIdentityCredential(VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options)",
+              "summary": "The same call under the name every Vouch Protocol SDK shares."
+            },
+            {
+              "signature": "public static ChainResult verifyIdentityChain(String identityCredential, String recognizedIssuerCredential, String trustedRoot)",
+              "summary": ""
+            },
+            {
+              "signature": "public static ChainResult verifyIdentityChain(String identityCredential, String recognizedIssuerCredential, String trustedRoot, ChainOptions options)",
+              "summary": "Verify an agent identity against one pinned Vouch Protocol root: the root recognizes the issuer, the issuer names the agent, and the action (when given) is the agent's own."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/RootOfTrust.java"
         },
         {
           "name": "Rules",
@@ -2368,6 +3316,50 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Rules.java"
         },
         {
+          "name": "SessionVoucher",
+          "kind": "class",
+          "summary": "Verify session vouchers and work out how much trust is left in them.",
+          "members": [
+            {
+              "signature": "public static final class Check",
+              "summary": "`reason` is \"voucher_ok\" when `ok`."
+            },
+            {
+              "signature": "public static final class TrustEvaluation",
+              "summary": ""
+            },
+            {
+              "signature": "public static final class TrustEntropyException extends RuntimeException",
+              "summary": "A voucher or a threshold is not usable."
+            },
+            {
+              "signature": "public static final class Options",
+              "summary": "What a voucher is checked with besides the validator's key."
+            },
+            {
+              "signature": "public static Check verify(String voucherJson, String validatorKey)",
+              "summary": ""
+            },
+            {
+              "signature": "public static Check verify(String voucherJson, String validatorKey, Options options)",
+              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; null means none was given."
+            },
+            {
+              "signature": "public static Check verifyQuorum(String voucherJson, List<String> validators, long threshold, Options options)",
+              "summary": "At least `threshold` of the validators (did:key DIDs) signed the voucher."
+            },
+            {
+              "signature": "public static Check verifyQuorum(String voucherJson, Map<String, String> validators, long threshold, Options options)",
+              "summary": "The same with a key for each validator DID."
+            },
+            {
+              "signature": "public static TrustEvaluation evaluateTrust(String voucherJson, double threshold, Instant at)",
+              "summary": "How much trust is left in a voucher, against a threshold. A null time is now."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SessionVoucher.java"
+        },
+        {
           "name": "StatusCheck",
           "kind": "class",
           "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent#verify(String)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
@@ -2382,6 +3374,102 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java"
+        },
+        {
+          "name": "StatusList",
+          "kind": "class",
+          "summary": "A list of bits, one per credential. A set bit means revoked, suspended or message-bit-on. Bit i is the most significant bit first in byte i / 8.",
+          "members": [
+            {
+              "signature": "public static final int DEFAULT_LENGTH = 131072",
+              "summary": ""
+            },
+            {
+              "signature": "public static final class StatusListException extends RuntimeException",
+              "summary": "A status list operation was refused."
+            },
+            {
+              "signature": "public StatusList(String statusListId)",
+              "summary": ""
+            },
+            {
+              "signature": "public StatusList(String statusListId, String statusPurpose)",
+              "summary": ""
+            },
+            {
+              "signature": "public StatusList(String statusListId, String statusPurpose, int length)",
+              "summary": ""
+            },
+            {
+              "signature": "public static StatusList decode(String encoded, String statusListId, String statusPurpose)",
+              "summary": "Read a list from its encodedList. Verify the list credential's proof first."
+            },
+            {
+              "signature": "public String statusListId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String statusPurpose()",
+              "summary": ""
+            },
+            {
+              "signature": "public long length()",
+              "summary": ""
+            },
+            {
+              "signature": "public long allocateIndex()",
+              "summary": ""
+            },
+            {
+              "signature": "public void setStatus(long index, boolean value)",
+              "summary": ""
+            },
+            {
+              "signature": "public boolean getStatus(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public void revoke(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public void reinstate(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public boolean isSet(long index)",
+              "summary": ""
+            },
+            {
+              "signature": "public String encode()",
+              "summary": "The encodedList text, the same in every language."
+            },
+            {
+              "signature": "public String toStateDict()",
+              "summary": "Everything needed to build this list again (JSON), the next index included."
+            },
+            {
+              "signature": "public static StatusList fromStateDict(String stateJson)",
+              "summary": "A list from `#toStateDict`."
+            },
+            {
+              "signature": "public static String buildStatusListCredential(String issuerDid, StatusList list)",
+              "summary": "The unsigned BitstringStatusListCredential (JSON), valid for 30 days from now."
+            },
+            {
+              "signature": "public static String buildStatusListCredential(String issuerDid, StatusList list, long validSeconds, Instant validFrom, String credentialId)",
+              "summary": "The unsigned BitstringStatusListCredential (JSON) for `list`, to be signed with a Data Integrity proof. A null validFrom is now."
+            },
+            {
+              "signature": "public static String buildStatusListEntry(String statusListCredential, long statusListIndex)",
+              "summary": "The credentialStatus (JSON) of a credential that points at one bit of a published list."
+            },
+            {
+              "signature": "public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusList.java"
         },
         {
           "name": "VerifyOptions",
@@ -2716,6 +3804,62 @@
           "kind": "class",
           "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential it produces is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics over the existing core calls in `Vouch`.\n\nWith a domain the identity is `did:web:<domain>`; without one it is a self-certifying `did:key`. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and signed through the core.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
           "members": [
+            {
+              "signature": "public static final class SignOptions",
+              "summary": "What `#sign(String, String, String, SignOptions)` can also say."
+            },
+            {
+              "signature": "public static final class DelegateOptions",
+              "summary": "What `#delegate(String, String, String, String, DelegateOptions)` can also say."
+            },
+            {
+              "signature": "public static final class AgentVerifyOptions",
+              "summary": "How `#verifyWithOptions` judges a credential."
+            },
+            {
+              "signature": "public static VouchAgent load()",
+              "summary": "The identity this computer saved, the one `vouch init` made: the key VOUCH_KEY names, else the identity VOUCH_DID names in the keystore, else the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws."
+            },
+            {
+              "signature": "public static VouchAgent load(String did)",
+              "summary": "`#load()` for the identity of `did`."
+            },
+            {
+              "signature": "public static VouchAgent fromBackend(String did, String publicKey, Function<byte[], byte[]> sign)",
+              "summary": "An identity whose Ed25519 key is held elsewhere (a cloud key service, a hardware key) and never comes here. `publicKey` is a Multikey, a JWK or PEM text. `sign` gets the 64 bytes to sign and gives back the 64-byte signature, which is checked before the credential is handed out. It signs, delegates and verifies; it cannot sign post-quantum or be saved."
+            },
+            {
+              "signature": "public final String save(String passphrase)",
+              "summary": "Save this identity in the keystore (~/.vouch/keys), locked with `passphrase`. With null the private key is written in the clear."
+            },
+            {
+              "signature": "public final String save(String passphrase, String keyDir)",
+              "summary": "`#save(String)` into another folder."
+            },
+            {
+              "signature": "public final String sign(String action, String target, String resource, SignOptions options)",
+              "summary": "Sign with an amount, under a grant, or with post-quantum proofs."
+            },
+            {
+              "signature": "public final String delegate(String to, String action, String target, String resource)",
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+            },
+            {
+              "signature": "public final String delegate(String to, String action, String target, String resource, DelegateOptions options)",
+              "summary": "`#delegate(String, String, String, String)`, and more about it."
+            },
+            {
+              "signature": "public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options)",
+              "summary": "Verify with whom you trust named: a chain of grants must start at a `AgentVerifyOptions#trustedRoot`. One use, as `#verify` is."
+            },
+            {
+              "signature": "public static VerifyOutcome checkStructureOnly(String credentialJson)",
+              "summary": "`#checkStructureOnly(String, String)` with no resource to compare."
+            },
+            {
+              "signature": "public static VerifyOutcome checkStructureOnly(String credentialJson, String expectedResource)",
+              "summary": "Check a credential's shape and dates WITHOUT checking any signature. It never says who made the credential: anyone can write one that passes. Use it to reject junk early, never to trust one."
+            },
             {
               "signature": "public static VouchAgent create(String domain)",
               "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
@@ -3836,8 +4980,8 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 445,
-      "undocumented": 18
+      "memberCount": 567,
+      "undocumented": 44
     },
     {
       "id": "swift",
@@ -3848,6 +4992,198 @@
       "registry": "https://github.com/vouch-protocol/vouch-swift",
       "source": "sdks/swift",
       "types": [
+        {
+          "name": "RequestRefused",
+          "kind": "struct",
+          "summary": "Why a request was refused before it reached the core.",
+          "members": [
+            {
+              "signature": "public let description: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Accountability.swift"
+        },
+        {
+          "name": "Accountability",
+          "kind": "enum",
+          "summary": "The audit trail's signed papers, the public log, outcomes and history. Each function takes one JSON object and answers in JSON text; a refusal to run throws.",
+          "members": [
+            {
+              "signature": "public static func verifyExport(_ paramsJson: String) throws -> String",
+              "summary": "{\"document\", \"publicKey\"}: is a signed export whole and signed by this key?"
+            },
+            {
+              "signature": "public static func buildOversight(_ paramsJson: String) throws -> String",
+              "summary": "{\"signer\", \"reviewer\", \"actionRef\", \"decision\", \"note\"?, \"reviewedAt\"?}: record that a person looked."
+            },
+            {
+              "signature": "public static func verifyOversight(_ paramsJson: String) throws -> String",
+              "summary": "{\"document\", \"publicKey\"}: is it signed by this key?"
+            },
+            {
+              "signature": "public static func entryDigest(_ paramsJson: String) throws -> String",
+              "summary": "{\"entry\" | \"entryText\" | \"entryBytes\"}: the digest a public log keeps."
+            },
+            {
+              "signature": "public static func logRoot(_ paramsJson: String) throws -> String",
+              "summary": "{\"digests\"}: the root of the log."
+            },
+            {
+              "signature": "public static func inclusionProof(_ paramsJson: String) throws -> String",
+              "summary": "{\"digests\", \"index\", \"treeSize\"?}: that an entry is in the log."
+            },
+            {
+              "signature": "public static func consistencyProof(_ paramsJson: String) throws -> String",
+              "summary": "{\"digests\", \"oldSize\"}: that nothing was taken out of the log."
+            },
+            {
+              "signature": "public static func signTreeHead(_ paramsJson: String) throws -> String",
+              "summary": "{\"digests\", \"logId\", \"signer\"}: the log signs where it stands."
+            },
+            {
+              "signature": "public static func verifyTreeHead(_ paramsJson: String) throws -> String",
+              "summary": "{\"treeHead\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static func checkInclusion(_ paramsJson: String) throws -> String",
+              "summary": "{\"entry\", \"index\", \"treeHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static func checkConsistency(_ paramsJson: String) throws -> String",
+              "summary": "{\"oldHead\", \"newHead\", \"proof\", \"logPublicKey\", \"logId\"?}."
+            },
+            {
+              "signature": "public static func commitOutcome(_ paramsJson: String) throws -> String",
+              "summary": "{\"signer\", \"claim\", \"settlement\", ...}: say what you expect, before the action."
+            },
+            {
+              "signature": "public static func verifyCommitment(_ paramsJson: String) throws -> String",
+              "summary": "{\"commitment\", \"publicKey\"}."
+            },
+            {
+              "signature": "public static func attestOutcome(_ paramsJson: String) throws -> String",
+              "summary": "{\"signer\", \"commitment\", \"outcome\", ...}: sign what came of it."
+            },
+            {
+              "signature": "public static func verifyAttestation(_ paramsJson: String) throws -> String",
+              "summary": "{\"attestation\", \"publicKey\", \"commitment\"?, \"committerPublicKey\"?}."
+            },
+            {
+              "signature": "public static func timestampAnchor(_ paramsJson: String) throws -> String",
+              "summary": "{\"method\", \"reference\", ...}: a proof that a commitment existed by a time."
+            },
+            {
+              "signature": "public static func accountabilityPointer(_ paramsJson: String) throws -> String",
+              "summary": "{\"ledger\", ...}: where the records of an agent are kept."
+            },
+            {
+              "signature": "public static func buildHistory(_ paramsJson: String) throws -> String",
+              "summary": "{\"did\", \"auditTrails\"?, \"auditHeads\"?, \"flightRecorders\"?, \"transparency\"?, \"grants\"?, \"validatorDirs\"?, \"vouchers\"?, \"keys\"?, \"auditHeadKey\"?, \"auditHeadSigners\"?, \"logPublicKey\"?, \"mldsa44Keys\"?}: every record about one agent, each one checked."
+            },
+            {
+              "signature": "public static func renderTable(_ paramsJson: String) throws -> String",
+              "summary": "{\"did\", \"records\"}: the history as a plain text table."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Accountability.swift"
+        },
+        {
+          "name": "Reasoning",
+          "kind": "enum",
+          "summary": "Reasoned actions, limits on a permission, and actions that wait. Each function takes one JSON object and answers in JSON text; a refusal to run throws.",
+          "members": [
+            {
+              "signature": "public static func signReasonedAction(_ paramsJson: String) throws -> String",
+              "summary": "sign an action together with its reason."
+            },
+            {
+              "signature": "public static func checkReasonedAction(_ paramsJson: String) throws -> String",
+              "summary": "why a reasoned action is refused, if it is."
+            },
+            {
+              "signature": "public static func verifyJustification(_ paramsJson: String) throws -> String",
+              "summary": "{\"justification\", \"credential\", \"publicKey\", \"artifacts\"?}: does the shown reason match the sealed one?"
+            },
+            {
+              "signature": "public static func buildCapability(_ paramsJson: String) throws -> String",
+              "summary": "one link of a permission with limits."
+            },
+            {
+              "signature": "public static func evaluateCaveat(_ paramsJson: String) throws -> String",
+              "summary": "{\"caveat\", \"context\"}: does this limit allow the action?"
+            },
+            {
+              "signature": "public static func chainCaveats(_ paramsJson: String) throws -> String",
+              "summary": "{\"chain\"}: every limit of the chain."
+            },
+            {
+              "signature": "public static func commitIntent(_ paramsJson: String) throws -> String",
+              "summary": "announce a big action, and start its waiting time."
+            },
+            {
+              "signature": "public static func verifyIntent(_ paramsJson: String) throws -> String",
+              "summary": "{\"credential\", \"publicKey\"}: is the announcement genuine?"
+            },
+            {
+              "signature": "public static func vetoIntent(_ paramsJson: String) throws -> String",
+              "summary": "stop an announced action."
+            },
+            {
+              "signature": "public static func execute(_ paramsJson: String) throws -> String",
+              "summary": "say the waiting time is over and the action runs."
+            },
+            {
+              "signature": "public static func checkExecution(_ paramsJson: String) throws -> String",
+              "summary": "may the action run? {\"ok\", \"reason\"}. A witness of the announcement time is required unless \"requireWitness\" is false; \"minClass\" and \"minWaitSeconds\" are your own rule."
+            },
+            {
+              "signature": "public static func verifyCapability(_ paramsJson: String, keyOf: ((String) throws -> String?)? = nil, revoked: ((String) throws -> Bool)? = nil) throws -> String",
+              "summary": "May this chain of limited permissions do this action? The request is {\"chain\": [link text], \"context\": text, \"now\"?, \"clockSkewSeconds\"?, \"rootIssuer\"? | \"trustedRoots\"?, \"maxCaveats\"?}; the answer is {\"ok\", \"reason\"}. keyOf gives an issuer's key (a Multikey, or nil for none: a did:key then uses the key it holds). revoked says whether a link id or a DID is revoked; left out, nothing is. A lookup that throws refuses."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Accountability.swift"
+        },
+        {
+          "name": "AuditTrail",
+          "kind": "class",
+          "summary": "A file where each line is chained to the one before, so a changed or missing line shows. Programs in every language can share one trail.",
+          "members": [
+            {
+              "signature": "public var state: String",
+              "summary": "Where the chain stands: {\"count\", \"head\"}."
+            },
+            {
+              "signature": "public init(path: String, signedHead: String? = nil, publicKey: String? = nil) throws",
+              "summary": "Open (a missing file is a new trail) and check every line. With a signed head and its signer's key, the file must hold at least what the head covers."
+            },
+            {
+              "signature": "public func append(_ action: String, actor: String? = nil, resource: String? = nil, decision: String? = nil, metadataJson: String? = nil, timestamp: String? = nil) throws -> String",
+              "summary": "Write one entry and return {\"line\", \"entryHash\", \"state\"}. The time is now unless given. An entry that is refused (a whole number past 64 bits, say) writes nothing."
+            },
+            {
+              "signature": "public func verify(signedHead: String? = nil, publicKey: String? = nil) throws -> String",
+              "summary": "Read the file and check every line now."
+            },
+            {
+              "signature": "public func signedHead(_ signerJson: String) throws -> String",
+              "summary": "The state, signed: keep it apart from the trail, so a trail that was cut short shows."
+            },
+            {
+              "signature": "public func signedExport(_ signerJson: String) throws -> String",
+              "summary": "The whole trail as one signed document."
+            },
+            {
+              "signature": "public static func read(_ path: String, signedHead: String? = nil, publicKey: String? = nil) throws -> String",
+              "summary": "Check a trail you did not write: {\"ok\", \"reasons\", \"brokenAt\", \"state\", \"text\", ...}."
+            },
+            {
+              "signature": "public static func truncateTornTail(_ path: String) throws -> String",
+              "summary": "Cut off a last line that a crash left half written. {\"removed\"}."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Accountability.swift"
+        },
         {
           "name": "Call",
           "kind": "struct",
@@ -4270,6 +5606,338 @@
           "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
         },
         {
+          "name": "TrustError",
+          "kind": "struct",
+          "summary": "A key or a trust credential was refused.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "ProtocolTimeError",
+          "kind": "struct",
+          "summary": "A protocol time, a clock or a clock skew is not acceptable.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "StatusListError",
+          "kind": "struct",
+          "summary": "A status list operation was refused.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "TrustEntropyError",
+          "kind": "struct",
+          "summary": "A voucher or a threshold is not usable.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "ProtocolInstant",
+          "kind": "struct",
+          "summary": "An instant: whole seconds since 1970 (rounded down) and the nanoseconds past that second.",
+          "members": [
+            {
+              "signature": "public let epochSeconds: Int64",
+              "summary": ""
+            },
+            {
+              "signature": "public let nanos: Int",
+              "summary": ""
+            },
+            {
+              "signature": "public var date: Date",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "ProtocolTime",
+          "kind": "enum",
+          "summary": "Read and write times the one way every language does.",
+          "members": [
+            {
+              "signature": "public static func parseProtocolTime(_ value: String) throws -> ProtocolInstant",
+              "summary": "Read \"YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)\" at full precision."
+            },
+            {
+              "signature": "public static func isProtocolTime(_ value: String) -> Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public static func checkClockSkew(_ seconds: Int64) throws -> Int64",
+              "summary": "The clock skew when it is allowed: 0 to 120 whole seconds."
+            },
+            {
+              "signature": "public static func windowState(now: String, validFrom: String?, validUntil: String?, clockSkewSeconds: Int64 = 0) throws -> String",
+              "summary": "\"ok\", \"not_yet_valid\", \"expired\" or \"inverted\". A nil bound is open."
+            },
+            {
+              "signature": "public static func formatProtocolTime(_ date: Date) -> String",
+              "summary": "\"YYYY-MM-DDTHH:MM:SSZ\", whole seconds, UTC."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "Multikey",
+          "kind": "enum",
+          "summary": "A public key as one short text.",
+          "members": [
+            {
+              "signature": "public static func encodeEd25519Public(_ publicKey: Data) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public static func encodeMldsa44Public(_ publicKey: Data) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public static func encodeSlhdsa128Public(_ publicKey: Data) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public static func decode(_ multikey: String) throws -> Decoded",
+              "summary": "Read a public key. A private key, a wrong length or a weak Ed25519 key throws."
+            },
+            {
+              "signature": "public static func algorithmOf(_ multikey: String) throws -> String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "DidKey",
+          "kind": "enum",
+          "summary": "A did:key is the public key itself, so it needs no registry and no network.",
+          "members": [
+            {
+              "signature": "public static func isDidKey(_ did: String) -> Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public static func didKeyFromEd25519Public(_ publicKey: Data) throws -> String",
+              "summary": "The did:key of a 32-byte Ed25519 public key."
+            },
+            {
+              "signature": "public static func ed25519PublicFromDidKey(_ did: String) throws -> Data",
+              "summary": "The Ed25519 public key a did:key carries."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "StatusList",
+          "kind": "class",
+          "summary": "A list of bits, one per credential. A set bit means revoked, suspended or message-bit-on. Bit i is the most significant bit first in byte i / 8.",
+          "members": [
+            {
+              "signature": "public static let defaultLength = 131_072",
+              "summary": ""
+            },
+            {
+              "signature": "public let statusListId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let statusPurpose: String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(_ statusListId: String, statusPurpose: String = \"revocation\", length: Int = StatusList.defaultLength) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public var length: Int64",
+              "summary": ""
+            },
+            {
+              "signature": "public static func decode(_ encoded: String, statusListId: String, statusPurpose: String = \"revocation\") throws -> StatusList",
+              "summary": "Read a list from its encodedList. Verify the list credential's proof first."
+            },
+            {
+              "signature": "public func allocateIndex() throws -> Int64",
+              "summary": ""
+            },
+            {
+              "signature": "public func setStatus(_ index: Int64, _ value: Bool = true) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func getStatus(_ index: Int64) throws -> Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public func revoke(_ index: Int64) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func reinstate(_ index: Int64) throws",
+              "summary": ""
+            },
+            {
+              "signature": "public func isSet(_ index: Int64) throws -> Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public func encode() throws -> String",
+              "summary": "The encodedList text, the same in every language."
+            },
+            {
+              "signature": "public func toStateDict() throws -> String",
+              "summary": "Everything needed to build this list again (JSON), the next index included."
+            },
+            {
+              "signature": "public static func fromStateDict(_ stateJson: String) throws -> StatusList",
+              "summary": "A list from `toStateDict()`."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "Attenuation",
+          "kind": "enum",
+          "summary": "Check that each permission in a chain is no wider than the one before.",
+          "members": [
+            {
+              "signature": "public static func validateChainJson(_ requestJson: String) -> String",
+              "summary": "The same verdict text every language gives for a request (see the vectors)."
+            },
+            {
+              "signature": "public static func validateChain(_ chain: [String], options: Options = Options()) -> Verdict",
+              "summary": "Check a chain of links (each a JSON object), root first."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "SessionVoucher",
+          "kind": "enum",
+          "summary": "Verify session vouchers and work out how much trust is left in them.",
+          "members": [
+            {
+              "signature": "public static func verify(_ voucherJson: String, validatorKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30, allowSelfIssued: Bool = false, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "Check that a voucher is authentic and inside its window. The validator key is a did:key, a Multikey or a JWK; nil means none was given."
+            },
+            {
+              "signature": "public static func verifyQuorum(_ voucherJson: String, validators: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "At least `threshold` of the validators (did:key DIDs) signed the voucher."
+            },
+            {
+              "signature": "public static func verifyQuorum(_ voucherJson: String, validatorKeys: [String: String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil) throws -> Check",
+              "summary": "The same with a key for each validator DID."
+            },
+            {
+              "signature": "public static func evaluateTrust(_ voucherJson: String, threshold: Double, at: Date? = nil) throws -> TrustEvaluation",
+              "summary": "How much trust is left in a voucher, against a threshold."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "RootOfTrust",
+          "kind": "enum",
+          "summary": "Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.",
+          "members": [
+            {
+              "signature": "public static let actionIssueAgentIdentity = \"issueAgentIdentity\"",
+              "summary": ""
+            },
+            {
+              "signature": "public static func generateDidKeyIdentity() throws -> VouchAgent",
+              "summary": "A fresh did:key identity."
+            },
+            {
+              "signature": "public static func buildRootOfTrust(_ root: VouchAgent, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()) throws -> String",
+              "summary": "The root's own credential. A nil scope is [\"ai-agent\", \"robot\"]."
+            },
+            {
+              "signature": "public static func buildRecognizedIssuer(_ root: VouchAgent, issuerDid: String, recognizedActions: [String]? = nil, options: BuildOptions = BuildOptions()) throws -> String",
+              "summary": "The root recognizes `issuerDid`. Nil actions is [\"issueAgentIdentity\"]."
+            },
+            {
+              "signature": "public static func buildAgentIdentity(_ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()) throws -> String",
+              "summary": "A recognized issuer binds an agent's DID to its attributes (a JSON object)."
+            },
+            {
+              "signature": "public static func buildAgentIdentityCredential(_ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()) throws -> String",
+              "summary": "The same call under the name every Vouch Protocol SDK shares."
+            },
+            {
+              "signature": "public static func verifyIdentityChain(identityCredential: String, recognizedIssuerCredential: String, trustedRoot: String, options: ChainOptions = ChainOptions()) throws -> ChainResult",
+              "summary": "Verify an agent identity against one pinned Vouch Protocol root: the root recognizes the issuer, the issuer names the agent, and the action (when given) is the agent's own."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
+          "name": "Policy",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func checkRules(did: String, action: String, target: String, resource: String, chain: [String]? = []) -> RuleDecision",
+              "summary": "Ask the rules alone whether a caller may do something. It checks no credential, so it never says that a call may run: only a `Guard` says that. `chain` is the DIDs of the caller's delegation chain, root first: empty when it has none, nil when it is not known."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Trust.swift"
+        },
+        {
           "name": "TrustedRoot",
           "kind": "struct",
           "summary": "Who you trust to start a chain of grants: one DID, a list of DIDs, or a map from each DID to its Ed25519 public key. It reads all three as literals, so `trustedRoot: \"did:web:yourcompany.com\"`, `trustedRoot: [\"did:web:a.example\"]` and `trustedRoot: [root.did: root.publicKey]` work as written. For a value you already hold, use `TrustedRoot(did)`, `TrustedRoot(dids)` or `TrustedRoot(keysByDid)`. An empty list trusts nobody.",
@@ -4588,6 +6256,134 @@
             {
               "signature": "public static func signerMethod(_ did: String) -> String",
               "summary": "The verificationMethod an Ed25519 proof by `did` names: a did:key names its key the way the did:key method does, with the key value as the fragment (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`."
+            },
+            {
+              "signature": "public static func load(did: String? = nil) throws -> VouchAgent",
+              "summary": "The identity this computer saved, the one `vouch init` made: the key VOUCH_KEY names, else the identity `did` (or VOUCH_DID) names in the keystore, else the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws."
+            },
+            {
+              "signature": "public static func fromBackend(did: String, publicKey: String, sign: @escaping (Data) throws -> Data) throws -> VouchAgent",
+              "summary": "An identity whose Ed25519 key is held elsewhere (the Secure Enclave, a cloud key service) and never comes here. `publicKey` is a Multikey, a JWK or PEM text. `sign` gets the 64 bytes to sign and returns the 64-byte signature, which is checked before the credential is handed out. It signs, delegates and verifies; it cannot sign post-quantum or be saved."
+            },
+            {
+              "signature": "public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String",
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked with `passphrase`. With none the private key is written in the clear. Returns where."
+            },
+            {
+              "signature": "public func sign(action: String, target: String, resource: String, options: SignOptions) throws -> String",
+              "summary": "Sign with an amount, under a grant, or with post-quantum proofs."
+            },
+            {
+              "signature": "public func delegate(to: String, action: String, target: String, resource: String, options: DelegateOptions = DelegateOptions()) throws -> String",
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+            },
+            {
+              "signature": "public func verify(_ credentialJson: String, options: AgentVerifyOptions) throws -> VerifyOutcome",
+              "summary": "Verify with whom you trust named: a chain of grants must start at `AgentVerifyOptions/trustedRoot`. One use, as `verify(_:)` is."
+            },
+            {
+              "signature": "public static func checkStructureOnly(_ credentialJson: String, expectedResource: String? = nil, clockSkewSeconds: Int = 30) -> VerifyOutcome",
+              "summary": "Check a credential's shape and dates WITHOUT checking any signature. It never says who made the credential: anyone can write one that passes. Use it to reject junk early, never to trust one."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+        },
+        {
+          "name": "SignOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/sign(action:target:resource:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var amount: Double?",
+              "summary": "What the action spends. Needed under a grant that caps spending."
+            },
+            {
+              "signature": "public var validSeconds: Int64?",
+              "summary": "How long the credential lasts, in place of the identity's own default."
+            },
+            {
+              "signature": "public var reputationScore: Int?",
+              "summary": "This agent's own score, from 0 to 100."
+            },
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The grant or grant chain you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any."
+            },
+            {
+              "signature": "public var postQuantum: Bool",
+              "summary": "A proof for each post-quantum key the identity holds. It never makes one up."
+            },
+            {
+              "signature": "public init(amount: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil, parentCredential: String? = nil, postQuantum: Bool = false)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+        },
+        {
+          "name": "DelegateOptions",
+          "kind": "struct",
+          "summary": "What `VouchAgent/delegate(to:action:target:resource:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var maxSpend: Double?",
+              "summary": "The most one action under the grant may spend."
+            },
+            {
+              "signature": "public var validSeconds: Int64?",
+              "summary": ""
+            },
+            {
+              "signature": "public var reputationScore: Int?",
+              "summary": ""
+            },
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The grant you hold, to pass on part of it."
+            },
+            {
+              "signature": "public var postQuantum: Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public init(maxSpend: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil, parentCredential: String? = nil, postQuantum: Bool = false)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+        },
+        {
+          "name": "AgentVerifyOptions",
+          "kind": "struct",
+          "summary": "How `VouchAgent/verify(_:options:)` judges a credential.",
+          "members": [
+            {
+              "signature": "public var trustedRoot: [String]",
+              "summary": "The DIDs that may start a chain of grants. Empty: this identity and the issuers it trusts."
+            },
+            {
+              "signature": "public var requirePostQuantum: Bool",
+              "summary": ""
+            },
+            {
+              "signature": "public var requireSuites: [String]",
+              "summary": ""
+            },
+            {
+              "signature": "public var expectedResource: String?",
+              "summary": ""
+            },
+            {
+              "signature": "public var documents: [String: String]",
+              "summary": "DID documents you fetched: DID to JSON text. Nothing is fetched for you."
+            },
+            {
+              "signature": "public var statusLists: [String: String]",
+              "summary": "Status lists you fetched: URL to JSON text. A list not given counts as a failed fetch."
+            },
+            {
+              "signature": "public init(trustedRoot: [String] = [], requirePostQuantum: Bool = false, requireSuites: [String] = [], expectedResource: String? = nil, documents: [String: String] = [:], statusLists: [String: String] = [:])",
+              "summary": ""
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
@@ -5619,8 +7415,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 398,
-      "undocumented": 54
+      "memberCount": 521,
+      "undocumented": 97
     }
   ]
 }
