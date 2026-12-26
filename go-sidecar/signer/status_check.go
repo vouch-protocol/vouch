@@ -238,7 +238,7 @@ func checkStatusList(
 	opts StatusCheckOptions,
 	now time.Time,
 ) string {
-	if err := checkUTF8(lst); err != nil {
+	if err := core.CheckExactJSON(lst); err != nil {
 		return "status list is malformed"
 	}
 	req := map[string]any{

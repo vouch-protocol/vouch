@@ -981,6 +981,8 @@ def test_every_decision_is_logged_once_without_argument_values(caplog):
 
 
 def test_refusal_payload_shape():
+    from vouch._help import help_for
+
     did, _ = identity()
     decision = guard({"issuers": [did]}).check("nope", call())
     assert decision.refusal("t") == {
@@ -988,11 +990,13 @@ def test_refusal_payload_shape():
         "reason": "credential not readable",
         "tool": "t",
         "detail": "not valid JSON",
+        "help": help_for("credential not readable", "not valid JSON"),
     }
     assert guard({"issuers": [did]}).check(None, call()).refusal("t") == {
         "error": "refused",
         "reason": "no credential",
         "tool": "t",
+        "help": help_for("no credential"),
     }
 
 

@@ -376,6 +376,52 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 			t.Errorf("%s: %+v", tc.revoked, d)
 		}
 	}
+
+	// A seal that passes its max age while something is looked up, or while
+	// the store answers, is refused. The last pulse is asked for once.
+	for i, slow := range []string{"look-up", "store"} {
+		at := exec.Add(time.Second)
+		pulses := 0
+		opts := []GuardOption{WithGuardEscrowKey(escrowPub), WithGuardClock(func() time.Time { return at }),
+			WithGuardLastPulse(func(string) string { pulses++; return "" })}
+		late := func() { at = exec.Add(121 * time.Second) }
+		slowCall := call
+		if slow == "look-up" {
+			opts = append(opts, WithGuardPeerCheck(slowPeer{late}))
+			slowCall.PeerSpiffeID = "spiffe://example.org/a"
+		} else {
+			opts = append(opts, WithGuardReplayStore(slowStore{late, NewMemoryReplayStore(10)}))
+		}
+		cred := sealed(t, fresh, fmt.Sprintf("urn:uuid:d%d", i))
+		d := guard(t, Seconds(60), opts...).Check(cred, slowCall)
+		if d.Allowed || d.Reason != GuardReasonIntentNotFresh || pulses != 1 {
+			t.Errorf("a slow %s: %+v (pulse asked %d times)", slow, d, pulses)
+		}
+		// The control: the same seal is accepted when nothing is slow.
+		at = exec.Add(time.Second)
+		if d := guard(t, Seconds(60), WithGuardEscrowKey(escrowPub), WithGuardClock(func() time.Time { return at })).Check(cred, call); !d.Allowed {
+			t.Errorf("a slow %s, control: %+v", slow, d)
+		}
+	}
+}
+
+// slowPeer moves a clock while it checks the caller's workload.
+type slowPeer struct{ late func() }
+
+func (p slowPeer) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+	p.late()
+	return ""
+}
+
+// slowStore moves a clock while it answers.
+type slowStore struct {
+	late  func()
+	inner *MemoryReplayStore
+}
+
+func (s slowStore) CheckAndMark(key string, expiresAt time.Time) (bool, error) {
+	s.late()
+	return s.inner.CheckAndMark(key, expiresAt)
 }
 
 // revokedText is a revoked list in memory.

@@ -34,12 +34,15 @@ transition, re-indentation, or key reordering with its proofs intact.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from vouch.crypto import jcs
+
+logger = logging.getLogger(__name__)
 
 #: Wire-format version. Bump on breaking changes to the envelope shape.
 ENVELOPE_VERSION = "1.0"
@@ -143,30 +146,62 @@ class VouchEnvelope:
         """
         Reconstruct an envelope from its wire form and verify its seal.
 
+        An envelope with no ``content_digest`` is opened too, and a warning is
+        logged. Call :meth:`verify_integrity` to know whether the cargo
+        arrived whole: it is False for such an envelope.
+
         Raises:
           PayloadIntegrityError: if the recomputed digest does not match the
             ``content_digest`` carried on the wire, the cargo was altered.
           ValueError: if the envelope is structurally malformed.
         """
+        if not isinstance(data, dict):
+            raise ValueError("an envelope is a JSON object")
         version = data.get("vouch_envelope")
         if version != ENVELOPE_VERSION:
-            raise ValueError(f"unsupported envelope version: {version!r}")
+            raise ValueError("unsupported envelope version")
+
+        for name in ("to", "from"):
+            if not isinstance(data.get(name), str) or not data[name]:
+                raise ValueError(f'the envelope\'s "{name}" must be a DID')
+        if not isinstance(data.get("payload"), dict):
+            raise ValueError('the envelope\'s "payload" must be a JSON object')
+        attestations = data.get("attestations", [])
+        if not isinstance(attestations, list) or not all(isinstance(a, dict) for a in attestations):
+            raise ValueError('the envelope\'s "attestations" must be a list of JSON objects')
+        if not isinstance(data.get("provenance", {}), dict):
+            raise ValueError('the envelope\'s "provenance" must be a JSON object')
+        for name in ("created", "envelope_id", "content_type"):
+            if not isinstance(data.get(name, ""), str):
+                raise ValueError(f'the envelope\'s "{name}" must be text')
+        stamped = data.get("content_digest")
+        if stamped is not None and not isinstance(stamped, str):
+            raise ValueError('the envelope\'s "content_digest" must be text')
 
         env = cls(
             to_did=data["to"],
             from_did=data["from"],
             payload=data["payload"],
-            attestations=data.get("attestations", []),
+            attestations=attestations,
             provenance=data.get("provenance", {}),
             created=data.get("created", _now_iso8601()),
             envelope_id=data.get("envelope_id", f"urn:uuid:{uuid.uuid4()}"),
             content_type=data.get("content_type", ENVELOPE_CONTENT_TYPE),
         )
 
-        stamped = data.get("content_digest")
-        if isinstance(stamped, str):
-            env.sealed_digest = stamped
-        if stamped is not None and not env.verify_integrity(stamped):
+        if stamped is None:
+            logger.warning(
+                "an envelope came with no content_digest, so nothing says its cargo arrived whole"
+            )
+            return env
+        env.sealed_digest = stamped
+        try:
+            whole = env.verify_integrity(stamped)
+        except RecursionError:
+            raise ValueError("the envelope is nested too deeply") from None
+        except TypeError as exc:
+            raise ValueError(f"the envelope's cargo is not plain JSON: {exc}") from None
+        if not whole:
             # Local import to avoid a circular dependency with base.py.
             from vouch.profiles.transport.base import PayloadIntegrityError
 
@@ -181,7 +216,12 @@ def _consttime_eq(a: str, b: str) -> bool:
     """Constant-time-ish string compare for digest equality."""
     import hmac
 
-    return hmac.compare_digest(a, b)
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
+    # As bytes: compare_digest takes text only when it is ASCII.
+    return hmac.compare_digest(
+        a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass")
+    )
 
 
 def build_envelope(

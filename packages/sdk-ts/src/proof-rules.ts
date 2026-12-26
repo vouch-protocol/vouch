@@ -6,7 +6,7 @@
  */
 
 import { core, coreMessage, stripKind } from './core';
-import { jsonText } from './jcs';
+import { exactJsonText } from './jcs';
 
 /** A refusal of the strict Ed25519 rules (a weak key or signature). */
 export class WeakKey extends Error {}
@@ -17,9 +17,9 @@ export class WeakKey extends Error {}
  * a {@link WeakKey}.
  */
 export function proofCall<T>(request: Record<string, unknown>): T {
-  // The JCS writer's refusals (and exact bigints), as the signing input had
-  // them before it moved to the core.
-  const text = jsonText(request);
+  // The JCS writer's refusals, and bigints exactly. A whole number outside the
+  // 64-bit range is refused, here or in the core.
+  const text = exactJsonText(request);
   let answer: string;
   try {
     answer = core().proofRules(text);

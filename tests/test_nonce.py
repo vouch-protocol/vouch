@@ -79,7 +79,7 @@ class TestMemoryNonceTrackerCleanup:
         tracker = MemoryNonceTracker()
         now = int(time.time())
 
-        await tracker.mark_used("jti-expired", now - 10)  # Already expired
+        await tracker.mark_used("jti-expired", now - 200)  # Ended more than the keep time ago
         await tracker.mark_used("jti-valid", now + 300)  # Still valid
 
         removed = await tracker.cleanup_expired()

@@ -1908,3 +1908,7 @@ using VouchProtocol.Core;
 bool ok = VouchRobotics.VerifyRobotCredential(credentialJson, ed25519PublicB64);
 string report = VouchRobotics.CheckConformance(credentialsJson, "eu-ai-act-high-risk");
 ```
+
+## One robot per permission
+
+A robot permission must name one robot by its DID. The MCP signer's `robot_check_action` says no to one that does not.

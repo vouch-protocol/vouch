@@ -169,7 +169,7 @@ def dotnet() -> Dict[str, Any]:
 def jvm() -> Dict[str, Any]:
     folder = SDKS / "jvm" / "src" / "main" / "java" / "com" / "vouchprotocol" / "core"
     type_re = re.compile(
-        r"^public (?:static |final |abstract )*(?P<kind>class|record|interface|enum) (?P<name>\w+)"
+        r"^public (?:static |final |abstract |sealed |non-sealed )*(?P<kind>class|record|interface|enum) (?P<name>\w+)"
     )
     member_re = re.compile(r"^    public ")
     types: List[Dict[str, Any]] = []
@@ -191,8 +191,10 @@ def jvm() -> Dict[str, Any]:
 
 def swift() -> Dict[str, Any]:
     folder = SDKS / "swift" / "Sources" / "VouchCore"
+    # A top-level typealias (VouchAgentIdentity) is listed with its doc
+    # comment, so the reference shows both names.
     type_re = re.compile(
-        r"^(?:public )(?:final )?(?P<kind>struct|class|enum|extension|protocol) (?P<name>\w+)"
+        r"^(?:public )(?:final )?(?P<kind>struct|class|enum|extension|protocol|typealias) (?P<name>\w+)"
     )
     member_re = re.compile(r"^    public (?:static |mutating )*(?:func|init|var|let)\b")
     types: List[Dict[str, Any]] = []

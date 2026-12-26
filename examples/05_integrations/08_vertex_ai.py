@@ -89,7 +89,7 @@ print("PART 3: Vertex AI WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
 
 
@@ -157,7 +157,7 @@ outcome = vouch.verify(edited, public_key=agent.public_key_jwk, replay_store=Fal
 print(f"\n   Edited to nights=50, still valid? {outcome[0]} ({outcome.reason})")
 
 # Attacker tries to forge a new credential with its own key
-attacker = vouch.Agent(persist=False)
+attacker = vouch.AgentIdentity(persist=False)
 forged = sign_function_call(
     attacker,
     {**tampered_booking, "model": "gemini-1.5-pro"},

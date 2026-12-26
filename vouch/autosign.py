@@ -31,6 +31,7 @@ credentials produced here.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import functools
 import inspect
@@ -57,6 +58,7 @@ from typing import (
 )
 
 from vouch import _person, _wrapped
+from vouch._names import one_of
 from vouch._operator_grant import (
     OperatorGrantError,
     Under,
@@ -156,8 +158,35 @@ class SigningRefusedError(PermissionError):
     damaged, ``VOUCH_KEY`` is broken, or the signer fails), and under a
     delegation grant when the call reaches outside the grant (another action,
     target or resource than the grant allows). The message says what to do,
-    for example run ``vouch init``.
+    for example run ``vouch init``. ``help`` says what to do next in one or
+    two plain sentences (None when the help table has nothing for it); it is
+    fixed text, so it never repeats anything from the message. ``code`` is one
+    fixed word when a grant is the reason, for example ``scope_exceeds_parent``
+    (None otherwise).
     """
+
+    def __init__(self, *args: Any, signer_said: Optional[str] = None) -> None:
+        """``signer_said`` is what the signer or the grant check itself said,
+        when the message puts words around it. Only those words can give the
+        code; words from anywhere else never do."""
+        super().__init__(*args)
+        self._signer_said = signer_said
+
+    @property
+    def help(self) -> Optional[str]:
+        """What to do next, in one or two plain sentences, or None."""
+        from vouch._help import help_for
+
+        return help_for(str(self))
+
+    @property
+    def code(self) -> Optional[str]:
+        """The fixed code when a grant is the reason, or None. It is spelled
+        the same in every language."""
+        from vouch._help import code_for
+
+        # A subclass that skips this __init__ has no signer's words.
+        return code_for(str(self)) or code_for(getattr(self, "_signer_said", None))
 
 
 def reset_default_signer() -> None:
@@ -238,10 +267,9 @@ def cannot_sign(
         kind = "no identity" if error is None else f"error {type(error).__qualname__}"
     if _person.may_run_unsigned(name, cause, parent is not None, kind):
         return
-    refusal = SigningRefusedError(f"{name} {not_run}: {cause}")
     if error is None:
-        raise refusal
-    raise refusal from error
+        raise SigningRefusedError(f"{name} {not_run}: {cause}")
+    raise SigningRefusedError(f"{name} {not_run}: {cause}", signer_said=str(error)) from error
 
 
 def refuse_call(
@@ -334,8 +362,9 @@ def check_signable(intent: Mapping[str, Any]) -> None:
         raise ValueError("a text it holds is not valid Unicode (it has a lone surrogate)") from None
     except (TypeError, ValueError, RecursionError) as e:
         raise ValueError(f"a value it holds has no exact JSON form: {e}") from None
-    if _corecall._wide_int(intent):
-        raise ValueError("a whole number it holds does not fit in 64 bits")
+    # A float such as 1e20 counts: the signer refuses it, as RFC 8785 writes
+    # it with every digit. The message is the one Signer.sign gives.
+    _corecall.check_whole_numbers(intent, floats=True)
     if _corecall._nesting(intent) > SIGNABLE_DEPTH:
         raise ValueError(f"what it holds nests more than {SIGNABLE_DEPTH} levels deep")
     # The signer reads it once (intent_copy); JSON writes it as it is. A
@@ -372,7 +401,9 @@ def signing_grant(name: str, signer: Any, parent: Any, not_run: str = "was not r
     except OperatorGrantError as e:
         raise SigningRefusedError(f"{name} {not_run}: {e}") from e
     except Exception as e:  # noqa: BLE001 - only a grant can fail here, and it refuses
-        raise SigningRefusedError(f"{name} {not_run}: it cannot be signed ({e})") from e
+        raise SigningRefusedError(
+            f"{name} {not_run}: it cannot be signed ({e})", signer_said=str(e)
+        ) from e
 
 
 def find_signer(
@@ -536,32 +567,41 @@ def _answer() -> _Answer:
     elif inside is not None and inside.running:  # never a look inside a look
         answer = (None, INSIDE, False, time.monotonic())
     else:
-        look, error, entered = _Look(), None, None
-        try:
-            entered = _LOOKING.set(look)
-            for _ in range(2):
-                token = _GENERATION
-                kept = token.answer
-                look.seen, look.problem = (kept[1] if kept is not None else None), None
-                try:
-                    found = _build_default_signer(look)
-                    answer, error = (found, look.problem, False, time.monotonic()), None
-                except Exception as e:
-                    answer, error = (None, str(e), True, time.monotonic()), e
-                if token is _GENERATION:  # an answer a reset overtook is never kept
-                    token.keep(answer)
-                    break
-            for level, message, args in look.lines:  # once kept: a log handler that signs finds it
-                logger.log(level, message, *args)
-        finally:
-            look.running = False
-            if entered is not None:
-                _LOOKING.reset(entered)
+        # The look runs in a copy of this context, so it is never left marked
+        # here: a Ctrl-C at any moment, even as the look ends, cannot leave
+        # every later call of this thread refused with INSIDE.
+        answer, error = contextvars.copy_context().run(_look)
         if error is not None:
             _USED.set((answer[1], True))
             raise error
     _USED.set((answer[1], answer[2]))
     return answer
+
+
+def _look() -> Tuple[_Answer, Optional[Exception]]:
+    """One look for the identity, and the error it failed with, if any. Run
+    it in a context of its own (see :func:`_answer`): it marks that context
+    as looking and never unmarks it."""
+    look, error = _Look(), None
+    _LOOKING.set(look)
+    try:
+        for _ in range(2):
+            token = _GENERATION
+            kept = token.answer
+            look.seen, look.problem = (kept[1] if kept is not None else None), None
+            try:
+                found = _build_default_signer(look)
+                answer, error = (found, look.problem, False, time.monotonic()), None
+            except Exception as e:
+                answer, error = (None, str(e), True, time.monotonic()), e
+            if token is _GENERATION:  # an answer a reset overtook is never kept
+                token.keep(answer)
+                break
+        for level, message, args in look.lines:  # once kept: a log handler that signs finds it
+            logger.log(level, message, *args)
+    finally:
+        look.running = False  # for a context copied during the look
+    return answer, error
 
 
 def _look_again(answer: _Answer) -> bool:
@@ -797,9 +837,9 @@ def current_credential() -> Optional[Dict[str, Any]]:
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_intent
+      from vouch import AgentIdentity, current_credential, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(current_credential()["issuer"] == agent.did)  # True
       ```
@@ -834,6 +874,7 @@ def sign_intent(
     publish: bool = True,
     valid_seconds: Optional[int] = None,
     post_quantum: bool = False,
+    parent_credential: Optional[ParentCredential] = None,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -845,15 +886,20 @@ def sign_intent(
     ``amount`` states what the action spends (``intent.amount``), for a grant
     that caps spending. Give 0 for an action that spends nothing.
 
-    Pass ``parent`` (a delegation grant credential from :func:`delegate`, or
-    the grant chain a delegatee was handed) to chain this credential under it;
-    the protocol's resource-narrowing rule (§9.3) is enforced - a child can
-    only narrow the granted authority. Without it, the grant the environment
-    variable ``VOUCH_GRANT`` names is used, when there is one.
+    Pass ``parent_credential`` (a delegation grant credential from
+    :func:`delegate`, or the grant chain a delegatee was handed) to chain this
+    credential under it; the protocol's resource-narrowing rule (§9.3) is
+    enforced - a child can only narrow the granted authority. Without it, the
+    grant the environment variable ``VOUCH_GRANT`` names is used, when there
+    is one. ``parent`` is the earlier name of ``parent_credential``. It means
+    the same and keeps working. Give one of the two: both in one call is a
+    ``TypeError``.
 
-    With ``post_quantum`` the credential carries the post-quantum proof set
-    (:meth:`Signer.sign_hybrid`), for a verifier that pins the agent's
-    post-quantum key or requires one.
+    Without ``post_quantum`` the credential carries one signature (Ed25519).
+    With it, the credential carries a proof set
+    (:meth:`Signer.sign_post_quantum`): Ed25519 with ML-DSA-44, and SLH-DSA
+    too when the signer holds that key. That is for a verifier that pins the
+    agent's post-quantum key or requires one.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
@@ -869,13 +915,14 @@ def sign_intent(
 
     Example:
       ```python
-      from vouch import Agent, sign_intent
+      from vouch import AgentIdentity, sign_intent
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       credential = sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
       print(credential["credentialSubject"]["intent"]["action"])  # read
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
     if publish:
         _current_credential.set(None)
     return _sign_under(
@@ -956,20 +1003,23 @@ def delegate(
     parent: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
+    parent_credential: Optional[ParentCredential] = None,
 ) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
     The principal (resolved signer) authorizes ``action`` on ``target`` /
     ``resource`` for the agent named by ``to``. Hand the returned grant to that
-    agent and pass it as ``parent=`` to :func:`sign_tools` / :func:`signed` /
-    :func:`sign_intent`; every action the agent signs is then chained under
+    agent and pass it as ``parent_credential=`` to :func:`sign_tools` /
+    :func:`signed` / :func:`sign_intent`; every action the agent signs is
+    then chained under
     this grant and can only *narrow* the authority, never widen it, on action,
     target, resource, time, rate and policy (Specification §9.3)::
 
         grant = vouch.delegate(action="charge", target="api.bank",
                                resource="https://api.bank/invoices",
                                to=agent.get_did(), signer=principal)
-        agent_tools = sign_tools([charge_invoice], parent=grant, action="charge",
+        agent_tools = sign_tools([charge_invoice], parent_credential=grant,
+                              action="charge",
                               resource="https://api.bank/invoices/{invoice_id}")
 
     Each call is signed for its own resource (here filled from its
@@ -983,13 +1033,20 @@ def delegate(
     without ``to`` is a plain credential that nobody can delegate under.
 
     To pass on part of a grant you hold, give it (or the grant chain you were
-    handed, a list with the root first) as ``parent``. The result is a
-    sub-grant that names its parent grant by digest; hand the delegatee
-    ``vouch.grant_chain(parent, sub_grant)``.
+    handed, a list with the root first) as ``parent_credential``. The result
+    is a sub-grant that names its parent grant by digest; hand the delegatee
+    ``vouch.grant_chain(parent_credential, sub_grant)``.
 
     When the environment variable ``VOUCH_GRANT`` names the grant this agent
-    holds, leave ``parent`` out: the sub-grant is made under that grant, and
-    what comes back is the whole chain (a list), ready to hand to ``to``.
+    holds, leave ``parent_credential`` out: the sub-grant is made under that
+    grant, and what comes back is the whole chain (a list), ready to hand to
+    ``to``.
+
+    ``parent`` is the earlier name of ``parent_credential``. It means the same
+    and keeps working. Give one of the two: both in one call is a
+    ``TypeError``.
+
+    The grant carries one signature (Ed25519).
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -1007,15 +1064,16 @@ def delegate(
 
     Example:
       ```python
-      from vouch import Agent, delegate
+      from vouch import AgentIdentity, delegate
 
-      boss = Agent(persist=False)
-      helper = Agent(persist=False)
+      boss = AgentIdentity(persist=False)
+      helper = AgentIdentity(persist=False)
       grant = delegate(action="read", target="reports-api", resource="reports",
                        to=helper.did, signer=boss.signer, valid_seconds=3600)
       print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
     grant_policy: Optional[Dict[str, Any]] = None
     if policy is not None:
         if not isinstance(policy, dict):
@@ -1509,6 +1567,7 @@ def signed(
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
+    parent_credential: Optional[ParentCredential] = None,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -1524,7 +1583,8 @@ def signed(
     keyword calls bind alike), then signs an intent:
 
     * ``action``: explicit, else the function name.
-    * ``target``: explicit, else the granted target when ``parent`` is given,
+    * ``target``: explicit, else the granted target when ``parent_credential``
+      is given,
       else a ``target`` / ``url`` / ``endpoint`` / ``to`` / ``host`` /
       ``service`` argument, else ``"agent:tool-call"``.
     * ``resource``: explicit, else a ``resource`` / ``path`` / ``id`` /
@@ -1550,9 +1610,15 @@ def signed(
     is raised, saying why and what to do (for example "run `vouch init`"
     when no identity is saved). That is so with no identity, a locked or
     damaged one, a broken ``VOUCH_KEY`` or a signer that fails, and under a
-    grant (``parent``, or the file the environment variable ``VOUCH_GRANT``
-    names) for a call outside it. A generator function is refused when it
-    is called, so none of its body runs.
+    grant (``parent_credential``, or the file the environment variable
+    ``VOUCH_GRANT`` names) for a call outside it. A generator function is
+    refused when it is called, so none of its body runs.
+
+    ``parent_credential`` is the grant to sign under: a grant from
+    :func:`delegate`, or a list of grants with the root first. ``parent`` is
+    its earlier name. It means the same and keeps working. Give one of the
+    two: both in one call is a ``TypeError``. Each credential made here
+    carries one signature (Ed25519).
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -1561,9 +1627,9 @@ def signed(
 
     Example:
       ```python
-      from vouch import Agent, current_credential, signed
+      from vouch import AgentIdentity, current_credential, signed
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       @signed(action="charge", target="billing-api", signer=agent.signer)
       def charge(invoice_id: str, amount: int) -> str:
@@ -1573,6 +1639,7 @@ def signed(
       print(current_credential()["issuer"] == agent.did)  # True
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
 
     given = {
         "action": action,
@@ -2018,6 +2085,7 @@ def sign_tools(
     *,
     signer: Optional[Signer] = None,
     parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
 ) -> List[Any]:
     """Sign-wrap a list of tools, preserving their signatures.
@@ -2031,12 +2099,19 @@ def sign_tools(
 
         agent.tools = sign_tools([search_db, send_email])
 
-    Pass ``parent`` (a grant from :func:`delegate`) to chain every call under a
-    delegation, narrowing-enforced; a call outside the grant raises
-    :class:`SigningRefusedError` and does not run::
+    Pass ``parent_credential`` (a grant from :func:`delegate`) to chain every
+    call under a delegation, narrowing-enforced; a call outside the grant
+    raises :class:`SigningRefusedError` and does not run::
 
-        agent.tools = sign_tools([charge_invoice], parent=grant,
+        agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
+
+    ``parent`` is the earlier name of ``parent_credential``. It means the same
+    and keeps working. Give one of the two: both in one call is a
+    ``TypeError``. Each credential carries one signature (Ed25519). A
+    framework's tool helper that takes ``post_quantum=True`` makes a proof
+    set instead: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer
+    holds that key.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even
@@ -2045,9 +2120,9 @@ def sign_tools(
 
     Example:
       ```python
-      from vouch import Agent, current_credential, sign_tools
+      from vouch import AgentIdentity, current_credential, sign_tools
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
 
       def read_report(name: str) -> str:
           return f"contents of {name}"
@@ -2057,6 +2132,7 @@ def sign_tools(
       print(current_credential()["credentialSubject"]["intent"]["action"])  # read_report
       ```
     """
+    parent = one_of("parent_credential", parent_credential, "parent", parent)
     out: List[Any] = []
     for tool in tools:
         adapter = _framework_protect(tool)

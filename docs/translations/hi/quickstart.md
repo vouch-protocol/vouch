@@ -68,10 +68,10 @@ print("verified intent:", passport.intent)
 
 एक वेरिफ़ायर हर क्रेडेंशियल को केवल एक बार स्वीकार करता है, ताकि कोई क्रेडेंशियल कॉपी करके दोबारा न भेज सके। वही क्रेडेंशियल दूसरी बार जाँचने पर `(False, None)` मिलता है, और कारण बताता है — "this credential was already used"। डेमो में एक ही क्रेडेंशियल दो बार जाँचना हो तो `replay_store=False` पास करें।
 
-पोस्ट-क्वांटम साइनिंग के लिए `sign` की जगह `signer.sign_hybrid(...)` को कॉल करें। इसके लिए ज़रूरी `pqcrypto` लाइब्रेरी `vouch-protocol` के साथ पहले से आती है। क्रेडेंशियल दो प्रमाण रखता है, इसलिए वेरिफ़ायर को ML-DSA-44 कुंजी भी चाहिए। स्थानीय जाँच के लिए इसे Ed25519 कुंजी के साथ पास करें:
+पोस्ट-क्वांटम साइनिंग के लिए `sign` की जगह `signer.sign_post_quantum(...)` को कॉल करें। इसके लिए ज़रूरी `pqcrypto` लाइब्रेरी `vouch-protocol` के साथ पहले से आती है। क्रेडेंशियल दो प्रमाण रखता है, इसलिए वेरिफ़ायर को ML-DSA-44 कुंजी भी चाहिए। स्थानीय जाँच के लिए इसे Ed25519 कुंजी के साथ पास करें:
 
 ```python
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",

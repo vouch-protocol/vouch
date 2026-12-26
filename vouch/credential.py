@@ -500,21 +500,38 @@ class Credential:
         *,
         allow_did_resolution: bool = True,
         trusted_roots: Optional[Any] = None,
+        trusted_root: Optional[Any] = None,
     ) -> Tuple[bool, Optional[CredentialPassport]]:
         """Verify this credential.
 
         With ``public_key`` it verifies offline against that key. Without it,
         the issuer key is resolved from trusted roots, ``did:web``, or
         ``did:key`` (set ``allow_did_resolution=False`` to forbid the network).
-        ``trusted_roots`` names the trusted starting points of a delegation
-        chain, as for :func:`vouch.verify` (when omitted there are none).
+        ``trusted_root`` says who you trust to start a delegation chain, as
+        for :func:`vouch.verify`: one DID, a list of DIDs, or a
+        ``{did: key}`` map (when omitted there are none, and an empty list
+        trusts nobody). ``trusted_roots`` is its earlier name and means the
+        same. Give one of the two: both in one call is a ``TypeError``.
         Returns ``(is_valid, CredentialPassport | None)``.
+
+        Which signatures: the key here is an Ed25519 key, and the Ed25519
+        signature is always checked. This call takes no ML-DSA-44 or SLH-DSA
+        key. A credential that carries one of those signatures is checked
+        with the key its issuer's DID document publishes. To give that key
+        yourself, use :func:`vouch.verify` (``mldsa44_public_key``,
+        ``slhdsa128_public_key``).
+
+        Raises:
+          TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
+          vouch.verifier.MissingMLDSA44KeyError: ``public_key`` is given and
+            the credential carries a post-quantum signature.
         """
         return verify(
             self._cred,
             public_key=public_key,
             allow_did_resolution=allow_did_resolution,
             trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
         )
 
     # -- serialization --------------------------------------------------------

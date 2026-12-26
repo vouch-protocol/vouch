@@ -64,6 +64,9 @@
             <li>
                     <a class="class" href="#SetupError">SetupError</a>
                             <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#SetupError.help">help</a>
+                        </li>
                 </ul>
 
             </li>
@@ -267,10 +270,24 @@ the heartbeat validator and the other Python servers use these helpers.</p>
     </div>
     <a class="headerlink" href="#SetupError"></a>
     
-            <div class="docstring"><p>A problem with how a server was configured or started.</p>
+            <div class="docstring"><p>A problem with how a server was configured or started. <code><a href="#SetupError.help">help</a></code> says
+what to do next, or is None when the help table has nothing for it.</p>
 </div>
 
 
+                            <div id="SetupError.help" class="classattr">
+                                <div class="attr variable">
+            <span class="name">help</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SetupError.help"></a>
+    
+            <div class="docstring"><p>What to do next, or None. Fixed text, found from the message.</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="parse_duration">
                     <div class="attr function">

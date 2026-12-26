@@ -103,7 +103,7 @@ agent_tools[0]("INV-42", 99.0)
 # is accepted once it is listed (or its key is passed), and a did:web is read
 # from its DID document. Here the agent is your own.
 credential = current_credential()
-ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
+ok, passport = verify(credential, trusted_root=[credential["issuer"]])
 assert ok
 ```
 
@@ -326,6 +326,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ## Next steps
 
+- With Vouch Protocol 4.5.0 or newer, you can also run the notebook lesson: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.

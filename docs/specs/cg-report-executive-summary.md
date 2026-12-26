@@ -2,7 +2,7 @@
 
 **Continuous State Verifiability for Autonomous AI Agents**
 
-*Companion to the W3C CG Report, 4 December 2026 (v1.7)*
+*Companion to the W3C CG Report, 25 December 2026 (v1.7)*
 
 ---
 
@@ -30,11 +30,15 @@ On top of these primitives, Vouch contributes:
 2. **Heartbeat Protocol**, continuous credential renewal with trust that decays between renewals, replacing static session timeouts with risk-proportional trust.
 3. **Trust Entropy**, deterministic, mathematical decay of credential trust over time, providing an objective alternative to subjective reputation scores.
 4. **Federated Validator Quorum**, independent M-of-N approval across policy, behavioral, and budget validators; no single compromise can issue valid credentials.
-5. **Resource-bound delegation chains**, every delegation link is bound to a specific resource, preventing confused-deputy attacks at the authorization layer.
+5. **Resource-bound delegation chains**, every delegation link is bound to a specific resource, preventing confused-deputy attacks at the authorization layer. Each common reason to refuse a chain, and a credential presented a second time, has one fixed machine-readable code (Section 9.3.1).
 6. **Dual-proof post-quantum profile**, pairing of an `eddsa-jcs-2022` Data Integrity proof with an `mldsa44-jcs-2024` Data Integrity proof on the same credential, both signing identical JCS-canonicalized bytes. Recommended for regulated deployments and long-lived credentials, optional elsewhere. Aligned with NIST CNSA 2.0 migration timelines, the June 2026 US federal post-quantum signature mandate (EO 14412), and the W3C Quantum-Resistant Cryptosuites v1.0 First Public Working Draft.
 7. **Algorithm Quorum Verification (optional)**, M-of-N cryptosuite diversity for defense-in-depth during the post-quantum transition; the dual-proof profile of (6) is the simplest 2-of-2 case, generalizable to any M-of-N.
 8. **LLM-specific threat coverage**, including RAG-anchored reasoning attestation and model-weight-binding for detection of weight substitution and unauthorized fine-tuning.
 9. **Cross-implementation determinism**, RFC 8785 JCS-canonicalized credentials reproduce byte-identically across the three reference implementations (Python, TypeScript, Go), eliminating ambiguity in multi-party trust state.
+
+## Scope
+
+The report is scoped to AI agents as a deliberate threat-model choice (Section 1.3). Its primitives apply to other actors too, and Vouch Protocol has already been extended to robotics (Sections 15.1 and 18). A profile for people or for service accounts would be a separate companion specification.
 
 ## Regulatory Drivers by Sector
 
@@ -64,6 +68,6 @@ On top of these primitives, Vouch contributes:
 **Authors**: Ramprasad Gaddam (Vouch Protocol), Manu Sporny (Digital Bazaar)
 **Co-sponsor**: Manu Sporny (Digital Bazaar), msporny@digitalbazaar.com
 **Repository**: https://github.com/vouch-protocol/vouch
-**Full specification**: https://vouch-protocol.com/specs/CG-REPORT/2026-12-04/
+**Full specification**: https://vouch-protocol.com/specs/CG-REPORT/2026-12-25/
 **Releases (GitHub)**: https://github.com/vouch-protocol/vouch/releases
 **License**: Apache License 2.0 (reference implementations); CC0 (60-disclosure prior-art portfolio). Specification contributions are governed by the W3C Community Contributor License Agreement.

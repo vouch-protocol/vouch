@@ -182,7 +182,7 @@ describe('a refused line shows its detail and note in fixed words', () => {
       expect(lines).toHaveLength(1);
       expect(lines[0].startsWith(`DENY   ${digest(issuer)}  ${digest('read')}  ${digest('r')}  `)).toBe(true);
       expect(lines[0]).not.toMatch(/CALL|BUY|callme|wire|stranger|chosen/);
-      expect(lines[0].endsWith(roots ? 'untrusted issuer (with no grant from a trusted root)' : 'untrusted issuer')).toBe(true);
+      expect(lines[0].endsWith(roots ? 'untrusted issuer (with no grant from a trusted root) code=delegation_chain_required' : 'untrusted issuer')).toBe(true);
     }
   });
 

@@ -431,6 +431,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
+    typealias FfiType = Int32
+    typealias SwiftType = Int32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int32, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -820,15 +836,17 @@ public struct FleetResult {
     public var leafJson: String?
     public var rootDid: String?
     public var limit: String?
+    public var code: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?, limit: String?) {
+    public init(ok: Bool, reason: String?, leafJson: String?, rootDid: String?, limit: String?, code: String? = nil) {
         self.ok = ok
         self.reason = reason
         self.leafJson = leafJson
         self.rootDid = rootDid
         self.limit = limit
+        self.code = code
     }
 }
 
@@ -851,6 +869,9 @@ extension FleetResult: Equatable, Hashable {
         if lhs.limit != rhs.limit {
             return false
         }
+        if lhs.code != rhs.code {
+            return false
+        }
         return true
     }
 
@@ -860,6 +881,7 @@ extension FleetResult: Equatable, Hashable {
         hasher.combine(leafJson)
         hasher.combine(rootDid)
         hasher.combine(limit)
+        hasher.combine(code)
     }
 }
 
@@ -875,7 +897,8 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
                 reason: FfiConverterOptionString.read(from: &buf), 
                 leafJson: FfiConverterOptionString.read(from: &buf), 
                 rootDid: FfiConverterOptionString.read(from: &buf), 
-                limit: FfiConverterOptionString.read(from: &buf)
+                limit: FfiConverterOptionString.read(from: &buf), 
+                code: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -885,6 +908,7 @@ public struct FfiConverterTypeFleetResult: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.leafJson, into: &buf)
         FfiConverterOptionString.write(value.rootDid, into: &buf)
         FfiConverterOptionString.write(value.limit, into: &buf)
+        FfiConverterOptionString.write(value.code, into: &buf)
     }
 }
 
@@ -1215,6 +1239,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt32: FfiConverterRustBuffer {
+    typealias SwiftType = Int32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
     typealias SwiftType = Int64?
 
@@ -1404,6 +1452,14 @@ public func checkParentGrants(requestJson: String)throws  -> String {
     )
 })
 }
+public func codeFor(reason: String, detail: String?) -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_code_for(
+        FfiConverterString.lower(reason),
+        FfiConverterOptionString.lower(detail),$0
+    )
+})
+}
 public func decodeMultikey(multikey: String)throws  -> DecodedKey {
     return try  FfiConverterTypeDecodedKey.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_decode_multikey(
@@ -1492,6 +1548,22 @@ public func grantDigest(grantJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_grant_digest(
         FfiConverterString.lower(grantJson),$0
+    )
+})
+}
+public func helpFor(reason: String, detail: String?) -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_help_for(
+        FfiConverterString.lower(reason),
+        FfiConverterOptionString.lower(detail),$0
+    )
+})
+}
+public func helpForMessage(text: String, exitCode: Int32?) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vouch_core_uniffi_fn_func_help_for_message(
+        FfiConverterString.lower(text),
+        FfiConverterOptionInt32.lower(exitCode),$0
     )
 })
 }
@@ -3546,6 +3618,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 59515) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3583,6 +3658,12 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_help_for() != 36786) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_help_for_message() != 62961) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {

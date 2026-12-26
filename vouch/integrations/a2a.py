@@ -42,6 +42,7 @@ def sign_agent_card(
     parent_credential: Optional[ParentCredential] = None,
     hybrid: bool = False,
     valid_seconds: Optional[int] = None,
+    post_quantum: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Return a copy of an A2A Agent Card with a Vouch Credential attached.
 
@@ -65,7 +66,14 @@ def sign_agent_card(
         parent_credential: Optional grant, or grant chain (a list of grants,
             root first), to sign under (delegation). Left out, it is signed
             under no grant: the one ``VOUCH_GRANT`` names is for tool calls.
-        hybrid: Issue under the post-quantum hybrid profile when True.
+        post_quantum: With True, sign with post-quantum signatures too
+            (:meth:`Signer.sign_post_quantum`): the credential carries a
+            proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
+            signer holds that key. With False or left out, it carries one
+            signature (Ed25519). This is the name every Vouch Protocol SDK
+            uses.
+        hybrid: The earlier name of ``post_quantum``. It means the same and
+            keeps working. Give one of the two.
         valid_seconds: Optional validity window override.
 
     Returns:
@@ -75,7 +83,11 @@ def sign_agent_card(
         ValueError: an address in the card is not a plain https address, an
             interface's tenant is not one plain name, or an address does not
             belong to the signer. The message says which one, and what to do.
+        TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
     """
+    from vouch._names import switch_of
+
+    hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
     url = _card_identity(card)
     intent = {
         "action": "operate",

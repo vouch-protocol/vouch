@@ -996,13 +996,30 @@ ISSUER_DID = @@DID_LITERAL@@
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_LITERAL@@
 @@PQ_KEY_LINES@@POLICY = json.loads(Path(@@POLICY_LITERAL@@).read_text())
-# The actions the policy's rules allow this issuer (or every issuer, "*").
-ALLOWED_ACTIONS = {
-    entry["action"]
-    for block in POLICY["rules"]
-    if block["did"] in (ISSUER_DID, "*")
-    for entry in block["allow"]
-}
+# This gate checks the action alone. A rule that says more than an action on
+# any target and resource needs vouch.Guard, which checks all of it. So does an
+# except in any block, as it can hold for this issuer through a grant.
+ALLOWED_ACTIONS = set()
+for block in POLICY["rules"]:
+    # The policy's rules for this issuer (or every issuer, "*").
+    mine = block["did"] in (ISSUER_DID, "*")
+    for entry in block["allow"]:
+        if set(entry) - {"id", "action", "target", "resource"} or (
+            mine
+            and (
+                not isinstance(entry.get("action"), str)
+                or entry["action"] in ("", "*")
+                or (entry.get("target"), entry.get("resource")) != ("*", "**")
+            )
+        ):
+            raise SystemExit(
+                "This starter gate checks the action alone, and a rule in the policy says more: "
+                'an action that is empty or "*", a target other than "*", a resource other than '
+                '"**", or another key. '
+                "Check calls with vouch.Guard, which reads all of the policy"
+            )
+        if mine:
+            ALLOWED_ACTIONS.add(entry["action"])
 MAX_TOKEN_BYTES = 256 * 1024
 
 
@@ -1049,12 +1066,28 @@ const ISSUER_DID = @@DID_LITERAL@@;
 // The issuer's public key. Only credentials signed with its private half pass.
 const ISSUER_PUBLIC_KEY = @@PUBLIC_KEY_JWK_OBJECT@@;
 @@PQ_KEY_LINES@@const POLICY = JSON.parse(readFileSync(@@POLICY_LITERAL@@, "utf-8"));
-// The actions the policy's rules allow this issuer (or every issuer, "*").
-const ALLOWED = new Set<string>(
-  POLICY.rules
-    .filter((block: { did: string }) => block.did === ISSUER_DID || block.did === "*")
-    .flatMap((block: { allow: { action: string }[] }) => block.allow.map((entry) => entry.action)),
-);
+type Entry = { action: string; target?: unknown; resource?: unknown };
+// This gate checks the action alone. A rule that says more than an action on
+// any target and resource needs the SDK's Guard, which checks all of it. So
+// does an except in any block, as it can hold for this issuer through a grant.
+const READ = ["id", "action", "target", "resource"];
+const ALLOWED = new Set<string>();
+for (const block of POLICY.rules as { did: string; allow: Entry[] }[]) {
+  // The policy's rules for this issuer (or every issuer, "*").
+  const mine = block.did === ISSUER_DID || block.did === "*";
+  for (const entry of block.allow) {
+    const more = Object.keys(entry).some((key) => !READ.includes(key));
+    const action = entry.action;
+    if (more || (mine && (typeof action !== "string" || action === "" || action === "*" || entry.target !== "*" || entry.resource !== "**"))) {
+      throw new Error(
+        "This starter gate checks the action alone, and a rule in the policy says more: " +
+          'an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ' +
+          "Check calls with Guard from @vouch-protocol-official/sdk, which reads all of the policy",
+      );
+    }
+    if (mine) ALLOWED.add(action);
+  }
+}
 
 export async function vouchMiddleware(req: Request, res: Response, next: NextFunction) {
   // rawHeaders holds every header line as it came: name, value, name, value.
@@ -1173,10 +1206,8 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	var doc struct {
 		Rules []struct {
-			DID   string `json:"did"`
-			Allow []struct {
-				Action string `json:"action"`
-			} `json:"allow"`
+			DID   string           `json:"did"`
+			Allow []map[string]any `json:"allow"`
 		} `json:"rules"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -1184,12 +1215,24 @@ func loadAllowed(path string) (map[string]bool, error) {
 	}
 	allowed := map[string]bool{}
 	for _, block := range doc.Rules {
-		if block.DID != IssuerDID && block.DID != "*" {
-			continue
-		}
+		mine := block.DID == IssuerDID || block.DID == "*"
 		for _, entry := range block.Allow {
-			if entry.Action != "" {
-				allowed[entry.Action] = true
+			// This gate checks the action alone. A rule that says more than an
+			// action on any target and resource needs the policy package's
+			// Guard, which checks all of it. So does an except in any block, as
+			// it can hold for this issuer through a grant.
+			action, _ := entry["action"].(string)
+			more := mine && (action == "" || action == "*" || entry["target"] != "*" || entry["resource"] != "**")
+			for key := range entry {
+				more = more || (key != "id" && key != "action" && key != "target" && key != "resource")
+			}
+			if more {
+				return nil, errors.New("this starter gate checks the action alone, and a rule in the policy says " +
+					`more: an action that is empty or "*", a target other than "*", a resource other than "**", or another key. ` +
+					"Check calls with the Guard of the go-sidecar policy package, which reads all of the policy")
+			}
+			if mine {
+				allowed[action] = true
 			}
 		}
 	}

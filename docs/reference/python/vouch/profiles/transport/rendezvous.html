@@ -577,7 +577,9 @@ expired; a naive <code>at</code> is refused (<a href="../../timefmt.html#Protoco
     
             <div class="docstring"><p>True when the signature is valid, the DID owns the signing key, and the
 record has not expired. Only <code>did:key</code> is supported here, since the key
-is in the identifier and needs no network lookup.</p>
+is in the identifier and needs no network lookup. The signature is
+checked in the Rust core with the strict Ed25519 rules, so every SDK
+gives the same answer.</p>
 </div>
 
 

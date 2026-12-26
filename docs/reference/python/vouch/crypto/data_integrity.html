@@ -117,6 +117,12 @@ input (a single SHA-256 over the JCS form of the credential with the unsigned
 proof attached) so credentials issued before this alignment keep verifying.
 See <code><a href="#legacy_proof_digest">legacy_proof_digest()</a></code>.</p>
 
+<p>A document holds only whole numbers inside the 64-bit range (from -2<strong>63 to
+2</strong>64 - 1). Signing and verifying refuse any other whole number, wherever it
+sits, with <code>ValueError</code>: it has no exact JSON reading. Write an amount that
+large as text. A float is a double in every language, and is written as RFC
+8785 says.</p>
+
 <p>Every step except the signature itself runs in the Rust core
 (<code>proof_rules</code>): the signing input, the proof's shape, the proofValue
 encoding and the whole verification. Python keeps the key: an Ed25519 private
@@ -203,7 +209,8 @@ were logged still uses the bytes themselves.</p>
 
 <ul>
 <li><strong>ValueError:</strong>  the credential is not a JSON object.</li>
-<li><strong>TypeError / ValueError:</strong>  it has no JCS form (see <code><a href="jcs.html">vouch.crypto.jcs</a></code>).</li>
+<li><strong>TypeError / ValueError:</strong>  it has no JCS form (see <code><a href="jcs.html">vouch.crypto.jcs</a></code>), or
+holds a whole number outside the 64-bit range.</li>
 </ul>
 </div>
 
@@ -368,6 +375,13 @@ signature over the signing input without exposing the key to this process.
 Returns the proof dict (caller attaches it to the credential).</p>
 
 <p>Conforms to eddsa-jcs-2022 §3.1.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the document has no JSON form, or holds a whole number
+outside the 64-bit range (write such an amount as text).</li>
+</ul>
 </div>
 
 
@@ -397,7 +411,12 @@ or <code><a href="../../vouch.html#verify">vouch.verify</a></code>, which checks
 Raises ValueError on malformed proof structure, including a proofValue
 that is not exactly one strict Ed25519 signature (see
 <code><a href="#decode_proof_value">decode_proof_value()</a></code>) and a public key the strict Ed25519 rules
-refuse.</p>
+refuse, and on a document that holds a whole number outside the 64-bit
+range.</p>
+
+<p>This checks the signature against the key you pass. That the key belongs
+to the party the document names is the caller's check:
+<code><a href="#proof_names_issuer">proof_names_issuer()</a></code>.</p>
 </div>
 
 

@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cctype>
+#include <clocale>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <type_traits>
 
 #include "vouch.hpp"
 
@@ -244,6 +246,26 @@ int main() {
     a.trust(b.did(), b.public_key_b64());
     check(a.verify(signed_by_b), "pinned did:key accepted");
     check(!a.verify(signed_by_b), "the same credential is refused the second time");
+  }
+
+  // A credential that ends while it is being checked is refused and not kept.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    std::string signed_cred = agent.sign("read", "t", "https://x/y");
+    // The mark reads a clock past the end: 300 s of life and 30 s of skew.
+    std::function<double()> real = vouch::detail::mark_clock();
+    vouch::detail::mark_clock() = [] { return static_cast<double>(std::time(nullptr)) + 400; };
+    check(!agent.verify(signed_cred), "a credential that ended at the mark is refused");
+    vouch::detail::mark_clock() = real;
+    check(agent.verify(signed_cred), "it was not kept as used");
+    check(!agent.verify(signed_cred), "a short-lived credential is accepted once");
+    // The mark clock reads the part of a second, as the other languages do.
+    bool part = false;
+    for (int i = 0; i < 5 && !part; ++i) {
+      double t = vouch::detail::mark_clock()();
+      part = t != static_cast<double>(static_cast<int64_t>(t));
+    }
+    check(part, "the mark clock reads the part of a second");
   }
 
   // Wrong key fails.
@@ -537,6 +559,26 @@ int main() {
               vouch::verify_with_keys(cred, other.public_key_b64(), "", now, 30, "[]", false), "valid") != "true",
           "verify_with_keys refuses another key");
 
+    // The same check under the names every SDK shares (test_names.cpp has
+    // the full set).
+    vouch::VerifyOptions options;
+    options.public_key_b64 = agent.public_key_b64();
+    options.now = now;
+    check(vouch::verify_with_keys(cred, options) ==
+              vouch::verify_with_keys(cred, agent.public_key_b64(), "", now, 30, "[]", false),
+          "verify_with_keys with options gives the same answer");
+    options.public_key_b64 = other.public_key_b64();
+    check(vouch::detail::json_member(vouch::verify_with_keys(cred, options), "valid") != "true",
+          "verify_with_keys with options refuses another key");
+    check(vouch::generate_slhdsa128().find("\"publicKeyMultibase\"") != std::string::npos, "generate_slhdsa128");
+    bool bad_seed = false;
+    try {
+      vouch::attach_proof(cred, "AAAA", agent.did() + "#key-1", now);
+    } catch (const vouch::VouchError&) {
+      bad_seed = true;
+    }
+    check(bad_seed, "attach_proof refuses a seed of the wrong length");
+
     std::string root = vouch::detail::json_member_string(
         vouch::normalize_trusted_root("{\"root\":\"example.com\"}"), "did");
     check(root == "did:web:example.com", "normalize_trusted_root");
@@ -611,6 +653,51 @@ int main() {
     const std::string bare =
         vouch::check_parent_grants("{\"parentCredential\":{\"issuer\":\"did:web:a.example\"},\"now\":\"2026-01-01T00:00:00Z\"}");
     check(bare.find("Delegation refused: the parent grant") != std::string::npos, "a grant with no proof is refused");
+  }
+
+  // The clock jumps ahead, entries are dropped, and it is set back. The replay
+  // memory cannot say what was used before, so it refuses, the same as in
+  // every language.
+  {
+    const double t = 1796389509;
+    vouch::detail::ReplayMemory memory;
+    check(memory.remember("used", t + 300, t), "a first use is accepted");
+    check(memory.remember("ahead", t + 3900, t + 3600), "the clock jumps ahead");
+    bool refused = true;
+    for (double moment : {t, t + 10, t + 300}) {
+      refused = refused && !memory.remember("used", t + 300, moment) && !memory.remember("new", t + 600, moment);
+    }
+    check(refused, "after the clock is set back, it refuses");
+    check(memory.remember("new", t + 600, t + 301), "once what it dropped has ended, it can say again");
+    check(!memory.remember("new", t + 600, t + 302), "and a replay is refused");
+
+    vouch::detail::ReplayMemory little;
+    little.remember("used", t + 30, t);
+    little.remember("other", t + 400, t + 60);
+    check(!little.remember("used", t + 30, t + 29) && little.remember("third", t + 400, t + 29),
+          "a clock set back a little changes nothing");
+  }
+
+  // A number reads the same whatever the computer's region (a region with a
+  // decimal comma, when this computer has one installed).
+  {
+    const char* region = nullptr;
+    for (const char* name : {"fi_FI.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8", "ru_RU.UTF-8"}) {
+      if (std::setlocale(LC_ALL, name) != nullptr) {
+        region = name;
+        break;
+      }
+    }
+    std::printf("  (region for the number test: %s)\n", region ? region : "none installed, C only");
+    check(vouch::detail::json_number("1767225630.123456") == 1767225630.123456, "a number keeps its fraction");
+    bool threw = false;
+    try {
+      vouch::detail::json_number("1767225630,5");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a decimal comma is not a JSON number");
+    std::setlocale(LC_ALL, "C");
   }
 
   // Text that holds a zero character is refused with a clear error, so the
@@ -691,6 +778,56 @@ int main() {
     check(text_guard_problems(text + "\ninline const char* cstr2(const std::string& t) { return detail::text_or_null(t); }\n")
                   .size() > problems.size(),
           "the guard finds text_or_null outside cstr");
+  }
+
+  // AgentIdentity is the clearer name for Agent: the same class (a type
+  // alias), so code written with Agent keeps working unchanged.
+  {
+    static_assert(std::is_same<vouch::AgentIdentity, vouch::Agent>::value,
+                  "AgentIdentity is Agent");
+    char* err = nullptr;
+    std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
+    std::string did = vouch::detail::json_string(kp, "did_key");
+    std::string seed = vouch::detail::json_string(kp, "seed_b64");
+    std::string pub = vouch::detail::json_string(kp, "public_b64");
+    vouch::AgentIdentity made = vouch::AgentIdentity::load(did, seed, pub);
+    vouch::Agent old = vouch::Agent::load(did, seed, pub);
+    check(made.did() == old.did(), "AgentIdentity and Agent load the same identity");
+    check(made.public_key_b64() == old.public_key_b64(), "the same public key under both names");
+    check(made.verify(old.sign("read", "reports-api", "reports/q3")),
+          "AgentIdentity verifies what Agent signed");
+    check(old.verify(made.sign("read", "reports-api", "reports/q3")),
+          "Agent verifies what AgentIdentity signed");
+    vouch::Agent fresh = vouch::AgentIdentity::create();
+    check(fresh.did().rfind("did:key:", 0) == 0, "AgentIdentity::create gives an Agent");
+    check(vouch::Agent::verify_with(made.sign("write", "t", "r"), old.public_key_b64()),
+          "a credential from AgentIdentity checks with Agent's key");
+  }
+
+  // Two identities, one under each name, verify each other once trusted, and
+  // the usual refusals still hold.
+  {
+    vouch::AgentIdentity new_name = vouch::AgentIdentity::create("new.example");
+    vouch::Agent old_name = vouch::Agent::create("old.example");
+    std::string from_new = new_name.sign("read", "t", "https://x/new");
+    std::string from_old = old_name.sign("read", "t", "https://x/old");
+    check(!old_name.verify(from_new), "Agent refuses an AgentIdentity it does not trust");
+    check(!new_name.verify(from_old), "AgentIdentity refuses an Agent it does not trust");
+    old_name.trust(new_name.did(), new_name.public_key_b64());
+    new_name.trust(old_name.did(), old_name.public_key_b64());
+    check(old_name.verify(from_new), "Agent verifies a trusted AgentIdentity");
+    check(new_name.verify(from_old), "AgentIdentity verifies a trusted Agent");
+    check(!old_name.verify(from_new), "a short-lived AgentIdentity credential is accepted once");
+    check(!new_name.verify(from_old), "a short-lived Agent credential is accepted once");
+    std::string again = new_name.sign("read", "t", "https://x/a");
+    std::string tampered = again;
+    tampered.replace(tampered.find("https://x/a"), 11, "https://x/b");
+    check(!old_name.verify(tampered), "a changed AgentIdentity credential is refused");
+    vouch::AgentIdentity impostor = vouch::AgentIdentity::create("new.example");
+    check(!old_name.verify(impostor.sign("read", "t", "https://x/c")),
+          "the same DID under another key is refused");
+    check(!vouch::AgentIdentity::verify_with(again, old_name.public_key_b64()),
+          "an AgentIdentity credential fails under another key");
   }
 
   if (failures == 0) {

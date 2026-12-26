@@ -63,7 +63,7 @@ git commit -m "Secure commit"
 
 Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
-Protecting an MCP server? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds one in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb).
+New to this? [The first lesson](docs/lessons/first-protected-mcp-server.md) builds a protected MCP server in about ten minutes: install, make an identity, write the rules with one command, then see an unsigned call refused, a signed read allowed and a signed delete refused. It also runs as [a notebook in Colab](https://colab.research.google.com/github/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.ipynb). With Vouch Protocol 4.5.0 or newer, [a second notebook](examples/notebooks/01-first-guarded-server.ipynb) covers the same steps with shorter calls.
 
 ---
 
@@ -124,6 +124,8 @@ Python, TypeScript, and Go are the full reference implementations. A Rust core w
 | Go | `go-sidecar/` | The signing sidecar, the signer and robotics packages |
 | Rust | `core/vouch-core` | The canonical crypto and decision code the bindings share |
 | Swift, JVM, .NET, C++, WebAssembly | `sdks/`, `core/wasm` | Wrappers over the Rust core |
+
+The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go. Earlier names keep working. The [list of shared names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
 
 ### Robots and embodied agents
 A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. See [Robots](#robots-across-languages) below.
@@ -337,6 +339,15 @@ credential = signer.sign(
 print(json.dumps(credential)[:80])
 ```
 
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. `AgentIdentity` needs version 4.5.0 or newer (`pip install "vouch-protocol>=4.5.0"`).
+```python
+from vouch import AgentIdentity
+
+me = AgentIdentity(persist=False)   # a throwaway did:key, kept in memory
+credential = me.sign(action="read", target="reports-api", resource="reports/q3")
+print(credential["issuer"] == me.did)
+```
+
 To sign every tool call an agent makes, with no wiring and nothing for the model to remember:
 ```python
 from vouch import sign_tools, current_credential
@@ -363,7 +374,7 @@ From Python:
 import vouch
 
 agent_did = "did:key:z6Mk..."   # the DID you trust (`vouch whoami` prints yours)
-is_valid, passport = vouch.verify(credential, trusted_roots=[agent_did])
+is_valid, passport = vouch.verify(credential, trusted_root=[agent_did])
 # A did:key is accepted once you list it here, or pass its key with
 # public_key=.... A did:web issuer's key is read from its DID document.
 print(is_valid, passport.intent)
@@ -405,7 +416,7 @@ import json
 import vouch
 
 grant = json.load(open("grant.json"))
-credential = vouch.sign_intent("pay", target="payments", resource="invoice/42", amount=50, parent=grant)
+credential = vouch.sign_intent("pay", target="payments", resource="invoice/42", amount=50, parent_credential=grant)
 ```
 
 It can hand a helper agent a smaller grant by itself. This writes the file the helper signs under:
@@ -443,6 +454,16 @@ You can also write the policy by hand. This one lets a single agent pay invoices
   ]
 }
 ```
+
+Or write the same rules in Python, with no JSON. They are checked exactly as the file is, and `Rules()` on its own allows nothing:
+
+```python
+from vouch.policy import Rules
+
+rules = Rules(target="payments", issuers=["did:key:z6Mk..."]).allow("pay", resource="invoice/*")
+```
+
+Pass `rules` wherever a policy goes: `Guard(rules)`, `FastMCP("payments", policy=rules)`, or `vouch.verify(credential, policy=rules)`. `vouch.verify` then checks the credential against those rules too.
 
 Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
 
@@ -494,6 +515,14 @@ def pay_invoice(number: str) -> str:
 # For a tool that spends, amount="amount" holds a grant's spending cap to what it really spends.
 # Already have a server? vouch.guard.mcp.guard_server(server, resource={"pay_invoice":
 # "invoice/{number}"}) guards its tool calls.
+```
+
+On the calling side, one line signs a call and sends it. `call` reads what the server says to sign for the tool, signs exactly that with a new credential, and sends it. If the server doesn't say clearly, nothing is sent:
+
+```python
+result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
+# agent_id is your vouch.AgentIdentity; session is your MCP ClientSession (on mcp 2.x, a Client).
+# With a grant, leave out target=: the grant's target is used.
 ```
 
 ```python
@@ -561,7 +590,7 @@ answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
 print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
 ```
 
-`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval and resends when a send fails.
+`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval, resends when a send fails, and starts a new session by itself after a lapse.
 
 ---
 
@@ -794,14 +823,16 @@ Works with all major AI frameworks out-of-the-box:
 
 ```python
 # Optional profile, bundled with `pip install vouch-protocol`
-credential = signer.sign_hybrid(
+credential = signer.sign_post_quantum(
   action='submit_clinical_finding',
   target='trial:NCT00000001',
   resource='https://fda-submissions.example.com/api/findings',
 )
-# The credential's `proof` is an array of two independent Data Integrity proofs,
-# eddsa-jcs-2022 and mldsa44-jcs-2024, over the same document.
-# Verification REQUIRES both to validate.
+# The credential's `proof` is an array of independent Data Integrity proofs
+# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024, plus
+# slhdsa128-jcs-2024 when the signer holds an SLH-DSA key.
+# Verification REQUIRES every one to validate. (`sign_hybrid` is the earlier
+# name of `sign_post_quantum`, and still works.)
 
 # A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
 # key too, and name the did:key: a did:key counts only when you pin or list
@@ -809,7 +840,7 @@ credential = signer.sign_hybrid(
 # (`vouch did-document --post-quantum`).
 ok, passport = vouch.verify(
   credential,
-  trusted_roots=[signer.did],
+  trusted_root=[signer.did],
   mldsa44_public_key=signer.public_key_mldsa44(),
 )
 ```
@@ -823,7 +854,7 @@ Release 4.0 is a simplification. The same protocol, with fewer ways to do each t
 - One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
 - One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
 - One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
-- One package with extras. `import vouch` gives 42 names, and everything else is at its full module path.
+- One package with extras. `import vouch` gives 44 names, and everything else is at its full module path.
 
 The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 

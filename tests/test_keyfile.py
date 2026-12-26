@@ -90,6 +90,9 @@ OTHER = generate_identity("other.example.com")
         ('{"id": "%s", "verificationMethod": [], "id": "x"}' % DID, "not valid JSON"),
         ("[]", "JSON object"),
     ],
+    # The documents hold keys made new in each process. Test names must not:
+    # parallel test workers have to collect the same names.
+    ids=lambda value: "document" if value.startswith(("{", "[")) else None,
 )
 def test_bad_key_files_are_refused(text, reason):
     with pytest.raises(keyfile.KeyFileError, match=reason):

@@ -33,13 +33,13 @@ Think of a company credit card. The company never hands out its master account. 
 ## Enroll a device
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device
 
-root = Agent("alice.example")
-trusted_roots = {root.did: root.public_key_jwk}
+root = AgentIdentity("alice.example")
+trusted_root = {root.did: root.public_key_jwk}
 
-phone = Agent()  # a did:key minted on the phone
+phone = AgentIdentity()  # a did:key minted on the phone
 grant = enroll_device(
     root,
     device_did=phone.did,
@@ -48,6 +48,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ## Sign and verify
 
@@ -61,7 +63,7 @@ action = phone.sign(
     parent_credential=grant,
 )
 
-result = verify_delegated_chain([grant, action], trusted_roots=trusted_roots)
+result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
 assert result.ok
 ```
 
@@ -86,6 +88,8 @@ Before any signature is checked, the list's order is checked from the credential
 - A digest that isn't a string, a chain that isn't a list, or both together is refused as `credential {i}: malformed_delegation`.
 - A credential with neither is read as before.
 
+When a chain is refused, `result.reason` says why, and `result.code` has one fixed word for it, such as `delegation_parent_mismatch`. The code is spelled the same in every language, so your program can match on it. The list of codes is in the Troubleshooting Reference, under "Reading a refusal".
+
 ## Revoke a lost device
 
 ```python
@@ -97,10 +101,12 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_roots=trusted_roots, revoked=registry.is_revoked
+    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
 )
 assert not result.ok
 ```
+
+Here `result.code` is `delegation_revoked`.
 
 The `revoked` argument accepts any of these, so you can back it with your own store:
 
@@ -146,7 +152,7 @@ It's different from threshold signing, where the key is never put back together.
 
 ## Security notes
 
-- Trust is anchored only in `trusted_roots`. The root credential's issuer must appear there. Other links find their key from that map, then did:key, then did:web.
+- Trust is anchored only in `trusted_root` (earlier name `trusted_roots`, which still works). The root credential's issuer must appear there. Other links find their key from that map, then did:key, then did:web.
 - Resolving a did:key proves the key matches the name. It doesn't prove who someone is in the real world. So the root anchor is what establishes trust.
 - Revocation is checked at verify time, against the revocation source the verifier supplies. So the relying party decides what counts as revoked.
 - Recovery checks its input:
@@ -163,7 +169,7 @@ It's different from threshold signing, where the key is never put back together.
 ## API summary
 
 - `enroll_device(root, device_did=, action=, target=, resource=, valid_seconds=)`
-- `verify_delegated_chain(credentials, trusted_roots=, revoked=, require_action=, ...)`
+- `verify_delegated_chain(credentials, trusted_root=, revoked=, require_action=, ...)`
 - `DeviceRegistry()` with `enroll`, `revoke`, `is_revoked`, `active_devices`
 - `split_identity(keys, threshold=, shares=)` and `recover_identity(shares, did=)`
 - Byte-level primitives: `split_secret(secret, threshold=, shares=)` and `combine_shares(shares)`

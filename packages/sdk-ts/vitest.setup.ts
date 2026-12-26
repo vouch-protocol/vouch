@@ -17,6 +17,9 @@ import { join } from 'node:path';
 
 import { beforeAll, beforeEach } from 'vitest';
 
+// Making and exporting a key can freeze Node 20; see the file.
+import './tests/safe-keygen.cjs';
+
 // When VOUCH_TEST_NOTES names a folder (scripts/watch_tests.sh sets it), each
 // test process writes there the test it is starting. A test that never
 // finishes can then be named.

@@ -4,7 +4,7 @@
 then look the host up again to connect. A DNS server that answers differently
 the second time (DNS rebinding) could send the request to an internal address.
 
-:func:`request_pinned` looks the host up once, checks every address in that one
+:func:`request_pinned_capped` looks the host up once, checks every address in that one
 answer, and connects to those addresses only. The URL's host name is still used
 for the ``Host`` header and for the TLS handshake (SNI and certificate
 verification), so the certificate must still match the name.
@@ -20,6 +20,13 @@ from urllib.parse import urlparse
 import httpx
 
 from vouch.net import ssrf
+from vouch.servers._connection import shown_address
+
+#: How long the whole answer may take to arrive, in seconds: the address
+#: lookup, the connection, the status line, the headers and the body
+#: together. The client's own read timeout counts each read, so on its own it
+#: would let an answer go on for as long as a little of it keeps coming.
+MAX_ANSWER_SECONDS = 30.0
 
 
 def _pinned_url(url: str, ip: str) -> str:
@@ -37,36 +44,13 @@ def _host_header(url: str) -> str:
     return f"{host}:{parsed.port}" if parsed.port else host
 
 
-async def request_pinned(
-    client: httpx.AsyncClient,
-    method: str,
-    url: str,
-    *,
-    validate: bool = True,
-    headers: Optional[dict] = None,
-    **kwargs: Any,
-) -> httpx.Response:
-    """Send one request. With ``validate`` (the default) the host is resolved
-    once, every address must be public, and the connection goes to one of those
-    addresses only (each is tried in turn on a connection failure).
-
-    Raises:
-      vouch.net.ssrf.SSRFError: the URL or an address it resolves to is not safe.
-      httpx.HTTPError: every checked address failed.
-    """
-    return await _send_pinned(client, method, url, validate, headers, False, kwargs)
-
-
 async def _send(
     client: httpx.AsyncClient,
     method: str,
     url: str,
     headers: Optional[dict],
-    stream: bool,
     kwargs: dict,
 ) -> httpx.Response:
-    if not stream:
-        return await client.request(method, url, headers=headers, **kwargs)
     extensions = kwargs.pop("extensions", None)
     request = client.build_request(method, url, headers=headers, extensions=extensions, **kwargs)
     return await client.send(request, stream=True)
@@ -82,11 +66,20 @@ async def request_pinned_capped(
     headers: Optional[dict] = None,
     **kwargs: Any,
 ) -> Tuple[httpx.Response, Optional[bytes]]:
-    """:func:`request_pinned`, reading at most ``max_bytes`` of the body.
+    """Send one request, reading at most ``max_bytes`` of the answer's body.
+
+    With ``validate`` (the default) the host is resolved once, every address
+    must be public, and the connection goes to one of those addresses only
+    (each is tried in turn on a connection failure).
 
     The body is streamed, so a larger one is never held in memory. Returns
     the response (its body already closed) and the body bytes, or None for
-    the bytes when the body is (or says it is) larger than ``max_bytes``.
+    the bytes when the body is (or says it is) larger than ``max_bytes``, or
+    has not arrived whole within :data:`MAX_ANSWER_SECONDS` of the start.
+
+    The whole exchange has :data:`MAX_ANSWER_SECONDS`. When the status and
+    headers have not all arrived by then, :class:`httpx.ReadTimeout` is
+    raised. When they have, the body gets only the time that is left.
 
     The request asks for an uncompressed body (``Accept-Encoding: identity``)
     and a response with any other ``Content-Encoding`` is refused (None for
@@ -95,26 +88,47 @@ async def request_pinned_capped(
 
     Raises:
       vouch.net.ssrf.SSRFError: the URL or an address it resolves to is not safe.
-      httpx.HTTPError: every checked address failed, or the read failed.
+      httpx.HTTPError: every checked address failed, the read failed, or the
+        status and headers did not arrive in time.
     """
     sent = {k: v for k, v in (headers or {}).items() if k.lower() != "accept-encoding"}
     sent["Accept-Encoding"] = "identity"
-    response = await _send_pinned(client, method, url, validate, sent, True, kwargs)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + MAX_ANSWER_SECONDS
+    try:
+        response = await asyncio.wait_for(
+            _send_pinned(client, method, url, validate, sent, kwargs), MAX_ANSWER_SECONDS
+        )
+    except asyncio.TimeoutError as exc:
+        raise httpx.ReadTimeout(
+            f"no answer from {shown_address(url)} within {MAX_ANSWER_SECONDS:g} seconds"
+        ) from exc
     try:
         encoding = response.headers.get("content-encoding", "").strip().lower()
         if encoding not in ("", "identity"):
             return response, None
         declared = response.headers.get("content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
-            return response, None
-        received = bytearray()
-        async for chunk in response.aiter_bytes():
-            received += chunk
-            if len(received) > max_bytes:
+        if declared is not None:
+            plain = declared.isascii() and declared.isdigit() and len(declared) < 20
+            if not plain or int(declared) > max_bytes:
                 return response, None
-        return response, bytes(received)
+        left = max(0.0, deadline - loop.time())
+        try:
+            return response, await asyncio.wait_for(_body(response, max_bytes), left)
+        except asyncio.TimeoutError:
+            return response, None
     finally:
         await response.aclose()
+
+
+async def _body(response: httpx.Response, max_bytes: int) -> Optional[bytes]:
+    """The body of a streamed response, or None when it is larger than ``max_bytes``."""
+    received = bytearray()
+    async for chunk in response.aiter_bytes():
+        received += chunk
+        if len(received) > max_bytes:
+            return None
+    return bytes(received)
 
 
 async def _send_pinned(
@@ -123,11 +137,10 @@ async def _send_pinned(
     url: str,
     validate: bool,
     headers: Optional[dict],
-    stream: bool,
     kwargs: dict,
 ) -> httpx.Response:
     if not validate:
-        return await _send(client, method, url, headers, stream, kwargs)
+        return await _send(client, method, url, headers, kwargs)
 
     ips = await asyncio.to_thread(ssrf._checked_ips, url)
     host = urlparse(url).hostname or ""
@@ -149,7 +162,7 @@ async def _send_pinned(
             ext["sni_hostname"] = host
             kwargs["extensions"] = ext
         try:
-            return await _send(client, method, target, sent, stream, dict(kwargs))
+            return await _send(client, method, target, sent, dict(kwargs))
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             last = exc
     assert last is not None

@@ -17,8 +17,10 @@
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>The default resource of an HTTP request: the upper-case method, a space and
 the URL (<code>METHOD &lt;url&gt;</code>), and for POST, PUT and PATCH, and DELETE with a
-body, <code>METHOD &lt;url&gt;#sha256:&lt;hex of the body&gt;</code>. Same as Python's
-<code>vouch.guard.http_resource</code>.</p>
+body, <code>METHOD &lt;url&gt;#sha256:&lt;hex of the body&gt;</code>. The path and query are
+written in the one form the guards sign (see urlText), an empty path is
+<code>/</code>, and a fragment, which a client never sends, is left out. Same as
+Python's <code>vouch.guard.http_resource</code>.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>

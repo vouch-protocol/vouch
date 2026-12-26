@@ -902,6 +902,9 @@ agent's key is made: the file then records that the agent starts at
 known here (the file was lost, or never kept): its next session names no
 predecessor, and the scheduler follows the chain head a validator
 answers with.</p>
+
+<p>A store belongs to the process that opened it. A forked copy of that
+process holds no lock and cannot write: it opens a store of its own.</p>
 </div>
 
 

@@ -300,7 +300,7 @@ class FilesystemStatusListStore:
         import tempfile
 
         state = status_list.to_state_dict()
-        dir_path = os.path.dirname(os.path.abspath(self.path)) or "."
+        dir_path = os.path.dirname(self.path) or "."
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",

@@ -158,7 +158,9 @@ def test_vouch_mcp_command_prints_a_configuration_error_without_a_traceback(monk
     assert info.value.code == 2
     err = capsys.readouterr().err
     assert err.startswith("Vouch Protocol: the MCP server cannot start: vouch-policy.json: /trust")
-    assert err.count("\n") == 1 and "Traceback" not in err
+    # One refusal line, then the fixed "What to do:" line.
+    lines = err.splitlines()
+    assert len(lines) == 2 and lines[1].startswith("What to do: ") and "Traceback" not in err
 
 
 def test_vouch_mcp_keeps_the_traceback_when_asked(monkeypatch):

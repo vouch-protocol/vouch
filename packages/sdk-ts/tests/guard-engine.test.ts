@@ -421,6 +421,65 @@ describe('web-standard Request', () => {
     await expect(get('reports/q3', { resource, params: { nam: 'q3' } })).rejects.toThrow('names {name}');
     await expect(get('reports/q3', { resource: 'reports/{name', params: {} })).rejects.toThrow('resource template');
   });
+
+  test("a resource function's result with '*' is refused", async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const g = guard({ issuers: [agent.did] });
+    const show = async (event: string) => {
+      const credential = JSON.stringify(await agent.sign(intent('show', `calendar/${event}`)));
+      const request = new Request(`https://api.example/cal?event=${encodeURIComponent(event)}`, {
+        headers: { 'Vouch-Credential': credential },
+      });
+      const resource = (r: Request) => `calendar/${new URL(r.url).searchParams.get('event')}`;
+      return checkRequest(g, request, { action: 'show', resource });
+    };
+    for (const event of ['*', '**', 'a*b']) {
+      const refused = await show(event);
+      expect(refused.allowed).toBe(false);
+      expect(refused.detail ?? refused.reason).toMatch(/one name|pattern/);
+      // No template is involved, so the detail names none.
+      expect(refused.detail ?? '').not.toContain('resource template');
+    }
+    expect((await show('standup')).allowed).toBe(true);
+  });
+
+  test('a template that names none of the path parameters is logged once', async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const g = guard({ issuers: [agent.did] });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const name of ['a', 'b']) {
+        const credential = JSON.stringify(await agent.sign(intent('wipe', 'trash')));
+        const request = new Request(`https://api.example/files/${name}`, { headers: { 'Vouch-Credential': credential } });
+        await checkRequest(g, request, { action: 'wipe-fixed', resource: 'trash', params: { name } });
+      }
+      const lines = said.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('path parameters'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("'trash'");
+      expect(lines[0]).toContain("'trash/{name}'");
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  test('two routes with one action and different templates are each logged', async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const g = guard({ issuers: [agent.did] });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      for (const resource of ['first-fixed', 'second-fixed', 'second-fixed']) {
+        const credential = JSON.stringify(await agent.sign(intent('open-two', resource)));
+        const request = new Request('https://api.example/x', { headers: { 'Vouch-Credential': credential } });
+        await checkRequest(g, request, { action: 'open-two', resource, params: { name: 'x' } });
+      }
+      const lines = said.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('path parameters'));
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain("'first-fixed'");
+      expect(lines[1]).toContain("'second-fixed'");
+    } finally {
+      said.mockRestore();
+    }
+  });
 });
 
 describe('release 4.0 review', () => {

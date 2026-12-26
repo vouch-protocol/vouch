@@ -35,7 +35,8 @@ import {
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantDigest } from './grant-chain';
 import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
-import { fullPath, readRegularFile } from './readfile';
+import { pathAsFound } from './paths';
+import { expandHome, readRegularFile } from './readfile';
 import { MAX_CLOCK_SKEW_SECONDS, tryParseProtocolTimeNs } from './timefmt';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -510,7 +511,7 @@ export class Under {
   /** `error` again, naming the grant when the code did not give it. */
   refusal(error: unknown): unknown {
     if (this.path === undefined || !(error instanceof Error)) return error;
-    tellOnce(`vouch: the grant ${GRANT_ENV} names is ${this.path}`);
+    tellOnce(`vouch: the grant ${GRANT_ENV} names is ${shownSetting(this.path)}`);
     return new Error(`${error.message}. The grant is the one ${GRANT_ENV} names`);
   }
 
@@ -550,11 +551,46 @@ const TOLD_MAX = 1000;
 /** Whom the grant was for when `VOUCH_GRANT` (the key) was last readable. */
 const lastNamed = new Map<string, string | undefined>();
 
+/**
+ * Something in a setting that names a file, such as `VOUCH_GRANT`, that may be a key pasted in by mistake: the start
+ * of a private Multikey, the word "seed" or "private", 64 hex letters, 43 base64url letters in a row, JSON, or 43
+ * base64 letters and "=". A run of base64 letters with a "+" in it, and a whole value as long as a key in base64, may be
+ * one too. The Python and Go SDKs use the same rule.
+ */
+const SETTING_KEY_SHAPE =
+  /(z3u2|zHF[TU]|unS[YZab])|[Ss][Ee][Ee][Dd]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{[]|[A-Za-z0-9+/]{43}=/;
+const SETTING_STD_RUN = /[A-Za-z0-9+/]{43,}/g;
+const SETTING_WHOLE = /^(?:[A-Za-z0-9+/_=-]{86,88}|[A-Za-z0-9+/_=-]{43,44})$/;
+
+/** What a log line shows for a setting that may hold a key. */
+export const SETTING_NOT_SHOWN = 'the value given (it may hold a key, so it is not shown)';
+
+/** True when `value`, the value of a setting that names a file, may be a key pasted in by mistake. */
+export function settingMayHoldKey(value: string): boolean {
+  if (SETTING_KEY_SHAPE.test(value) || SETTING_WHOLE.test(value.trim())) return true;
+  return (value.match(SETTING_STD_RUN) ?? []).some((run) => run.includes('+'));
+}
+
+/** The path of the grant file as a log line shows it: as it is, or, when it may hold a key, words that say so. */
+export function shownSetting(value: string): string {
+  return settingMayHoldKey(value) ? SETTING_NOT_SHOWN : value;
+}
+
+/** `text` with the value of `VOUCH_GRANT` left out when that value may hold a key. */
+function hideGrantSetting(text: string): string {
+  const value = typeof process === 'undefined' ? undefined : process.env?.[GRANT_ENV];
+  if (!value || !settingMayHoldKey(value)) return text;
+  let shown = text.split(value).join(SETTING_NOT_SHOWN);
+  const trimmed = value.trim();
+  if (trimmed) shown = shown.split(trimmed).join(SETTING_NOT_SHOWN);
+  return shown;
+}
+
 function tellOnce(text: string): void {
   if (told.has(text) || told.size >= TOLD_MAX) return;
   told.add(text);
   // eslint-disable-next-line no-console
-  console.warn(text);
+  console.warn(hideGrantSetting(text));
 }
 
 function isGrantIntent(intent: unknown): boolean {
@@ -574,7 +610,12 @@ function readGrant(source: string): { file: string; grant: Parent } {
   if (/^\s*[{[]/.test(source)) {
     throw new OperatorGrantError(`${GRANT_ENV} takes the path of the grant file, not the grant`);
   }
-  const file = fullPath(source);
+  let file: string;
+  try {
+    file = pathAsFound(expandHome(source, undefined, GRANT_ENV));
+  } catch (error) {
+    throw new OperatorGrantError((error as Error).message);
+  }
   const refuse = (why: string): never => {
     throw new OperatorGrantError(`the grant ${GRANT_ENV} names cannot be used: ${why}`, file);
   };
@@ -677,11 +718,11 @@ export async function grantFor(signer: unknown, parent?: unknown): Promise<Under
     }
   }
   if (!found) {
-    tellOnce(`vouch: ${(problem as Error).message}: ${(problem as OperatorGrantError).path ?? source}`);
+    tellOnce(`vouch: ${(problem as Error).message}: ${shownSetting((problem as OperatorGrantError).path ?? source)}`);
     throw problem;
   }
   if (forAnother) {
-    tellOnce(`vouch: the grant ${GRANT_ENV} names is ${found.file}`);
+    tellOnce(`vouch: the grant ${GRANT_ENV} names is ${shownSetting(found.file)}`);
     throw new OperatorGrantError(
       `the grant ${GRANT_ENV} names is for ${shownDid(named)}, and this signs as ${shownDid(did)}`,
       found.file,

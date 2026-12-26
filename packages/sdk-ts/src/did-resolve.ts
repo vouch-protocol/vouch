@@ -28,6 +28,7 @@
 
 import * as crypto from 'crypto';
 
+import { wideNumbersAsZero } from './core';
 import { ed25519PublicKeyFromRaw } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
 import { proofCall } from './proof-rules';
@@ -216,7 +217,8 @@ export function assertionKey(doc: Obj, did: string, vmRef: unknown, algorithm: K
   try {
     out = proofCall<{ publicKey: string }>({
       op: 'documentKey',
-      document: doc,
+      // The rules read no number, so one past 64 bits goes over as 0.
+      document: wideNumbersAsZero(doc),
       did,
       verificationMethod: vmRef,
       algorithm,
@@ -264,7 +266,9 @@ export function mldsa44KeyFromDocument(doc: Obj, did: string, vmRef: unknown): U
 export function publishesMlDsa44Key(doc: Obj, did: string): boolean {
   if (typeof did !== 'string') return false;
   try {
-    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document: doc, did }).mldsa44 === true;
+    // The rules read no number, so one past 64 bits goes over as 0.
+    const document = wideNumbersAsZero(doc);
+    return proofCall<{ mldsa44: boolean }>({ op: 'documentPublishes', document, did }).mldsa44 === true;
   } catch {
     // A document the core cannot read: require the post-quantum proof rather
     // than drop it (closed by default).

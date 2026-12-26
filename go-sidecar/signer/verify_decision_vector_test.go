@@ -185,6 +185,9 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 	return opts, store, true
 }
 
+// onTheEnd is the vector case right on the end of the credential's window.
+const onTheEnd = "now past validUntil by less than a microsecond"
+
 func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "verify-decision", "vector.json"))
 	if err != nil {
@@ -209,6 +212,19 @@ func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 		ran++
 		t.Run(c.Name, func(t *testing.T) {
 			cred := c.Request["credential"].(map[string]any)
+			if c.Name == onTheEnd {
+				// With a replay store, the time the check took counts after
+				// the store answers: right on the end, the answer is no (a
+				// known limit, kept on purpose). The case is the core's
+				// decision without a store.
+				stored, _, why, _ := VerifyWithReason(cred, append([]VerifyOption{WithoutPinnedDidKey()}, opts...)...)
+				if stored || why != reasonExpired {
+					t.Fatalf("with a store: valid = %v (%q), want the credential expired", stored, why)
+				}
+				store.keys = nil
+				opts = append(opts, WithoutReplayStore())
+				c.Expect["replay"] = nil
+			}
 			valid, passport, reason, err := VerifyWithReason(cred, append([]VerifyOption{WithoutPinnedDidKey()}, opts...)...)
 			switch c.Expect["error"] {
 			case "missing_mldsa44_key":

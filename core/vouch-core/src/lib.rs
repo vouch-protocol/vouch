@@ -58,6 +58,8 @@ pub mod error;
 pub mod fleet;
 mod float;
 pub mod grant_chain;
+pub mod help;
+mod help_data;
 pub mod hybrid;
 pub mod issuance;
 pub mod jcs;
