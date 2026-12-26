@@ -903,6 +903,9 @@
                                 <a class="variable" href="#VerifyOutcome.cause">cause</a>
                         </li>
                         <li>
+                                <a class="variable" href="#VerifyOutcome.window_time">window_time</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#VerifyOutcome.revoked_entry">revoked_entry</a>
                         </li>
                         <li>
@@ -2294,7 +2297,9 @@ own reason and detail.</p>
             <div class="docstring"><p>What to do next, in one or two plain sentences, for a refusal.</p>
 
 <p>The text comes from the help table for <code><a href="#Decision.reason">reason</a></code> (and <code><a href="#Decision.detail">detail</a></code>,
-when it has a row of its own). It is fixed text, so it never repeats
+when it has a row of its own). When the guard or its adapter knows
+more, such as which check failed or that the tool is in the list the
+caller sees, the table's help for that case is used. It is fixed text, so it never repeats
 anything the caller sent. None when the call was allowed, or when the
 table has no help for this reason.</p>
 </div>
@@ -6594,6 +6599,17 @@ Otherwise the document may not have been read, and may be there later.</p>
         
     </div>
     <a class="headerlink" href="#VerifyOutcome.cause"></a>
+    
+    
+
+                            </div>
+                            <div id="VerifyOutcome.window_time" class="classattr">
+                                <div class="attr variable">
+            <span class="name">window_time</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.window_time"></a>
     
     
 
