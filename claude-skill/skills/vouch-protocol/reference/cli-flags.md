@@ -51,7 +51,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
 - `--no-parent`: Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given.
-- `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
+- `--valid-for DURATION`: Use it to choose how long the grant works. In code a grant lasts 5 minutes unless you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give `--valid-for`. Ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
 - `--new-list`: Use it with --status-list when the command could not reach your website and you never put a list at that address.

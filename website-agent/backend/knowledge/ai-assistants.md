@@ -71,8 +71,9 @@ signs each tool call on the way. The assistant sees ordinary tools: no
 credential argument and no words about signing.
 
 - A call the grant does not cover is not sent. The assistant is told why.
-- The screen says when the grant ends. One made with `vouch delegate` lasts one
-  hour, or as long as its owner said with `--valid-for 30d`.
+- The screen says when the grant ends. In code a grant lasts 5 minutes unless
+  you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give
+  `--valid-for`.
 - A new grant in the same file, or a change in your own rules (`--policy`),
   counts from the next call on.
 - For a server that is a program: `vouch connect -- python3 server.py`. That

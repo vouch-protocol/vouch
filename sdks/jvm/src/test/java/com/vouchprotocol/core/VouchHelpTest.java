@@ -90,6 +90,15 @@ class VouchHelpTest {
     }
 
     @Test
+    void anExpiredGrantSaysWhenItEndedAndWhatToDo() {
+        String grant = Vouch.issueCredential("{\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/\",\"delegatee\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"},\"now\":\"2026-05-01T10:00:00Z\",\"validSeconds\":600,\"ed25519Seed\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\"}");
+        Vouch.VouchException refused = assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential(
+                "{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"intent\":{\"action\":\"read\",\"target\":\"did:web:files.example\",\"resource\":\"https://files.example/q3\"},\"now\":\"2026-05-01T12:00:00Z\",\"ed25519Seed\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\",\"parentCredential\":" + grant + "}"));
+        assertTrue(refused.getMessage().contains("Delegation refused: the parent grant has expired. This permission ended at 2026-05-01 10:10 UTC. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for)."), refused.getMessage());
+        assertEquals("outside_validity_window", refused.code());
+    }
+
+    @Test
     void coreErrorCarriesTheCodeOfItsMessage() {
         Vouch.VouchException e = new Vouch.VouchException("Delegation refused: the parent grant has expired");
         assertEquals("Delegation refused: the parent grant has expired", e.getMessage());
