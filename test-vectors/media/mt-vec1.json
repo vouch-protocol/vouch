@@ -1,0 +1,997 @@
+{
+ "vector": "mt-vec1",
+ "cases": [
+  {
+   "name": "record needs the file digest",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "next": "need",
+    "digest": 4
+   }
+  },
+  {
+   "name": "record verifies",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": true,
+    "reason": null,
+    "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": "did:key",
+    "warning": null
+   }
+  },
+  {
+   "name": "record of another file",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the file has changed since it was signed",
+    "did": null,
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record with a changed name",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\": \"3.2\", \"did\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"display_name\": \"Someone else\", \"email\": null, \"public_key\": \"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\", \"timestamp\": \"2026-12-24T09:00:00.123456+00:00\", \"image_hash\": \"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\", \"signature\": \"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\", \"credential_type\": \"FREE\", \"claim_type\": \"signed\", \"chain_id\": \"vouch:chain:0123456789ab\", \"chain_depth\": 0, \"parent_hash\": null, \"credentials\": null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "Signature verification failed",
+    "did": null,
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Someone else",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record pinned to another key",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    },
+    "publicKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the signature's key is not the public key given",
+    "did": null,
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record in the old format",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\": \"2.0\", \"did\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"display_name\": \"Jos\\u00e9 \\ud83d\\ude00\", \"email\": null, \"public_key\": \"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\", \"timestamp\": \"2026-12-24T09:00:00.123456+00:00\", \"image_hash\": \"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\", \"signature\": \"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\", \"credential_type\": \"FREE\", \"claim_type\": \"signed\", \"chain_id\": \"vouch:chain:0123456789ab\", \"chain_depth\": 0, \"parent_hash\": null, \"credentials\": null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the image was signed in an older Vouch Protocol media format, which did not cover every field it shows or tie the key to the DID; sign the image again",
+    "did": null,
+    "claimed": {
+     "version": "2.0",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record below the minimum format",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.1\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"bZqiL4bOMDnxmtyeYUp/Tip10Os1SoKvThRcanmJZUdaIef5Xd4nffFpfriOii55pO7mMvzNBlgzSlo0Sva7Cw==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    },
+    "minVersion": "3.2"
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the image was signed in format 3.1, older than the format 3.2 this check requires; sign the image again",
+    "did": null,
+    "claimed": {
+     "version": "3.1",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record naming another DID",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\": \"3.2\", \"did\": \"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\", \"display_name\": \"Jos\\u00e9 \\ud83d\\ude00\", \"email\": null, \"public_key\": \"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\", \"timestamp\": \"2026-12-24T09:00:00.123456+00:00\", \"image_hash\": \"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\", \"signature\": \"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\", \"credential_type\": \"FREE\", \"claim_type\": \"signed\", \"chain_id\": \"vouch:chain:0123456789ab\", \"chain_depth\": 0, \"parent_hash\": null, \"credentials\": null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the signature's key is not the key of the signer's DID",
+    "did": null,
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2026-12-24T09:00:00.123456+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record signed in the future",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2027-02-01T00:00:00+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"oiOvw2Plmxmaxgr7iGiCkbdnBHN8O3ICLTNoyHoTVzLuzdwo4GoYmDcbAIFdG7xEGEDsv4EuWs50eV/ta14TBA==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the record was signed more than a day from now",
+    "did": null,
+    "claimed": {
+     "version": "3.2",
+     "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+     "displayName": "Jos\u00e9 \ud83d\ude00",
+     "email": null,
+     "timestamp": "2027-02-01T00:00:00+00:00",
+     "credentialType": "FREE",
+     "claim": "signed",
+     "chainId": "vouch:chain:0123456789ab",
+     "chainDepth": 0,
+     "parentHash": null,
+     "credentials": null
+    },
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record that is not JSON",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "not a record",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    }
+   },
+   "expect": {
+    "next": "done",
+    "valid": false,
+    "reason": "the record could not be read: the record is not JSON, or names a member twice",
+    "did": null,
+    "claimed": null,
+    "keySource": null,
+    "warning": null
+   }
+  },
+  {
+   "name": "record step with an unknown member",
+   "rules": "media",
+   "request": {
+    "fn": "recordStep",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "canFetch": false,
+    "now": "2026-12-24T10:00:00Z",
+    "answers": {
+     "digests": {
+      "4": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f"
+     },
+     "documents": {}
+    },
+    "extra": 1
+   },
+   "error": true
+  },
+  {
+   "name": "shared record continues the chain",
+   "rules": "media",
+   "request": {
+    "fn": "recordSign",
+    "seedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "displayName": "Ana",
+    "claim": "shared",
+    "parent": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "fileDigest": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Ana\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T10:00:00+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"Nzi57lWkNW+pDggY1QltXR2ejWVNmOsXIlIIPmXE8/EPnsh0Axz/44WNulhr3KXDE6zfa2dH6BwIojlWtFXfAQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"shared\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":1,\"parent_hash\":\"6b672338f7559e65\",\"credentials\":null}",
+    "claim": "shared",
+    "warning": null
+   }
+  },
+  {
+   "name": "signing for another key's DID",
+   "rules": "media",
+   "request": {
+    "fn": "recordSign",
+    "seedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "did": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "displayName": "Ana",
+    "claim": "shared",
+    "parent": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}",
+    "fileDigest": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "shared without a parent",
+   "rules": "media",
+   "request": {
+    "fn": "recordSign",
+    "seedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "displayName": "Ana",
+    "claim": "shared",
+    "parent": null,
+    "fileDigest": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "error": true
+  },
+  {
+   "name": "provenance signed",
+   "rules": "media",
+   "request": {
+    "fn": "provenanceSign",
+    "seedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "output": "the answer",
+    "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+    "chunks": [
+     "first source",
+     "second source"
+    ],
+    "id": "urn:uuid:00000000-0000-4000-8000-000000000001",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}"
+   }
+  },
+  {
+   "name": "provenance verifies",
+   "rules": "media",
+   "request": {
+    "fn": "provenanceVerify",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "chunks": [
+     "first source",
+     "second source"
+    ]
+   },
+   "expect": {
+    "valid": true,
+    "reason": null,
+    "subject": {
+     "outputDigest": {
+      "algorithm": "sha-256-jcs",
+      "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+     },
+     "provenance": {
+      "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+      "contextRoot": {
+       "algorithm": "merkle-sha-256",
+       "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+      }
+     },
+     "output": "the answer"
+    }
+   }
+  },
+  {
+   "name": "provenance with another context",
+   "rules": "media",
+   "request": {
+    "fn": "provenanceVerify",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "chunks": [
+     "made up"
+    ]
+   },
+   "expect": {
+    "valid": false,
+    "reason": "context_root_mismatch",
+    "subject": {
+     "outputDigest": {
+      "algorithm": "sha-256-jcs",
+      "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+     },
+     "provenance": {
+      "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+      "contextRoot": {
+       "algorithm": "merkle-sha-256",
+       "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+      }
+     },
+     "output": "the answer"
+    }
+   }
+  },
+  {
+   "name": "provenance under another key",
+   "rules": "media",
+   "request": {
+    "fn": "provenanceVerify",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "chunks": [
+     "first source",
+     "second source"
+    ]
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_proof",
+    "subject": null
+   }
+  },
+  {
+   "name": "provenance changed after signing",
+   "rules": "media",
+   "request": {
+    "fn": "provenanceVerify",
+    "credential": "{\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": [\"VerifiableCredential\", \"InferenceProvenanceCredential\"], \"id\": \"urn:uuid:00000000-0000-4000-8000-000000000001\", \"issuer\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"validFrom\": \"2026-12-24T10:00:00Z\", \"credentialSubject\": {\"outputDigest\": {\"algorithm\": \"sha-256-jcs\", \"digest\": \"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"}, \"provenance\": {\"modelWeightsHash\": \"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\", \"contextRoot\": {\"algorithm\": \"merkle-sha-256\", \"root\": \"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}}, \"output\": \"another answer\"}, \"proof\": {\"@context\": [\"https://www.w3.org/ns/credentials/v2\", \"https://vouch-protocol.com/contexts/v1\"], \"type\": \"DataIntegrityProof\", \"cryptosuite\": \"eddsa-jcs-2022\", \"created\": \"2026-12-24T10:00:00Z\", \"verificationMethod\": \"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\", \"proofPurpose\": \"assertionMethod\", \"proofValue\": \"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "chunks": [
+     "first source",
+     "second source"
+    ]
+   },
+   "expect": {
+    "valid": false,
+    "reason": "invalid_proof",
+    "subject": null
+   }
+  },
+  {
+   "name": "replay fits",
+   "rules": "media",
+   "request": {
+    "fn": "replayCheck",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "output": "the answer"
+   },
+   "expect": {
+    "valid": true,
+    "reason": null,
+    "subject": {
+     "outputDigest": {
+      "algorithm": "sha-256-jcs",
+      "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+     },
+     "provenance": {
+      "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+      "contextRoot": {
+       "algorithm": "merkle-sha-256",
+       "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+      }
+     },
+     "output": "the answer"
+    }
+   }
+  },
+  {
+   "name": "replay gave another output",
+   "rules": "media",
+   "request": {
+    "fn": "replayCheck",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "output": "other"
+   },
+   "expect": {
+    "valid": false,
+    "reason": "output_mismatch",
+    "subject": {
+     "outputDigest": {
+      "algorithm": "sha-256-jcs",
+      "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+     },
+     "provenance": {
+      "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+      "contextRoot": {
+       "algorithm": "merkle-sha-256",
+       "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+      }
+     },
+     "output": "the answer"
+    }
+   }
+  },
+  {
+   "name": "replay used other weights",
+   "rules": "media",
+   "request": {
+    "fn": "replayCheck",
+    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"InferenceProvenanceCredential\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"issuer\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"validFrom\":\"2026-12-24T10:00:00Z\",\"credentialSubject\":{\"outputDigest\":{\"algorithm\":\"sha-256-jcs\",\"digest\":\"up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs\"},\"provenance\":{\"modelWeightsHash\":\"umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw\",\"contextRoot\":{\"algorithm\":\"merkle-sha-256\",\"root\":\"uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c\"}},\"output\":\"the answer\"},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5eGThKhkdRLKG97Mw14qJ8Z8X4DoYwp5oyfKT6HY1cYo7Cu91nq5Xx9VcMFdarEf17v1twEvtqX3ktY2kt6oq4Dg\"}}",
+    "publicKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "modelWeightsHash": "u2SmKENGwc1g33EvYXaxkGw887yekfl1TpU8vP1svz_o"
+   },
+   "expect": {
+    "valid": false,
+    "reason": "weights_mismatch",
+    "subject": {
+     "outputDigest": {
+      "algorithm": "sha-256-jcs",
+      "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+     },
+     "provenance": {
+      "modelWeightsHash": "umhKQONmgCu0M9qfqBZylCoE0SQYauHhIzxoT6v3zOyw",
+      "contextRoot": {
+       "algorithm": "merkle-sha-256",
+       "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+      }
+     },
+     "output": "the answer"
+    }
+   }
+  },
+  {
+   "name": "context root",
+   "rules": "media",
+   "request": {
+    "fn": "contextRoot",
+    "chunks": [
+     "first source",
+     "second source"
+    ]
+   },
+   "expect": {
+    "root": "uwyw3eTSYQnZcs_gzBFLLdNz7V5wW0WxDB3KXRI8Eq8c"
+   }
+  },
+  {
+   "name": "output digest",
+   "rules": "media",
+   "request": {
+    "fn": "outputDigest",
+    "output": "the answer"
+   },
+   "expect": {
+    "digest": "up8mYXUbKVxk1dSXMNlZB5F1ogvtmlJ1MCJiYg_gUjIs"
+   }
+  },
+  {
+   "name": "attribution observes a file",
+   "rules": "media",
+   "request": {
+    "fn": "attributionObserve",
+    "seedB64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    "path": "add.py",
+    "content": "def add(a, b):\n    pass\n",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "changed": true,
+    "state": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionState\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"files\":{\"add.py\":{\"snapshot\":\"def add(a, b):\\n    pass\\n\",\"authorship\":[{\"source\":\"preexisting\",\"model\":null},{\"source\":\"preexisting\",\"model\":null}],\"attestation\":null}},\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4g8u4VKRhQvRUtFRtZz7f3cbv4zST7gxgp8CWL3pGW5FK5kGAZccxYKTXqBChbhB1cQdXxHUPszu5bqBbpK4ZVkp\"}}"
+   }
+  },
+  {
+   "name": "attribution records an edit",
+   "rules": "media",
+   "request": {
+    "fn": "attributionRecord",
+    "seedB64": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    "state": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionState\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"files\":{\"add.py\":{\"snapshot\":\"def add(a, b):\\n    pass\\n\",\"authorship\":[{\"source\":\"preexisting\",\"model\":null},{\"source\":\"preexisting\",\"model\":null}],\"attestation\":null}},\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4g8u4VKRhQvRUtFRtZz7f3cbv4zST7gxgp8CWL3pGW5FK5kGAZccxYKTXqBChbhB1cQdXxHUPszu5bqBbpK4ZVkp\"}}",
+    "path": "add.py",
+    "after": "def add(a, b):\n    return a + b\n",
+    "model": "test-model",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "attestation": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}",
+    "state": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionState\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"files\":{\"add.py\":{\"snapshot\":\"def add(a, b):\\n    return a + b\\n\",\"authorship\":[{\"source\":\"preexisting\",\"model\":null},{\"source\":\"ai-assistant\",\"model\":\"test-model\"}],\"attestation\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}}},\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z64GAYD4ezyd7ecUruRyafyUS62Wio4hZbi8vjYnjWrTV6ZZqEFoZLbDaHh75aw2v3bV7a1vbiN7KpeixgZvjQPh1\"}}"
+   }
+  },
+  {
+   "name": "attribution finalizes",
+   "rules": "media",
+   "request": {
+    "fn": "attributionFinalize",
+    "state": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionState\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"files\":{\"add.py\":{\"snapshot\":\"def add(a, b):\\n    return a + b\\n\",\"authorship\":[{\"source\":\"preexisting\",\"model\":null},{\"source\":\"ai-assistant\",\"model\":\"test-model\"}],\"attestation\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}}},\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z64GAYD4ezyd7ecUruRyafyUS62Wio4hZbi8vjYnjWrTV6ZZqEFoZLbDaHh75aw2v3bV7a1vbiN7KpeixgZvjQPh1\"}}",
+    "aiKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "files": {
+     "add.py": "def add(a, b):\n    return a + b\n# checked by hand\n"
+    },
+    "humanSeedB64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "model": "test-model",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "manifest": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionManifest\",\"commit\":\"working-tree\",\"createdBy\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"aiSession\":{\"did\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"publicKeyJwk\":{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"}},\"files\":[{\"path\":\"add.py\",\"sha256\":\"4c04a7748b30de64503a51c599de904a127547e068863230cbdb2dea3f488c85\",\"lineCount\":3,\"regions\":[{\"startLine\":1,\"endLine\":1,\"source\":\"preexisting\",\"author\":null,\"model\":null},{\"startLine\":2,\"endLine\":2,\"source\":\"ai-assistant\",\"author\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"lineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"]},{\"startLine\":3,\"endLine\":3,\"source\":\"human\",\"author\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"model\":null}]}],\"aiAttestations\":[{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}],\"createdAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#vouch\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NBR7g3RneciADxNYXKmWgA434cw9ggL31Z1yWwX6ZwDyRnzkH9K4iXBzujxZMSpRjxbomarQDqjdcK3fdZnkqWn\"}}"
+   }
+  },
+  {
+   "name": "attribution verifies",
+   "rules": "media",
+   "request": {
+    "fn": "attributionVerify",
+    "manifest": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionManifest\",\"commit\":\"working-tree\",\"createdBy\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"aiSession\":{\"did\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"publicKeyJwk\":{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"}},\"files\":[{\"path\":\"add.py\",\"sha256\":\"4c04a7748b30de64503a51c599de904a127547e068863230cbdb2dea3f488c85\",\"lineCount\":3,\"regions\":[{\"startLine\":1,\"endLine\":1,\"source\":\"preexisting\",\"author\":null,\"model\":null},{\"startLine\":2,\"endLine\":2,\"source\":\"ai-assistant\",\"author\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"lineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"]},{\"startLine\":3,\"endLine\":3,\"source\":\"human\",\"author\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"model\":null}]}],\"aiAttestations\":[{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}],\"createdAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#vouch\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NBR7g3RneciADxNYXKmWgA434cw9ggL31Z1yWwX6ZwDyRnzkH9K4iXBzujxZMSpRjxbomarQDqjdcK3fdZnkqWn\"}}",
+    "humanKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "aiKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "files": {
+     "add.py": "def add(a, b):\n    return a + b\n# checked by hand\n"
+    }
+   },
+   "expect": {
+    "valid": true,
+    "reasons": [],
+    "filesCompared": true
+   }
+  },
+  {
+   "name": "attribution of a changed file",
+   "rules": "media",
+   "request": {
+    "fn": "attributionVerify",
+    "manifest": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionManifest\",\"commit\":\"working-tree\",\"createdBy\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"aiSession\":{\"did\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"publicKeyJwk\":{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"}},\"files\":[{\"path\":\"add.py\",\"sha256\":\"4c04a7748b30de64503a51c599de904a127547e068863230cbdb2dea3f488c85\",\"lineCount\":3,\"regions\":[{\"startLine\":1,\"endLine\":1,\"source\":\"preexisting\",\"author\":null,\"model\":null},{\"startLine\":2,\"endLine\":2,\"source\":\"ai-assistant\",\"author\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"lineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"]},{\"startLine\":3,\"endLine\":3,\"source\":\"human\",\"author\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"model\":null}]}],\"aiAttestations\":[{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}],\"createdAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#vouch\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NBR7g3RneciADxNYXKmWgA434cw9ggL31Z1yWwX6ZwDyRnzkH9K4iXBzujxZMSpRjxbomarQDqjdcK3fdZnkqWn\"}}",
+    "humanKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "aiKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "files": {
+     "add.py": "def add(a, b):\n    return a + b\n# checked by hand\nx\n"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reasons": [
+     "add.py: content hash does not match current file"
+    ],
+    "filesCompared": true
+   }
+  },
+  {
+   "name": "attribution under another person's key",
+   "rules": "media",
+   "request": {
+    "fn": "attributionVerify",
+    "manifest": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionManifest\",\"commit\":\"working-tree\",\"createdBy\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"aiSession\":{\"did\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"publicKeyJwk\":{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"}},\"files\":[{\"path\":\"add.py\",\"sha256\":\"4c04a7748b30de64503a51c599de904a127547e068863230cbdb2dea3f488c85\",\"lineCount\":3,\"regions\":[{\"startLine\":1,\"endLine\":1,\"source\":\"preexisting\",\"author\":null,\"model\":null},{\"startLine\":2,\"endLine\":2,\"source\":\"ai-assistant\",\"author\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"lineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"]},{\"startLine\":3,\"endLine\":3,\"source\":\"human\",\"author\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"model\":null}]}],\"aiAttestations\":[{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}],\"createdAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#vouch\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NBR7g3RneciADxNYXKmWgA434cw9ggL31Z1yWwX6ZwDyRnzkH9K4iXBzujxZMSpRjxbomarQDqjdcK3fdZnkqWn\"}}",
+    "humanKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "aiKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "files": {
+     "add.py": "def add(a, b):\n    return a + b\n# checked by hand\n"
+    }
+   },
+   "expect": {
+    "valid": false,
+    "reasons": [
+     "human proof signature invalid",
+     "createdBy names did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd, which is not the DID that signed"
+    ],
+    "filesCompared": true
+   }
+  },
+  {
+   "name": "attribution blame",
+   "rules": "media",
+   "request": {
+    "fn": "attributionBlame",
+    "manifest": "{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAttributionManifest\",\"commit\":\"working-tree\",\"createdBy\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"aiSession\":{\"did\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"publicKeyJwk\":{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"}},\"files\":[{\"path\":\"add.py\",\"sha256\":\"4c04a7748b30de64503a51c599de904a127547e068863230cbdb2dea3f488c85\",\"lineCount\":3,\"regions\":[{\"startLine\":1,\"endLine\":1,\"source\":\"preexisting\",\"author\":null,\"model\":null},{\"startLine\":2,\"endLine\":2,\"source\":\"ai-assistant\",\"author\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"model\":\"test-model\",\"lineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"]},{\"startLine\":3,\"endLine\":3,\"source\":\"human\",\"author\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"model\":null}]}],\"aiAttestations\":[{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"VouchAuthorshipAttestation\",\"session\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z\",\"path\":\"add.py\",\"model\":\"test-model\",\"sha256\":\"ba1a531f581d2e6094e978ed6f7aca7a8d92eeb62c6e7ad73ee692f7f18bc772\",\"aiLines\":[[2,2]],\"aiLineDigests\":[\"363a0d01b1d8e0cc70213b44a5e86def7dda6dbc602b7ca78da06dc4aef2e1c9\"],\"recordedAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z#attribution\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4crUJ6wxASQyAhwZvKicYUhP9UKYDW3WMwkCW8RNJCKTyeht9XmqPVNGq9Bb28EafK5WN19ACZhZjFseJiEqQ27M\"}}],\"createdAt\":\"2026-12-24T10:00:00Z\",\"proof\":{\"@context\":\"https://vouch-protocol.com/attribution/v1\",\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-24T10:00:00Z\",\"verificationMethod\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#vouch\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4NBR7g3RneciADxNYXKmWgA434cw9ggL31Z1yWwX6ZwDyRnzkH9K4iXBzujxZMSpRjxbomarQDqjdcK3fdZnkqWn\"}}",
+    "humanKey": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "aiKey": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+    "files": {
+     "add.py": "def add(a, b):\n    return a + b\n# checked by hand\n"
+    },
+    "path": "add.py"
+   },
+   "expect": {
+    "valid": true,
+    "reasons": [],
+    "filesCompared": true,
+    "lines": [
+     {
+      "line": 1,
+      "source": "preexisting",
+      "author": null,
+      "model": null
+     },
+     {
+      "line": 2,
+      "source": "ai-assistant",
+      "author": "did:key:z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+      "model": "test-model"
+     },
+     {
+      "line": 3,
+      "source": "human",
+      "author": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "model": null
+     }
+    ],
+    "summary": {
+     "lines": {
+      "ai-assistant": 1,
+      "human": 1,
+      "preexisting": 1
+     },
+     "aiPercent": 33.3,
+     "humanPercent": 33.3
+    }
+   }
+  },
+  {
+   "name": "covenant preset",
+   "rules": "media",
+   "request": {
+    "fn": "covenant",
+    "preset": "noAiTraining"
+   },
+   "expect": {
+    "label": "vouch.covenant",
+    "covenant": "{\"@context\":\"https://vouch-protocol.com/covenants/v1\",\"@type\":\"VouchCovenant\",\"version\":\"1.0\",\"policies\":{\"ai_training\":\"DENY\",\"ai_inference\":\"ALLOW\",\"voice_cloning\":\"DENY\",\"derivative_works\":\"ALLOW\",\"commercial_use\":\"ALLOW\"},\"requirements\":{\"attribution\":true},\"restrictions\":{\"context\":[],\"expiration\":null},\"custom\":{}}"
+   }
+  },
+  {
+   "name": "covenant unknown preset",
+   "rules": "media",
+   "request": {
+    "fn": "covenant",
+    "preset": "all"
+   },
+   "error": true
+  },
+  {
+   "name": "covenant refuses ai training",
+   "rules": "media",
+   "request": {
+    "fn": "covenantCheck",
+    "result": {
+     "next": "done",
+     "valid": true,
+     "identityVerified": true,
+     "covenant": "{\"@context\":\"https://vouch-protocol.com/covenants/v1\",\"@type\":\"VouchCovenant\",\"version\":\"1.0\",\"policies\":{\"ai_training\":\"DENY\",\"ai_inference\":\"ALLOW\",\"voice_cloning\":\"DENY\",\"derivative_works\":\"ALLOW\",\"commercial_use\":\"ALLOW\"},\"requirements\":{\"attribution\":true},\"restrictions\":{\"context\":[],\"expiration\":null},\"custom\":{}}",
+     "earlierCovenants": [],
+     "covenantReason": null
+    },
+    "operation": "ai_training",
+    "whenNone": true,
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "allowed": false,
+    "reason": "Covenant DENYs ai_training"
+   }
+  },
+  {
+   "name": "covenant of an unverified file",
+   "rules": "media",
+   "request": {
+    "fn": "covenantCheck",
+    "result": {
+     "next": "done",
+     "valid": true,
+     "identityVerified": false,
+     "covenant": "{\"@context\":\"https://vouch-protocol.com/covenants/v1\",\"@type\":\"VouchCovenant\",\"version\":\"1.0\",\"policies\":{\"ai_training\":\"DENY\",\"ai_inference\":\"ALLOW\",\"voice_cloning\":\"DENY\",\"derivative_works\":\"ALLOW\",\"commercial_use\":\"ALLOW\"},\"requirements\":{\"attribution\":true},\"restrictions\":{\"context\":[],\"expiration\":null},\"custom\":{}}",
+     "earlierCovenants": [],
+     "covenantReason": null
+    },
+    "operation": "human_viewing",
+    "whenNone": true,
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "allowed": false,
+    "reason": "The covenant says nothing about 'human_viewing', so the answer is no. It names: ai_training, ai_inference, voice_cloning, derivative_works, commercial_use"
+   }
+  },
+  {
+   "name": "no covenant takes the default",
+   "rules": "media",
+   "request": {
+    "fn": "covenantCheck",
+    "result": {
+     "next": "done",
+     "valid": true,
+     "identityVerified": true,
+     "covenant": null,
+     "earlierCovenants": [],
+     "covenantReason": null
+    },
+    "operation": "ai_training",
+    "whenNone": true,
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "allowed": true,
+    "reason": "No covenant found - operation allowed by default"
+   }
+  },
+  {
+   "name": "verify link",
+   "rules": "media",
+   "request": {
+    "fn": "badge",
+    "record": "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}"
+   },
+   "expect": {
+    "url": "https://vch.sh/6b672338",
+    "x": null,
+    "y": null,
+    "size": 64,
+    "position": "bottom-right"
+   }
+  },
+  {
+   "name": "claim from no camera facts",
+   "rules": "media",
+   "request": {
+    "fn": "suggestClaim",
+    "exif": null,
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "expect": {
+    "score": 0,
+    "likelyOriginal": false,
+    "claim": "signed",
+    "recent": false
+   }
+  },
+  {
+   "name": "chain of records",
+   "rules": "media",
+   "request": {
+    "fn": "chain",
+    "records": [
+     "{\"version\":\"3.2\",\"did\":\"did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd\",\"display_name\":\"Jos\\u00e9 \\ud83d\\ude00\",\"email\":null,\"public_key\":\"A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=\",\"timestamp\":\"2026-12-24T09:00:00.123456+00:00\",\"image_hash\":\"2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f\",\"signature\":\"aeR9H5HMk1YiyEVWbJomqepcBAgQVJLH83+whhzyDWTgJw1PdTFSL8+XuV2nYXlJ+P3DRL6wlALdRzjFdWo1DQ==\",\"credential_type\":\"FREE\",\"claim_type\":\"signed\",\"chain_id\":\"vouch:chain:0123456789ab\",\"chain_depth\":0,\"parent_hash\":null,\"credentials\":null}"
+    ]
+   },
+   "expect": {
+    "linked": true,
+    "reason": null,
+    "chainId": "vouch:chain:0123456789ab",
+    "depth": 0,
+    "strength": 1.0,
+    "link": "6b672338f7559e65"
+   }
+  },
+  {
+   "name": "file digest",
+   "rules": "bytes",
+   "request": {
+    "fn": "fileDigest"
+   },
+   "dataB64": "dm91Y2ggdGVzdCBwaWN0dXJl",
+   "expect": {
+    "digest": "2dd6d7b17981e7acb76ab1f3788c1db59f96db2e3210d107d813e6b27e30969f",
+    "version": 4
+   }
+  },
+  {
+   "name": "mark in a sound",
+   "rules": "bytes",
+   "request": {
+    "fn": "watermarkEmbed",
+    "sampleRate": 44100,
+    "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "sound": 220500,
+   "expect": {
+    "watermarkId": "sonic-e1e19f19637192ea",
+    "payloadHash": "68ace5fe41a0a1c674bdac71285cd4b1c4abce0c4c70f4cedec199a62b9dab59",
+    "audioHash": "49d360e7e5e55343d49c43c28f399bb55e92456cb1ca4f2bc2f06383da89a134"
+   },
+   "outSha256": "ea9c3509b2284be699e342d3f9f92e5e3393187c7e7ebfd2aa9ed20fe3d12366"
+  },
+  {
+   "name": "no mark in a sound",
+   "rules": "bytes",
+   "request": {
+    "fn": "watermarkDetect",
+    "sampleRate": 44100
+   },
+   "sound": 220500,
+   "expect": {
+    "valid": false,
+    "payloadHash": null,
+    "reason": "no mark was found"
+   }
+  },
+  {
+   "name": "sound too short for a mark",
+   "rules": "bytes",
+   "request": {
+    "fn": "watermarkEmbed",
+    "sampleRate": 44100,
+    "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "now": "2026-12-24T10:00:00Z"
+   },
+   "sound": 1000,
+   "error": true
+  },
+  {
+   "name": "manifest store of an unknown type",
+   "rules": "bytes",
+   "request": {
+    "fn": "manifestStore",
+    "mime": "text/plain"
+   },
+   "dataB64": "dm91Y2ggdGVzdCBwaWN0dXJl",
+   "expect": {
+    "storeB64": null,
+    "storeReason": "the manifest store of this file type is not read here",
+    "readsType": false,
+    "mayHoldManifest": false,
+    "audioType": null
+   }
+  }
+ ]
+}
