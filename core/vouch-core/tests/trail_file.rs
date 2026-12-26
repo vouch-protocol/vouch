@@ -1509,3 +1509,55 @@ fn leftover_part_files_of_its_own_are_cleared_once_a_minute_old() {
     names.sort();
     assert_eq!(names, ["trail.jsonl", "trail.jsonl.lock.new.2.cc"]);
 }
+
+#[test]
+fn a_pipe_in_the_locks_place_is_refused_without_waiting_on_it() {
+    let folder = Folder::new("lock-pipe");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&lock)
+        .status()
+        .unwrap()
+        .success());
+    let started = std::time::Instant::now();
+    refused_with(
+        append(&file, &entry(0)),
+        &["cannot be read, so another program may hold it"],
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn only_leftovers_named_the_way_writers_name_them_are_cleared() {
+    let folder = Folder::new("lock-leftover-names");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let old = std::time::SystemTime::now() - Duration::from_secs(61);
+    let kept = [
+        "trail.jsonl.lock.new.1.ab.c",
+        "trail.jsonl.lock.new.important",
+        "trail.jsonl.lock.stale.1.XYZ",
+    ];
+    for name in kept.iter().chain(&["trail.jsonl.lock.new.12.0af"]) {
+        fs::write(folder.join(name), "1@x").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(folder.join(name))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    append(&file, &entry(0)).unwrap();
+    let mut names: Vec<String> = fs::read_dir(folder.join("."))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let mut want: Vec<String> = kept.iter().map(|s| s.to_string()).collect();
+    want.push("trail.jsonl".into());
+    want.sort();
+    assert_eq!(names, want);
+}

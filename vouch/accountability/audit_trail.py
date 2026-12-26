@@ -209,7 +209,12 @@ def _open_lock_windows(path: str) -> int:
     )
     if handle is None or handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
-    return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except BaseException:
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle(handle)
+        raise
 
 
 def _read_lock(path: str) -> Tuple[Optional[str], bool]:
@@ -224,7 +229,8 @@ def _read_lock(path: str) -> Tuple[Optional[str], bool]:
                 # owner's two-second release retry makes up for.
                 fd = os.open(path, os.O_RDONLY | _O_BINARY)
         else:
-            fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_CLOEXEC | _O_BINARY)
+            # Without waiting: a pipe in the lock's place must not hold this up.
+            fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK | _O_CLOEXEC | _O_BINARY)
     except FileNotFoundError:
         return None, False
     except PermissionError:
@@ -232,6 +238,8 @@ def _read_lock(path: str) -> Tuple[Optional[str], bool]:
     except OSError:
         return None, True
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, True
         return os.read(fd, 1024).decode("utf-8", errors="replace"), False
     except OSError:
         return None, True
@@ -360,6 +368,10 @@ def _clear_stale_lock(lock: str) -> bool:
             pass
 
 
+#: The end of the names writers give their part-made and moved lock files.
+_LEFTOVER = re.compile(r"\.(new|stale)\.[0-9]+\.[0-9a-f]+")
+
+
 def _sweep_leftovers(lock: str) -> None:
     """Delete this user's ``<lock>.new.*`` and ``<lock>.stale.*`` files left
     by a writer that stopped part way, once they are a minute old."""
@@ -369,16 +381,16 @@ def _sweep_leftovers(lock: str) -> None:
         names = os.listdir(folder)
     except OSError:
         return
-    getuid = getattr(os, "getuid", None)
+    geteuid = getattr(os, "geteuid", None)
     for name in names:
-        if not (name.startswith(base + ".new.") or name.startswith(base + ".stale.")):
+        if not (name.startswith(base) and _LEFTOVER.fullmatch(name[len(base) :])):
             continue
         path = os.path.join(folder, name)
         try:
             st = os.lstat(path)
             if not stat.S_ISREG(st.st_mode):
                 continue
-            if getuid is not None and st.st_uid != getuid():
+            if geteuid is not None and st.st_uid != geteuid():
                 continue
             if time.time() - st.st_mtime >= _ORPHAN_AGE:
                 os.unlink(path)
@@ -394,6 +406,19 @@ def _busy(error: OSError, lock: str) -> bool:
     )
 
 
+def _cannot_make(lock: str, error: OSError) -> OSError:
+    """The error for a lock that cannot be made, in the core's words."""
+    reason = (
+        "permission denied"
+        if isinstance(error, PermissionError)
+        else (error.strerror or str(error)).lower()
+    )
+    trail = lock[: -len(".lock")] if lock.endswith(".lock") else lock
+    made = type(error)(f"could not make the lock file of the trail file {trail} ({reason})")
+    made.errno = error.errno
+    return made
+
+
 def _make_lock(lock: str, me: str) -> bool:
     """Make the lock file holding ``me``, only if there is none, and say
     whether it did. The text goes to a file of its own first, which is then
@@ -402,7 +427,10 @@ def _make_lock(lock: str, me: str) -> bool:
     lock is made with O_EXCL and written."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY
     own = f"{lock}.new.{os.getpid()}.{secrets.token_hex(6)}"
-    fd = os.open(own, flags, 0o600)
+    try:
+        fd = os.open(own, flags, 0o600)
+    except OSError as error:
+        raise _cannot_make(lock, error) from error
     try:
         try:
             _write_all(fd, me.encode("utf-8"))

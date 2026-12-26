@@ -35,8 +35,11 @@ export const trailLockIo = {
  * is gone, or (on Windows) is being deleted, gives no text and false.
  */
 function readLock(lockPath: string): { text: string | null; unreadable: boolean } {
+  let fd: number;
   try {
-    return { text: fs.readFileSync(lockPath, 'utf8'), unreadable: false };
+    // Without following a link or waiting: a pipe in the lock's place must
+    // not hold this up.
+    fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { text: null, unreadable: false };
@@ -44,6 +47,16 @@ function readLock(lockPath: string): { text: string | null; unreadable: boolean 
       return { text: null, unreadable: false };
     }
     return { text: null, unreadable: true };
+  }
+  try {
+    if (!fs.fstatSync(fd).isFile()) return { text: null, unreadable: true };
+    const buffer = Buffer.alloc(LOCK_TEXT_MAX);
+    const read = fs.readSync(fd, buffer, 0, LOCK_TEXT_MAX, 0);
+    return { text: buffer.subarray(0, read).toString('utf8'), unreadable: false };
+  } catch {
+    return { text: null, unreadable: true };
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -60,10 +73,14 @@ function exists(file: string): boolean {
   }
 }
 
+/** The longest lock text that is read, as in Python and the core. */
+const LOCK_TEXT_MAX = 1024;
 /** A lock this old that holds no owner (empty or garbled) is stale. */
 const ORPHAN_AGE_MS = 60_000;
 /** How long a release keeps trying to delete the lock, as in Python and the core. */
 const RELEASE_WAIT_MS = 2_000;
+/** The end of the names writers give their part-made and moved lock files. */
+const LEFTOVER = /^\.(new|stale)\.[0-9]+\.[0-9a-f]+$/;
 /** What link() fails with where a folder takes no hard links. */
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK', 'ENOSYS', 'EINVAL']);
 
@@ -84,6 +101,18 @@ function busy(error: unknown, lockPath: string): boolean {
   return code === 'EEXIST' || ((code === 'EPERM' || code === 'EACCES') && exists(lockPath));
 }
 
+/** The error for a lock that cannot be made, in the core's words. */
+function cannotMake(lockPath: string, error: unknown): Error {
+  const code = (error as NodeJS.ErrnoException).code;
+  const reason =
+    code === 'EACCES' || code === 'EPERM' ? 'permission denied' : String((error as Error).message).toLowerCase();
+  const trail = lockPath.endsWith('.lock') ? lockPath.slice(0, -'.lock'.length) : lockPath;
+  return Object.assign(new Error(`could not make the lock file of the trail file ${trail} (${reason})`), {
+    code,
+    cannotMake: true,
+  });
+}
+
 /**
  * Makes the lock file holding `me`, only if there is none, and says whether
  * it did. The text goes to a file of its own first, which is then linked to
@@ -94,14 +123,18 @@ function busy(error: unknown, lockPath: string): boolean {
 export function makeLock(lockPath: string, me: string): boolean {
   const own = `${lockPath}.new.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
-    trailLockIo.writeFile(own, me, { flag: 'wx', mode: 0o600 });
+    try {
+      trailLockIo.writeFile(own, me, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      throw cannotMake(lockPath, error);
+    }
     trailLockIo.link(own, lockPath);
     return true;
   } catch (error) {
+    if ((error as { cannotMake?: boolean }).cannotMake) throw error;
     if (busy(error, lockPath)) return false;
     const code = (error as NodeJS.ErrnoException).code ?? '';
     if (!NO_LINKS.has(code) && code !== 'EACCES') throw error;
-    if (!exists(own)) throw error; // The part file itself could not be made.
   } finally {
     fs.rmSync(own, { force: true });
   }
@@ -158,9 +191,9 @@ function sweepLeftovers(lockPath: string): void {
   } catch {
     return;
   }
-  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
   for (const name of names) {
-    if (!name.startsWith(`${base}.new.`) && !name.startsWith(`${base}.stale.`)) continue;
+    if (!name.startsWith(base) || !LEFTOVER.test(name.slice(base.length))) continue;
     const file = path.join(folder, name);
     try {
       const st = fs.lstatSync(file);

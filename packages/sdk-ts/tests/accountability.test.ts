@@ -381,6 +381,40 @@ describe('audit trail, one writer at a time', () => {
     expect(fs.readdirSync(folder)).toEqual(['audit.jsonl.lock.new.2.cc']);
   });
 
+  (process.platform === 'win32' ? it.skip : it)('refuses a pipe in the lock\'s place without waiting on it', () => {
+    const file = tmp();
+    const lock = `${file}.lock`;
+    expect(spawnSync('mkfifo', [lock]).status).toBe(0);
+    const started = Date.now();
+    expect(() => takeTrailLock(file)).toThrow(
+      `the audit trail's lock file ${lock} cannot be read, so another program may hold it.`,
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('refuses at once when its part file cannot be made, in the core\'s words', () => {
+    const file = tmp();
+    fs.writeFileSync(`${file}.lock`, '1@x');
+    withIo({ writeFile: failing('EACCES') as typeof fs.writeFileSync }, () => {
+      expect(() => makeLock(`${file}.lock`, '2@x')).toThrow(
+        `could not make the lock file of the trail file ${file} (permission denied)`,
+      );
+    });
+  });
+
+  it('clears only leftovers named the way writers name them', () => {
+    const file = tmp();
+    const folder = path.dirname(file);
+    const old = new Date(Date.now() - 61_000);
+    const kept = ['audit.jsonl.lock.new.important', 'audit.jsonl.lock.stale.1.XYZ', 'audit.jsonl.lock.new.1.ab.c'];
+    for (const name of [...kept, 'audit.jsonl.lock.new.12.0af']) {
+      fs.writeFileSync(path.join(folder, name), '1@x');
+      fs.utimesSync(path.join(folder, name), old, old);
+    }
+    takeTrailLock(file)();
+    expect(fs.readdirSync(folder).sort()).toEqual([...kept].sort());
+  });
+
   it('a release tries again, then names the lock it could not delete', () => {
     const file = tmp();
     const lock = `${file}.lock`;

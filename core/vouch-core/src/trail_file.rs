@@ -1234,11 +1234,10 @@ fn sweep_leftovers(path: &str) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
-    let (new, stale) = (format!("{base}.new."), format!("{base}.stale."));
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !(name.starts_with(&new) || name.starts_with(&stale)) {
+        if !name.strip_prefix(base).is_some_and(is_leftover_end) {
             continue;
         }
         let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
@@ -1256,6 +1255,24 @@ fn sweep_leftovers(path: &str) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Whether `end` is how writers end the names of their part-made and moved
+/// lock files: `.new.<pid>.<hex>` or `.stale.<pid>.<hex>`.
+fn is_leftover_end(end: &str) -> bool {
+    let Some(rest) = end
+        .strip_prefix(".new.")
+        .or_else(|| end.strip_prefix(".stale."))
+    else {
+        return false;
+    };
+    let Some((pid, tag)) = rest.split_once('.') else {
+        return false;
+    };
+    !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && !tag.is_empty()
+        && tag.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Whether this user owns the file (always yes where owners are not kept).

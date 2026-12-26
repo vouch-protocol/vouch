@@ -2392,3 +2392,78 @@ def test_leftover_part_files_of_its_own_are_cleared_once_a_minute_old(tmp_path):
         os.utime(tmp_path / name, (old, old))
     at.AuditTrail(str(tmp_path / "audit.jsonl")).append("a")
     assert sorted(os.listdir(tmp_path)) == ["audit.jsonl", "audit.jsonl.lock.new.2.cc"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_a_pipe_in_the_locks_place_is_refused_without_waiting_on_it(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    lock = path + ".lock"
+    os.mkfifo(lock)
+    started = time.monotonic()
+    with pytest.raises(TimeoutError, match="cannot be read, so another program may hold it"):
+        at.AuditTrail(path).append("a")
+    assert time.monotonic() - started < 5
+
+
+def test_a_part_file_that_cannot_be_made_is_refused_in_the_cores_words(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    real_open = os.open
+    lock = str(tmp_path / "audit.jsonl.lock")
+
+    def denied(name, *args, **kwargs):
+        if ".lock.new." in str(name):
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real_open(name, *args, **kwargs)
+
+    monkeypatch.setattr(at.os, "open", denied)
+    with pytest.raises(PermissionError) as error:
+        at._make_lock(lock, "1@x")
+    assert str(error.value) == (
+        f"could not make the lock file of the trail file {tmp_path / 'audit.jsonl'} (permission denied)"
+    )
+
+
+def test_only_leftovers_named_the_way_writers_name_them_are_cleared(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    old = time.time() - 61
+    kept = [
+        "audit.jsonl.lock.new.important",
+        "audit.jsonl.lock.stale.1.XYZ",
+        "audit.jsonl.lock.new.1.ab.c",
+    ]
+    for name in kept + ["audit.jsonl.lock.new.12.0af"]:
+        (tmp_path / name).write_text("1@x")
+        os.utime(tmp_path / name, (old, old))
+    at.AuditTrail(str(tmp_path / "audit.jsonl")).append("a")
+    assert sorted(os.listdir(tmp_path)) == sorted(kept + ["audit.jsonl"])
+
+
+def test_the_windows_handle_is_closed_when_it_cannot_become_a_descriptor(monkeypatch):
+    import ctypes
+
+    from vouch.accountability import audit_trail as at
+
+    closed = []
+
+    class Call:
+        def __init__(self, run):
+            self.run = run
+
+        def __call__(self, *args):
+            return self.run(*args)
+
+    kernel = types.SimpleNamespace(
+        CreateFileW=Call(lambda *a: 42), CloseHandle=Call(lambda h: closed.append(h) or 1)
+    )
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: kernel, raising=False)
+    fake_msvcrt = types.SimpleNamespace(
+        open_osfhandle=lambda h, flags: (_ for _ in ()).throw(OSError("no descriptors left"))
+    )
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    with pytest.raises(OSError, match="no descriptors left"):
+        at._open_lock_windows("x")
+    assert closed == [42]
