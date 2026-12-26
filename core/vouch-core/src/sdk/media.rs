@@ -15,7 +15,7 @@
 //! let agent = AgentIdentity::create()?;
 //! let signed = sign_image_native(
 //!     b"picture bytes",
-//!     &agent.seed(),
+//!     &agent.seed()?,
 //!     json!({"did": agent.did(), "displayName": "Ana"}),
 //! )?;
 //! let record = signed["record"].as_str().unwrap();

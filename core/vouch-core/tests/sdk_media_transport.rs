@@ -66,7 +66,7 @@ fn a_record_is_signed_and_checked_and_tamper_or_another_key_is_refused() {
     let agent = AgentIdentity::create().unwrap();
     let other = AgentIdentity::create().unwrap();
     let members = json!({"did": agent.did(), "displayName": "Ana"});
-    let signed = sign_image_native(b"picture", &agent.seed(), members).unwrap();
+    let signed = sign_image_native(b"picture", &agent.seed().unwrap(), members).unwrap();
     let record = signed["record"].as_str().unwrap();
     let check = |data: &[u8], record: &str, members: Value| {
         verify_image_native(data, record, members, &MediaHost::default()).unwrap()
@@ -79,8 +79,8 @@ fn a_record_is_signed_and_checked_and_tamper_or_another_key_is_refused() {
     assert_eq!(check(b"picture", &renamed, json!({}))["valid"], false);
     assert_eq!(check(b"picture", "{}", json!({}))["valid"], false);
     let wrong = json!({"did": other.did(), "displayName": "Ana"});
-    assert!(sign_image_native(b"picture", &agent.seed(), wrong).is_err());
-    assert!(sign_image_native(b"picture", &agent.seed(), json!("no")).is_err());
+    assert!(sign_image_native(b"picture", &agent.seed().unwrap(), wrong).is_err());
+    assert!(sign_image_native(b"picture", &agent.seed().unwrap(), json!("no")).is_err());
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn an_altered_envelope_is_never_routed() {
 #[test]
 fn a_route_and_a_tool_are_signed_checked_and_refused_under_another_key() {
     let agent = AgentIdentity::create().unwrap();
-    let seed = STANDARD.encode(agent.seed());
+    let seed = STANDARD.encode(agent.seed().unwrap());
     let built = build_route_record(json!({
         "seedB64": seed, "did": agent.did(), "endpoint": "https://a.example/inbox",
     }))

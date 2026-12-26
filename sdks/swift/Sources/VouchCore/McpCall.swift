@@ -287,7 +287,7 @@ extension VouchAgent {
 }
 
 /// Signs every call an agent's functions make.
-extension VouchTools {
+public extension VouchTools {
     /// Wrap each function so that every call is signed by `agent` before it
     /// runs. Each takes its arguments as a JSON object and the credential of the
     /// call. A call that cannot be signed does not run.
