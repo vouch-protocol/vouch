@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -437,8 +438,9 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 	}
 	for _, c := range []struct{ action, target, resource, want string }{
 		{"read", "files", "reports/q3", start + "--action read --target files --resource reports/q3"},
-		{"read", "files", "https://a.example/x?y=1&z", rule(`https://a.example/x?y=1\u0026z`)},
-		{"read", "files", "https://a.example/x?y=1", start + "--action read --target files --resource 'https://a.example/x?y=1'"},
+		// A query is one piece, with nothing under it.
+		{"read", "files", "https://a.example/x?y=1&z", `To allow it, for that resource, the owner adds this rule to /srv/a b/p.json and starts the sidecar again: {"did":"did:web:a.example","allow":[{"action":"read","target":"files","resource":"https://a.example/x?y=1\u0026z"}]}`},
+		{"read", "files", "https://a.example/x?y=1", "To allow it, for that resource, the owner runs this and starts the sidecar again (leave out --resource to allow every resource): " + command + "--action read --target files --resource 'https://a.example/x?y=1'"},
 		{"read it", "files", `{"path":"x"}`, `[{"action":"read it","target":"files","resource":"**"}]`},
 		// A tool with no resource of its own is signed for by its arguments.
 		{"read", "files", `{"path":"a b.txt"}`, any},
@@ -459,9 +461,125 @@ func TestTheSuggestedCommandAllowsWhatWasRefused(t *testing.T) {
 		{"read", "files", "reports/Q3 é\u202e😀.pdf", rule(`reports/Q3 \u00e9\u202e\ud83d\ude00.pdf`)},
 		{"read", "files", "", "No rule can name that resource"},
 	} {
-		got := allowIt(p, "did:web:a.example", c.action, c.target, c.resource)
+		got := allowIt(p, "did:web:a.example", c.action, c.target, c.resource, false)
 		if !strings.Contains(got, c.want) || (!strings.Contains(c.want, command) && strings.Contains(got, "vouch policy init")) {
 			t.Errorf("%q %q %q: %s", c.action, c.target, c.resource, got)
 		}
+	}
+}
+
+// A rule for a web address with a query allows that query alone, so the
+// advice also says how to allow any query there.
+func TestTheAdviceForAURLWithAQuerySaysHowToAllowAnyQuery(t *testing.T) {
+	for _, c := range []struct{ resource, wide, word string }{
+		{"GET https://a.example/v1/items?page=2", "GET https://a.example/v1/items?**", "query"},
+		{"https://a.example/x#top", "https://a.example/x#**", "fragment"},
+		{"https://a.example/?y=1", "https://a.example/?**", "query"},
+	} {
+		for _, source := range []string{"/srv/p.json", "<memory>"} {
+			got := allowIt(&policy.Policy{Source: source}, "did:web:a.example", "read", "files", c.resource, false)
+			if !strings.HasSuffix(got, ". To allow any "+c.word+" there, write "+c.wide+" instead") {
+				t.Errorf("%s %s: %s", source, c.resource, got)
+			}
+		}
+		pattern, err := policy.NormalizePattern(c.wide)
+		if err != nil {
+			t.Fatalf("%s: %v", c.wide, err)
+		}
+		for _, call := range []string{c.resource, c.wide[:len(c.wide)-2] + "x=9"} {
+			r, ok := policy.NormalizeResource(call)
+			if !ok || !policy.ResourceMatches(pattern, r) {
+				t.Errorf("%s does not allow %s", c.wide, call)
+			}
+		}
+	}
+	if got := allowIt(&policy.Policy{Source: "/srv/p.json"}, "did:web:a.example", "read", "files", "reports/a?b", false); strings.Contains(got, "To allow any") {
+		t.Errorf("a name: %s", got)
+	}
+}
+
+// The advice for a grant on a long web address with a query takes no longer to
+// write than for a short one many times over.
+func TestTheAdviceForALongAddressIsWrittenAtOnce(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	for _, value := range []string{"GET https://h/" + strings.Repeat("a/", 100000) + "a?q=1", "https://h/" + strings.Repeat("a/", 100000) + "?q=1"} {
+		began := time.Now()
+		allowIt(p, "did:web:a.example", "read", "files", value, true)
+		folder := urlFolder(value)
+		if took := time.Since(began); took > 2*time.Second {
+			t.Errorf("%.20q took %v", value, took)
+		}
+		if want := strings.TrimRight(value[:strings.IndexByte(value, '?')], "/") + "/**"; folder != want {
+			t.Errorf("%.20q: %.60q", value, folder)
+		}
+	}
+}
+
+// For a grant, which covers everything under the resource too, a web address
+// with a query needs a rule for the address without its query and everything
+// under it. The advice first asks for the address without its query, then
+// names that rule.
+func TestTheAdviceForAGrantOnAURLWithAQueryNamesItWithoutTheQuery(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	const runs = "Or, to allow this one, for the address without its query and everything under it, the owner runs this and starts the sidecar again"
+	for _, c := range []struct{ resource, folder, want string }{
+		{"https://a.example/x?y=1", "https://a.example/x/**", runs},
+		{"GET https://api.example/v1/items?page=2", "GET https://api.example/v1/items/**", "for the address without its query and everything under it"},
+		{"https://a.example/x/?y=1", "https://a.example/x/**", runs},
+		{"https://a.example?y=1", "https://a.example/**", runs},
+		{"https://a.example/?y=1", "https://a.example/**", runs},
+		// Anything that is not a web address reads as it always did.
+		{"slack/#general", "", "for that resource and everything under it"},
+	} {
+		got := allowIt(p, "did:web:a.example", "read", "files", c.resource, true)
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s: %s", c.resource, got)
+		}
+		if c.folder == "" {
+			continue
+		}
+		bare := c.resource[:strings.IndexAny(c.resource, "?#")]
+		if !strings.HasPrefix(got, "Ask for the grant on "+bare+", without its query") {
+			t.Errorf("%s: does not ask for %s first: %s", c.resource, bare, got)
+		}
+		if !strings.Contains(got, policy.ShellQuote(c.folder)) && !strings.Contains(got, `"resource":"`+c.folder+`"`) {
+			t.Errorf("%s: names no rule for %s: %s", c.resource, c.folder, got)
+		}
+		pattern, err := policy.NormalizePattern(c.folder)
+		if err != nil {
+			t.Fatalf("%s: %v", c.folder, err)
+		}
+		rules, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "did:web:a.example", "allow": [{"action": "read", "target": "files", "resource": `+asciiJSON(pattern)+`}]}]}`), "p.json", func(string) string { return "" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !rules.Rules.CoversEverythingUnder("did:web:a.example", "read", "files", c.resource) {
+			t.Errorf("%s: the rule it names, %s, does not cover it", c.resource, c.folder)
+		}
+	}
+	for _, resource := range []string{"https://a.example/x/../y", "GET https://a.example/x/./y", "https://a.example/f?path=a/../b",
+		"https:/a.example/x", "https://a.example/x%2Fy"} {
+		if got := allowIt(p, "did:web:a.example", "read", "files", resource, false); got != urlForm {
+			t.Errorf("%s: %s", resource, got)
+		}
+	}
+}
+
+// The advice shows a web address the way the rules read it, so what the owner
+// writes is what matches.
+func TestTheAdviceNamesAWebAddressInItsOneForm(t *testing.T) {
+	p := &policy.Policy{Source: "/srv/p.json"}
+	got := allowIt(p, "did:web:a.example", "read", "files", "GET HTTPS://API.example:0443/v1/my items?page=2", true)
+	if !strings.HasPrefix(got, "Ask for the grant on GET https://api.example/v1/my%20items, without its query") ||
+		!strings.Contains(got, `"resource":"GET https://api.example/v1/my%20items/**"`) {
+		t.Error(got)
+	}
+	got = allowIt(p, "did:web:a.example", "read", "files", "https://API.example/caf%c3%a9", false)
+	if !strings.HasSuffix(got, "--resource https://api.example/caf%C3%A9") {
+		t.Error(got)
+	}
+	got = allowIt(p, "did:web:a.example", "read", "files", "https://API.example/x?q=a b", false)
+	if !strings.HasSuffix(got, "write https://api.example/x?** instead") || !strings.Contains(got, "https://api.example/x?q=a%20b") {
+		t.Error(got)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 )
 
 // keyEnv is the one place the environment names the signing key. --key takes
@@ -70,17 +72,14 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// expandHome turns a leading "~/" into the home folder, as Python's
-// os.path.expanduser does for VOUCH_KEY.
+// expandHome reads a leading ~ in a path the way Python's os.path.expanduser
+// does, for VOUCH_KEY and VOUCH_GRANT.
 func expandHome(path string) string {
-	if path != "~" && !strings.HasPrefix(path, "~/") {
-		return path
-	}
-	home, err := os.UserHomeDir()
+	full, err := paths.ExpandHome(path)
 	if err != nil {
 		return path
 	}
-	return home + strings.TrimPrefix(path, "~")
+	return full
 }
 
 // removedEnv lists the settings release 4.0 removed from the sidecar, in the

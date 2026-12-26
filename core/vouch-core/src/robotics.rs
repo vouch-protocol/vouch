@@ -2359,8 +2359,12 @@ pub fn decode_passport(uri: &str) -> Result<Value> {
     }
     let raw = unmb64(body)?;
     crate::nesting::check_text(&raw)?;
-    let decoded: Value = serde_json::from_slice(&raw)
-        .map_err(|e| CoreError::Json(format!("passport decode: {e}")))?;
+    let text =
+        core::str::from_utf8(&raw).map_err(|e| CoreError::Json(format!("passport decode: {e}")))?;
+    // The proof is checked on this value: a whole number must read exactly.
+    crate::jcs::check_whole_numbers(text)?;
+    let decoded: Value =
+        serde_json::from_str(text).map_err(|e| CoreError::Json(format!("passport decode: {e}")))?;
     if !decoded.is_object() {
         return Err(CoreError::Json("passport payload is not an object".into()));
     }

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { ExternalLink, DATED_REPORT_URL, LATEST_REPORT_URL, SUMMARY_URL, loadReportHeader } from './report';
+import { ExternalLink, LATEST_REPORT_URL, SUMMARY_URL, loadDatedVersions } from './report';
 
 export const metadata: Metadata = {
     title: 'Specifications',
@@ -8,31 +8,28 @@ export const metadata: Metadata = {
 };
 
 export default function SpecsPage() {
-    const header = loadReportHeader();
-    const entries: Array<{ name: string; text: string; href: string; internal: boolean }> = [
+    const versions = loadDatedVersions();
+    const { header } = versions[0];
+    const entries: Array<{ name: string; text: string; href: string }> = [
         {
             name: 'Latest report',
             text: `${header.title}. ${header.status}.`,
             href: '/specs/CG-REPORT/',
-            internal: true,
         },
-        {
-            name: `Report, ${header.status.replace('Community Group Report, ', '')}`,
-            text: 'The dated version of the report, kept at a stable address so it can be cited.',
-            href: '/specs/CG-REPORT/2026-12-04/',
-            internal: true,
-        },
+        ...versions.map((version) => ({
+            name: `Report, ${version.label}`,
+            text: 'A dated version of the report, kept at a stable address so it can be cited.',
+            href: `/specs/CG-REPORT/${version.date}/`,
+        })),
         {
             name: 'Executive summary',
             text: 'A short plain-English tour of the report.',
             href: '/specs/cg-report-executive-summary/',
-            internal: true,
         },
         {
             name: 'Conformance levels',
             text: 'What a deployment has to do at each of the three levels.',
             href: '/conformance/',
-            internal: true,
         },
     ];
     return (
@@ -69,8 +66,7 @@ export default function SpecsPage() {
                     </ul>
                     <p className="font-serif text-[1.05rem] leading-relaxed text-ink-soft max-w-prose mt-10">
                         The source files are on GitHub: the{' '}
-                        <ExternalLink href={LATEST_REPORT_URL}>report</ExternalLink>, the{' '}
-                        <ExternalLink href={DATED_REPORT_URL}>report as first published</ExternalLink> and the{' '}
+                        <ExternalLink href={LATEST_REPORT_URL}>report</ExternalLink> and the{' '}
                         <ExternalLink href={SUMMARY_URL}>executive summary</ExternalLink>.
                     </p>
                 </div>

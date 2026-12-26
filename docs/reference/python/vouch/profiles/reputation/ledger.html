@@ -397,13 +397,35 @@ They share this digest.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_reputation_credential</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">):</span></span>
+        <span class="name">verify_reputation_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">):</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_reputation_credential"></a>
     
             <div class="docstring"><p>Verify a ReputationCredential snapshot. Returns (ok, subject).</p>
+
+<p>A snapshot is refused outside its <code>validFrom</code> and <code>validUntil</code>. One
+issued with no <code>validUntil</code> has no end.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The signed snapshot.</li>
+<li><strong>public_key:</strong>  The issuer's public key.</li>
+<li><strong>at:</strong>  The moment to check the dates at (aware datetime), default now.
+Give a past moment to check a snapshot kept as a record.</li>
+<li><strong>clock_skew_seconds:</strong>  How far the issuer's clock may differ from yours,
+a whole number from 0 to 120. The default is 30, as elsewhere in
+the SDK, so a fresh snapshot from another machine verifies at once.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong><a href="../../timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>:</strong>  <code>at</code> is a naive datetime, or the
+clock skew is not allowed.</li>
+</ul>
 </div>
 
 

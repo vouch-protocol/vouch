@@ -15,6 +15,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { core } from '../core';
+import { pathAsFound, inFolder, realPath, pathAsWritten } from '../paths';
 import { PolicyError, readOwnFile, type Policy } from './index';
 
 /** The list's name when the policy does not say. */
@@ -52,17 +53,28 @@ export function listNames(text: string | undefined, dids: string[], ...signed: u
 export class RevokedList {
   private readonly folder = process.cwd();
 
+  /**
+   * The names the policy is remembered by, worked out once, however its path
+   * is written. One is its path from the root as written, with any `..` kept:
+   * it stays the same when a link in it is pointed elsewhere. The other takes
+   * a `..` after a link as the system takes it, so two different files never
+   * share a name. Neither is opened.
+   */
+  private readonly knownAs: string[];
+
   private constructor(
     private readonly policyFile: string | undefined,
     private readonly named: string | undefined,
-  ) {}
+  ) {
+    this.knownAs = policyFile === undefined ? [] : [pathAsWritten(policyFile), pathAsFound(policyFile)];
+  }
 
   /**
    * The list of `policy`: undefined for one that was built in code and names
    * no list, which has no folder to look in.
    */
   static of(policy: Policy): RevokedList | undefined {
-    const file = policy.file ?? (policy.source.startsWith('<') ? undefined : path.resolve(policy.source));
+    const file = policy.file ?? (policy.source.startsWith('<') ? undefined : pathAsWritten(policy.source));
     const named = policy.checks.revokedList;
     return file === undefined && named === undefined ? undefined : new RevokedList(file, named);
   }
@@ -72,17 +84,10 @@ export class RevokedList {
    * leads to, so the command and the server always mean one place.
    */
   get path(): string {
-    let folder = this.folder;
-    if (this.policyFile !== undefined) {
-      let real = this.policyFile;
-      try {
-        real = fs.realpathSync(real);
-      } catch {
-        // The policy file itself is gone: the folder it was in still counts.
-      }
-      folder = path.dirname(real);
-    }
-    return path.resolve(folder, this.named ?? DEFAULT_REVOKED_LIST);
+    // When the policy file itself is gone, the folder it was in still counts.
+    const folder = this.policyFile === undefined ? this.folder : path.dirname(realPath(this.policyFile));
+    const named = this.named ?? DEFAULT_REVOKED_LIST;
+    return pathAsFound(path.isAbsolute(named) ? named : inFolder(folder, named));
   }
 
   /**
@@ -94,7 +99,7 @@ export class RevokedList {
     const file = this.path;
     const raw = readOwnFile(file, 'revoked list');
     if (raw === undefined) {
-      const known = seen.has(file) || (this.policyFile !== undefined && seen.has(this.policyFile));
+      const known = seen.has(file) || this.knownAs.some((name) => seen.has(name));
       if (this.named === undefined && !known && !isLink(file)) return undefined;
       throw new PolicyError(
         `${file}: the revoked list is not there, so every call is refused. Put the file back. In a ` +
@@ -102,7 +107,7 @@ export class RevokedList {
       );
     }
     seen.add(file);
-    if (this.policyFile !== undefined) seen.add(this.policyFile);
+    for (const name of this.knownAs) seen.add(name);
     try {
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
     } catch {
@@ -195,7 +200,7 @@ export class RevokedList {
   private beside(): RevokedList | undefined {
     if (this.named === undefined || this.policyFile === undefined) return undefined;
     const other = new RevokedList(this.policyFile, undefined);
-    return !fs.existsSync(other.path) || realFile(other.path) === realFile(this.path) ? undefined : other;
+    return !fs.existsSync(other.path) || realPath(other.path) === realPath(this.path) ? undefined : other;
   }
 
   /**
@@ -216,16 +221,7 @@ export class RevokedList {
     );
     const beside = this.named === undefined || !path.isAbsolute(this.named);
     const files = beside && this.policyFile !== undefined ? [this.policyFile, this.path] : [this.path];
-    return files.map(realFile).find((file) => mounted.has(file));
-  }
-}
-
-/** A file with its links followed, or the file itself when that fails. */
-function realFile(file: string): string {
-  try {
-    return fs.realpathSync(file);
-  } catch {
-    return file;
+    return files.map(realPath).find((file) => mounted.has(file));
   }
 }
 

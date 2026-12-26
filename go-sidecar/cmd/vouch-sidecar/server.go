@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
@@ -97,7 +98,7 @@ func noPQKeyFor(source, did string, fileNamesIdentity bool) string {
 				"Pass an identity file from ~/.vouch/keys made by `vouch init` instead"
 		}
 	}
-	return upgradeAdvice(did)
+	return upgradeAdvice(shownDID(did))
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +438,42 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	// A fresh deadline, so the answer goes out even after the time for
 	// reading the request ran out (a client that stopped sending its body).
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeouts.answer))
+	if text := helpHeader(reason); text != "" {
+		w.Header().Set(helpHeaderName, text)
+	}
+	if code, ok := help.CodeFor(reason, ""); ok {
+		w.Header().Set(codeHeaderName, code)
+	}
 	http.Error(w, reason, status)
+}
+
+// helpHeaderName is the response header that carries the help for a refusal.
+const helpHeaderName = "Vouch-Help"
+
+// codeHeaderName is the response header that carries the fixed code of a
+// refusal that has one: the code of the body's own text, always a word of
+// help.RefusalCodes and never built from what the caller sent.
+const codeHeaderName = "Vouch-Code"
+
+// helpHeaderMax is the longest help a header carries.
+const helpHeaderMax = 300
+
+// helpHeader is the help for a refusal, as a header value: fixed text from
+// the help table, never built from what the caller sent. It is "" (no header)
+// when the table has none for this text, or when the table's text is not
+// plain printable ASCII of at most helpHeaderMax characters, so it cannot
+// break a header line.
+func helpHeader(reason string) string {
+	text, ok := help.For(reason, "")
+	if !ok || len(text) == 0 || len(text) > helpHeaderMax {
+		return ""
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < 0x20 || text[i] > 0x7e {
+			return ""
+		}
+	}
+	return text
 }
 
 func (h *handler) guardHost(next http.Handler) http.Handler {
@@ -714,7 +750,13 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		h.refuse(w, r, http.StatusForbidden, why)
 		return
 	}
-	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
+	// The except lists of every DID in the grant hold for what is signed
+	// under it, as they do at the guard that checks it.
+	var chain []string
+	if hasParent && h.cfg.policy != nil && h.cfg.policy.Rules.HasExcepts() {
+		chain = grantChainDIDs(parent)
+	}
+	if why := policyRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent, chain...); why != "" {
 		h.refuse(w, r, http.StatusForbidden, why)
 		return
 	}
@@ -727,7 +769,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		return
 	}
 	if isGrant {
-		if why := handOnRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent); why != "" {
+		if why := handOnRefusal(h.cfg.policy, h.cfg.did, action, target, resource, hasParent, chain...); why != "" {
 			h.refuse(w, r, http.StatusForbidden, why)
 			return
 		}
@@ -758,6 +800,16 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	}
 	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
+		return
+	}
+	// A sidecar whose policy limits how long a grant may last
+	// (credential.maxGrantLifetime) makes none longer: the default is cut to
+	// the limit, and a longer one asked for is refused.
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && requested == 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		validSeconds = int(h.cfg.policy.MaxGrantLifetime)
+	}
+	if isGrant && h.cfg.policy != nil && h.cfg.policy.MaxGrantLifetime > 0 && int64(validSeconds) > h.cfg.policy.MaxGrantLifetime {
+		h.refuse(w, r, http.StatusBadRequest, fmt.Sprintf("a grant may last at most %d seconds on this sidecar (credential.maxGrantLifetime in its policy)", h.cfg.policy.MaxGrantLifetime))
 		return
 	}
 

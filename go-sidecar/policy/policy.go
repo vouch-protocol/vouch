@@ -30,6 +30,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -129,6 +130,10 @@ type Policy struct {
 	// when the policy names it (see RevokedList).
 	RevokedListFile string
 	MaxLifetime     int64
+	// MaxGrantLifetime is credential.maxGrantLifetime: the longest a grant
+	// may last, in seconds, or 0 for no limit. With it, every grant in a
+	// chain must end, and end at most this long after it starts.
+	MaxGrantLifetime int64
 	// RequireSuites lists the cryptosuites a credential's proofs must
 	// include (credential.requireSuites), in the order written. Empty: no
 	// such rule.
@@ -218,7 +223,8 @@ func (p *Policy) SignerRules(did string, underGrant bool) *RuleSet {
 	if own := p.Rules.byDID[did]; did != Any && len(own) > 0 {
 		named[did] = own
 	}
-	return &RuleSet{byDID: named}
+	// Every block's except lists still hold.
+	return &RuleSet{byDID: named, fences: p.Rules.fences}
 }
 
 // CheckSigner is the start-up check of a signer.
@@ -275,9 +281,7 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if full, err := filepath.Abs(file); err == nil {
-		p.file = full
-	}
+	p.file = paths.AsWritten(file)
 	return p, nil
 }
 
@@ -368,7 +372,7 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 	if !utf8Valid(raw) {
 		return nil, newError(source + ": not valid JSON (not UTF-8 text)")
 	}
-	doc, problems, err := parseStrictJSON(text)
+	doc, problems, whole, err := parseStrictJSON(text)
 	if errors.Is(err, errTooDeep) {
 		return nil, newError(fmt.Sprintf("%s: nested more than %d levels", source, MaxDepth))
 	}
@@ -380,7 +384,7 @@ func Parse(raw []byte, source string, getenv func(string) string) (*Policy, erro
 		}
 		return nil, newError(source + ": not valid JSON" + near)
 	}
-	r := &reader{source: source}
+	r := &reader{source: source, whole: whole}
 	for _, pr := range problems {
 		r.err(pr.pointer, pr.message)
 	}
@@ -421,6 +425,7 @@ const (
 var limits = map[string][2]int64{
 	"maxLifetime":             {1, lifetimeMax},
 	"maxPresentationLifetime": {1, 366 * day},
+	"maxGrantLifetime":        {60, 400 * day},
 	"clockSkew":               {0, 120},
 	"statusMaxAge":            {0, 366 * day},
 	"intentSealMaxAge":        {1, day},
@@ -491,6 +496,22 @@ type obj = map[string]interface{}
 type reader struct {
 	source string
 	errors []string
+	// whole holds the text of each whole number too big for a float64 to
+	// hold exactly, by pointer, as the file wrote it.
+	whole map[string]string
+}
+
+// shown is a value as Python's repr shows it. A whole number too big for a
+// float64 to hold exactly is shown as the file wrote it, as Python does.
+func (r *reader) shown(pointer string, v interface{}) string {
+	if f, isNum := v.(float64); isNum {
+		if text, ok := r.whole[pointer]; ok {
+			if g, err := strconv.ParseFloat(text, 64); err == nil && g == f {
+				return text
+			}
+		}
+	}
+	return pyRepr(v)
 }
 
 func (r *reader) err(pointer, message string) {
@@ -558,16 +579,17 @@ func (r *reader) integer(s obj, key, p string, fallback, lo, hi int64) int64 {
 		return fallback
 	}
 	f, isNum := v.(float64) // a decimal ("8.0") is not an integer, as in Python
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo || n > hi {
+	// Compared as written, so a whole number past 64 bits is out of range,
+	// as in Python, and never wraps around.
+	if f < float64(lo) || f > float64(hi) {
 		r.err(p+"/"+key, fmt.Sprintf("must be between %d and %d", lo, hi))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // ceiling reads an integer from lo up to a hard ceiling, refused above it
@@ -578,20 +600,19 @@ func (r *reader) ceiling(s obj, key, p string, fallback, lo, ceiling int64, unit
 		return fallback
 	}
 	f, isNum := v.(float64)
-	if !isNum || f != float64(int64(f)) {
+	if !isNum || f != math.Trunc(f) || math.IsInf(f, 0) {
 		r.err(p+"/"+key, "must be an integer")
 		return fallback
 	}
-	n := int64(f)
-	if n < lo {
+	if f < float64(lo) {
 		r.err(p+"/"+key, fmt.Sprintf("must be at least %d", lo))
 		return fallback
 	}
-	if n > ceiling {
+	if f > float64(ceiling) {
 		r.err(p+"/"+key, fmt.Sprintf("is above the hard ceiling of %d %s; check a longer log in segments", ceiling, unit))
 		return fallback
 	}
-	return n
+	return int64(f)
 }
 
 // asNumber reads any number, whether written as an integer or a decimal.
@@ -615,7 +636,9 @@ func (r *reader) number(s obj, key, p string, fallback, lo, hi float64, aboveLo 
 		return fallback
 	}
 	f, isNum := asNumber(v)
-	if !isNum {
+	// NaN is no number, and compares false with every bound: a document
+	// built in code can hold it, where a file cannot.
+	if !isNum || math.IsNaN(f) {
 		r.err(p+"/"+key, "must be a number")
 		return fallback
 	}
@@ -893,7 +916,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	} else if v == "1" {
 		r.err("/version", `must be the number 1, not the text "1": take the quotes away`)
 	} else if f, isNum := v.(float64); !isNum || f != 1 {
-		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(pyRepr(v))))
+		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(r.shown("/version", v))))
 	}
 	r.str(d, "$schema", "", 2048)
 	r.str(d, "description", "", 4096)
@@ -970,9 +993,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
@@ -1186,13 +1210,24 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 		}
 		r.obj(block, bp, "did", "allow")
 		did, _ := block["did"].(string)
-		if did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did)) {
+		notADID := did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did))
+		if notADID {
 			r.err(bp+"/did", `must be a DID or "*"`)
 		}
 		allow, isAllow := block["allow"].([]interface{})
 		if !isAllow {
 			r.err(bp+"/allow", "must be a list")
 			continue
+		}
+		for _, e := range allow {
+			if entry, isEntry := e.(obj); isEntry {
+				if _, fenced := entry["except"]; fenced {
+					if problem := blockDIDProblem(did); problem != "" && !notADID {
+						r.err(bp+"/did", problem)
+					}
+					break
+				}
+			}
 		}
 		if len(allow) > listMax {
 			r.err(bp+"/allow", fmt.Sprintf("must have at most %d items", listMax))
@@ -1205,7 +1240,7 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep, "must be an object")
 				continue
 			}
-			r.obj(entry, ep, "id", "action", "target", "resource", "tier")
+			r.obj(entry, ep, "id", "action", "target", "resource", "tier", "except")
 			action, _ := r.name(entry["action"], ep+"/action")
 			entryTarget := target
 			if v, hasTarget := entry["target"]; hasTarget {
@@ -1222,12 +1257,13 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 				r.err(ep+"/resource", "must be at most 4096 characters")
 			default:
 				var err error
-				pattern, err = NormalizePattern(resource)
-				if errors.Is(err, errTooManySegments) {
-					r.err(ep+"/resource", "pattern has more than 64 segments")
-				} else if err != nil {
-					r.err(ep+"/resource", "pattern is not a valid resource pattern")
+				if pattern, err = NormalizePattern(resource); err != nil {
+					r.err(ep+"/resource", patternProblem(err))
 				}
+			}
+			var excepts []string
+			if value, hasExcept := entry["except"]; hasExcept {
+				excepts = r.excepts(value, ep+"/except", pattern)
 			}
 			id := ""
 			if v, hasID := entry["id"]; hasID {
@@ -1248,13 +1284,33 @@ func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
 			if id == "" {
 				id = fmt.Sprintf("%s#%d", did, j)
 			}
-			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier})
+			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier, Except: excepts})
 		}
 	}
 	if len(r.errors) > before {
 		return &RuleSet{byDID: map[string][]Rule{}}
 	}
-	return set
+	return set.withFences()
+}
+
+// excepts checks an allow entry's except list and returns its patterns,
+// normalised. resource is the entry's own pattern, normalised, or "" when it
+// does not load.
+func (r *reader) excepts(value any, p, resource string) []string {
+	if problem := exceptListProblem(value); problem != "" {
+		r.err(p, problem)
+		return nil
+	}
+	var out []string
+	for k, pattern := range value.([]interface{}) {
+		normalised, problem := normalizeExcept(pattern, resource)
+		if problem != "" {
+			r.err(fmt.Sprintf("%s/%d", p, k), problem)
+			continue
+		}
+		out = append(out, normalised)
+	}
+	return out
 }
 
 func hasControl(s string) bool {
@@ -1298,24 +1354,22 @@ func utf8Valid(b []byte) bool {
 	return utf8.Valid(b)
 }
 
-// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch.
+// VouchDir is Vouch Protocol's own folder: $VOUCH_DIR, default ~/.vouch. A
+// leading ~ is read by paths.ExpandHome, the way Python's os.path.expanduser
+// reads it.
 func VouchDir(getenv func(string) string) (string, error) {
 	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
 	if dir == "" {
 		dir = "~/.vouch"
 	}
-	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir, nil
-	}
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, dir[1:]), err
+	return paths.ExpandHome(dir)
 }
 
 // CLIPolicyPath is policy.json in VouchDir. The sidecar is a service and never
 // reads it; it is here for tools that do.
 func CLIPolicyPath(getenv func(string) string) string {
 	dir, _ := VouchDir(getenv)
-	return filepath.Join(dir, "policy.json")
+	return paths.Join(dir, "policy.json")
 }
 
 // tierAuthorityDefaults is a tier's enforceEpoch and requireLiveCosign when

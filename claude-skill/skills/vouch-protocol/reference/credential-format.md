@@ -152,6 +152,8 @@ This is the `eddsa-jcs-2022` algorithm, step by step:
 
 Verifiers also accept the earlier signing input (one SHA-256 over the credential with the unsigned proof attached). So credentials issued before this change keep verifying.
 
+Write a whole number past 64 bits, such as an amount in wei, as text: `"100000000000000000001"`. A signed document holds whole numbers from -9223372036854775808 to 18446744073709551615. Signing and verifying refuse any other whole number, in every language, because JSON keeps only a rounded copy of it. A tool call whose arguments hold one is refused the same way.
+
 Under the post-quantum profile, the same document is signed a second time with ML-DSA-44, under its own proof configuration. That proof joins the `eddsa-jcs-2022` proof in the `proof` array. Its `proofValue` is `u` plus the base64url-nopad signature.
 
 ## SessionVoucher type

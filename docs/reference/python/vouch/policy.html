@@ -175,6 +175,9 @@
                         <li>
                                 <a class="variable" href="#CredentialPolicy.max_bytes">max_bytes</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_grant_lifetime">max_grant_lifetime</a>
+                        </li>
                 </ul>
 
             </li>
@@ -443,6 +446,24 @@
                     <a class="function" href="#load_policy">load_policy</a>
             </li>
             <li>
+                    <a class="class" href="#Rules">Rules</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Rules.__init__">Rules</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.allow">allow</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.to_dict">to_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Rules.policy">policy</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="function" href="#check_signer">check_signer</a>
             </li>
             <li>
@@ -465,6 +486,9 @@
             </li>
             <li>
                     <a class="variable" href="#DEFAULT_POLICY_FILES">DEFAULT_POLICY_FILES</a>
+            </li>
+            <li>
+                    <a class="function" href="#grant_too_long">grant_too_long</a>
             </li>
     </ul>
 
@@ -854,12 +878,22 @@ of the older guards keeps working.</p>
     <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
 <span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="o">.</span><span class="n">help</span><span class="p">)</span>  <span class="c1"># The policy file has a setting that is missing, ...</span>
 </code></pre>
   </div>
 </blockquote>
 </div>
 
 
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="PolicyError.help" class="variable"><a href="exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
                 </section>
                 <section id="TrustPolicy">
                     <div class="attr class">
@@ -1078,7 +1112,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="CredentialPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span></span>)</span>
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span>,</span><span class="param">	<span class="n">max_grant_lifetime</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1155,6 +1189,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
         
     </div>
     <a class="headerlink" href="#CredentialPolicy.max_bytes"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.max_grant_lifetime" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_grant_lifetime</span><span class="annotation">: Optional[float]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_grant_lifetime"></a>
     
     
 
@@ -2180,6 +2226,164 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
 
 
                 </section>
+                <section id="Rules">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Rules</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Rules"></a>
+    
+            <div class="docstring"><p>Allow rules written in Python, checked exactly as <code>vouch-policy.json</code> is.</p>
+
+<p>Each <code><a href="#Rules.allow">allow()</a></code> adds one rule and gives back a new <code><a href="#Rules">Rules</a></code>; the one
+it was called on does not change. Use it wherever a policy is taken:
+<code>FastMCP(policy=rules)</code>, <code>Guard(rules)</code>, <code>guard_server(...)</code>, the
+MCP signer, <code><a href="../vouch.html#verify">vouch.verify</a>(..., policy=rules)</code> (which then checks the
+credential's action, target and resource against the rules too).</p>
+
+<p>Nothing is allowed by default. <code><a href="#Rules">Rules()</a></code> allows nothing. A rule needs a
+resource (it never means "everything"), and a target, its own or the one
+given here. <code>did</code> says whose calls a rule is for: <code>"*"</code> (the default)
+is every caller the trust section accepts, and an empty trust section
+accepts nobody.</p>
+
+<p>Every rule is checked as it is added, by the loader the policy file goes
+through, so a mistake fails at the line that made it, with the file's
+message: <code>&lt;rules&gt;: /rules/0/allow/1/resource: must be a non-empty string</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>target:</strong>  the target a rule is for when it names none (a policy's
+<code>target</code>). An MCP server's is its name.</li>
+<li><strong>roots:</strong>  <code>trust.roots</code>: whose grants a caller may act under.</li>
+<li><strong>issuers:</strong>  <code>trust.issuers</code>: who may call on their own.</li>
+<li>**<strong>sections:</strong>  any other part of a policy file (<code>credential</code>,
+<code>checks</code>, <code>trust</code>...), as the file writes it.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  what is given is not part of a usable policy.</li>
+<li><strong>ValueError:</strong>  <code>rules</code> is given here (add rules with <code><a href="#Rules.allow">allow()</a></code>), or
+<code>roots</code> or <code>issuers</code> is given here and in <code>trust</code> too.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="keys.html">vouch.keys</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">generate_identity</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.policy</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">Rules</span>
+
+<span class="n">boss</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">()</span><span class="o">.</span><span class="n">did</span>
+<span class="n">rules</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="n">Rules</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="s2">"crm"</span><span class="p">,</span> <span class="n">roots</span><span class="o">=</span><span class="p">[</span><span class="n">boss</span><span class="p">])</span>
+    <span class="o">.</span><span class="n">allow</span><span class="p">(</span><span class="s2">"read_customer"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"customers/**"</span><span class="p">)</span>
+    <span class="o">.</span><span class="n">allow</span><span class="p">(</span><span class="s2">"send_email"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"mail/**"</span><span class="p">,</span> <span class="n">tier</span><span class="o">=</span><span class="s2">"sensitive"</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="n">decision</span> <span class="o">=</span> <span class="n">rules</span><span class="o">.</span><span class="n">policy</span><span class="p">()</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">boss</span><span class="p">,</span> <span class="s2">"read_customer"</span><span class="p">,</span> <span class="s2">"crm"</span><span class="p">,</span> <span class="s2">"customers/7"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">decision</span><span class="o">.</span><span class="n">allow</span><span class="p">,</span> <span class="n">decision</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># True allowed</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Rules</span><span class="p">()</span><span class="o">.</span><span class="n">policy</span><span class="p">()</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">check</span><span class="p">(</span><span class="n">boss</span><span class="p">,</span> <span class="s2">"read_customer"</span><span class="p">,</span> <span class="s2">"crm"</span><span class="p">,</span> <span class="s2">"x"</span><span class="p">)</span><span class="o">.</span><span class="n">allow</span><span class="p">)</span>  <span class="c1"># False</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="Rules.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Rules</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">roots</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuers</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Rules.allow" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">allow</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'*'</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="nb">id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">more</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#Rules">Rules</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.allow"></a>
+    
+            <div class="docstring"><p>A new <code><a href="#Rules">Rules</a></code> that also allows <code>action</code> on <code>resource</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>action:</strong>  the tool or action name, or <code>"*"</code> for any.</li>
+<li><strong>resource:</strong>  what it may act on: a pattern such as <code>"reports/**"</code>
+(any depth) or <code>"reports/*"</code> (one level). Required.</li>
+<li><strong>target:</strong>  the target, when it is not the one <code><a href="#Rules">Rules</a></code> was given.</li>
+<li><strong>did:</strong>  whose calls the rule is for. Default <code>"*"</code>: every caller the
+trust section accepts.</li>
+<li><strong>tier:</strong>  <code>"routine"</code>, <code>"sensitive"</code> or <code>"critical"</code>.</li>
+<li><strong>id:</strong>  a name for the rule, shown in each decision it makes.</li>
+<li>**<strong>more:</strong>  anything else is written into the rule as it is given, and
+refused as the file refuses an unknown key.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the rule is not one the policy file would load, with
+the file's message.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Rules.to_dict" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.to_dict"></a>
+    
+            <div class="docstring"><p>The policy document these rules are, as <code>vouch-policy.json</code>
+holds it. Save it with <code>json.dump</code> when the rules outgrow the code.</p>
+</div>
+
+
+                            </div>
+                            <div id="Rules.policy" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">policy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Policy">Policy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Rules.policy"></a>
+    
+            <div class="docstring"><p>The <code>~<a href="#Policy">vouch.policy.Policy</a></code>, read by the loader the file goes
+through. <code>env</code> is the environment the loader reads
+(<code>VOUCH_REPLAY_STORE</code>); default <code>os.environ</code>, as for a file.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the environment makes it unusable (a bad replay store).</li>
+</ul>
+</div>
+
+
+                            </div>
+                </section>
                 <section id="check_signer">
                     <div class="attr function">
             
@@ -2235,7 +2439,7 @@ one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
     
             <div class="docstring"><p>A <code><a href="#Policy">Policy</a></code> from what a component was given: a Policy as it is,
 a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, a dict through
-<code><a href="#Policy.from_dict">Policy.from_dict()</a></code>.</p>
+<code><a href="#Policy.from_dict">Policy.from_dict()</a></code>, and <code><a href="#Rules">Rules</a></code> through the same loader.</p>
 </div>
 
 
@@ -2307,6 +2511,54 @@ a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, 
     <a class="headerlink" href="#DEFAULT_POLICY_FILES"></a>
     
     
+
+                </section>
+                <section id="grant_too_long">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">grant_too_long</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">windows</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">limit</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#grant_too_long"></a>
+    
+            <div class="docstring"><p>Which grant breaks <code>credential.maxGrantLifetime</code>.</p>
+
+<p><code>windows</code> holds one <code>(validFrom, validUntil)</code> pair per grant, root
+first. A grant breaks the limit when it lasts longer than <code>limit</code>
+seconds, or when its start or end is missing or unreadable, because then
+nobody can say how long it lasts. A grant that lasts exactly <code>limit</code> is
+fine. The test vectors in <code>test-vectors/grant-lifetime</code> hold every
+language to the same answers.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>windows:</strong>  the grants' validity windows, root first.</li>
+<li><strong>limit:</strong>  the policy's <code>max_grant_lifetime</code> in seconds, or None.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The index of the first grant that breaks the limit, or None when every
+  grant keeps it (always None when there is no limit).</p>
+</blockquote>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn"><a href="">vouch.policy</a></span><span class="w"> </span><span class="kn">import</span> <span class="n">grant_too_long</span>
+
+<span class="n">windows</span> <span class="o">=</span> <span class="p">[(</span><span class="s2">"2026-01-01T00:00:00Z"</span><span class="p">,</span> <span class="s2">"2026-03-01T00:00:00Z"</span><span class="p">)]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">grant_too_long</span><span class="p">(</span><span class="n">windows</span><span class="p">,</span> <span class="mi">30</span> <span class="o">*</span> <span class="mi">86400</span><span class="p">))</span>  <span class="c1"># 0</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
 
                 </section>
     </main>

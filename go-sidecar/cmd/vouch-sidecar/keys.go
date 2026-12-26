@@ -14,12 +14,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -102,7 +105,7 @@ func resolveIdentity(o keyOptions) (identity, error) {
 			return identity{}, err
 		}
 		if id.did != own {
-			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", id.did, own)
+			return identity{}, fmt.Errorf("--did %s is the did:key of a different key; this key's did:key is %s", shownDID(id.did), own)
 		}
 	}
 	return id, nil
@@ -157,7 +160,7 @@ func ephemeralDID(o keyOptions, seed []byte) (string, error) {
 	if o.ephemeralDomain != "" {
 		web := "did:web:" + strings.ReplaceAll(o.ephemeralDomain, ":", "%3A")
 		if did != "" && did != web {
-			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, did)
+			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, shownDID(did))
 		}
 		did = web
 	}
@@ -217,7 +220,7 @@ func reconcileDID(flagDID, fileDID string) (string, error) {
 	case fileDID == "" || fileDID == flagDID:
 		return flagDID, nil
 	default:
-		return "", fmt.Errorf("the key file is for %s, but --did is %s", fileDID, flagDID)
+		return "", fmt.Errorf("the key file is for %s, but --did is %s", shownDID(fileDID), shownDID(flagDID))
 	}
 }
 
@@ -232,7 +235,7 @@ func defaultKeystoreDir() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "keys")
+	return paths.Join(dir, "keys")
 }
 
 // isFolder says whether path is a folder, or a link to one.
@@ -311,7 +314,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// Different DIDs can share a file name, so the file has to name this exact
 	// DID before its key is used for it.
 	if fileDID, _ := stringField(top, "id"); fileDID != did {
-		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", did)
+		return identity{}, fmt.Errorf("the keystore file for %s names a different identity", shownDID(did))
 	}
 	public, ok := stringField(top, "public_key")
 	if !ok || public == "" {
@@ -329,7 +332,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
-				return identity{}, fmt.Errorf("read the passphrase for %s: %w", did, err)
+				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)
 			}
 		}
 		if passphrase == "" {
@@ -340,7 +343,7 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 		}
 		sealed, privateText, err = openLockedIdentity(top, passphrase)
 		if errors.Is(err, errWrongPassphrase) {
-			return identity{}, fmt.Errorf("wrong passphrase for %s", did)
+			return identity{}, fmt.Errorf("wrong passphrase for %s", shownDID(did))
 		}
 		if err != nil {
 			return identity{}, identityError(did, err)
@@ -387,6 +390,69 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	return identity{did: did, seed: seed, source: keyFromKeystore, mldsa44: pq, slhdsa128: slh, hasKeyList: hasKeyList}, nil
 }
 
+// didShape is the shape of a DID (W3C DID syntax, with a path or fragment
+// allowed). privateKeyStart is how a private Multikey begins.
+var (
+	didShape        = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%/#-]{1,512}$`)
+	privateKeyStart = regexp.MustCompile(`(^|[^A-Za-z0-9])(z3u2|zHF[TU]|unS[YZab])`)
+)
+
+// shownDID is a DID as a message shows it. A value that is not shaped like a
+// DID, such as a key pasted after --did by mistake, is never repeated: the
+// message says what it is instead, as the Python sidecar hides it.
+func shownDID(value string) string {
+	if didShape.MatchString(value) && !privateKeyStart.MatchString(value) {
+		return value
+	}
+	return "the value given (not a DID)"
+}
+
+// grantKeyShape is something in a setting that may be a key: the start of a
+// private Multikey, the name of a seed setting, a run of 64 hex letters, a
+// run of 43 base64url letters, JSON, or 43 base64 letters and "=".
+var grantKeyShape = regexp.MustCompile(`(z3u2|zHF[TU]|unS[YZab])|(?i:seed|private)|[0-9a-fA-F]{64}|[A-Za-z0-9_-]{43}|[{\[]|[A-Za-z0-9+/]{43}=`)
+
+// grantStdRun is a run of base64 letters. One with a "+" in it, which a path
+// seldom has, may be a key.
+var grantStdRun = regexp.MustCompile(`[A-Za-z0-9+/]{43,}`)
+
+// grantWhole is a whole value as long as a key in base64 or base64url.
+var grantWhole = regexp.MustCompile(`^(?:[A-Za-z0-9+/_=-]{86,88}|[A-Za-z0-9+/_=-]{43,44})$`)
+
+// settingMayHoldKey is true when the value of a setting that names a file may
+// be a key pasted in by mistake. The Python and TypeScript SDKs use the same
+// rule.
+func settingMayHoldKey(value string) bool {
+	if grantKeyShape.MatchString(value) || grantWhole.MatchString(strings.TrimSpace(value)) {
+		return true
+	}
+	for _, run := range grantStdRun.FindAllString(value, -1) {
+		if strings.Contains(run, "+") {
+			return true
+		}
+	}
+	return false
+}
+
+// shownSetting is the value of a setting that names a file, such as
+// VOUCH_GRANT, as the log shows it. A value that may hold a key pasted in by
+// mistake is never repeated, as the Python SDK hides it.
+func shownSetting(value string) string {
+	if settingMayHoldKey(value) {
+		return "the value given (it may hold a key, so it is not shown)"
+	}
+	return value
+}
+
+// quotedDID is shownDID in quotes when it is a DID.
+func quotedDID(value string) string {
+	shown := shownDID(value)
+	if shown != value {
+		return shown
+	}
+	return strconv.Quote(value)
+}
+
 func noKeyError(did, dir string) error {
 	if dir != "" {
 		dir = " in " + dir
@@ -399,7 +465,7 @@ func noKeyError(did, dir string) error {
 	}
 	return fmt.Errorf(
 		"no signing key for %s%s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
-			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did, dir,
+			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", shownDID(did), dir,
 	)
 }
 
@@ -420,108 +486,20 @@ func keystorePath(dir, did string) (string, error) {
 	}
 	name := strings.Trim(b.String(), ".")
 	if name == "" {
-		return "", fmt.Errorf("%q is not a usable identity name", did)
+		return "", fmt.Errorf("%s is not a usable identity name", quotedDID(did))
 	}
-	path := filepath.Join(dir, name+".json")
+	path := paths.Join(dir, name+".json")
 	// As in the reference reader, the file must resolve inside the keystore:
 	// a link that leads elsewhere is not an identity saved there.
-	if filepath.Dir(realpathLoose(path)) != realpathLoose(dir) {
-		return path, fmt.Errorf("the keystore file for %q leads outside the keystore", did)
+	if filepath.Dir(paths.Real(path)) != paths.Real(dir) {
+		return path, fmt.Errorf("the keystore file for %s leads outside the keystore", quotedDID(did))
 	}
 	return path, nil
 }
 
-// realpathLoose finds a path's real path the way Python's os.path.realpath
-// does (posixpath._joinrealpath): component by component, each link followed
-// before the ".." after it applies, parts that do not exist kept as written,
-// and a loop of links left as written from the link where it starts. hops
-// bounds the links followed in all.
-func realpathLoose(path string) string {
-	hops := 0
-	found, _ := joinRealpath("", path, map[string]*string{}, &hops)
-	if abs, err := filepath.Abs(found); err == nil {
-		return abs
-	}
-	return filepath.Clean(found)
-}
-
-const maxLinkHops = 255
-
-func joinRealpath(path, rest string, seen map[string]*string, hops *int) (string, bool) {
-	if strings.HasPrefix(rest, "/") {
-		rest = rest[1:]
-		path = "/"
-	}
-	for rest != "" {
-		var name string
-		name, rest, _ = strings.Cut(rest, "/")
-		if name == "" || name == "." {
-			continue
-		}
-		if name == ".." {
-			if path != "" {
-				var tail string
-				path, tail = splitPath(path)
-				if tail == ".." {
-					path = joinPath(joinPath(path, ".."), "..")
-				}
-			} else {
-				path = ".."
-			}
-			continue
-		}
-		next := joinPath(path, name)
-		info, err := os.Lstat(next)
-		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			path = next
-			continue
-		}
-		if known, ok := seen[next]; ok {
-			if known != nil {
-				path = *known
-				continue
-			}
-			return joinPath(next, rest), false // a loop
-		}
-		*hops++
-		target, err := os.Readlink(next)
-		if err != nil || *hops > maxLinkHops {
-			return joinPath(next, rest), false
-		}
-		seen[next] = nil
-		resolved, ok := joinRealpath(path, target, seen, hops)
-		if !ok {
-			return joinPath(resolved, rest), false
-		}
-		path = resolved
-		seen[next] = &resolved
-	}
-	return path, true
-}
-
-// joinPath and splitPath are posixpath.join and posixpath.split.
-func joinPath(a, b string) string {
-	if strings.HasPrefix(b, "/") {
-		return b
-	}
-	if a == "" || strings.HasSuffix(a, "/") {
-		return a + b
-	}
-	return a + "/" + b
-}
-
-func splitPath(p string) (head, tail string) {
-	at := strings.LastIndex(p, "/") + 1
-	head, tail = p[:at], p[at:]
-	if strings.Trim(head, "/") != "" {
-		head = strings.TrimRight(head, "/")
-	}
-	return head, tail
-}
-
 // listKeystore returns the DIDs of the identities saved in dir, sorted.
 func listKeystore(dir string) []string {
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -529,10 +507,10 @@ func listKeystore(dir string) []string {
 	var dids []string
 	for _, file := range files {
 		// Hidden files are skipped, as the reference reader's glob skips them.
-		if strings.HasPrefix(filepath.Base(file), ".") {
+		if name := file.Name(); strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		_, entry, err := readIdentityFile(file, false)
+		_, entry, err := readIdentityFile(paths.Join(dir, file.Name()), false)
 		if err != nil {
 			continue
 		}
@@ -589,9 +567,10 @@ func linkIsHarmless(path string) bool {
 	if !info.Mode().IsRegular() {
 		return true
 	}
-	target := realpathLoose(path)
+	target := paths.Real(path)
 	name := filepath.Base(target)
-	if filepath.Dir(target) == realpathLoose(filepath.Dir(path)) &&
+	folder, _ := filepath.Split(path)
+	if filepath.Dir(target) == paths.Real(folder) &&
 		strings.HasSuffix(name, ".json") && !strings.HasPrefix(name, ".") {
 		return true
 	}
@@ -679,7 +658,7 @@ func keystoreProblem(dir string) error {
 		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		path := filepath.Join(dir, name)
+		path := paths.Join(dir, name)
 		if entry.Type()&os.ModeSymlink != 0 {
 			if link == nil && !linkIsHarmless(path) {
 				link = linkProblem(path)

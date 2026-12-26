@@ -1,0 +1,17 @@
+[
+  {
+    "date": "2026-12-25",
+    "sha256": "7d3ee1923399e7146f0148680c0dea0aa9ce1bc44258a48fab668c8480b72ad6"
+  },
+  {
+    "date": "2026-12-04",
+    "sha256": "eac697479e7700ce00667caa5006d6e8e57f2a9646f4fd2c5924e3db03ca1b71",
+    "commit": "843fcaab5aa8b0b755186acc43c0cec7a188f21b",
+    "header": {
+      "title": "Vouch Protocol: Continuous State Verifiability for Autonomous AI Agents",
+      "status": "Community Group Report, 4 December 2026",
+      "revision": "v1.7",
+      "editor": "Ramprasad Gaddam (Vouch Protocol), ram@vouch-protocol.com"
+    }
+  }
+]

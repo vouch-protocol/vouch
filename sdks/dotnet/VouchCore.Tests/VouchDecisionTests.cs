@@ -11,7 +11,8 @@ namespace VouchProtocol.Core.Tests;
 /// the post-quantum proof set, through the same JSON entry points as every other SDK.</summary>
 public class VouchDecisionTests
 {
-    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+    private static string Now()
+        => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 
     private static (string seed, string pub, string did) Key()
     {
@@ -83,6 +84,28 @@ public class VouchDecisionTests
         Assert.Equal("{\"refusal\":null,\"unchecked\":[]}", Check(grant));
         Assert.Contains("the parent grant's signature does not verify", Check(grant.Replace("\"files\"", "\"everything\"")));
         Assert.Throws<VouchException>(() => Vouch.CheckParentGrants("not json"));
+    }
+
+    [Fact]
+    public void ARealCoreRefusalHasItsCode()
+    {
+        var (bossSeed, _, boss) = Key();
+        var (agentSeed, _, agent) = Key();
+        var (_, _, other) = Key();
+        var grant = Vouch.IssueCredential(JsonSerializer.Serialize(new
+        {
+            issuer = boss,
+            intent = new { action = "read", target = "t", resource = "files", delegatee = other },
+            now = Now(),
+            validSeconds = 300,
+            ed25519Seed = bossSeed,
+        }));
+        var request = "{\"issuer\":\"" + agent + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"files\"},"
+            + "\"now\":\"" + Now() + "\",\"validSeconds\":60,\"ed25519Seed\":\"" + agentSeed + "\",\"parentCredential\":" + grant + "}";
+        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        var refused = Assert.Throws<VouchException>(() => Vouch.IssueCredential(request));
+        Assert.StartsWith("json error: Delegation refused:", refused.Message);
+        Assert.Equal("subject_issuer_mismatch", refused.Code);
     }
 
     [Fact]
@@ -187,5 +210,41 @@ public class VouchDecisionTests
         var signed = Vouch.SignDual(credential, seed, secret, mlPub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
         Assert.True(Vouch.VerifyDual(signed, pub, mlPub));
         Assert.False(Vouch.VerifyDual(signed.Replace("VerifiableCredential", "VerifiableCredentiaX"), pub, mlPub));
+    }
+    [Fact]
+    public void ASignedDocumentHoldsOnlyExactWholeNumbers()
+    {
+        using var file = JsonDocument.Parse(File.ReadAllText("exact-numbers-vector.json"));
+        var v = file.RootElement;
+        string Text(string name) => v.GetProperty(name).GetString()!;
+        foreach (var c in v.GetProperty("cases").EnumerateArray())
+        {
+            var name = c.GetProperty("name").GetString()!;
+            var document = c.GetProperty("document").GetString()!;
+            var unsigned = c.GetProperty("unsigned").GetString()!;
+            string Sign() => Vouch.Sign(unsigned, Text("seedB64"), Text("verificationMethod"), "2026-12-24T00:00:00Z");
+            if (c.GetProperty("accepted").GetBoolean())
+            {
+                Assert.True(Vouch.VerifyProof(document, Text("publicKeyB64")), name);
+                Assert.True(Vouch.VerifyProof(Sign(), Text("publicKeyB64")), name);
+                continue;
+            }
+            var message = c.GetProperty("message").GetString()!;
+            var refused = Assert.Throws<VouchException>(() => Vouch.VerifyProof(document, Text("publicKeyB64")));
+            Assert.EndsWith(message, refused.Message);
+            if (!c.TryGetProperty("proofOnly", out _))
+                Assert.EndsWith(message, Assert.Throws<VouchException>(() => { Sign(); }).Message);
+        }
+        foreach (var p in v.GetProperty("passportUris").EnumerateArray())
+        {
+            var uri = p.GetProperty("uri").GetString()!;
+            if (p.GetProperty("accepted").GetBoolean())
+            {
+                Assert.StartsWith("{", VouchRobotics.DecodePassport(uri));
+                continue;
+            }
+            var refused = Assert.Throws<VouchException>(() => VouchRobotics.DecodePassport(uri));
+            Assert.EndsWith(p.GetProperty("message").GetString()!, refused.Message);
+        }
     }
 }

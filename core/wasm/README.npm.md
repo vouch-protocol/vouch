@@ -105,6 +105,8 @@ input. Highlights:
 - `statusListRules(requestJson)`: the status list rules (`keysNeeded`, `validate`, `bit`, `decode`)
 - `roboticsCall(name, requestJson)` and `roboticsCallLimited(name, requestJson, maxInputBytes, maxItems)`: every robotics check and builder, JSON in and out; the log and history checks read up to 64 MiB and 1,000,000 items by default, at most 256 MiB here
 - `verifyWithRootKeys`, `verifyDelegatedChain`, `presentedChainProblem`, `fleetRevocationCandidates` and the `recovery*` functions
+- `helpFor(reason, detail?) -> string | undefined`: what to do next after a refusal, in one or two plain sentences
+- `codeFor(reason, detail?) -> string | undefined`: one fixed word for a refused chain of grants or a credential used again, such as `scope_exceeds_parent`, spelled the same in every language
 - `version() -> string`
 
 ## Interop

@@ -68,7 +68,7 @@ const CHANNELS: Channel[] = [
 ];
 
 const QUICK_LINKS = [
-  { label: 'Specification', href: 'https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md', external: true, body: 'Executive summary of the specification.' },
+  { label: 'Specification', href: '/specs/', body: 'The full report, a dated copy you can cite, and a short summary.' },
   { label: 'CHANGELOG', href: 'https://github.com/vouch-protocol/vouch/blob/main/CHANGELOG.md', external: true, body: 'Every version, every shipped feature.' },
   { label: 'Test vectors', href: 'https://github.com/vouch-protocol/vouch/tree/main/test-vectors', external: true, body: 'Cross-language vectors to check your implementation against.' },
   { label: 'GitHub repository', href: 'https://github.com/vouch-protocol/vouch', external: true, body: 'Source, SDKs, and reference implementations.' },
@@ -301,8 +301,8 @@ export default function SupportPage() {
               <a
                 key={link.label}
                 href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={link.external ? '_blank' : undefined}
+                rel={link.external ? 'noopener noreferrer' : undefined}
                 className="block border border-rule p-5 hover:border-burgundy transition-colors no-underline"
               >
                 <h3 className="font-serif font-semibold text-[1.1rem] mb-2">{link.label}</h3>

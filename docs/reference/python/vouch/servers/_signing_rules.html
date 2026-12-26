@@ -46,11 +46,17 @@
                         <li>
                                 <a class="variable" href="#Refused.grant">grant</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#Refused.fence">fence</a>
+                        </li>
                 </ul>
 
             </li>
             <li>
                     <a class="function" href="#allow_it">allow_it</a>
+            </li>
+            <li>
+                    <a class="function" href="#grant_chain_dids">grant_chain_dids</a>
             </li>
             <li>
                     <a class="function" href="#revoked_words">revoked_words</a>
@@ -111,6 +117,8 @@ a grant may start at, and who the operator revoked. The MCP signer server and
 <li><strong>reason:</strong>  the rules' own words.</li>
 <li><strong>resource:</strong>  the resource they were asked about.</li>
 <li><strong>grant:</strong>  what was wrong with the grant, when a <code>"*"</code> rule needed one.</li>
+<li><strong>fence:</strong>  when an <code>except</code> holds for the call, ``(entry id, not
+plain)`` (see RuleSet.fence_hit). No rule added can then allow it.</li>
 </ul>
 </div>
 
@@ -118,13 +126,13 @@ a grant may start at, and who the operator revoked. The MCP signer server and
                             <div id="Refused.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Refused</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">grant</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Optional[str]'</span><span class="p">)</span></span>)</span>
+        <span class="name">Refused</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">grant</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Optional[str]'</span><span class="p">)</span>,</span><span class="param">	<span class="n">fence</span><span class="p">:</span> <span class="n">ForwardRef</span><span class="p">(</span><span class="s1">'Optional[Tuple[str, bool]]'</span><span class="p">)</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
     <a class="headerlink" href="#Refused.__init__"></a>
     
-            <div class="docstring"><p>Create new instance of Refused(reason, resource, grant)</p>
+            <div class="docstring"><p>Create new instance of Refused(reason, resource, grant, fence)</p>
 </div>
 
 
@@ -168,12 +176,25 @@ a grant may start at, and who the operator revoked. The MCP signer server and
 
 
                             </div>
+                            <div id="Refused.fence" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fence</span><span class="annotation">: Optional[Tuple[str, bool]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Refused.fence"></a>
+    
+            <div class="docstring"><p>Alias for field number 3</p>
+</div>
+
+
+                            </div>
                 </section>
                 <section id="allow_it">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">allow_it</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">restart</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">allow_it</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">restart</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">subtree</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">fence</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
@@ -187,7 +208,34 @@ the command names all of them: one that left the target out would allow far
 more than was asked for. Only a call's arguments, as JSON, are left out: a
 rule for them would allow that one call again. A rule reads <code>*</code> as "any",
 so a request that holds one gets no command. <code>restart</code>: the policy is read
-once, at the start.</p>
+once, at the start. <code>subtree</code>: the request is for a grant, which covers
+everything under the resource too. <code>fence</code>: the except that refused it,
+as <code>(entry id, not plain)</code> (see RuleSet.fence_hit). No rule added opens
+what an except leaves out, so the words then name the entry and give no
+command. They are for the owner: a model is told no more than it is for
+any resource outside what is allowed.</p>
+</div>
+
+
+                </section>
+                <section id="grant_chain_dids">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">grant_chain_dids</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">parent</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#grant_chain_dids"></a>
+    
+            <div class="docstring"><p>The DIDs a grant or grant chain names: each grant's issuer and the
+delegatee it names, root first.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError, ValueError:</strong>  <code>parent</code> is not a grant or grant chain.</li>
+</ul>
 </div>
 
 
@@ -227,7 +275,7 @@ would sign under (<code>vouch revoke</code>), else None.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">rules_problem</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subtree</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">rules_problem</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subtree</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -237,7 +285,16 @@ would sign under (<code>vouch revoke</code>), else None.</p>
 action, else None.</p>
 
 <p>With <code>subtree</code> the rules must also allow everything under the resource
-(see <code>_rules_cover_subtree()</code>).</p>
+(see <code>_rules_cover_subtree()</code>), and no <code>except</code> may reach into it.
+<code>chain</code>: the DIDs of the grant <code>did</code> signs under, whose blocks'
+<code>except</code> lists hold too (see RuleSet.check): <code>()</code> for no grant, and
+every block's hold when it is left out.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>chain</code> is one string, not a list of DIDs.</li>
+</ul>
 </div>
 
 
@@ -274,7 +331,8 @@ Ask <code><a href="#revoked_words">revoked_words()</a></code> first.</p>
 <p>With <code>subtree</code> the rules must also allow everything under the resource
 (a delegation grant for <code>r</code> also covers everything under <code>r/</code>).
 <code>parent</code> is the grant it signs under, if any: a <code>"*"</code> rule counts for
-one that starts at a root (see Policy.signer_rules).</p>
+one that starts at a root (see Policy.signer_rules). With
+<code>signing.allowAnyAction</code> only the <code>except</code> lists are asked.</p>
 </div>
 
 

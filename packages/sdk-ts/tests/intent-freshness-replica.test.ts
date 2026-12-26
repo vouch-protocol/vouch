@@ -99,6 +99,10 @@ describe('checkIntentFreshness', () => {
     expect(checkIntentFreshness(c.credential, options)).toBeNull();
     expect(checkIntentFreshness(c.credential, { ...options, maxAgeSeconds: 60 })).toBe(PYTHON[c.name]);
     expect(() => checkIntentFreshness(c.credential, { ...options, maxAgeSeconds: 0 })).toThrow(/maxAgeSeconds/);
+    // A very long limit means no practical limit, past 2^53 and 2^64 too.
+    for (const maxAgeSeconds of [2 ** 53, 2 ** 64, 1e30]) {
+      expect(checkIntentFreshness(c.credential, { ...options, maxAgeSeconds })).toBeNull();
+    }
   });
 
   test('the wrong agent key refuses before anything else', () => {

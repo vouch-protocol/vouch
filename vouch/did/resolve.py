@@ -64,9 +64,9 @@ def resolve_did(
 
     Example:
       ```python
-      from vouch import Agent, resolve_did
+      from vouch import AgentIdentity, resolve_did
 
-      agent = Agent(persist=False)  # a did:key resolves offline
+      agent = AgentIdentity(persist=False)  # a did:key resolves offline
       document = resolve_did(agent.did)
       print(document.id == agent.did)  # True
       ```

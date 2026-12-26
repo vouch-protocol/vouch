@@ -87,7 +87,10 @@ describe('two Vouch-Credential headers', () => {
     const answers: unknown[] = [];
     const server = createServer((req: IncomingMessage, res) => {
       const headers = new Headers();
-      for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
+      // Host names the test server, and the guard refuses a URL with another host than its Host header.
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        if (req.rawHeaders[i].toLowerCase() !== 'host') headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
+      }
       const joined = new Request(URL_, { headers: { 'Vouch-Credential': String(req.headers['vouch-credential']) } });
       void (async () => {
         for (const request of [joined, new Request(URL_, { headers })]) {

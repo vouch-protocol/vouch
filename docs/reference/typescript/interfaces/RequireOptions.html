@@ -40,7 +40,9 @@ for it: the credential must state the same <code>amount</code>.</p>
 <div class="tsd-signature"><span class="tsd-kind-property">resource</span><span class="tsd-signature-symbol">?:</span> <a href="../types/Resource.html" class="tsd-signature-type tsd-kind-type-alias">Resource</a></div>
 <div class="tsd-comment tsd-typography"><p>What the call acts on: a template such as <code>accounts/{to}</code>, or a function of
 the arguments. Leave it out and a credential is for exactly these
-arguments, as JSON.</p>
+arguments, as JSON. A template names at least one argument: a call with
+arguments is refused under a template that names none, because one
+credential would stand for calls with any arguments.</p>
 </div></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">

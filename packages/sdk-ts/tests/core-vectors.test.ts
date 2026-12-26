@@ -19,6 +19,7 @@ import { vi } from 'vitest';
 
 import { core } from '../src/core';
 import { didWebToUrl } from '../src/did-resolve';
+import { codeFor } from '../src/help';
 import { MISSING_MLDSA_KEY, Verifier, type VerifyOptions } from '../src/verifier';
 import { Signer } from '../src/signer';
 import { INVALID_VALID_SECONDS } from '../src/lifetime';
@@ -129,6 +130,13 @@ function spyStore(): { store: ReplayStore; marked: Array<[string, number]> } {
   };
 }
 
+/**
+ * The case right on the end. With a replay store, the time the check took
+ * counts after the store answers, so the answer there is no (a known limit,
+ * kept on purpose). It is the core's decision without a store.
+ */
+const ON_THE_END = 'now past validUntil by less than a microsecond';
+
 describe('verify-decision vector, through Verifier.verify', () => {
   const cases = DECISION.cases.filter(apiCase);
   test('most cases map onto the public API', () => {
@@ -158,7 +166,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
           if (!(url in lists)) throw new Error('not in the case');
           return lists[url];
         },
-        replayStore: store,
+        replayStore: c.name === ON_THE_END ? false : store,
       };
       // The vector is the core's decision, which leaves issuer trust to the host.
       options.requirePinnedDidKey = false;
@@ -190,9 +198,17 @@ describe('verify-decision vector, through Verifier.verify', () => {
       expect(c.expect.error, `answered ${JSON.stringify(result.error)}`).toBeUndefined();
       expect(result.isValid).toBe(c.expect.valid);
       expect(result.error ?? null).toBe(c.expect.reason);
+      expect(result.code).toBe(codeFor(c.expect.reason));
       expect(comparable(result.passport as unknown as Obj)).toEqual(c.expect.passport);
       const replay = c.expect.replay as Obj | null;
-      if (replay && replay.singleUse) {
+      if (c.name === ON_THE_END) {
+        expect(marked).toEqual([]);
+        const stored = await Verifier.verify(r.credential as Obj, r.publicKey as string | undefined, skew, {
+          ...options,
+          replayStore: store,
+        });
+        expect([stored.isValid, stored.error]).toEqual([false, 'the credential expired']);
+      } else if (replay && replay.singleUse) {
         expect(marked.map(([key]) => key)).toEqual([replay.key]);
         expect(marked[0][1]).toBe(Math.floor((replay.expiresAt as number) * 1000) + 1);
       } else {

@@ -132,6 +132,12 @@ def proof_rules(op: str, **request: Any) -> Dict[str, Any]:
       TypeError: the request has no JSON form.
     """
     request = dict(request, op=op)
+    # A whole number outside the 64-bit range gets the core's refusal here,
+    # whatever its size: Python will not write one of thousands of digits. A
+    # document about to be signed may not hold a float that is such a whole
+    # number either, as in JavaScript and Go: RFC 8785 writes it with every
+    # digit. A record that already holds one keeps verifying.
+    _corecall.check_whole_numbers(request, floats=op == "prepare")
     base = None
     if op in _READING_OPS:
         request, base = _stand_ins(request)

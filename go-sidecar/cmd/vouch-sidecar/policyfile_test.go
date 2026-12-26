@@ -177,6 +177,28 @@ func TestTheSidecarSignsOnlyWhatThePolicyRulesAllow(t *testing.T) {
 	}
 }
 
+// A web address with a "." or ".." part is refused, and the refusal says why.
+func TestAURLWithADotPartIsRefusedWithItsReason(t *testing.T) {
+	p, err := policy.Parse([]byte(`{"version": 1, "rules": [{"did": "`+testDID+`",
+		"allow": [{"action": "read.file", "target": "report", "resource": "https://api.example.com/**"}]}]}`), "p.json", func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"https://api.example.com/reports/../b", "https://api.example.com/files?path=docs/../readme",
+		"https:/api.example.com/reports", "GET  https://api.example.com/reports"} {
+		got := policyRefusal(p, testDID, "read.file", "report", resource, false)
+		if !strings.Contains(got, "(invalid resource)") || !strings.HasSuffix(got, urlForm) {
+			t.Errorf("%s: %s", resource, got)
+		}
+	}
+	if got := policyRefusal(p, testDID, "read.file", "report", "https://api.example.com/app.js?v=1.2", false); got != "" {
+		t.Errorf("?v=1.2 holds no . or .. part: %s", got)
+	}
+	if got := policyRefusal(p, testDID, "read.file", "report", "../x", false); strings.Contains(got, urlForm) {
+		t.Errorf("not a URL: %s", got)
+	}
+}
+
 func TestAllowAnyActionSignsAnything(t *testing.T) {
 	p, err := policy.Parse([]byte(`{"version": 1, "signing": {"allowAnyAction": true}}`), "p.json", func(string) string { return "" })
 	if err != nil {

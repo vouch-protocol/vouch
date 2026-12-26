@@ -72,7 +72,7 @@ checks it with <code><a href="../guard/a2a.html#check_agent_card">vouch.guard.a2
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_agent_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -102,7 +102,14 @@ as it is, and whoever receives it lists that DID in its policy.</p>
 <li><strong>parent_credential:</strong>  Optional grant, or grant chain (a list of grants,
 root first), to sign under (delegation). Left out, it is signed
 under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
-<li><strong>hybrid:</strong>  Issue under the post-quantum hybrid profile when True.</li>
+<li><strong>post_quantum:</strong>  With True, sign with post-quantum signatures too
+(<code>Signer.sign_post_quantum()</code>): the credential carries a
+proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
+signer holds that key. With False or left out, it carries one
+signature (Ed25519). This is the name every Vouch Protocol SDK
+uses.</li>
+<li><strong>hybrid:</strong>  The earlier name of <code>post_quantum</code>. It means the same and
+keeps working. Give one of the two.</li>
 <li><strong>valid_seconds:</strong>  Optional validity window override.</li>
 </ul>
 
@@ -118,6 +125,7 @@ under no grant: the one <code>VOUCH_GRANT</code> names is for tool calls.</li>
 <li><strong>ValueError:</strong>  an address in the card is not a plain https address, an
 interface's tenant is not one plain name, or an address does not
 belong to the signer. The message says which one, and what to do.</li>
+<li><strong>TypeError:</strong>  <code>hybrid</code> is true and <code>post_quantum</code> is given too.</li>
 </ul>
 </div>
 

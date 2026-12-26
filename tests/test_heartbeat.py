@@ -220,20 +220,26 @@ class TestHeartbeatScheduler:
     async def test_scheduler_fires_callback_repeatedly(self):
         session = signed_session(AGENT_DID)
         received = []
+        fired = asyncio.Event()
+        clock = datetime(2026, 12, 24, 10, 0, 0, tzinfo=timezone.utc)
 
         async def submit(req):
             received.append(req)
+            if len(received) >= 3:
+                fired.set()
 
         scheduler = HeartbeatScheduler(
             session=session,
-            interval_seconds=0.05,
+            interval_seconds=0.01,
             submit_callback=submit,
+            clock=lambda: clock,
         )
         scheduler.start()
-        await asyncio.sleep(0.2)
+        # Wait for the third heartbeat itself, not for a stretch of wall
+        # time: a slow machine only takes longer.
+        await asyncio.wait_for(fired.wait(), timeout=60)
         await scheduler.stop()
-        # Expect at least 2 fires within ~200ms with 50ms interval.
-        assert len(received) >= 2
+        assert [r.interval_index for r in received[:3]] == [0, 1, 2]
 
     @pytest.mark.asyncio
     async def test_scheduler_handles_callback_exceptions(self):

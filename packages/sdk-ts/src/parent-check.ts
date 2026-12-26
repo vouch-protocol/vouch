@@ -59,9 +59,9 @@ const MEMBERS = ['documents', 'resolvedKeys', 'mldsa44Keys', 'slhdsa128Keys'] as
  *
  * @example
  * ```ts
- * import { Agent, knownGrantKeys } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, knownGrantKeys } from '@vouch-protocol-official/sdk';
  *
- * const [company, agent] = [await Agent.create(), await Agent.create()];
+ * const [company, agent] = [await AgentIdentity.create(), await AgentIdentity.create()];
  * const grant = await company.delegate({ to: agent.did, action: 'read', target: 'files', resource: 'reports' });
  * const document = { id: company.did }; // in practice, the issuer's DID document
  * const keys = await knownGrantKeys(grant, { documents: { [company.did]: document } });
@@ -120,9 +120,9 @@ function issuerDid(grant: Obj): string | null {
  *
  * @example
  * ```ts
- * import { Agent, checkParentGrants } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, checkParentGrants } from '@vouch-protocol-official/sdk';
  *
- * const [company, agent] = [await Agent.create(), await Agent.create()];
+ * const [company, agent] = [await AgentIdentity.create(), await AgentIdentity.create()];
  * const grant = await company.delegate({ to: agent.did, action: 'read', target: 'files', resource: 'reports' });
  * const { refusal, unchecked } = await checkParentGrants(grant);
  * console.log(refusal); // null when every signature that could be checked is good

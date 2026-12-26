@@ -32,6 +32,9 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
                     <a class="variable" href="#ENVELOPE_VERSION">ENVELOPE_VERSION</a>
             </li>
             <li>
@@ -143,6 +146,18 @@ transition, re-indentation, or key reordering with its proofs intact.</p>
                 
                 
             </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.profiles.transport.envelope</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
                 <section id="ENVELOPE_VERSION">
                     <div class="attr variable">
             <span class="name">ENVELOPE_VERSION</span>        =
@@ -370,6 +385,10 @@ receiver can verify integrity without re-deriving the seal context.</p>
     <a class="headerlink" href="#VouchEnvelope.from_wire"></a>
     
             <div class="docstring"><p>Reconstruct an envelope from its wire form and verify its seal.</p>
+
+<p>An envelope with no <code><a href="#VouchEnvelope.content_digest">content_digest</a></code> is opened too, and a warning is
+logged. Call <code><a href="#VouchEnvelope.verify_integrity">verify_integrity()</a></code> to know whether the cargo
+arrived whole: it is False for such an envelope.</p>
 
 <h6 id="raises">Raises:</h6>
 

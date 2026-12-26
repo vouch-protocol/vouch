@@ -94,7 +94,12 @@ def main() -> None:
         secret=secret,
         valid_from=committed_at - timedelta(days=1),
     )
-    ok_bad, _ = verify_attestation(backdated, settler_kp.public_key_jwk, commitment=commitment)
+    ok_bad, _ = verify_attestation(
+        backdated,
+        settler_kp.public_key_jwk,
+        commitment=commitment,
+        committer_public_key=agent_kp.public_key_jwk,
+    )
     print("backdated settlement: ", "rejected" if not ok_bad else "ACCEPTED (bug)")
 
     # An identity credential can point at the settled record.

@@ -14,7 +14,7 @@ import json
 import vouch
 
 # An in-memory did:key identity (nothing is hosted or saved).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 
 credential = agent.sign(
     action="transfer",

@@ -13,13 +13,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from vouch.crypto import data_integrity
 from vouch import timefmt
-from vouch.crypto.jcs import canonicalize
+from vouch._corecall import exact_canonical_text
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -32,9 +34,50 @@ class PacingError(Exception):
     """Raised when a pacing artifact is malformed or a rule is violated."""
 
 
+class LockedState:
+    """
+    Gives an object one lock of its own, for state that several threads share.
+
+    The lock is made on first use, so a subclass does not have to set it up. It
+    is left out of copies and pickles, which get a lock of their own.
+    """
+
+    @property
+    def _lock(self) -> Any:
+        return self.__dict__.setdefault("_state_lock", threading.RLock())
+
+    def __getstate__(self) -> Dict[str, Any]:
+        state = dict(self.__dict__)
+        state.pop("_state_lock", None)
+        return state
+
+
 def now_utc() -> datetime:
     """Current time in UTC. Isolated so tests can reason about a single source."""
     return datetime.now(timezone.utc)
+
+
+def finite_non_negative(value: Any) -> Optional[float]:
+    """
+    An int or float that is finite and zero or more, as a float. None for
+    anything else: a bool, text, an infinity, NaN, a negative number, or an int
+    too large for a float.
+    """
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
+def aware(value: Any, name: str) -> datetime:
+    """A caller's moment in UTC. Raises PacingError for one with no timezone, or no datetime."""
+    try:
+        return timefmt.require_aware(value, name)
+    except timefmt.ProtocolTimeError as exc:
+        raise PacingError(str(exc)) from exc
 
 
 def iso(dt: datetime) -> str:
@@ -69,14 +112,28 @@ def unmb64(value: str) -> bytes:
         raise PacingError("malformed multibase value") from exc
 
 
+def _exact_bytes(value: Any, floats: bool = False) -> bytes:
+    """The JCS-canonical bytes of a JSON value, with every number exact.
+
+    ``floats`` is for a value about to be committed to: a float whose JSON
+    text reads back as another whole number is refused too.
+
+    Raises:
+        TypeError: a value or object key has no JSON form.
+        ValueError: a number is NaN or infinite, or a whole number is outside
+            the 64-bit range (write such a number as text).
+    """
+    return exact_canonical_text(value, floats=floats).encode("utf-8")
+
+
 def digest_of(value: Any) -> str:
     """Multibase SHA-256 over the JCS-canonical form of a JSON value."""
-    return mb64(hashlib.sha256(canonicalize(value)).digest())
+    return mb64(hashlib.sha256(_exact_bytes(value)).digest())
 
 
 def digest_bytes(value: Any) -> bytes:
     """Raw SHA-256 over the JCS-canonical form of a JSON value."""
-    return hashlib.sha256(canonicalize(value)).digest()
+    return hashlib.sha256(_exact_bytes(value)).digest()
 
 
 def content_digest_bytes(credential: Any) -> bytes:
@@ -125,16 +182,31 @@ def proof_carries_context(credential: Any) -> bool:
     )
 
 
-def blinded_commitment(value: Any, blinding: bytes) -> str:
+def blinded_commitment(value: Any, blinding: bytes, *, new: bool = False) -> str:
     """
     Commit to a canonical JSON value under a blinding secret.
 
     The commitment is domain-separated so a commitment computed here can never
     collide with a plain content digest computed elsewhere in the protocol.
+    Pass ``new`` when making a commitment, not checking one: a float whose
+    JSON text reads back as another whole number is refused then, as a
+    signed document refuses it.
+
+    Raises:
+        PacingError: the blinding is too short, or the value has no exact
+            JSON form (a whole number outside the 64-bit range included).
     """
     if not isinstance(blinding, (bytes, bytearray)) or len(blinding) < 16:
         raise PacingError("blinding must be at least 16 bytes")
-    payload = b"vouch-pacing-commitment\x00" + bytes(blinding) + b"\x00" + canonicalize(value)
+    try:
+        canonical = _exact_bytes(value, floats=new)
+    except (TypeError, ValueError, RecursionError):
+        # Fixed text: the value may be secret until it is revealed.
+        raise PacingError(
+            "the value has no exact JSON form: write a whole number past 64 bits "
+            "as text, and a large whole float as an int"
+        ) from None
+    payload = b"vouch-pacing-commitment\x00" + bytes(blinding) + b"\x00" + canonical
     return mb64(hashlib.sha256(payload).digest())
 
 

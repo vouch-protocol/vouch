@@ -89,13 +89,13 @@ let refusedIssuers: ReadonlySet<string> = new Set();
  * @example
  * ```ts
  * import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
- * import { Agent, disableTelemetry, enableTelemetry } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, disableTelemetry, enableTelemetry } from '@vouch-protocol-official/sdk';
  *
  * const exporter = new InMemorySpanExporter();
  * const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
  * enableTelemetry(provider.getTracer('my-service'), { recordRefusedIssuers: ['did:web:partner.example.com'] });
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * await agent.sign({ intent: { action: 'read', target: 'files', resource: 'reports/q3' } });
  * console.log(exporter.getFinishedSpans().map((span) => span.name)); // [ 'vouch.sign' ]
  * disableTelemetry();

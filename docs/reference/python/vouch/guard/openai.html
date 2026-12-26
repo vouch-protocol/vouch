@@ -90,7 +90,9 @@ arguments) says what the call acts on, so that a grant for <code>reports</code>
 covers it. <code>amount</code> names the argument that holds what the call spends,
 so that a spending cap (<code>maxSpend</code>) in the grant holds for it. The model
 may leave an argument out: one that either of them names and the call does
-not pass refuses the call.</p>
+not pass refuses the call. A template names at least one argument: a call
+with arguments is refused under a template that names none, because one
+credential would stand for calls with any arguments.</p>
 </div>
 
 

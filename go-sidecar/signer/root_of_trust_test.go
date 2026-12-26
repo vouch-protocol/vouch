@@ -272,8 +272,8 @@ func TestIdentityChainActionAcceptedOnce(t *testing.T) {
 	if r := chain(action, nil, false); !r.Ok {
 		t.Fatalf("first use refused: %s", r.Reason)
 	}
-	if r := chain(action, nil, false); r.Ok || r.Reason != ErrCredentialAlreadyUsed.Error() {
-		t.Fatalf("second use: ok=%v reason=%q", r.Ok, r.Reason)
+	if r := chain(action, nil, false); r.Ok || r.Reason != ErrCredentialAlreadyUsed.Error() || r.Code != "nonce_replay" {
+		t.Fatalf("second use: ok=%v reason=%q code=%q", r.Ok, r.Reason, r.Code)
 	}
 
 	// A separate store, and replay turned off.
@@ -291,8 +291,8 @@ func TestIdentityChainActionAcceptedOnce(t *testing.T) {
 
 	// A refused binding does not use the action up.
 	foreign := sign(other)
-	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" {
-		t.Fatalf("foreign action: %q", r.Reason)
+	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" || r.Code != "" {
+		t.Fatalf("foreign action: %q code=%q", r.Reason, r.Code)
 	}
 	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" {
 		t.Fatalf("foreign action, again: %q", r.Reason)

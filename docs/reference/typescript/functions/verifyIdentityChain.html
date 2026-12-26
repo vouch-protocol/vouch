@@ -22,7 +22,10 @@ credential must be signed by that recognized issuer; the optional action
 credential must be signed by the agent the identity describes. Everything
 anchors at <code>trustedRoot</code>, the ONE DID the verifier trusts up front.</p>
 <p>With did:key identities this runs fully offline; other issuers need their
-keys pinned in <code>trustedRoots</code>.</p>
+keys given in <code>pinnedKeys</code> (or <code>trustedRoots</code>, its earlier name).</p>
+<p>Each credential in the chain needs one signature, its issuer's Ed25519
+proof. The action credential is checked as <code>verify</code> checks it: the Ed25519
+proof always, and the ML-DSA-44 and SLH-DSA proofs too when it carries them.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -34,6 +37,9 @@ keys pinned in <code>trustedRoots</code>.</p>
 <div class="tsd-comment tsd-typography">
 <div class="tsd-tag-throws">
 <h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>clockSkewSeconds</code> is not a whole number from 0 to 120.</p>
+</div>
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>TypeError <code>pinnedKeys</code> and <code>trustedRoots</code> are both given.</p>
 </div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">

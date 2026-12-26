@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from vouch import grant_digest
+from vouch._help import code_for
 from vouch.delegation.attenuation import encoded_size
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.delegation.grants import presented_chain_problem
@@ -121,6 +122,7 @@ def test_full_verifiers_agree(case):
 
     async_outcome = asyncio.run(run())
     assert async_outcome.valid is outcome.valid
+    assert async_outcome.code == outcome.code == code_for(case["expected"])
     if case["expected"] in ("delegation_parent_mismatch", "malformed_delegation"):
         assert outcome.reason == async_outcome.reason == case["expected"]
 
@@ -153,3 +155,4 @@ def test_fleet(case):
     assert result.ok is (expected is None), result.reason
     if expected is not None:
         assert result.reason == f"credential {case['index']}: {case['expected']}"
+    assert result.code == code_for(case["expected"])
