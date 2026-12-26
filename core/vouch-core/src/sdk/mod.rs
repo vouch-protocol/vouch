@@ -58,7 +58,10 @@ pub mod validator;
 
 pub use crate::rules::RuleDecision;
 pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
-pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
+pub use identity::{
+    grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
+    VerifyOutcome,
+};
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,

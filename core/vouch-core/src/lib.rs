@@ -149,6 +149,8 @@ pub mod hybrid;
 pub mod identity;
 #[cfg(feature = "std")]
 pub mod identity_file;
+#[cfg(feature = "identity-store")]
+pub mod identity_store;
 #[cfg(feature = "std")]
 pub mod integration_proof;
 pub mod issuance;

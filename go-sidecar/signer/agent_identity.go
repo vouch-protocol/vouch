@@ -3,6 +3,7 @@ package signer
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/readfile"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
@@ -28,21 +32,32 @@ import (
 //
 // When the environment variable VOUCH_GRANT names the file of a grant, the
 // agent signs under that grant, unless the code gives another.
-type AgentIdentity struct{ signer *Signer }
+type AgentIdentity struct {
+	signer *Signer
+	// held is the post-quantum keys of this identity, as Save writes them. It
+	// signs with these and with no other: a key that is neither saved nor
+	// published is one nobody can check.
+	held map[string]any
+}
 
-// NewAgentIdentity makes a new identity. With a domain it is
+// NewAgentIdentity makes a new identity, with its Ed25519 key and its ML-DSA-44
+// post-quantum key. With a domain it is
 // did:web:<domain>; with "" it is a did:key, which anyone can check with
 // nothing to look up.
 //
-// It is held in memory only, and is gone when the program ends. To keep one,
-// make it with GenerateIdentity, store its DID and Seed where your secrets are,
-// and open it with LoadAgentIdentity.
+// It is held in memory only, and is gone when the program ends. To keep it,
+// call Save, and open it with LoadAgentIdentity(Config{}).
 func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 	made, err := GenerateIdentity(domain)
 	if err != nil {
 		return nil, err
 	}
-	return LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed})
+	// The identity holds its post-quantum key from the start, so Save keeps it.
+	_, postQuantum, err := mldsa44.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+	}
+	return LoadAgentIdentity(Config{DID: made.DID, Ed25519Seed: made.Seed, MLDSA44PrivateKey: postQuantum})
 }
 
 // LoadAgentIdentity opens an identity from the DID and the 32 byte seed you
@@ -51,7 +66,19 @@ func NewAgentIdentity(domain string) (*AgentIdentity, error) {
 //
 // A did:key must be the one this key makes. The key of a did:web is in its DID
 // document, which verifiers check when they look it up.
+//
+// With no Ed25519Seed it opens the identity this computer saved, the one
+// "vouch init" made, as AgentIdentity.load() does in Python: the key VOUCH_KEY
+// names, else the identity cfg.DID (or VOUCH_DID) names in the keystore, else
+// the only one saved there. A locked identity opens with VOUCH_KEY_PASSPHRASE,
+// and its saved post-quantum keys come with it. Several saved and none chosen is
+// an error.
 func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
+	if cfg.Ed25519Seed == nil {
+		if err := openSaved(&cfg); err != nil {
+			return nil, err
+		}
+	}
 	if !strings.HasPrefix(cfg.DID, "did:") {
 		return nil, errors.New("vouch: LoadAgentIdentity needs the identity's DID")
 	}
@@ -65,7 +92,186 @@ func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
 			return nil, errors.New("vouch: the did:key does not belong to this private key")
 		}
 	}
+	// New makes keys of its own for the ones it is not given. An identity signs
+	// with its own keys only, so those are dropped.
+	if cfg.MLDSAPrivateKey == nil {
+		s.mldsaPrivate, s.mldsaPublic = nil, nil
+	}
+	if cfg.MLDSA44PrivateKey == nil {
+		s.mldsa44Private, s.mldsa44Public = nil, nil
+	}
+	held := map[string]any{}
+	if cfg.MLDSA44PrivateKey != nil {
+		secret, err := cfg.MLDSA44PrivateKey.MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
+		public, err := cfg.MLDSA44PrivateKey.Public().(*mldsa44.PublicKey).MarshalBinary()
+		if err != nil {
+			return nil, err
+		}
+		held["mldsa44SecretKey"], held["mldsa44PublicKey"] = secret, public
+	}
+	if cfg.SLHDSA128SecretKey != nil {
+		held["slhdsa128SecretKey"], held["slhdsa128PublicKey"] = bytes.Clone(cfg.SLHDSA128SecretKey), s.slhdsa128Public
+	}
+	return &AgentIdentity{signer: s, held: held}, nil
+}
+
+// identityStore runs one rule of the keystore. A refusal is the error.
+func identityStore(request map[string]any, into any) error {
+	answer, err := core.IdentityStore(request)
+	if err != nil {
+		return coreError(err)
+	}
+	defer clear(answer)
+	var refused struct {
+		Refusal *string `json:"refusal"`
+	}
+	if err := json.Unmarshal(answer, &refused); err != nil {
+		return err
+	}
+	if refused.Refusal != nil {
+		return errors.New(*refused.Refusal)
+	}
+	return json.Unmarshal(answer, into)
+}
+
+// openSaved fills cfg from the identity this computer saved.
+func openSaved(cfg *Config) error {
+	request := map[string]any{"fn": "load"}
+	if cfg.DID != "" {
+		request["did"] = cfg.DID
+	}
+	var found struct {
+		Keys struct {
+			DID             string `json:"did"`
+			Ed25519Seed     []byte `json:"ed25519Seed"`
+			MLDSA44Secret   []byte `json:"mldsa44SecretKey"`
+			MLDSA44Public   []byte `json:"mldsa44PublicKey"`
+			SLHDSA128Secret []byte `json:"slhdsa128SecretKey"`
+		} `json:"keys"`
+	}
+	if err := identityStore(request, &found); err != nil {
+		return err
+	}
+	cfg.DID, cfg.Ed25519Seed = found.Keys.DID, found.Keys.Ed25519Seed
+	if found.Keys.MLDSA44Secret != nil && cfg.MLDSA44PrivateKey == nil {
+		key := new(mldsa44.PrivateKey)
+		if err := key.UnmarshalBinary(found.Keys.MLDSA44Secret); err != nil {
+			return errors.New("vouch: the saved post-quantum key cannot be read")
+		}
+		public, err := key.Public().(*mldsa44.PublicKey).MarshalBinary()
+		if err != nil || !bytes.Equal(public, found.Keys.MLDSA44Public) {
+			return errors.New("vouch: the saved post-quantum keys do not belong together")
+		}
+		cfg.MLDSA44PrivateKey = key
+	}
+	if found.Keys.SLHDSA128Secret != nil && cfg.SLHDSA128SecretKey == nil {
+		cfg.SLHDSA128SecretKey = found.Keys.SLHDSA128Secret
+	}
+	return nil
+}
+
+// AgentIdentityFromBackend is an identity whose Ed25519 key is held elsewhere (a
+// cloud key service, a hardware key) and never comes here. sign gets the 64
+// bytes to sign and returns the 64 byte signature, or nil when it cannot. The
+// signature is checked under publicKey before a credential is handed out. It
+// signs, delegates and verifies; it cannot sign post-quantum or be saved.
+func AgentIdentityFromBackend(did string, publicKey ed25519.PublicKey, sign func(input []byte) []byte) (*AgentIdentity, error) {
+	if !strings.HasPrefix(did, "did:") {
+		return nil, errors.New("vouch: AgentIdentityFromBackend needs the identity's DID")
+	}
+	if sign == nil {
+		return nil, errors.New("vouch: sign callback is required")
+	}
+	public := bytes.Clone(publicKey)
+	checked := func(input []byte) []byte {
+		signature := sign(input)
+		if len(public) != ed25519.PublicKeySize || !ed25519.Verify(public, input, signature) {
+			return nil
+		}
+		return signature
+	}
+	s, err := NewBackend(did, public, checked, 0)
+	if err != nil {
+		return nil, err
+	}
+	if IsDIDKey(did) {
+		named, err := Ed25519FromDIDKey(did)
+		if err != nil || !bytes.Equal(named, public) {
+			return nil, errors.New("vouch: the did:key does not belong to this public key")
+		}
+	}
 	return &AgentIdentity{signer: s}, nil
+}
+
+// Save saves this identity in the keystore (~/.vouch/keys), or in keyDir when it
+// is not "", locked with passphrase. With "" the private key is written in the
+// clear. It returns where.
+func (a *AgentIdentity) Save(passphrase, keyDir string) (string, error) {
+	if a.signer.signFunc != nil {
+		return "", fmt.Errorf("vouch: the key of %s is held elsewhere, so there is nothing here to save", shown.DID(a.DID()))
+	}
+	keys := map[string]any{
+		"did":              a.DID(),
+		"ed25519Seed":      []byte(a.signer.ed25519Private.Seed()),
+		"ed25519PublicKey": []byte(a.signer.ed25519Public),
+	}
+	for name, value := range a.held {
+		keys[name] = value
+	}
+	request := map[string]any{"fn": "save", "keys": keys}
+	if passphrase != "" {
+		request["passphrase"] = passphrase
+	}
+	if keyDir != "" {
+		request["keyDir"] = keyDir
+	}
+	var saved struct {
+		Location string `json:"location"`
+	}
+	if err := identityStore(request, &saved); err != nil {
+		return "", err
+	}
+	return saved.Location, nil
+}
+
+// CheckStructureOnly checks a credential's shape and dates WITHOUT checking any
+// signature. It never says who made the credential: anyone can write one that
+// passes. Use it to reject junk early or to show a credential, never to trust
+// one. It returns no passport. With expectedResource "" the resource is not
+// compared.
+func CheckStructureOnly(credential any, expectedResource string) (VerifyOutcome, error) {
+	text, err := jsonText(credential)
+	if err != nil {
+		return VerifyOutcome{Reason: "the credential is not a JSON object"}, nil
+	}
+	if found := pyjson.Check(text, pyjson.Options{}); found != pyjson.None {
+		return VerifyOutcome{Reason: "the credential is not a JSON object"}, nil
+	}
+	request := map[string]any{
+		"credential":       json.RawMessage(text),
+		"now":              time.Now().UTC().Format("2006-01-02T15:04:05.000000Z07:00"),
+		"clockSkewSeconds": 30,
+	}
+	if expectedResource != "" {
+		request["expectedResource"] = expectedResource
+	}
+	answer, err := core.CheckStructureOnly(request)
+	if err != nil {
+		return VerifyOutcome{Reason: "the credential is malformed"}, nil
+	}
+	var said struct {
+		Problem *string `json:"problem"`
+	}
+	if err := json.Unmarshal(answer, &said); err != nil {
+		return VerifyOutcome{}, err
+	}
+	if said.Problem != nil {
+		return VerifyOutcome{Reason: *said.Problem}, nil
+	}
+	return VerifyOutcome{Valid: true}, nil
 }
 
 // DID is this agent's DID.

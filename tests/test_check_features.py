@@ -213,7 +213,7 @@ def test_a_pattern_never_covers_a_guard_policy_rules_or_replay_name():
 def test_a_name_that_is_gone_is_noticed(listed):
     row(listed, "guard")["names"]["go"] = "signer.Guard.CheckTwice"
     row(listed, "fleet")["also"].append("guard_twice")
-    row(listed, "sign.amount")["names"]["java"]["today"] = "Vouch.twice"
+    row(listed, "sign.amount")["names"]["java"] = {"missing": "planned", "today": "Vouch.twice"}
     found = problems(listed)
     assert any('"guard" gives Go the name "signer.Guard.CheckTwice"' in p for p in found)
     assert any('gives Java the name "Vouch.twice"' in p for p in found)

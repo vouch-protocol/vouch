@@ -748,6 +748,13 @@ func IdentityRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
 }
 
+// IdentityStore finds, opens and saves the identity (vouch_identity_store):
+// {"fn": "load" | "save" | "grant"}. The answer may hold keys: the request text
+// is wiped after the call, and the caller clears the answer.
+func IdentityStore(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_identity_store), request)
+}
+
 // Ed25519Sign signs loose bytes (vouch_ed25519_sign) and gives the signature in
 // base64. The C copy of the seed is wiped after the call.
 func Ed25519Sign(seed, message []byte) ([]byte, error) {

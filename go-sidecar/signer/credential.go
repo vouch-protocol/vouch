@@ -19,6 +19,7 @@ import (
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 )
 
 // SignOptions configures Signer.Sign.
@@ -220,6 +221,14 @@ func (s *Signer) DID() string {
 	return s.did
 }
 
+// noMLDSA44 is the refusal of a signer that holds no ML-DSA-44 key: an identity
+// saved or opened without one.
+func (s *Signer) noMLDSA44() error {
+	return fmt.Errorf("vouch: this signer has no ML-DSA-44 key, so it cannot sign post-quantum. Add one to the "+
+		"saved identity with `vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again",
+		shown.DID(s.did))
+}
+
 // AttachProof signs an already-built credential with an eddsa-jcs-2022 proof.
 func (s *Signer) AttachProof(credential map[string]any) (map[string]any, error) {
 	proof, err := BuildDataIntegrityProof(credential, BuildProofOptions{
@@ -248,6 +257,9 @@ func (s *Signer) MLDSA44VerificationMethodID() string {
 func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: AttachHybridProof needs the raw keys and is not available for a backend Signer")
+	}
+	if s.mldsa44Private == nil {
+		return nil, s.noMLDSA44()
 	}
 	proof, err := BuildDualProof(credential, BuildDualProofOptions{
 		Ed25519PrivateKey:         s.ed25519Private,
@@ -331,6 +343,9 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	if err != nil {
 		return nil, err
 	}
+	if ml && s.mldsa44Private == nil {
+		return nil, s.noMLDSA44()
+	}
 	opts := BuildDualProofOptions{
 		Ed25519PrivateKey:           s.ed25519Private,
 		Ed25519VerificationMethod:   s.VerificationMethodID(),
@@ -389,7 +404,7 @@ func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
 		return nil, err
 	}
 	if ml && (s.mldsa44Private == nil || s.mldsa44Public == nil) {
-		return nil, errors.New("vouch: this signer has no ML-DSA-44 key")
+		return nil, s.noMLDSA44()
 	}
 	request, err := s.issueRequest(opts)
 	if err != nil {

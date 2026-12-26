@@ -1,11 +1,67 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
+
+/// <summary>What <see cref="VouchAgent.Sign(string, string, string, SignOptions)"/> can also say.</summary>
+public sealed class SignOptions
+{
+    /// <summary>What the action spends. Needed under a grant that caps spending.</summary>
+    public double? Amount { get; init; }
+
+    /// <summary>How long the credential lasts, in place of the identity's own default.</summary>
+    public int? ValidSeconds { get; init; }
+
+    /// <summary>This agent's own score, from 0 to 100.</summary>
+    public int? ReputationScore { get; init; }
+
+    /// <summary>The grant, or the grant chain, you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any.</summary>
+    public string? ParentCredential { get; init; }
+
+    /// <summary>A proof for each post-quantum key the identity holds. It never makes a key up.</summary>
+    public bool PostQuantum { get; init; }
+}
+
+/// <summary>What <see cref="VouchAgent.Delegate"/> can also say.</summary>
+public sealed class DelegateOptions
+{
+    /// <summary>The most one action under the grant may spend.</summary>
+    public double? MaxSpend { get; init; }
+
+    public int? ValidSeconds { get; init; }
+
+    public int? ReputationScore { get; init; }
+
+    /// <summary>The grant you hold, to pass on part of it.</summary>
+    public string? ParentCredential { get; init; }
+
+    public bool PostQuantum { get; init; }
+}
+
+/// <summary>How <see cref="VouchAgent.VerifyWithOptions"/> judges a credential.</summary>
+public sealed class AgentVerifyOptions
+{
+    /// <summary>The DIDs that may start a chain of grants. Left out, they are this identity and the issuers it trusts.</summary>
+    public IReadOnlyList<string>? TrustedRoot { get; init; }
+
+    public bool RequirePostQuantum { get; init; }
+
+    public IReadOnlyList<string>? RequireSuites { get; init; }
+
+    public string? ExpectedResource { get; init; }
+
+    /// <summary>DID documents you fetched: DID to document, as JSON text. Nothing is fetched for you.</summary>
+    public IReadOnlyDictionary<string, string>? Documents { get; init; }
+
+    /// <summary>Status lists you fetched: URL to list, as JSON text. A list not given counts as a failed fetch.</summary>
+    public IReadOnlyDictionary<string, string>? StatusLists { get; init; }
+}
 
 /// <summary>
 /// Ergonomic developer-experience layer over <see cref="Vouch"/>.
@@ -58,7 +114,7 @@ public class VouchAgent
         if (_did is null || _seedB64 is null || !IsKeyText(_publicB64)) return false;
         try
         {
-            string signed = Sign("check", "self", "self", DefaultExpirySeconds);
+            string signed = SignPlain("check", "self", "self", DefaultExpirySeconds);
             return Verify(signed, StatusCheck.ByCaller).Valid
                 || (!_did.StartsWith("did:key:", StringComparison.Ordinal) && VerifyWith(signed, _publicB64));
         }
@@ -71,15 +127,383 @@ public class VouchAgent
     /// <summary>Mint a fresh identity. With a domain it is did:web, without one did:key.</summary>
     public static VouchAgent Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)
     {
-        using JsonDocument kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-        JsonElement root = kp.RootElement;
-        string seed = root.GetProperty("seed_b64").GetString()!;
-        string pub = root.GetProperty("public_b64").GetString()!;
-        string did = !string.IsNullOrEmpty(domain)
-            ? $"did:web:{domain}"
-            : root.GetProperty("did_key").GetString()!;
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds, freshKeys: true);
+        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        var keys = (JsonObject)Rules(new JsonObject
+        {
+            ["fn"] = "create",
+            ["postQuantumSuites"] = new JsonArray("mldsa44-jcs-2024"),
+        })["keys"]!;
+        string did = !string.IsNullOrEmpty(domain) ? $"did:web:{domain}" : Text(keys, "did");
+        var agent = new VouchAgent(did, Text(keys, "ed25519Seed"), Text(keys, "ed25519PublicKey"),
+            defaultExpirySeconds, freshKeys: true);
+        agent._extra = PostQuantumKeys(keys);
+        return agent;
     }
+
+    private const string Lib = "vouch_core_uniffi";
+
+    [DllImport(Lib)] private static extern IntPtr vouch_identity_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_identity_store([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_grant_chain_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_check_structure_only([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern void vouch_string_free(IntPtr s);
+
+    // One call of the core. An answer that is a refusal is thrown.
+    private static JsonObject Call(Func<string, (IntPtr, IntPtr)> run, JsonObject request)
+        => Call(run, JsonText: request.ToJsonString());
+
+    private static JsonObject Call(Func<string, (IntPtr, IntPtr)> run, string JsonText)
+    {
+        (IntPtr result, IntPtr err) = run(JsonText);
+        if (result == IntPtr.Zero)
+        {
+            string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
+            if (err != IntPtr.Zero) vouch_string_free(err);
+            throw new VouchException(message);
+        }
+        string text = Marshal.PtrToStringUTF8(result)!;
+        vouch_string_free(result);
+        var answer = (JsonObject)JsonNode.Parse(text)!;
+        if (answer["refusal"] is JsonValue said) throw new VouchException(said.GetValue<string>());
+        return answer;
+    }
+
+    private static JsonObject Rules(JsonObject request)
+        => Call(text => { IntPtr r = vouch_identity_rules(text, out IntPtr e); return (r, e); }, request);
+
+    // The keystore, VOUCH_KEY and VOUCH_GRANT. The environment is handed over,
+    // as a change made in .NET does not reach the native library.
+    private static JsonObject Store(JsonObject request)
+    {
+        var env = new JsonObject();
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            string name = (string)entry.Key;
+            if (name.StartsWith("VOUCH_", StringComparison.Ordinal) || name is "HOME" or "USERPROFILE")
+                env[name] = (string?)entry.Value;
+        }
+        request["env"] = env;
+        return Call(text => { IntPtr r = vouch_identity_store(text, out IntPtr e); return (r, e); }, request);
+    }
+
+    // The post-quantum keys of a saved identity, and the function that signs
+    // for a key held elsewhere.
+    private JsonObject _extra = new();
+    private Func<byte[], byte[]>? _backend;
+
+    /// <summary>
+    /// The identity this computer saved, the one <c>vouch init</c> made: the key
+    /// VOUCH_KEY names, else the identity <paramref name="did"/> (or VOUCH_DID)
+    /// names in the keystore, else the only one saved there. A locked identity
+    /// opens with VOUCH_KEY_PASSPHRASE. Several saved and none chosen throws.
+    /// </summary>
+    public static VouchAgent Load(string? did = null)
+    {
+        JsonObject keys = SavedKeys(did);
+        var agent = new VouchAgent(Text(keys, "did"), Text(keys, "ed25519Seed"), Text(keys, "ed25519PublicKey"),
+            DefaultExpirySeconds, freshKeys: true);
+        agent._extra = PostQuantumKeys(keys);
+        return agent;
+    }
+
+    private protected static JsonObject SavedKeys(string? did)
+        => (JsonObject)Store(new JsonObject { ["fn"] = "load", ["did"] = did })["keys"]!;
+
+    private protected static string Text(JsonObject value, string name) => value[name]!.GetValue<string>();
+
+    private protected static JsonObject PostQuantumKeys(JsonObject keys)
+    {
+        var extra = new JsonObject();
+        foreach (string name in new[] { "mldsa44SecretKey", "mldsa44PublicKey", "slhdsa128SecretKey", "slhdsa128PublicKey", "other" })
+            if (keys[name] is JsonNode value) extra[name] = value.DeepClone();
+        return extra;
+    }
+
+    private protected static JsonObject ExtraOf(VouchAgent agent) => agent._extra;
+
+    private protected void Adopt(JsonObject extra, Func<byte[], byte[]>? backend)
+    {
+        _extra = extra;
+        _backend = backend;
+    }
+
+    // The public key of an identity whose key is held elsewhere, checked.
+    private protected static string PublicKeyOfBackend(string did, string publicKey, Func<byte[], byte[]> sign)
+    {
+        if (sign is null) throw new VouchException("FromBackend needs a function that signs");
+        return Text(Rules(new JsonObject { ["fn"] = "publicKey", ["text"] = publicKey }), "publicKey");
+    }
+
+    // The core judges the DID and the key as it will when it signs.
+    private protected void CheckBackend() => Prepare(Intent("check", "self", "self"));
+
+    /// <summary>
+    /// An identity whose Ed25519 key is held elsewhere (a cloud key service, a
+    /// hardware key) and never comes here. <paramref name="publicKey"/> is a
+    /// Multikey, a JWK or PEM text. <paramref name="sign"/> gets the 64 bytes to
+    /// sign and gives back the 64-byte signature, which is checked before the
+    /// credential is handed out. It signs, delegates and verifies; it cannot
+    /// sign post-quantum or be saved.
+    /// </summary>
+    public static VouchAgent FromBackend(string did, string publicKey, Func<byte[], byte[]> sign)
+    {
+        var agent = new VouchAgent(did, "", PublicKeyOfBackend(did, publicKey, sign), DefaultExpirySeconds, freshKeys: true);
+        agent._backend = sign;
+        agent.CheckBackend();
+        return agent;
+    }
+
+    /// <summary>
+    /// Save this identity in the keystore (~/.vouch/keys) or in <paramref name="keyDir"/>,
+    /// locked with <paramref name="passphrase"/>. With none the private key is
+    /// written in the clear. Returns where.
+    /// </summary>
+    public string Save(string? passphrase = null, string? keyDir = null)
+    {
+        if (_backend is not null)
+            throw new VouchException($"the key of {_did} is held elsewhere, so there is nothing here to save");
+        return Text(Store(new JsonObject { ["fn"] = "save", ["keys"] = Keys(), ["passphrase"] = passphrase, ["keyDir"] = keyDir }), "location");
+    }
+
+    private JsonObject Keys()
+    {
+        var keys = (JsonObject)_extra.DeepClone();
+        keys["did"] = _did;
+        keys["ed25519Seed"] = _seedB64;
+        keys["ed25519PublicKey"] = _publicB64;
+        return keys;
+    }
+
+    private static JsonObject Intent(string action, string target, string resource)
+        => new() { ["action"] = action, ["target"] = target, ["resource"] = resource };
+
+    /// <summary>Sign with an amount, under a grant, or with post-quantum proofs.</summary>
+    public string Sign(string action, string target, string resource, SignOptions options)
+    {
+        JsonObject what = Intent(action, target, resource);
+        if (options.Amount is double amount) what["amount"] = Number(amount);
+        return Made(what, options.ValidSeconds, options.ReputationScore, options.ParentCredential, options.PostQuantum);
+    }
+
+    /// <summary>
+    /// Give another agent (<paramref name="to"/>, its DID) a permission: this
+    /// action, at this service, on this and what is under it. Returns the grant,
+    /// or under VOUCH_GRANT the whole chain, ready to hand on.
+    /// </summary>
+    public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)
+    {
+        options ??= new DelegateOptions();
+        JsonObject what = Intent(action, target, resource);
+        what["delegatee"] = to;
+        if (options.MaxSpend is double most) what["maxSpend"] = Number(most);
+        return Made(what, options.ValidSeconds, options.ReputationScore, options.ParentCredential, options.PostQuantum);
+    }
+
+    // A whole number as a whole number, so the credential reads the same in every language.
+    private static JsonNode Number(double value)
+    {
+        if (!double.IsFinite(value)) throw new VouchException("an amount must be a finite number");
+        return value == Math.Floor(value) && Math.Abs(value) <= 9007199254740991.0
+            ? JsonValue.Create((long)value)!
+            : JsonValue.Create(value)!;
+    }
+
+    private JsonObject Prepare(JsonObject sign)
+    {
+        sign["defaultValidSeconds"] ??= _defaultExpiry;
+        return Rules(new JsonObject
+        {
+            ["fn"] = "prepare",
+            ["did"] = _did,
+            ["publicKey"] = _publicB64,
+            ["now"] = Iso(DateTimeOffset.UtcNow),
+            ["sign"] = sign.DeepClone(),
+        });
+    }
+
+    private static JsonNode ParseGrant(string text)
+    {
+        try
+        {
+            return JsonNode.Parse(text) ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            throw new VouchException("parent_credential is not valid JSON");
+        }
+    }
+
+    // Sign `sign` (the core's S): under the grant given or the one VOUCH_GRANT
+    // names, with this identity's key or with the function that holds it.
+    private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
+    {
+        sign["defaultValidSeconds"] = _defaultExpiry;
+        if (validSeconds is int valid) sign["validSeconds"] = valid;
+        if (reputationScore is int score) sign["reputationScore"] = score;
+        bool grant = sign["delegatee"] is not null;
+        bool given = !string.IsNullOrEmpty(parentCredential);
+        JsonNode? parent = given
+            ? ParseGrant(parentCredential!)
+            : Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
+        if (parent is not null) sign["parentCredential"] = parent.DeepClone();
+        JsonNode credential;
+        if (_backend is not null)
+        {
+            if (postQuantum)
+                throw new VouchException($"the key of {_did} is held elsewhere, so this identity signs with the Ed25519 key alone: a post-quantum proof set needs every key in this process");
+            JsonObject prepared = Prepare(sign);
+            byte[] signature;
+            try
+            {
+                signature = _backend(Convert.FromBase64String(Text(prepared, "signingInput")));
+            }
+            catch (Exception e) when (e is not VouchException)
+            {
+                throw new VouchException("the signing backend did not sign");
+            }
+            credential = Rules(new JsonObject
+            {
+                ["fn"] = "attach",
+                ["prepared"] = prepared["prepared"]!.DeepClone(),
+                ["publicKey"] = _publicB64,
+                ["signature"] = Convert.ToBase64String(signature ?? Array.Empty<byte>()),
+            })["credential"]!;
+            // prepare gives the grant alone; a grant under VOUCH_GRANT goes on as the chain.
+            if (grant && parent is not null && !given)
+            {
+                JsonObject chain = Call(text => { IntPtr r = vouch_grant_chain_rules(text, out IntPtr e); return (r, e); },
+                    new JsonObject { ["fn"] = "grantChain", ["parent"] = parent.DeepClone(), ["grant"] = credential.DeepClone() });
+                if (chain["error"] is JsonValue error) throw new VouchException(error.GetValue<string>());
+                return chain["ok"]!.ToJsonString();
+            }
+        }
+        else
+        {
+            credential = Rules(new JsonObject
+            {
+                ["fn"] = "sign",
+                ["keys"] = Keys(),
+                ["now"] = Iso(DateTimeOffset.UtcNow),
+                ["sign"] = sign.DeepClone(),
+                ["postQuantum"] = postQuantum,
+            })["credential"]!;
+            // With the grant you named, the grant itself comes back, not the chain.
+            if (grant && given && credential is JsonArray links && links.Count > 0)
+                return links[links.Count - 1]!.ToJsonString();
+        }
+        return credential.ToJsonString();
+    }
+
+    /// <summary>
+    /// Verify with whom you trust named: a chain of grants must start at
+    /// <see cref="AgentVerifyOptions.TrustedRoot"/>. One use, as
+    /// <see cref="Verify(string, StatusCheck)"/> is.
+    /// </summary>
+    public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)
+    {
+        try
+        {
+            var own = new JsonObject { ["did"] = _did, ["ed25519PublicKey"] = _publicB64 };
+            foreach (string name in new[] { "mldsa44PublicKey", "slhdsa128PublicKey" })
+                if (_extra[name] is JsonNode value) own[name] = value.DeepClone();
+            var trusted = new JsonObject();
+            lock (_lock)
+            {
+                foreach (var entry in _trusted)
+                    if (entry.Key != _did) trusted[entry.Key] = new JsonObject { ["ed25519"] = entry.Value };
+            }
+            var request = new JsonObject
+            {
+                ["fn"] = "verifyStep",
+                ["credential"] = credentialJson,
+                ["now"] = Iso(DateTimeOffset.UtcNow),
+                ["own"] = own,
+                ["trusted"] = trusted,
+                ["checkStatus"] = true,
+                ["requirePostQuantum"] = options.RequirePostQuantum,
+                ["can"] = new JsonArray("documents", "statusLists"),
+            };
+            if (options.TrustedRoot is { Count: > 0 } roots) request["trustedRoot"] = Strings(roots);
+            if (options.RequireSuites is { Count: > 0 } suites) request["requireSuites"] = Strings(suites);
+            if (options.ExpectedResource is not null) request["expectedResource"] = options.ExpectedResource;
+            var answers = new JsonObject { ["documents"] = new JsonObject(), ["statusLists"] = new JsonObject() };
+            for (int round = 0; round < 32; round++)
+            {
+                request["answers"] = answers.DeepClone();
+                JsonObject reply = Rules((JsonObject)request.DeepClone());
+                string next = Text(reply, "next");
+                if (next == "done") return Outcome(reply["outcome"]);
+                if (next == "mark")
+                {
+                    string key = reply["replay"]!["key"]!.GetValue<string>();
+                    double until = reply["replay"]!["expiresAt"]!.GetValue<double>();
+                    double now = _markClock();
+                    if (until < now) break;
+                    return Outcome(reply[_seen.Remember(key, until, now) ? "ifFirst" : "ifUsed"]);
+                }
+                if (next != "fetch") break;
+                foreach (var wanted in (JsonObject)reply["fetch"]!)
+                {
+                    var given = wanted.Key == "documents" ? options.Documents
+                        : wanted.Key == "statusLists" ? options.StatusLists : null;
+                    if (answers[wanted.Key] is not JsonObject found) answers[wanted.Key] = found = new JsonObject();
+                    foreach (JsonNode? name in (JsonArray)wanted.Value!)
+                    {
+                        string url = name!.GetValue<string>();
+                        found[url] = given is not null && given.TryGetValue(url, out string? text) ? text : null;
+                    }
+                }
+            }
+            return VerifyOutcome.Refused(null);
+        }
+        catch (VouchException e)
+        {
+            return VerifyOutcome.Refused(e.Message);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            return VerifyOutcome.Refused(null);
+        }
+    }
+
+    /// <summary>
+    /// Check a credential's shape and dates WITHOUT checking any signature. It
+    /// never says who made the credential: anyone can write one that passes. Use
+    /// it to reject junk early, never to trust one.
+    /// </summary>
+    public static VerifyOutcome CheckStructureOnly(string credentialJson, string? expectedResource = null, int clockSkewSeconds = 30)
+    {
+        if (!IsOneJsonObject(credentialJson)) return VerifyOutcome.Refused("the credential is not a JSON object");
+        var rest = new JsonObject { ["now"] = Iso(DateTimeOffset.UtcNow), ["clockSkewSeconds"] = clockSkewSeconds };
+        if (expectedResource is not null) rest["expectedResource"] = expectedResource;
+        // The credential goes in as the text the caller gave.
+        string request = rest.ToJsonString();
+        request = request.Substring(0, request.Length - 1) + ",\"credential\":" + credentialJson + "}";
+        try
+        {
+            JsonObject answer = Call(text => { IntPtr r = vouch_check_structure_only(text, out IntPtr e); return (r, e); },
+                JsonText: request);
+            return answer["problem"] is JsonValue problem
+                ? VerifyOutcome.Refused(problem.GetValue<string>())
+                : VerifyOutcome.Good;
+        }
+        catch (VouchException)
+        {
+            return VerifyOutcome.Refused("the credential is malformed");
+        }
+    }
+
+    private static JsonArray Strings(IReadOnlyList<string> items)
+    {
+        var list = new JsonArray();
+        foreach (string item in items) list.Add(JsonValue.Create(item));
+        return list;
+    }
+
+    private static VerifyOutcome Outcome(JsonNode? outcome)
+        => outcome?["valid"]?.GetValueKind() == JsonValueKind.True
+            ? VerifyOutcome.Good
+            : VerifyOutcome.Refused(outcome?["reason"]?.GetValue<string>() ?? "the credential did not verify");
 
     /// <summary>
     /// Rehydrate an agent from stored key material (no new identity is minted).
@@ -99,6 +523,15 @@ public class VouchAgent
 
     /// <summary>Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.</summary>
     public string Sign(string action, string target, string resource, int? validSeconds = null)
+    {
+        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
+        if (_backend is not null || Environment.GetEnvironmentVariable("VOUCH_GRANT") is not null)
+            return Sign(action, target, resource, new SignOptions { ValidSeconds = validSeconds });
+        return SignPlain(action, target, resource, validSeconds);
+    }
+
+    // Signs with no grant: also how Load checks that the keys belong together.
+    private string SignPlain(string action, string target, string resource, int? validSeconds)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         string validFrom = Iso(now);

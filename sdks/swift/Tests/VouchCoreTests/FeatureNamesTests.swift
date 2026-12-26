@@ -8,8 +8,15 @@ import VouchCore
 final class FeatureNamesTests: XCTestCase {
     func testEveryNameInTheFeatureListExists() {
         _ = AgentIdentity.self
+        _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
+        _ = AgentIdentity.delegate(to:action:target:resource:options:)
+        _ = AgentIdentity.fromBackend(did:publicKey:sign:)
+        _ = AgentIdentity.load(did:)
+        _ = AgentIdentity.save(passphrase:keyDir:)
+        _ = AgentIdentity.sign(action:target:resource:options:)
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
         _ = AgentIdentity.verify(_:)
+        _ = AgentIdentity.verify(_:options:)
         _ = Guard.self
         _ = Guard.check(_:_:)
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
@@ -23,13 +30,11 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
         _ = Vouch.didKey(fromEd25519:)
         _ = Vouch.help(forReason:detail:)
-        _ = Vouch.issueCredential(_:)
         _ = Vouch.reasoningRules(_:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
         _ = Vouch.sign(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)
         _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
-        _ = Vouch.verifyDecision(_:)
         _ = Vouch.verifyDidWebvhLog(_:)
         _ = VouchCredentials.Credential.self
         _ = VouchFleet.DeviceRegistry.self
