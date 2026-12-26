@@ -195,14 +195,22 @@ fn wrong_type(k: &str, want: &str) -> CoreError {
 fn present<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     v.get(k).filter(|x| !x.is_null())
 }
-/// Refuse a builder's params object with a member outside `known`. A member
-/// the builder does not read (a misspelt limit) would be left out of the
-/// signed credential, which would then allow more than was asked for.
+/// Refuse a params object with a member outside `known`. A member the facade
+/// does not read (a misspelt pin, limit or replay set) would otherwise be
+/// skipped, and the check would run without it; a builder would leave it out
+/// of the signed credential. Every params facade calls this first, and
+/// `scripts/check_robotics_params.py` checks that each list names every
+/// member its facade reads. A member set to JSON `null` means "not given"
+/// (the input rule above), so it is never refused.
 fn known_params(p: &Value, what: &str, known: &[&str]) -> Result<()> {
     let o = p
         .as_object()
         .ok_or_else(|| CoreError::Json(format!("{what} params must be an object")))?;
-    let mut unknown: Vec<&String> = o.keys().filter(|k| !known.contains(&k.as_str())).collect();
+    let mut unknown: Vec<&String> = o
+        .iter()
+        .filter(|(k, v)| !v.is_null() && !known.contains(&k.as_str()))
+        .map(|(k, _)| k)
+        .collect();
     unknown.sort();
     match unknown.first() {
         None => Ok(()),
@@ -362,6 +370,24 @@ fn subj(opt: Option<Value>) -> String {
 
 pub fn mint_robot_identity(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "mint_robot_identity",
+        &[
+            "attestation",
+            "lifecycle",
+            "make",
+            "model",
+            "owner",
+            "robotDid",
+            "rootKind",
+            "rootPublicMultibase",
+            "serial",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::MintRobotIdentity {
         robot_did: gs(&p, "robotDid")?,
         make: gs(&p, "make")?,
@@ -416,6 +442,23 @@ pub fn config_hash(config_json: &str) -> Result<String> {
 
 pub fn build_provenance_attestation(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_provenance_attestation",
+        &[
+            "config",
+            "issuerDid",
+            "modelName",
+            "robotDid",
+            "safetyPolicy",
+            "supersedes",
+            "validFrom",
+            "validUntil",
+            "version",
+            "weightsHash",
+            "now",
+        ],
+    )?;
     let params = r::BuildProvenance {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -579,6 +622,18 @@ fn session_from_json(v: &Value) -> Result<r::BoundedSession> {
 
 pub fn build_hello(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_hello",
+        &[
+            "fromDid",
+            "issuedAt",
+            "nonce",
+            "peerDid",
+            "proposedScope",
+            "now",
+        ],
+    )?;
     let params = r::BuildHello {
         from_did: gs(&p, "fromDid")?,
         proposed_scope: gstrs(&p, "proposedScope")?,
@@ -602,6 +657,21 @@ pub fn build_accept(
 ) -> Result<String> {
     let pol = policy(Some(policy_json))?.unwrap_or_default();
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_accept",
+        &[
+            "clockSkewSeconds",
+            "created",
+            "fromDid",
+            "helloFromDid",
+            "maxHelloAgeSeconds",
+            "offeredScope",
+            "sessionId",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildAccept {
         from_did: gs(&p, "fromDid")?,
         offered_scope: gstrs(&p, "offeredScope")?,
@@ -729,6 +799,20 @@ pub(crate) fn verify_blackbox_chain_with(
 
 pub fn build_killswitch_credential(authority_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_killswitch_credential",
+        &[
+            "command",
+            "issuerDid",
+            "reason",
+            "scope",
+            "target",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildKillswitch {
         issuer_did: gs(&p, "issuerDid")?,
         target: gs(&p, "target")?,
@@ -783,6 +867,11 @@ pub(crate) fn verify_blackbox_head_with(
     limits: LogLimits,
 ) -> Result<String> {
     let p = parse_long_with(params_json, limits)?;
+    known_params(
+        &p,
+        "verify_blackbox_head_with",
+        &["entries", "genesisPrevHash", "head", "now"],
+    )?;
     let head = p.get("head").cloned().unwrap_or(Value::Null);
     let entries = garr(&p, "entries")?;
     let genesis = gos(&p, "genesisPrevHash")?;
@@ -801,6 +890,18 @@ pub(crate) fn verify_blackbox_head_with(
 /// validFrom, validUntil?}`.
 pub fn build_blackbox_head(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_blackbox_head",
+        &[
+            "entryCount",
+            "logHead",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let count = match p.get("entryCount") {
         Some(v) if v.is_u64() => v.as_u64().unwrap_or(0),
         _ => return Err(wrong_type("entryCount", "a non-negative whole number")),
@@ -823,6 +924,22 @@ pub fn build_blackbox_head(robot_seed: &[u8], params_json: &str) -> Result<Strin
 /// created}`. The robot DID is derived from `signer_seed`.
 pub fn build_safety_evidence(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_safety_evidence",
+        &[
+            "blackboxHead",
+            "created",
+            "entryCount",
+            "halosStack",
+            "robotDid",
+            "robotIdentity",
+            "validFrom",
+            "validSeconds",
+            "window",
+            "now",
+        ],
+    )?;
     let window = p.get("window").cloned().unwrap_or(Value::Null);
     let params = r::BuildSafetyEvidence {
         halos_stack: p.get("halosStack").cloned().unwrap_or(Value::Null),
@@ -882,6 +999,23 @@ pub fn verify_safety_evidence(
 
 pub fn build_passport(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_passport",
+        &[
+            "authorizedActions",
+            "certification",
+            "issuerDid",
+            "make",
+            "model",
+            "owner",
+            "robotDid",
+            "status",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildPassport {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -969,6 +1103,19 @@ pub fn validate_motion_digest(digest_json: &str) -> Result<bool> {
 
 pub fn build_robot_heartbeat(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_robot_heartbeat",
+        &[
+            "intervalIndex",
+            "intervalSeconds",
+            "motionDigest",
+            "robotDid",
+            "sessionId",
+            "validFrom",
+            "now",
+        ],
+    )?;
     let params = r::BuildRobotHeartbeat {
         robot_did: gs(&p, "robotDid")?,
         session_id: gs(&p, "sessionId")?,
@@ -1029,6 +1176,18 @@ pub fn attach_credential_status(
     params_json: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "attach_credential_status",
+        &[
+            "created",
+            "entryId",
+            "statusListCredential",
+            "statusListIndex",
+            "statusPurpose",
+            "now",
+        ],
+    )?;
     let params = r::AttachCredentialStatus {
         status_list_credential: gs(&p, "statusListCredential")?,
         status_list_index: gi(&p, "statusListIndex")?,
@@ -1060,6 +1219,20 @@ pub fn check_credential_status(
 /// prevHash, seq}`.
 pub fn safety_append_entry(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "safety_append_entry",
+        &[
+            "actor",
+            "details",
+            "eventType",
+            "prevHash",
+            "seq",
+            "severity",
+            "timestamp",
+            "now",
+        ],
+    )?;
     let prev = gs(&p, "prevHash")?;
     let mut log = r::SafetyEventLog::resume(&prev, gseq(&p)?);
     let entry = log.append(
@@ -1094,6 +1267,20 @@ pub fn summarize_entries(entries_json: &str, head: Option<&str>) -> Result<Strin
 
 pub fn build_safety_record(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_safety_record",
+        &[
+            "issuerDid",
+            "periodEnd",
+            "periodStart",
+            "robotDid",
+            "summary",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildSafetyRecord {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -1145,6 +1332,20 @@ pub fn hash_frame(frame: &[u8]) -> String {
 /// timestamp, prevHash}` where `frame_mb` is a multibase-encoded raw frame.
 pub fn perception_record_entry(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "perception_record_entry",
+        &[
+            "frameHash",
+            "frameMb",
+            "modality",
+            "prevHash",
+            "sensorId",
+            "seq",
+            "timestamp",
+            "now",
+        ],
+    )?;
     let prev = gs(&p, "prevHash")?;
     let mut log = r::PerceptionLog::resume(&prev, gseq(&p)?);
     let frame = match gos(&p, "frameMb")? {
@@ -1178,6 +1379,22 @@ pub(crate) fn verify_perception_log_with(
 
 pub fn build_perception_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_perception_attestation",
+        &[
+            "capturedAt",
+            "frameHash",
+            "logCount",
+            "logHead",
+            "modality",
+            "robotDid",
+            "sensorId",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildPerception {
         robot_did: gs(&p, "robotDid")?,
         sensor_id: gs(&p, "sensorId")?,
@@ -1227,6 +1444,11 @@ pub fn verify_perception_segment(
     now_iso: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_perception_segment",
+        &["attestation", "entries", "genesisPrevHash", "now"],
+    )?;
     let entries = garr(&p, "entries")?;
     let att = p.get("attestation").cloned().unwrap_or(Value::Null);
     let genesis = gos(&p, "genesisPrevHash")?;
@@ -1295,6 +1517,17 @@ pub fn verify_delegation_lease(
 /// keyB64url}, expectedRobot, rootIssuers: [...], now?}`. Returns `{ok, leaf}`.
 pub fn verify_lease_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_lease_chain",
+        &[
+            "expectedRobot",
+            "leases",
+            "publicKeys",
+            "rootIssuers",
+            "now",
+        ],
+    )?;
     let leases = garr(&p, "leases")?;
     let keys = owner_keys(p.get("publicKeys").unwrap_or(&Value::Null))?;
     let map = Keys::map_of(keys.into_iter().map(|k| (k.did, k.public_key)));
@@ -1352,6 +1585,19 @@ pub fn lease_permits(params_json: &str, host_now: &str) -> Result<bool> {
 
 pub fn build_action_approval(approver_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_action_approval",
+        &[
+            "actionId",
+            "approverDid",
+            "decision",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildActionApproval {
         approver_did: gs(&p, "approverDid")?,
         action_id: gs(&p, "actionId")?,
@@ -1376,6 +1622,20 @@ pub fn verify_action_authorization(params_json: &str, host_now: &str) -> Result<
     use base64::Engine;
 
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_action_authorization",
+        &[
+            "actionId",
+            "approvals",
+            "approverKeys",
+            "approverSet",
+            "maxApprovalSeconds",
+            "robotDid",
+            "threshold",
+            "now",
+        ],
+    )?;
     let approvals: Vec<Value> = garr(&p, "approvals")?;
     let action_id = gs(&p, "actionId")?;
     let robot_did = gs(&p, "robotDid")?;
@@ -1447,6 +1707,20 @@ fn owner_keys(v: &Value) -> Result<Vec<r::OwnerKey>> {
 
 pub fn build_ownership_transfer(current_owner_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_ownership_transfer",
+        &[
+            "credentialId",
+            "fromOwner",
+            "issuerDid",
+            "prevTransferId",
+            "robotDid",
+            "toOwner",
+            "validFrom",
+            "now",
+        ],
+    )?;
     let params = r::BuildOwnershipTransfer {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -1481,6 +1755,21 @@ pub fn verify_ownership_transfer(
 /// `currentOwner` is set only when the robot's `custodyHead` confirmed it.
 pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_custody_chain",
+        &[
+            "challenge",
+            "custodyHead",
+            "historyOnly",
+            "maxAgeSeconds",
+            "originOwner",
+            "publicKeys",
+            "robotDid",
+            "transfers",
+            "now",
+        ],
+    )?;
     let transfers: Vec<Value> = garr(&p, "transfers")?;
     let keys = owner_keys(p.get("publicKeys").unwrap_or(&Value::Null))?;
     let origin = gos(&p, "originOwner")?;
@@ -1519,6 +1808,18 @@ pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String>
 /// headTransferId?, attestedAt?, challenge?}`; `attestedAt` defaults to now.
 pub fn build_custody_head(robot_seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_custody_head",
+        &[
+            "attestedAt",
+            "challenge",
+            "headTransferId",
+            "owner",
+            "robotDid",
+            "now",
+        ],
+    )?;
     let attested = match gos(&p, "attestedAt")? {
         Some(t) => t,
         None => host_now.to_string(),
@@ -1534,6 +1835,11 @@ pub fn build_custody_head(robot_seed: &[u8], params_json: &str, host_now: &str) 
 }
 pub fn build_key_rotation(old_key_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_key_rotation",
+        &["newKey", "reason", "robotDid", "validFrom", "now"],
+    )?;
     let params = r::BuildKeyRotation {
         robot_did: gs(&p, "robotDid")?,
         new_key_multibase: gs(&p, "newKey")?,
@@ -1563,6 +1869,11 @@ pub fn verify_key_rotation(
 /// key map is taken. Returns `{ok, currentKey}`.
 pub fn verify_key_history(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_key_history",
+        &["originKey", "robotDid", "rotations", "now"],
+    )?;
     let rotations: Vec<Value> = garr(&p, "rotations")?;
     let origin_key = gs(&p, "originKey")?;
     let robot = gos(&p, "robotDid")?;
@@ -1572,6 +1883,19 @@ pub fn verify_key_history(params_json: &str, host_now: &str) -> Result<String> {
 }
 pub fn build_decommission(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_decommission",
+        &[
+            "finalDisposition",
+            "issuerDid",
+            "reason",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildDecommission {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -1609,7 +1933,10 @@ pub fn check_conformance(credentials_json: &str, profile_id: &str) -> Result<Str
     let input = parse(credentials_json)?;
     let (credentials, robot) = match &input {
         Value::Array(a) => (a.clone(), None),
-        Value::Object(_) => (garr(&input, "credentials")?, gos(&input, "robotDid")?),
+        Value::Object(_) => {
+            known_params(&input, "check_conformance", &["credentials", "robotDid"])?;
+            (garr(&input, "credentials")?, gos(&input, "robotDid")?)
+        }
         _ => {
             return Err(CoreError::Json(
                 "credentials must be a JSON array or {credentials, robotDid}".into(),
@@ -1629,6 +1956,18 @@ pub fn report_digest(report_json: &str) -> Result<String> {
 /// [`check_conformance`].
 pub fn build_conformance_attestation(signer_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_conformance_attestation",
+        &[
+            "issuerDid",
+            "report",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildConformanceAttestation {
         issuer_did: gs(&p, "issuerDid")?,
         robot_did: gs(&p, "robotDid")?,
@@ -1740,6 +2079,19 @@ pub fn migrate_to_pq(
 
 pub fn build_embodiment(agent_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_embodiment",
+        &[
+            "agentDid",
+            "body",
+            "bodyHardwareRoot",
+            "embodiedAt",
+            "fromBody",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildEmbodiment {
         agent_did: gs(&p, "agentDid")?,
         body_did: gs(&p, "body")?,
@@ -1775,6 +2127,17 @@ pub fn verify_continuity_chain(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_continuity_chain",
+        &[
+            "agentDid",
+            "bodyHardwareRoots",
+            "embodiments",
+            "originBody",
+            "now",
+        ],
+    )?;
     let embodiments: Vec<Value> = garr(&p, "embodiments")?;
     let origin = gos(&p, "originBody")?;
     let agent = gos(&p, "agentDid")?;
@@ -1811,6 +2174,7 @@ pub fn check_no_fork(params_json: &str) -> Result<String> {
 
 pub(crate) fn check_no_fork_with(params_json: &str, limits: LogLimits) -> Result<String> {
     let p = parse_long_with(params_json, limits)?;
+    known_params(&p, "check_no_fork_with", &["embodiments", "now"])?;
     let embodiments: Vec<Value> = garr(&p, "embodiments")?;
     let (ok, conflict) = r::check_no_fork(&embodiments)?;
     let conflict_json = conflict
@@ -1847,6 +2211,22 @@ fn actor_keys(v: &Value) -> Result<Vec<r::ActorKey>> {
 
 pub fn build_handoff(receiver_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_handoff",
+        &[
+            "condition",
+            "credentialId",
+            "fromActor",
+            "handoffAt",
+            "prevHandoffId",
+            "release",
+            "taskId",
+            "toActor",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildHandoff {
         task_id: gs(&p, "taskId")?,
         from_actor: gs(&p, "fromActor")?,
@@ -1865,6 +2245,11 @@ pub fn build_handoff(receiver_seed: &[u8], params_json: &str) -> Result<String> 
 /// toActor, releasedAt}`.
 pub fn build_release(releaser_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_release",
+        &["releasedAt", "releaserDid", "taskId", "toActor", "now"],
+    )?;
     Ok(r::build_release(
         releaser_seed,
         &gs(&p, "releaserDid")?,
@@ -1894,6 +2279,18 @@ pub fn verify_handoff(
 /// base64url-no-pad string. Returns `{ok, currentHolder}`.
 pub fn verify_handoff_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_handoff_chain",
+        &[
+            "handoffs",
+            "originActor",
+            "publicKeys",
+            "requireRelease",
+            "taskId",
+            "now",
+        ],
+    )?;
     let handoffs: Vec<Value> = garr(&p, "handoffs")?;
     let keys = actor_keys(p.get("publicKeys").unwrap_or(&Value::Null))?;
     let origin = gos(&p, "originActor")?;
@@ -1919,6 +2316,7 @@ pub fn verify_handoff_chain(params_json: &str, host_now: &str) -> Result<String>
 /// null.
 pub fn holder_at(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "holder_at", &["at", "handoffs", "now"])?;
     let handoffs: Vec<Value> = garr(&p, "handoffs")?;
     let at = gs(&p, "at")?;
     let holder = r::holder_at(&handoffs, &at);
@@ -1930,6 +2328,7 @@ pub fn holder_at(params_json: &str) -> Result<String> {
 /// fromCondition, toCondition}`, else null.
 pub fn locate_condition_change(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "locate_condition_change", &["handoffs", "now"])?;
     let handoffs: Vec<Value> = garr(&p, "handoffs")?;
     let change = r::locate_condition_change(&handoffs)
         .map(|c| {
@@ -1986,7 +2385,14 @@ pub fn verify_access_grant(
     let p = parse(credential_json)?;
     let (grant, now, operator, trusted) = match p.get("grant") {
         Some(g) => (
-            g.clone(),
+            {
+                known_params(
+                    &p,
+                    "verify_access_grant",
+                    &["grant", "operatorDid", "trustedOperators", "now"],
+                )?;
+                g.clone()
+            },
             now_or(&p, host_now)?,
             gos(&p, "operatorDid")?,
             gostrs(&p, "trustedOperators")?.map(|v| v.into_iter().collect::<HashSet<_>>()),
@@ -2043,6 +2449,21 @@ pub fn authorize_access(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "authorize_access",
+        &[
+            "clockSkewSeconds",
+            "grant",
+            "maxRequestAgeSeconds",
+            "operatorDid",
+            "request",
+            "robotDid",
+            "seenNonces",
+            "trustedOperators",
+            "now",
+        ],
+    )?;
     let grant = p.get("grant").cloned().unwrap_or(Value::Null);
     let request = p.get("request").cloned().unwrap_or(Value::Null);
     let now = now_or(&p, host_now)?;
@@ -2078,6 +2499,7 @@ pub fn authorize_access(
 /// `{parent: {...}, child: {...}}`. Returns `{ok}`.
 pub fn attenuates_grant(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "attenuates_grant", &["child", "parent", "now"])?;
     let parent = p.get("parent").cloned().unwrap_or(Value::Null);
     let child = p.get("child").cloned().unwrap_or(Value::Null);
     let ok = r::attenuates_grant(&parent, &child);
@@ -2091,6 +2513,11 @@ pub fn attenuates_grant(params_json: &str) -> Result<String> {
 /// JCS array digest, by default; "1" is the legacy newline join).
 pub fn fusion_inputs_digest(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "fusion_inputs_digest",
+        &["inputFrameHashes", "version", "now"],
+    )?;
     let version = gos(&p, "version")?.unwrap_or_else(|| r::INPUTS_DIGEST_V2.to_string());
     r::fusion_inputs_digest_version(&gstrs(&p, "inputFrameHashes")?, &version)
 }
@@ -2106,6 +2533,21 @@ pub fn hash_fused_output(output: &[u8]) -> String {
 /// output.
 pub fn build_fused_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_fused_attestation",
+        &[
+            "capturedAt",
+            "fusedOutputHash",
+            "fusedOutputMb",
+            "fusionMethod",
+            "inputFrameHashes",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let fused_output = match gos(&p, "fusedOutputMb")? {
         Some(mb) if !mb.is_empty() => Some(r::unmb64(&mb)?),
         _ => None,
@@ -2150,6 +2592,11 @@ pub fn verify_fused_attestation(
 /// Returns `{ok, missing}`.
 pub fn verify_fusion_inputs(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_fusion_inputs",
+        &["credential", "logEntries", "now"],
+    )?;
     let credential = p.get("credential").cloned().unwrap_or(Value::Null);
     let entries = garr(&p, "logEntries")?;
     let res = r::verify_fusion_inputs(&credential, &entries);
@@ -2163,6 +2610,21 @@ pub fn verify_fusion_inputs(params_json: &str) -> Result<String> {
 /// present, is an object carried through into the subject unchanged.
 pub fn build_wear_attestation(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_wear_attestation",
+        &[
+            "attestedAt",
+            "challenge",
+            "metrics",
+            "prevProof",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "wearLevel",
+            "now",
+        ],
+    )?;
     let params = r::BuildWearAttestation {
         robot_did: gs(&p, "robotDid")?,
         wear_level: gof(&p, "wearLevel")?.unwrap_or(0.0),
@@ -2198,6 +2660,18 @@ pub fn verify_wear_attestation(
 /// credentialSubject.
 pub fn verify_wear_chain(params_json: &str, public_key: &[u8], host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_wear_chain",
+        &[
+            "attestations",
+            "challenge",
+            "fromProof",
+            "maxAgeSeconds",
+            "robotDid",
+            "now",
+        ],
+    )?;
     let attestations: Vec<Value> = garr(&p, "attestations")?;
     let robot = gos(&p, "robotDid")?;
     let now = now_or(&p, host_now)?;
@@ -2228,6 +2702,7 @@ pub fn verify_wear_chain(params_json: &str, public_key: &[u8], host_now: &str) -
 /// {...}, wearLevel}`. Returns the narrowed scope JSON.
 pub fn attenuate_for_wear(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "attenuate_for_wear", &["scope", "wearLevel", "now"])?;
     let scope = p.get("scope").cloned().unwrap_or(Value::Null);
     let wear_level =
         gof(&p, "wearLevel")?.ok_or_else(|| wrong_type("wearLevel", "a number from 0.0 to 1.0"))?;
@@ -2245,6 +2720,19 @@ pub fn hash_capture(capture: &[u8]) -> String {
 /// captureHash, robotDid, scope?, grantedAt, validUntil?}`.
 pub fn build_consent_token(bystander_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_consent_token",
+        &[
+            "bystanderDid",
+            "captureHash",
+            "grantedAt",
+            "robotDid",
+            "scope",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = r::BuildConsentToken {
         bystander_did: gs(&p, "bystanderDid")?,
         capture_hash: gs(&p, "captureHash")?,
@@ -2267,6 +2755,11 @@ pub fn verify_consent_token(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_consent_token",
+        &["bystanderDid", "captureHash", "robotDid", "token", "now"],
+    )?;
     let token = p.get("token").cloned().unwrap_or(Value::Null);
     let bystander = gos(&p, "bystanderDid")?;
     Ok(subj(r::verify_consent_token(
@@ -2283,6 +2776,20 @@ pub fn verify_consent_token(
 /// validUntil?}` where `consentTokens` is a list of signed token credentials.
 pub fn build_consent_evidence(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_consent_evidence",
+        &[
+            "basis",
+            "captureHash",
+            "consentTokens",
+            "redactionHash",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let consent_tokens = garr(&p, "consentTokens")?;
     let params = r::BuildConsentEvidence {
         robot_did: gs(&p, "robotDid")?,
@@ -2309,6 +2816,18 @@ pub fn verify_consent_evidence(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_consent_evidence",
+        &[
+            "bystanderKeys",
+            "captureMb",
+            "consentTokens",
+            "evidence",
+            "robotDid",
+            "now",
+        ],
+    )?;
     let evidence = p.get("evidence").cloned().unwrap_or(Value::Null);
     let capture = match gos(&p, "captureMb")? {
         Some(mb) if !mb.is_empty() => Some(r::unmb64(&mb)?),
@@ -2365,6 +2884,18 @@ fn field(p: &Value, k: &str) -> Value {
 /// validFrom, validUntil?}`.
 pub fn build_odd_credential(operator_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_odd_credential",
+        &[
+            "domain",
+            "operatorDid",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     Ok(crate::robotics_domain::build_odd_credential(
         operator_seed,
         &gs(&p, "operatorDid")?,
@@ -2380,6 +2911,17 @@ pub fn build_odd_credential(operator_seed: &[u8], params_json: &str) -> Result<S
 /// `{ok, domain}`.
 pub fn verify_odd_credential(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_odd_credential",
+        &[
+            "credential",
+            "publicKeys",
+            "robotDid",
+            "trustedOperators",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let trusted: Option<HashSet<String>> =
         gostrs(&p, "trustedOperators")?.map(|v| v.into_iter().collect());
@@ -2405,6 +2947,19 @@ pub fn check_in_domain(params_json: &str) -> Result<String> {
 /// intervalIndex, validFrom, validUntil?}`.
 pub fn build_odd_conformance(robot_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_odd_conformance",
+        &[
+            "domain",
+            "intervalIndex",
+            "observed",
+            "robotDid",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     Ok(crate::robotics_domain::build_odd_conformance(
         robot_seed,
         &gs(&p, "robotDid")?,
@@ -2420,6 +2975,11 @@ pub fn build_odd_conformance(robot_seed: &[u8], params_json: &str) -> Result<Str
 /// `{credential, publicKeys, domain, now?}` -> `{ok, subject}`.
 pub fn verify_odd_conformance(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_odd_conformance",
+        &["credential", "domain", "publicKeys", "now"],
+    )?;
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_odd_conformance(
         &field(&p, "credential"),
@@ -2484,6 +3044,11 @@ pub fn verify_human_handover(params_json: &str, host_now: &str) -> Result<String
 /// Build a `HandoverAcknowledgement`. `{recipientDid, handover, validFrom}`.
 pub fn build_handover_ack(recipient_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_handover_ack",
+        &["handover", "recipientDid", "validFrom", "now"],
+    )?;
     Ok(crate::robotics_domain::build_handover_ack(
         recipient_seed,
         &gs(&p, "recipientDid")?,
@@ -2496,6 +3061,11 @@ pub fn build_handover_ack(recipient_seed: &[u8], params_json: &str) -> Result<St
 /// `{credential, publicKeys, handover, now?}` -> `{ok, subject}`.
 pub fn verify_handover_ack(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_handover_ack",
+        &["credential", "handover", "publicKeys", "now"],
+    )?;
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_handover_ack(
         &field(&p, "credential"),
@@ -2509,6 +3079,11 @@ pub fn verify_handover_ack(params_json: &str, host_now: &str) -> Result<String> 
 /// Sign a PAD-120 valid-set root. `{authorityDid, validIds, epoch, created}`.
 pub fn build_validity_root(authority_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_validity_root",
+        &["authorityDid", "created", "epoch", "validIds", "now"],
+    )?;
     Ok(crate::robotics_dtn::build_validity_root(
         authority_seed,
         &gs(&p, "authorityDid")?,
@@ -2522,6 +3097,11 @@ pub fn build_validity_root(authority_seed: &[u8], params_json: &str) -> Result<S
 /// `{validIds, credentialId}` -> the witness object.
 pub fn build_validity_witness(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_validity_witness",
+        &["credentialId", "validIds", "now"],
+    )?;
     Ok(crate::robotics_dtn::build_validity_witness(
         &gstrs(&p, "validIds")?,
         &gs(&p, "credentialId")?,
@@ -2533,6 +3113,21 @@ pub fn build_validity_witness(params_json: &str) -> Result<String> {
 /// maxEpochGap?, seenEpoch?, now?}` -> `{ok, epoch}`.
 pub fn verify_validity_witness(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_validity_witness",
+        &[
+            "credentialId",
+            "maxEpochGap",
+            "publicKeys",
+            "seenEpoch",
+            "signedRoot",
+            "tier",
+            "verifierEpoch",
+            "witness",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let opt_i = |k: &str| -> Result<Option<i64>> {
         match present(&p, k) {
@@ -2562,6 +3157,20 @@ pub fn verify_validity_witness(params_json: &str, host_now: &str) -> Result<Stri
 /// stalenessSeconds, budgetSeconds}`.
 pub fn evaluate_snapshot_freshness(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "evaluate_snapshot_freshness",
+        &[
+            "budgetSeconds",
+            "clockSkewSeconds",
+            "credentialIssuer",
+            "credentialStatus",
+            "publicKeys",
+            "snapshot",
+            "tier",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let budget = match present(&p, "budgetSeconds") {
         None => None,
@@ -2603,6 +3212,17 @@ pub fn evaluate_snapshot_freshness(params_json: &str, host_now: &str) -> Result<
 /// wrong issuer, bad signature) are returned as errors.
 pub fn check_credential_status_signed(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "check_credential_status_signed",
+        &[
+            "credential",
+            "publicKeys",
+            "statusList",
+            "statusPurpose",
+            "now",
+        ],
+    )?;
     let purpose = gos(&p, "statusPurpose")?.unwrap_or_else(|| "revocation".into());
     let res = if present(&p, "publicKeys").is_some() {
         let map = pk_map(&p)?;
@@ -2623,6 +3243,11 @@ pub fn check_credential_status_signed(params_json: &str, host_now: &str) -> Resu
 /// now?}` -> `{ok, summary}` with the summary carrying the verified `issuer`.
 pub fn verify_passport_summary(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_passport_summary",
+        &["passport", "publicKeys", "trustedIssuers", "now"],
+    )?;
     let map = pk_map(&p)?;
     let trusted: Option<HashSet<String>> =
         gostrs(&p, "trustedIssuers")?.map(|v| v.into_iter().collect());
@@ -2639,6 +3264,19 @@ pub fn verify_passport_summary(params_json: &str, host_now: &str) -> Result<Stri
 /// role?, validFrom, validUntil?}`.
 pub fn build_swarm_membership(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_swarm_membership",
+        &[
+            "coordinatorDid",
+            "robotDid",
+            "role",
+            "swarmId",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     Ok(crate::robotics_domain::build_swarm_membership(
         seed,
         &gs(&p, "coordinatorDid")?,
@@ -2654,6 +3292,17 @@ pub fn build_swarm_membership(seed: &[u8], params_json: &str) -> Result<String> 
 /// `{credential, publicKeys, swarmId?, coordinatorDid?, now?}` -> `{ok, subject}`.
 pub fn verify_swarm_membership(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_swarm_membership",
+        &[
+            "coordinatorDid",
+            "credential",
+            "publicKeys",
+            "swarmId",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_swarm_membership(
         &field(&p, "credential"),
@@ -2669,6 +3318,19 @@ pub fn verify_swarm_membership(params_json: &str, host_now: &str) -> Result<Stri
 /// participants, validFrom, validUntil?}`.
 pub fn build_collective_action(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_collective_action",
+        &[
+            "action",
+            "coordinatorDid",
+            "participants",
+            "swarmId",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     Ok(crate::robotics_domain::build_collective_action(
         seed,
         &gs(&p, "coordinatorDid")?,
@@ -2684,6 +3346,17 @@ pub fn build_collective_action(seed: &[u8], params_json: &str) -> Result<String>
 /// `{credential, publicKeys, memberships?, now?}` -> `{ok, unverified}`.
 pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_collective_action",
+        &[
+            "coordinatorDid",
+            "credential",
+            "memberships",
+            "publicKeys",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let memberships = goarr(&p, "memberships")?;
     let now = now_or(&p, host_now)?;
@@ -2714,6 +3387,21 @@ pub fn verify_collective_action(params_json: &str, host_now: &str) -> Result<Str
 /// toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId}`.
 pub fn build_control_handoff(seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_control_handoff",
+        &[
+            "credentialId",
+            "fromController",
+            "mode",
+            "prevHandoffId",
+            "robotDid",
+            "toController",
+            "validFrom",
+            "validUntil",
+            "now",
+        ],
+    )?;
     let params = crate::robotics_domain::BuildControlHandoff {
         robot_did: gs(&p, "robotDid")?,
         from_controller: gs(&p, "fromController")?,
@@ -2730,6 +3418,11 @@ pub fn build_control_handoff(seed: &[u8], params_json: &str) -> Result<String> {
 /// `{credential, publicKeys, robotDid?, now?}` -> `{ok, subject}`.
 pub fn verify_control_handoff(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_control_handoff",
+        &["credential", "publicKeys", "robotDid", "now"],
+    )?;
     let map = pk_map(&p)?;
     let s = crate::robotics_domain::verify_control_handoff(
         &field(&p, "credential"),
@@ -2744,6 +3437,17 @@ pub fn verify_control_handoff(params_json: &str, host_now: &str) -> Result<Strin
 /// currentController}`.
 pub fn verify_control_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_control_chain",
+        &[
+            "handoffs",
+            "originController",
+            "publicKeys",
+            "robotDid",
+            "now",
+        ],
+    )?;
     let map = pk_map(&p)?;
     let (ok, cur) = crate::robotics_domain::verify_control_chain(
         &garr(&p, "handoffs")?,
@@ -2758,6 +3462,7 @@ pub fn verify_control_chain(params_json: &str, host_now: &str) -> Result<String>
 /// `{handoffs, at}` -> `{controller}`.
 pub fn controller_at(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "controller_at", &["at", "handoffs", "now"])?;
     let c = crate::robotics_domain::controller_at(&garr(&p, "handoffs")?, &gs(&p, "at")?);
     Ok(json!({"controller": c}).to_string())
 }
@@ -2765,6 +3470,7 @@ pub fn controller_at(params_json: &str) -> Result<String> {
 /// `{handoffs}` -> `{ok, gaps, overlaps}`.
 pub fn check_control_continuity(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "check_control_continuity", &["handoffs", "now"])?;
     let (ok, seams) = crate::robotics_domain::check_control_continuity(&garr(&p, "handoffs")?);
     Ok(json!({"ok": ok, "gaps": seams, "overlaps": seams}).to_string())
 }
@@ -2968,12 +3674,18 @@ fn tree_of(p: &Value) -> Result<dtn::SparseMerkleTree> {
 /// `{revokedIds}` -> `{root}`: the sparse-Merkle revocation root (multibase).
 pub fn sparse_merkle_root(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "sparse_merkle_root", &["revokedIds", "now"])?;
     Ok(json!({"root": tree_of(&p)?.root_multibase()}).to_string())
 }
 
 /// `{revokedIds, credentialId}` -> the compressed non-revocation proof.
 pub fn build_non_revocation_proof(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_non_revocation_proof",
+        &["credentialId", "revokedIds", "now"],
+    )?;
     Ok(tree_of(&p)?
         .non_revocation_proof(&rs(&p, "credentialId")?)
         .to_string())
@@ -2982,6 +3694,11 @@ pub fn build_non_revocation_proof(params_json: &str, _host_now: &str) -> Result<
 /// `{credentialId, proof, root}` (root as multibase) -> bool.
 pub fn verify_non_revocation_proof(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_non_revocation_proof",
+        &["credentialId", "proof", "root", "now"],
+    )?;
     let raw = r::unmb64(&rs(&p, "root")?)
         .map_err(|_| CoreError::Json("root must be a multibase 32-byte value".into()))?;
     let root: [u8; 32] = raw
@@ -3004,6 +3721,11 @@ pub fn build_revocation_accumulator_root(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_revocation_accumulator_root",
+        &["authorityDid", "created", "epoch", "revokedIds", "now"],
+    )?;
     Ok(dtn::build_revocation_accumulator_root(
         seed,
         &rs(&p, "authorityDid")?,
@@ -3021,6 +3743,18 @@ pub fn build_conditional_revocation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_conditional_revocation",
+        &[
+            "authorityDid",
+            "created",
+            "deadlineEpoch",
+            "subjectDid",
+            "targetCredentialId",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_conditional_revocation(
         seed,
         &rs(&p, "authorityDid")?,
@@ -3035,6 +3769,18 @@ pub fn build_conditional_revocation(
 /// `{authorityDid, targetCredentialId, subjectDid, renewalEpoch, created?}`.
 pub fn build_revocation_renewal(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_revocation_renewal",
+        &[
+            "authorityDid",
+            "created",
+            "renewalEpoch",
+            "subjectDid",
+            "targetCredentialId",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_revocation_renewal(
         seed,
         &rs(&p, "authorityDid")?,
@@ -3049,6 +3795,11 @@ pub fn build_revocation_renewal(seed: &[u8], params_json: &str, host_now: &str) 
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_conditional_revocation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_conditional_revocation",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_conditional_revocation(
         &rval(&p, "credential")?,
@@ -3062,6 +3813,19 @@ pub fn verify_conditional_revocation(params_json: &str, host_now: &str) -> Resul
 /// verified here.
 pub fn conditional_revocation_active(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "conditional_revocation_active",
+        &[
+            "authorityDid",
+            "currentEpoch",
+            "publicKeys",
+            "renewals",
+            "subject",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     let renewals = collect(&p, "renewals", &k, dtn::REVOCATION_RENEWAL_TYPE, None, &now)?;
@@ -3077,6 +3841,21 @@ pub fn conditional_revocation_active(params_json: &str, host_now: &str) -> Resul
 /// maxEpochGap?, seenEpoch?, now?}` -> `{ok, epoch}`.
 pub fn verify_non_revocation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_non_revocation",
+        &[
+            "credentialId",
+            "maxEpochGap",
+            "proof",
+            "publicKeys",
+            "seenEpoch",
+            "signedRoot",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let (ok, epoch) = dtn::verify_non_revocation(
         &rs(&p, "credentialId")?,
@@ -3098,6 +3877,21 @@ pub fn verify_non_revocation(params_json: &str, host_now: &str) -> Result<String
 /// [from, until], created?}`.
 pub fn bind_credential_to_bundle(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "bind_credential_to_bundle",
+        &[
+            "bundleId",
+            "created",
+            "epoch",
+            "intent",
+            "nonce",
+            "originatorDid",
+            "payloadHash",
+            "validWindow",
+            "now",
+        ],
+    )?;
     let window = match goarr(&p, "validWindow")? {
         None => None,
         Some(a) => {
@@ -3125,6 +3919,18 @@ pub fn bind_credential_to_bundle(seed: &[u8], params_json: &str, host_now: &str)
 /// `{relayDid, bundleId, previousCustodian?, epoch, created?}`.
 pub fn build_custody_transfer(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_custody_transfer",
+        &[
+            "bundleId",
+            "created",
+            "epoch",
+            "previousCustodian",
+            "relayDid",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_custody_transfer(
         seed,
         &rs(&p, "relayDid")?,
@@ -3140,6 +3946,22 @@ pub fn build_custody_transfer(seed: &[u8], params_json: &str, host_now: &str) ->
 /// seenNonces?, tier? (routine), maxEpochGap?, seenEpoch?, now?}` -> subject or null.
 pub fn verify_bundle_trust(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_bundle_trust",
+        &[
+            "credential",
+            "expectedNonce",
+            "maxEpochGap",
+            "payloadHash",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_ROUTINE, true)?;
     Ok(subj(dtn::verify_bundle_trust(
@@ -3154,6 +3976,11 @@ pub fn verify_bundle_trust(params_json: &str, host_now: &str) -> Result<String> 
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_custody_transfer(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_custody_transfer",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_custody_transfer(
         &rval(&p, "credential")?,
@@ -3165,6 +3992,18 @@ pub fn verify_custody_transfer(params_json: &str, host_now: &str) -> Result<Stri
 /// `{transfers, publicKeys?, bundleId, originator, now?}` -> bool.
 pub fn custody_chain_ok(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "custody_chain_ok",
+        &[
+            "bundleId",
+            "originator",
+            "publicKeys",
+            "transfers",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     let pairs = collect(&p, "transfers", &k, dtn::CUSTODY_TRANSFER_TYPE, None, &now)?;
@@ -3184,6 +4023,20 @@ pub fn build_time_quality_attestation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_time_quality_attestation",
+        &[
+            "created",
+            "epoch",
+            "nonce",
+            "signerDid",
+            "sinceDisciplineS",
+            "sourceClass",
+            "uncertaintyS",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_time_quality_attestation(
         seed,
         &rs(&p, "signerDid")?,
@@ -3201,6 +4054,22 @@ pub fn build_time_quality_attestation(
 /// maxEpochGap?, seenEpoch?, expectedSubject?, now?}` -> subject or null.
 pub fn verify_time_quality_attestation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_time_quality_attestation",
+        &[
+            "credential",
+            "expectedNonce",
+            "expectedSubject",
+            "maxEpochGap",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_time_quality_attestation(
@@ -3215,6 +4084,11 @@ pub fn verify_time_quality_attestation(params_json: &str, host_now: &str) -> Res
 /// `{subject, tier?, budgetOverride?}` -> bool.
 pub fn time_quality_permits(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "time_quality_permits",
+        &["budgetOverride", "subject", "tier", "now"],
+    )?;
     Ok(b(dtn::time_quality_permits(
         &rval(&p, "subject")?,
         &gos(&p, "tier")?.unwrap_or_else(|| dtn::CONSEQUENCE_CRITICAL.into()),
@@ -3225,6 +4099,7 @@ pub fn time_quality_permits(params_json: &str, _host_now: &str) -> Result<String
 /// `{steps}` -> the problem string, or null when the schedule is well formed.
 pub fn schedule_problem(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "schedule_problem", &["steps", "now"])?;
     Ok(match dtn::schedule_problem(present(&p, "steps")) {
         Some(s) => json!(s).to_string(),
         None => "null".into(),
@@ -3234,6 +4109,11 @@ pub fn schedule_problem(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{authorityDid, subjectDid, steps, created?}`.
 pub fn build_autonomy_schedule(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_autonomy_schedule",
+        &["authorityDid", "created", "steps", "subjectDid", "now"],
+    )?;
     Ok(dtn::build_autonomy_schedule(
         seed,
         &rs(&p, "authorityDid")?,
@@ -3247,6 +4127,11 @@ pub fn build_autonomy_schedule(seed: &[u8], params_json: &str, host_now: &str) -
 /// `{credential, publicKeys?, expectedSubject, now?}` -> subject or null.
 pub fn verify_autonomy_schedule(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_autonomy_schedule",
+        &["credential", "expectedSubject", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_autonomy_schedule(
         &rval(&p, "credential")?,
@@ -3259,6 +4144,11 @@ pub fn verify_autonomy_schedule(params_json: &str, host_now: &str) -> Result<Str
 /// `{subject, stalenessEpochs, holdLast?}` -> the envelope in force, or null.
 pub fn select_envelope(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "select_envelope",
+        &["holdLast", "stalenessEpochs", "subject", "now"],
+    )?;
     Ok(dtn::select_envelope(
         &rval(&p, "subject")?,
         ri(&p, "stalenessEpochs")?,
@@ -3271,6 +4161,11 @@ pub fn select_envelope(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{subject, stalenessEpochs, action, holdLast?}` -> bool.
 pub fn autonomy_permits(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "autonomy_permits",
+        &["action", "holdLast", "stalenessEpochs", "subject", "now"],
+    )?;
     Ok(b(dtn::autonomy_permits(
         &rval(&p, "subject")?,
         ri(&p, "stalenessEpochs")?,
@@ -3282,6 +4177,7 @@ pub fn autonomy_permits(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{attestation}` -> the attestation's chain hash.
 pub fn integrity_attestation_hash(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "integrity_attestation_hash", &["attestation", "now"])?;
     Ok(json!(dtn::integrity_attestation_hash(&rval(&p, "attestation")?)).to_string())
 }
 
@@ -3292,6 +4188,20 @@ pub fn build_integrity_risk_attestation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_integrity_risk_attestation",
+        &[
+            "created",
+            "cumulativeRisk",
+            "epoch",
+            "metrics",
+            "nonce",
+            "prevHash",
+            "signerDid",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_integrity_risk_attestation(
         seed,
         &rs(&p, "signerDid")?,
@@ -3308,6 +4218,22 @@ pub fn build_integrity_risk_attestation(
 /// Same request as [`verify_time_quality_attestation`] -> subject or null.
 pub fn verify_integrity_risk_attestation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_integrity_risk_attestation",
+        &[
+            "credential",
+            "expectedNonce",
+            "expectedSubject",
+            "maxEpochGap",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_integrity_risk_attestation(
@@ -3323,6 +4249,21 @@ pub fn verify_integrity_risk_attestation(params_json: &str, host_now: &str) -> R
 /// maxEpochGap?, now?}` -> the newest subject, or null.
 pub fn verify_integrity_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_integrity_chain",
+        &[
+            "attestations",
+            "expectedSubject",
+            "maxEpochGap",
+            "priorHead",
+            "publicKeys",
+            "seenEpoch",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     // priorHead / seenEpoch: what the verifier remembers of this node (the
     // hash and epoch of the last link it accepted).
@@ -3342,6 +4283,16 @@ pub fn verify_integrity_chain(params_json: &str, host_now: &str) -> Result<Strin
 /// `{cumulativeRisk, narrowThreshold? (0.3), suspectThreshold? (0.7)}` -> level.
 pub fn integrity_authority_level(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "integrity_authority_level",
+        &[
+            "cumulativeRisk",
+            "narrowThreshold",
+            "suspectThreshold",
+            "now",
+        ],
+    )?;
     let risk = match present(&p, "cumulativeRisk") {
         Some(x) if x.is_number() => x.as_f64().unwrap_or(f64::NAN),
         Some(_) => return Err(wrong_type("cumulativeRisk", "a number")),
@@ -3360,6 +4311,11 @@ pub fn integrity_authority_level(params_json: &str, _host_now: &str) -> Result<S
 /// `{relayDid, subjectDid, epoch, nonce, created?}`.
 pub fn build_freshness_token(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_freshness_token",
+        &["created", "epoch", "nonce", "relayDid", "subjectDid", "now"],
+    )?;
     Ok(dtn::build_freshness_token(
         seed,
         &rs(&p, "relayDid")?,
@@ -3375,6 +4331,22 @@ pub fn build_freshness_token(seed: &[u8], params_json: &str, host_now: &str) -> 
 /// seenNonces?, tier?, maxEpochGap?, seenEpoch?, now?}` -> subject or null.
 pub fn verify_freshness_token(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_freshness_token",
+        &[
+            "credential",
+            "expectedNonce",
+            "expectedSubject",
+            "maxEpochGap",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, true)?;
     Ok(subj(dtn::verify_freshness_token(
@@ -3389,6 +4361,7 @@ pub fn verify_freshness_token(params_json: &str, host_now: &str) -> Result<Strin
 /// `{tier, maxEpochGap?}` -> the epoch gap allowed.
 pub fn epoch_gap_budget(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "epoch_gap_budget", &["maxEpochGap", "tier", "now"])?;
     Ok(json!(dtn::epoch_gap_budget(
         &gos(&p, "tier")?.unwrap_or_else(|| dtn::CONSEQUENCE_CRITICAL.into()),
         oi(&p, "maxEpochGap")?,
@@ -3399,6 +4372,18 @@ pub fn epoch_gap_budget(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{epoch, verifierEpoch, tier?, maxEpochGap?, seenEpoch?}` -> bool.
 pub fn epoch_acceptable(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "epoch_acceptable",
+        &[
+            "epoch",
+            "maxEpochGap",
+            "seenEpoch",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     Ok(b(dtn::epoch_acceptable(
         p.get("epoch"),
         ri(&p, "verifierEpoch")?,
@@ -3411,6 +4396,11 @@ pub fn epoch_acceptable(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{nonce, expectedNonce?, seenNonces?}` -> bool.
 pub fn nonce_acceptable(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "nonce_acceptable",
+        &["expectedNonce", "nonce", "seenNonces", "now"],
+    )?;
     let seen = gostrs(&p, "seenNonces")?.map(|v| v.into_iter().collect::<HashSet<_>>());
     Ok(b(dtn::nonce_acceptable(
         p.get("nonce"),
@@ -3422,6 +4412,11 @@ pub fn nonce_acceptable(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{elapsedEpochs, halfLifeEpochs, form? ("exponential")}` -> weight in [0, 1].
 pub fn decay_weight(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "decay_weight",
+        &["elapsedEpochs", "form", "halfLifeEpochs", "now"],
+    )?;
     Ok(json!(dtn::decay_weight(
         ri(&p, "elapsedEpochs")?,
         rf(&p, "halfLifeEpochs")?,
@@ -3433,6 +4428,18 @@ pub fn decay_weight(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{elapsedEpochs, halfLifeEpochs, tier?, form?, thresholdOverride?}` -> bool.
 pub fn decay_permits(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "decay_permits",
+        &[
+            "elapsedEpochs",
+            "form",
+            "halfLifeEpochs",
+            "thresholdOverride",
+            "tier",
+            "now",
+        ],
+    )?;
     Ok(b(dtn::decay_permits(
         ri(&p, "elapsedEpochs")?,
         rf(&p, "halfLifeEpochs")?,
@@ -3447,6 +4454,7 @@ pub fn decay_permits(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{region, position}` -> bool.
 pub fn region_contains(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "region_contains", &["position", "region", "now"])?;
     Ok(b(dtn::region_contains(
         &rval(&p, "region")?,
         rv3(&p, "position")?,
@@ -3456,6 +4464,7 @@ pub fn region_contains(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{parent, child}` -> bool (the child region lies inside the parent).
 pub fn region_attenuates(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "region_attenuates", &["child", "parent", "now"])?;
     Ok(b(dtn::region_attenuates(
         &rval(&p, "parent")?,
         &rval(&p, "child")?,
@@ -3569,6 +4578,20 @@ pub fn geoscope_permits(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{observerDid, targetDid, observerPosition, measuredRangeM, nonce, epoch, created?}`.
 pub fn build_range_observation(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_range_observation",
+        &[
+            "created",
+            "epoch",
+            "measuredRangeM",
+            "nonce",
+            "observerDid",
+            "observerPosition",
+            "targetDid",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_range_observation(
         seed,
         &rs(&p, "observerDid")?,
@@ -3585,6 +4608,11 @@ pub fn build_range_observation(seed: &[u8], params_json: &str, host_now: &str) -
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_range_observation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_range_observation",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_range_observation(
         &rval(&p, "credential")?,
@@ -3610,6 +4638,19 @@ fn range_pairs(p: &Value, host_now: &str) -> Result<Vec<rvf::VerifiedPair>> {
 /// -> the number of distinct consistent observers.
 pub fn count_consistent(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "count_consistent",
+        &[
+            "claimedPosition",
+            "observations",
+            "publicKeys",
+            "targetDid",
+            "toleranceM",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let pairs = range_pairs(&p, host_now)?;
     Ok(json!(dtn::count_consistent(
         &pairs,
@@ -3623,6 +4664,20 @@ pub fn count_consistent(params_json: &str, host_now: &str) -> Result<String> {
 /// [`count_consistent`] plus `threshold` -> bool.
 pub fn location_confirmed(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "location_confirmed",
+        &[
+            "claimedPosition",
+            "observations",
+            "publicKeys",
+            "targetDid",
+            "threshold",
+            "toleranceM",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let pairs = range_pairs(&p, host_now)?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
@@ -3638,6 +4693,19 @@ pub fn location_confirmed(params_json: &str, host_now: &str) -> Result<String> {
 /// `{combinerDid, targetDid, position, observerDids, epoch, created?}`.
 pub fn build_proof_of_location(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_proof_of_location",
+        &[
+            "combinerDid",
+            "created",
+            "epoch",
+            "observerDids",
+            "position",
+            "targetDid",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_proof_of_location(
         seed,
         &rs(&p, "combinerDid")?,
@@ -3680,6 +4748,11 @@ pub fn kinematically_reachable(params_json: &str, _host_now: &str) -> Result<Str
 /// `{pointing, peerDirection, beamwidthRad}` -> bool.
 pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "within_beam",
+        &["beamwidthRad", "peerDirection", "pointing", "now"],
+    )?;
     #[cfg(not(feature = "std"))]
     {
         let _ = p;
@@ -3698,6 +4771,19 @@ pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
 /// `{issuerDid, peerDid, nonce, pointing, beamwidthRad, created?}`.
 pub fn build_beam_presence(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_beam_presence",
+        &[
+            "beamwidthRad",
+            "created",
+            "issuerDid",
+            "nonce",
+            "peerDid",
+            "pointing",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_beam_presence(
         seed,
         &rs(&p, "issuerDid")?,
@@ -3714,6 +4800,23 @@ pub fn build_beam_presence(seed: &[u8], params_json: &str, host_now: &str) -> Re
 /// seenNonces?, now?}` -> subject or null.
 pub fn verify_beam_presence(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_beam_presence",
+        &[
+            "credential",
+            "expectedNonce",
+            "maxBeamwidthRad",
+            "maxEpochGap",
+            "peerDirection",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, false)?;
     Ok(subj(dtn::verify_beam_presence(
@@ -3731,6 +4834,7 @@ pub fn verify_beam_presence(params_json: &str, host_now: &str) -> Result<String>
 /// `{r0, v0, dt, mu?}` -> `{position, velocity}`.
 pub fn propagate_two_body(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "propagate_two_body", &["dt", "mu", "r0", "v0", "now"])?;
     let (r, v) = dtn::propagate_two_body(
         rv3(&p, "r0")?,
         rv3(&p, "v0")?,
@@ -3744,6 +4848,20 @@ pub fn propagate_two_body(params_json: &str, _host_now: &str) -> Result<String> 
 /// maxDeltaVMps? (0), toleranceM? (0)}` -> bool.
 pub fn reachable_two_body(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "reachable_two_body",
+        &[
+            "claimedPosition",
+            "elapsedSeconds",
+            "maxDeltaVMps",
+            "mu",
+            "priorPosition",
+            "priorVelocity",
+            "toleranceM",
+            "now",
+        ],
+    )?;
     Ok(b(dtn::reachable_two_body(
         rv3(&p, "priorPosition")?,
         rv3(&p, "priorVelocity")?,
@@ -3760,6 +4878,19 @@ pub fn reachable_two_body(params_json: &str, _host_now: &str) -> Result<String> 
 /// `{signerDid, sceneNonce, feature, value, epoch, created?}`.
 pub fn build_perception_claim(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_perception_claim",
+        &[
+            "created",
+            "epoch",
+            "feature",
+            "sceneNonce",
+            "signerDid",
+            "value",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_perception_claim(
         seed,
         &rs(&p, "signerDid")?,
@@ -3775,6 +4906,11 @@ pub fn build_perception_claim(seed: &[u8], params_json: &str, host_now: &str) ->
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_perception_claim(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_perception_claim",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_perception_claim(
         &rval(&p, "credential")?,
@@ -3787,6 +4923,20 @@ pub fn verify_perception_claim(params_json: &str, host_now: &str) -> Result<Stri
 /// `{corroborated, flagged}`.
 pub fn cross_check_perception(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "cross_check_perception",
+        &[
+            "claims",
+            "feature",
+            "publicKeys",
+            "sceneNonce",
+            "threshold",
+            "tolerance",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     let pairs = collect(
@@ -3816,6 +4966,11 @@ pub fn build_interaction_attestation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_interaction_attestation",
+        &["created", "epoch", "outcome", "peerDid", "signerDid", "now"],
+    )?;
     Ok(dtn::build_interaction_attestation(
         seed,
         &rs(&p, "signerDid")?,
@@ -3830,6 +4985,11 @@ pub fn build_interaction_attestation(
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_interaction_attestation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_interaction_attestation",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_interaction_attestation(
         &rval(&p, "credential")?,
@@ -3842,6 +5002,21 @@ pub fn verify_interaction_attestation(params_json: &str, host_now: &str) -> Resu
 /// memberDids, positiveOutcomes? (ok, success, authenticated), now?}` -> standing.
 pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "node_standing",
+        &[
+            "attestations",
+            "currentEpoch",
+            "halfLifeEpochs",
+            "memberDids",
+            "nodeDid",
+            "positiveOutcomes",
+            "publicKeys",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     #[cfg(not(feature = "std"))]
     {
         let _ = (p, host_now);
@@ -3889,12 +5064,18 @@ fn node_standing_std(p: Value, host_now: &str) -> Result<String> {
 /// `{a, b}` -> metres.
 pub fn expected_range_m(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "expected_range_m", &["a", "b", "now"])?;
     Ok(json!(dtn::expected_range_m(rv3(&p, "a")?, rv3(&p, "b")?)).to_string())
 }
 
 /// `{verifier, peer, peerVel}` -> m/s.
 pub fn radial_velocity_mps(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "radial_velocity_mps",
+        &["peer", "peerVel", "verifier", "now"],
+    )?;
     Ok(json!(dtn::radial_velocity_mps(
         rv3(&p, "verifier")?,
         rv3(&p, "peer")?,
@@ -3906,6 +5087,18 @@ pub fn radial_velocity_mps(params_json: &str, _host_now: &str) -> Result<String>
 /// `{verifier, peer, peerVel, carrierHz, propagationMps? (c)}` -> Hz.
 pub fn expected_doppler_hz(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "expected_doppler_hz",
+        &[
+            "carrierHz",
+            "peer",
+            "peerVel",
+            "propagationMps",
+            "verifier",
+            "now",
+        ],
+    )?;
     Ok(json!(dtn::expected_doppler_hz(
         rv3(&p, "verifier")?,
         rv3(&p, "peer")?,
@@ -3920,6 +5113,17 @@ pub fn expected_doppler_hz(params_json: &str, _host_now: &str) -> Result<String>
 /// `{ok, residualM}` (residualM is |measured - predicted|).
 pub fn check_presence(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "check_presence",
+        &[
+            "claimedPeerPosition",
+            "measuredRangeM",
+            "toleranceM",
+            "verifierPosition",
+            "now",
+        ],
+    )?;
     let tolerance = rf(&p, "toleranceM")?;
     if tolerance < 0.0 {
         return Err(CoreError::Json("toleranceM must be non-negative".into()));
@@ -3943,6 +5147,21 @@ pub fn build_presence_attestation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_presence_attestation",
+        &[
+            "claimedPosition",
+            "claimedVelocity",
+            "created",
+            "issuerDid",
+            "measuredRangeM",
+            "nonce",
+            "peerDid",
+            "toleranceM",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_presence_attestation(
         seed,
         &rs(&p, "issuerDid")?,
@@ -3961,6 +5180,23 @@ pub fn build_presence_attestation(
 /// seenNonces?, now?}` -> subject or null.
 pub fn verify_presence_attestation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_presence_attestation",
+        &[
+            "credential",
+            "expectedNonce",
+            "maxEpochGap",
+            "maxToleranceM",
+            "publicKeys",
+            "seenEpoch",
+            "seenNonces",
+            "tier",
+            "verifierEpoch",
+            "verifierPosition",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let mut rp = ReplayIn::from(&p, dtn::CONSEQUENCE_CRITICAL, false)?;
     Ok(subj(dtn::verify_presence_attestation(
@@ -3978,12 +5214,18 @@ pub fn verify_presence_attestation(params_json: &str, host_now: &str) -> Result<
 /// `{attestation}` -> its chain id.
 pub fn provenance_attestation_id(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "provenance_attestation_id", &["attestation", "now"])?;
     Ok(json!(r::provenance_attestation_id(&rval(&p, "attestation")?)).to_string())
 }
 
 /// `{attestations, publicKeys?, robotDid, now?}` -> the newest subject, or null.
 pub fn verify_provenance_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_provenance_chain",
+        &["attestations", "publicKeys", "robotDid", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(r::verify_provenance_chain(
         &garr(&p, "attestations")?,
@@ -4002,6 +5244,19 @@ pub fn build_distress_attestation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_distress_attestation",
+        &[
+            "created",
+            "epoch",
+            "evidenceRef",
+            "observerDid",
+            "reason",
+            "targetDid",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_distress_attestation(
         seed,
         &rs(&p, "observerDid")?,
@@ -4017,6 +5272,11 @@ pub fn build_distress_attestation(
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_distress_attestation(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_distress_attestation",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_distress_attestation(
         &rval(&p, "credential")?,
@@ -4030,6 +5290,21 @@ pub fn verify_distress_attestation(params_json: &str, host_now: &str) -> Result<
 /// one key count once.
 pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "is_quarantined",
+        &[
+            "credentials",
+            "dedupeByKey",
+            "members",
+            "publicKeys",
+            "targetDid",
+            "threshold",
+            "trustedIssuers",
+            "window",
+            "now",
+        ],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     // Only a trustedIssuers set names issuers that verify without a key in
@@ -4060,6 +5335,19 @@ pub fn is_quarantined(params_json: &str, host_now: &str) -> Result<String> {
 /// `{anchorDid, scope, change, epoch, failureDomain, created?}`.
 pub fn build_trust_state_update(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_trust_state_update",
+        &[
+            "anchorDid",
+            "change",
+            "created",
+            "epoch",
+            "failureDomain",
+            "scope",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_trust_state_update(
         seed,
         &rs(&p, "anchorDid")?,
@@ -4075,6 +5363,11 @@ pub fn build_trust_state_update(seed: &[u8], params_json: &str, host_now: &str) 
 /// `{credential, publicKeys?, now?}` -> subject or null.
 pub fn verify_trust_state_update(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_trust_state_update",
+        &["credential", "publicKeys", "now"],
+    )?;
     let k = KeyIn::from(&p, "publicKeys")?;
     Ok(subj(dtn::verify_trust_state_update(
         &rval(&p, "credential")?,
@@ -4090,6 +5383,18 @@ pub fn accept_trust_state_update(params_json: &str, host_now: &str) -> Result<St
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "accept_trust_state_update",
+        &[
+            "accepted",
+            "anchors",
+            "currentEpoch",
+            "threshold",
+            "updates",
+            "now",
+        ],
+    )?;
     let mut anchors = Vec::new();
     if let Some(obj) = present(&p, "anchors") {
         let obj = obj
@@ -4145,6 +5450,19 @@ pub fn build_key_continuity_predelegation(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_key_continuity_predelegation",
+        &[
+            "authorityDid",
+            "created",
+            "epochWindow",
+            "memberDids",
+            "missionCredentialId",
+            "threshold",
+            "now",
+        ],
+    )?;
     let threshold = usize::try_from(ri(&p, "threshold")?)
         .map_err(|_| wrong_type("threshold", "a non-negative whole number"))?;
     Ok(dtn::build_key_continuity_predelegation(
@@ -4162,6 +5480,18 @@ pub fn build_key_continuity_predelegation(
 /// `{memberDid, reissuanceId, supersedes, epoch, created?}`.
 pub fn build_continuity_approval(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_continuity_approval",
+        &[
+            "created",
+            "epoch",
+            "memberDid",
+            "reissuanceId",
+            "supersedes",
+            "now",
+        ],
+    )?;
     Ok(dtn::build_continuity_approval(
         seed,
         &rs(&p, "memberDid")?,
@@ -4177,6 +5507,21 @@ pub fn build_continuity_approval(seed: &[u8], params_json: &str, host_now: &str)
 /// memberKeys, supersededCredential, reissuedCredential, now?}` -> bool.
 pub fn verify_key_continuity(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_key_continuity",
+        &[
+            "approvals",
+            "authorityKeys",
+            "memberKeys",
+            "predelegation",
+            "reissuanceId",
+            "reissuedCredential",
+            "supersededCredential",
+            "supersedes",
+            "now",
+        ],
+    )?;
     let auth = KeyIn::from(&p, "authorityKeys")?;
     let members = KeyIn::from(&p, "memberKeys")?;
     Ok(b(dtn::verify_key_continuity(
@@ -4215,6 +5560,22 @@ pub fn preserves_or_narrows(params_json: &str, _host_now: &str) -> Result<String
 /// `validFrom` and `created` default to the host clock.
 pub fn build_robot_identity(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "build_robot_identity",
+        &[
+            "attributes",
+            "created",
+            "credentialId",
+            "credentialStatus",
+            "hardwareKeyMultibase",
+            "hardwareRootKeyMultibase",
+            "robotDid",
+            "validFrom",
+            "validSeconds",
+            "now",
+        ],
+    )?;
     let created = created_or(&p, host_now)?;
     Ok(r::build_robot_identity(
         seed,
@@ -4239,6 +5600,20 @@ pub fn verify_robot_identity_chain(params_json: &str, host_now: &str) -> Result<
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_robot_identity_chain",
+        &[
+            "authorityIdentity",
+            "clockSkewSeconds",
+            "recognizedIssuerCredential",
+            "robotHardwareCredential",
+            "robotPublicKey",
+            "rootCredential",
+            "trustedRoot",
+            "now",
+        ],
+    )?;
     let pk = URL_SAFE_NO_PAD
         .decode(rs(&p, "robotPublicKey")?)
         .map_err(|e| CoreError::Json(format!("bad base64url: {e}")))?;
@@ -4278,6 +5653,11 @@ pub(crate) fn verify_chain_against_head_with(
     limits: LogLimits,
 ) -> Result<String> {
     let p = parse_long_with(params_json, limits)?;
+    known_params(
+        &p,
+        "verify_chain_against_head_with",
+        &["count", "entries", "genesisPrevHash", "head", "now"],
+    )?;
     let res = r::verify_chain_against_head_capped(
         &garr(&p, "entries")?,
         present(&p, "head"),
@@ -4291,6 +5671,7 @@ pub(crate) fn verify_chain_against_head_with(
 /// `{summary}` -> `{ok, reason}`.
 pub fn validate_safety_summary(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "validate_safety_summary", &["summary", "now"])?;
     Ok(match r::validate_safety_summary(&rval(&p, "summary")?) {
         Ok(()) => json!({"ok": true, "reason": null}),
         Err(e) => json!({"ok": false, "reason": e.to_string()}),
@@ -4383,6 +5764,22 @@ pub fn verify_robotics_credential(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_robotics_credential",
+        &[
+            "clockSkewSeconds",
+            "credential",
+            "expectedType",
+            "issuerDid",
+            "maxBytes",
+            "pinnedIssuer",
+            "publicKeys",
+            "trustedIssuers",
+            "window",
+            "now",
+        ],
+    )?;
     let now = rvf::require_now(&now_or(&p, host_now)?)?;
     let pk = ParamKeys::from(&p)?;
     let trusted = opt_trusted(&p, "trustedIssuers")?;
@@ -4421,6 +5818,21 @@ pub fn verify_robotics_credential(
 /// issuerDid? | pinnedIssuer?, trustedIssuers?, now?}`.
 pub fn collect_verified(params_json: &str, public_key: &[u8], host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "collect_verified",
+        &[
+            "credentials",
+            "expectedType",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "roleField",
+            "trustedIssuers",
+            "window",
+            "now",
+        ],
+    )?;
     let now = rvf::require_now(&now_or(&p, host_now)?)?;
     let pk = ParamKeys::from(&p)?;
     let trusted = opt_trusted(&p, "trustedIssuers")?;
@@ -4452,6 +5864,20 @@ pub fn verify_safety_record_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_safety_record_params",
+        &[
+            "credential",
+            "entries",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "robotDid",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let entries = goarr(&p, "entries")?;
@@ -4477,6 +5903,19 @@ pub fn verify_conformance_attestation_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_conformance_attestation_params",
+        &[
+            "credential",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "robotDid",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let robot = gos(&p, "robotDid")?;
@@ -4499,6 +5938,20 @@ pub fn verify_delegation_lease_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_delegation_lease_params",
+        &[
+            "credential",
+            "expectedRobot",
+            "issuerDid",
+            "parentScope",
+            "pinnedIssuer",
+            "publicKeys",
+            "trustedIssuers",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let trusted = opt_trusted(&p, "trustedIssuers")?;
@@ -4521,6 +5974,19 @@ pub fn verify_decommission_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_decommission_params",
+        &[
+            "credential",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "robotDid",
+            "trustedAuthorities",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let trusted = opt_trusted(&p, "trustedAuthorities")?;
@@ -4558,6 +6024,18 @@ pub fn verify_embodiment_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_embodiment_params",
+        &[
+            "bodyHardwareRoots",
+            "credential",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let roots = body_roots(&p)?;
@@ -4578,6 +6056,21 @@ pub fn verify_handoff_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_handoff_params",
+        &[
+            "credential",
+            "fromActor",
+            "issuerDid",
+            "pinnedIssuer",
+            "publicKeys",
+            "releaserKeys",
+            "requireRelease",
+            "taskId",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pk = ParamKeys::from(&p)?;
     let task = gos(&p, "taskId")?;
@@ -4611,6 +6104,21 @@ pub fn verify_accept_params(
     host_now: &str,
 ) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_accept_params",
+        &[
+            "accept",
+            "clockSkewSeconds",
+            "expectedNonce",
+            "hello",
+            "maxAcceptAgeSeconds",
+            "maxSessionSeconds",
+            "policy",
+            "responderDid",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     let pol = match present(&p, "policy") {
         Some(v) => Some(r::TrustPolicy::new(
@@ -4648,6 +6156,7 @@ pub fn verify_accept_params(
 /// policy accepts that DID.
 pub fn trust_policy_is_trusted(params_json: &str) -> Result<bool> {
     let p = parse(params_json)?;
+    known_params(&p, "trust_policy_is_trusted", &["did", "policy", "now"])?;
     let v = field(&p, "policy");
     let pol = r::TrustPolicy::new(gstrs(&v, "trustedDomains")?, gbool(&v, "acceptUnknown")?);
     Ok(pol.is_trusted(&gs(&p, "did")?))
@@ -4657,6 +6166,17 @@ pub fn trust_policy_is_trusted(params_json: &str) -> Result<bool> {
 /// graceIntervals?, maxIntervalSeconds?, now?}` -> true or false.
 pub fn is_live_params(params_json: &str, host_now: &str) -> Result<bool> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "is_live_params",
+        &[
+            "credential",
+            "graceIntervals",
+            "intervalSeconds",
+            "maxIntervalSeconds",
+            "now",
+        ],
+    )?;
     let now = now_or(&p, host_now)?;
     r::is_live_capped(
         &field(&p, "credential"),
@@ -4670,6 +6190,7 @@ pub fn is_live_params(params_json: &str, host_now: &str) -> Result<bool> {
 /// `{digest}` -> `{ok, reason}`: why a motion digest is malformed.
 pub fn motion_digest_problem(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "motion_digest_problem", &["digest", "now"])?;
     Ok(match r::validate_motion_digest(&field(&p, "digest")) {
         Ok(()) => json!({"ok": true, "reason": null}),
         Err(e) => json!({"ok": false, "reason": e.to_string()}),
@@ -4682,6 +6203,11 @@ pub fn motion_digest_problem(params_json: &str) -> Result<String> {
 /// prevHash}` -> the entry.
 pub fn blackbox_append(key: &[u8], nonce: Option<&[u8]>, params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "blackbox_append",
+        &["event", "payload", "prevHash", "seq", "timestamp", "now"],
+    )?;
     let seq = match oint(&p, "seq")? {
         Some(n) if n >= 0 => n as u64,
         _ => return Err(wrong_type("seq", "a whole number from 0")),
@@ -4708,6 +6234,7 @@ pub fn scope_problems(params_json: &str) -> Result<String> {
 /// `{value}` -> minutes after midnight for an "HH:MM" time, or `null`.
 pub fn parse_hm(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "parse_hm", &["value", "now"])?;
     Ok(json!(r::parse_hm(&gs(&p, "value")?)).to_string())
 }
 
@@ -4730,6 +6257,7 @@ pub fn handover_in_envelope(params_json: &str) -> Result<bool> {
 /// maxEpochGap, weightThreshold, timeUncertaintyBudget}`.
 pub fn tier_defaults(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "tier_defaults", &["tier", "now"])?;
     let tier = gs(&p, "tier")?;
     Ok(json!({
         "tier": tier,
@@ -4746,6 +6274,11 @@ pub fn tier_defaults(params_json: &str) -> Result<String> {
 /// caller has already checked the snapshot's proof and status bit.
 pub fn evaluate_freshness(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "evaluate_freshness",
+        &["budgetSeconds", "snapshot", "tier", "now"],
+    )?;
     let now = now_or(&p, host_now)?;
     let v = dtn::evaluate_freshness(
         &gs(&p, "tier")?,
@@ -4768,6 +6301,11 @@ pub fn evaluate_freshness(params_json: &str, host_now: &str) -> Result<String> {
 /// `robotics_dtn::verify_status_list_signature`).
 pub fn verify_status_list_signature(params_json: &str, host_now: &str) -> Result<bool> {
     let p = parse(params_json)?;
+    known_params(
+        &p,
+        "verify_status_list_signature",
+        &["clockSkewSeconds", "publicKeys", "statusList", "now"],
+    )?;
     let now = now_or(&p, host_now)?;
     let map = pk_map(&p)?;
     dtn::verify_status_list_signature(
@@ -4782,6 +6320,7 @@ pub fn verify_status_list_signature(params_json: &str, host_now: &str) -> Result
 /// or `null` for an unknown id.
 pub fn conformance_profile(params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
+    known_params(&p, "conformance_profile", &["profileId", "now"])?;
     Ok(r::conformance_profile_json(&gs(&p, "profileId")?).to_string())
 }
 

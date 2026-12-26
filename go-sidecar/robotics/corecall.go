@@ -439,5 +439,5 @@ func paramsSubject(name string, cred map[string]any, keys Keys, now time.Time, e
 	}
 	p["credential"] = cred
 	p["now"] = nowArg(now)
-	return verifiedSubject(name, map[string]any{"params": p, "publicKey": p["publicKey"]}, cred)
+	return verifiedSubject(name, keyedRequest(p), cred)
 }

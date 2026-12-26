@@ -268,7 +268,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             if params["created"] == nil && params["now"] == nil { params["now"] = doc["now"] }
             // JSONEncoder writes 9.0 as 9, so an integral float cannot reach the
             // core from here; the Rust tests check that case (the core refuses it).
-            if params["jsonNumberGrammar"] == .bool(true) { continue }
+            if c["jsonNumberGrammar"] == .bool(true) { continue }
             let got: VJ
             do {
                 let out: String

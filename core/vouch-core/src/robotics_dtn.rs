@@ -2684,22 +2684,33 @@ pub fn verify_key_continuity(
     ))
 }
 
-/// Two JSON values with the same meaning. Two numbers are the same when their
-/// values are, so 100 and 100.0 are one value (every JSON reader in every
-/// language reads them alike); two whole numbers compare exactly. Every other
-/// kind compares exactly, so true never equals 1 and "1" never equals 1.
-/// Lists compare member by member and objects member by member.
+/// Two JSON values with the same meaning. Two whole numbers compare exactly.
+/// A whole number and a number with a fraction part (100 and 100.0) are the
+/// same when the whole number is at most 2^53 - 1 from zero, where every
+/// reader holds it exactly, and the values are equal; a larger whole number
+/// never equals a float. Two floats compare by value. Every other kind
+/// compares exactly, so true never equals 1 and "1" never equals 1. Lists
+/// compare member by member and objects member by member.
 fn json_same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             if x == y {
                 return true;
             }
-            let whole = |n: &serde_json::Number| n.is_i64() || n.is_u64();
-            if whole(x) && whole(y) {
-                return false;
+            const SAFE: u64 = (1u64 << 53) - 1;
+            // A whole number as an exact f64, when it is within the safe range.
+            let safe_whole = |n: &serde_json::Number| -> Option<Option<f64>> {
+                if let Some(i) = n.as_i64() {
+                    return Some((i.unsigned_abs() <= SAFE).then_some(i as f64));
+                }
+                n.as_u64().map(|u| (u <= SAFE).then_some(u as f64))
+            };
+            match (safe_whole(x), safe_whole(y)) {
+                (Some(_), Some(_)) => false,
+                (Some(w), None) => matches!((w, y.as_f64()), (Some(p), Some(q)) if p == q),
+                (None, Some(w)) => matches!((x.as_f64(), w), (Some(p), Some(q)) if p == q),
+                (None, None) => matches!((x.as_f64(), y.as_f64()), (Some(p), Some(q)) if p == q),
             }
-            matches!((x.as_f64(), y.as_f64()), (Some(p), Some(q)) if p == q)
         }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_same(p, q))
