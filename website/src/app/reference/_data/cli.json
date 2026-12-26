@@ -3704,11 +3704,11 @@
             "--lapse-requires-reset"
           ],
           "positional": false,
-          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy)",
+          "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy). Works with --session-lineage enforce. A session quiet for too long counts as lapsed, also after a restart. When the room for agents you did not list is full of lapsed sessions, new agents you did not list are turned away (listed agents never are): clear them all with POST /reset {\"unlisted_lapsed\": true}, or list the agents you trust in heartbeat.validator.agents",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy."
+          "useWhen": "Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {\"unlisted_lapsed\": true}, or list your agents in heartbeat.validator.agents."
         },
         {
           "name": "--data-dir DATA_DIR",

@@ -917,6 +917,18 @@ trust if session status is sensitive.
 - A lapsed or broken session is never forgotten that way. For a listed agent it
   waits for `POST /reset`. For an agent that isn't listed, it's let go a day after
   it latched, or sooner when such latches fill their share (below).
+- With `--lapse-requires-reset` (and `--session-lineage enforce`), a session
+  that stays quiet for too long counts as lapsed, even with no late heartbeat,
+  and stays lapsed until `POST /reset`, for every agent. A restart doesn't
+  clear it. A session that was still beating when the validator restarted
+  goes on as before.
+- When the room for agents you didn't list is full of lapsed sessions, new
+  agents you didn't list are turned away (`too_many_sessions`), and the
+  validator says so in its log. Agents you listed are never turned away. Clear
+  one session with `POST /reset {"did": ..., "session_id": ...}`, or every
+  lapsed session of unlisted agents at once with
+  `POST /reset {"unlisted_lapsed": true}`. To avoid it, list the agents you
+  trust in `heartbeat.validator.agents`.
 
 **Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
 
@@ -1216,6 +1228,9 @@ memory. It drops idle sessions and caps how many it keeps.
 - The latches of other agents share a quarter of the room
   (`max_unlisted_latched`), the oldest going first. Each is let go a day after it
   latched (`unlisted_latch_seconds`).
+- A validator with `lapse_requires_reset` in enforce mode doesn't rely on the
+  store for this: a session quiet past its lapse time, or one it holds
+  nothing for, counts as lapsed until `reset_session`.
 
 **Session keys.** Session keys are the JSON array `[subject_did, session_id]`.
 Older versions wrote `did::session_id` keys. Such a key moves to the new form the
@@ -1333,7 +1348,12 @@ Set `max_missed_intervals` (`heartbeat.validator.maxMissed`).
 - **`missed_heartbeats_unverifiable`**: the validator missed more heartbeats than
   the heartbeat carried earlier reveals for. So it couldn't check the chain and
   lapsed the session. Set `earlier_reveals` at least as high as the validator's
-  `maxMissed` (`heartbeat.validator`).
+  `maxMissed` (`heartbeat.validator`). With `--lapse-requires-reset` it refuses
+  the heartbeat and leaves the session as it was.
+- **`interval_index_ahead_of_clock`**: with `--lapse-requires-reset`, the
+  heartbeat's `interval_index` skips more intervals than have passed on the
+  validator's clock. It's refused and the session goes on. Send one heartbeat
+  per interval, numbered in order.
 - **`stale_interval_index`**: the heartbeat's `interval_index` <= last seen.
   Usually a replayed heartbeat, or a resend sent again unchanged. The validator
   rejects it. A quorum member that answers it on two heartbeats in a row is
