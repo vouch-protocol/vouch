@@ -1293,7 +1293,8 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed."
+          "useWhen": "Use it with --resource to keep one part of it closed, for example reports/private. No other rule and no grant can open that part again for the actions --action names, or for any action when you leave --action out. Give it more than once to keep more parts closed.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--signer",
@@ -3883,5 +3884,15 @@
         }
       ]
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0",
+    "packages": {
+      "python": "4.4.1",
+      "typescript": "5.4.1",
+      "dotnet": "4.4.0",
+      "swift": "4.4.0"
+    }
+  }
 }
