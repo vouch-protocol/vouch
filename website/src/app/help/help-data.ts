@@ -5291,9 +5291,11 @@ To block a DID in a guard, revoke it. That's the way to do it. The validator ser
         body: `
 This guide helps you keep trust in an agent live while it works. Use it when a credential signed this morning isn't enough, and you want proof the agent is still running, in order, right now.
 
-A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **validator** checks each heartbeat and hands back a **voucher**: a signed note that the agent checked out a moment ago. Trust in the voucher fades over time, so the agent has to keep sending heartbeats to keep acting.
+A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **watcher** checks each heartbeat and hands back a **live pass**: a signed note that the agent checked out a moment ago. Trust in the live pass fades over time, so the agent has to keep sending heartbeats to keep acting.
 
-Think of a night guard who clocks in at each post on a round. Miss a post, and the next shift wants to know why.
+Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the watcher, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working.
+
+The specification and the older calls use other words for the same two things: a watcher is a **validator** (\`HeartbeatValidator\`), and a live pass is a **voucher** (a SessionVoucher). Both sets of names work.
 
 This runs in the Python SDK.
 
@@ -5303,7 +5305,44 @@ This runs in the Python SDK.
 pip install "vouch-protocol[validator]"
 \`\`\`
 
-The \`[validator]\` extra adds what \`vouch validator\` needs. The library alone installs with \`pip install vouch-protocol\`.
+The \`[validator]\` extra adds what \`vouch watcher\` needs (\`vouch validator\` is the same command). The library alone installs with \`pip install vouch-protocol\`.
+
+## The short way
+
+One line sends a heartbeat and gets a live pass back. The watcher has an identity of its own, because an agent can never give a live pass to itself.
+
+\`\`\`python
+from vouch import Agent, Call, Watcher
+
+agent = Agent(persist=False)
+watcher = Watcher(Agent(persist=False))
+
+live_pass = watcher.check(agent.heartbeat(to=watcher.did))
+call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
+\`\`\`
+
+- \`agent.heartbeat(to=...)\` makes and signs the agent's next heartbeat. The agent remembers its session, so each heartbeat follows the one before it. To use several watchers, name them all in the first call: \`to=[did_a, did_b]\`.
+- \`watcher.check(...)\` gives back the signed live pass, or raises \`HeartbeatRefused\`, which says in plain words why.
+- A guard trusts the watchers its policy names in \`heartbeat.trustedWatchers\` (the older name, \`trustedValidators\`, still works).
+
+For an agent that keeps running, one call keeps the heartbeats going on a timer, and one stops them:
+
+\`\`\`python
+agent.start_heartbeats(to="https://watcher.example.com", every=60)
+call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
+agent.stop_heartbeats()
+\`\`\`
+
+The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Session-Voucher\` header, and over MCP in \`_meta["com.vouch-protocol/session-voucher"]\`.
+
+| | Watcher | Guard |
+|---|---|---|
+| It asks | "Are you still there?" | "May you do this?" |
+| Where it runs | Beside the agent's owner, or as a shared service (\`vouch watcher\`) | At the door of the tool, server or database |
+| What comes in | A heartbeat, every minute or so | One call, with its signed credential |
+| What goes out | A live pass, good for about 2 minutes | Allowed, or refused with a reason |
+
+The rest of this guide shows the parts underneath, with their older names: \`HeartbeatSession\`, \`HeartbeatValidator\` and \`HeartbeatScheduler\`. \`HeartbeatSession(agent)\` takes the agent alone.
 
 ## The whole loop in one process
 
@@ -5360,7 +5399,7 @@ A lapse is caught only while the validator still keeps the session. A session th
 
 **An agent can't vouch for itself.** A verifier refuses a voucher whose issuer is its own subject. It also refuses one whose proof verifies under the agent's own key, whatever DID the proof names. A guard compares the key the caller's credential verifies under. \`verify_session_voucher\` takes that key as \`subject_public_key\` (for a did:key subject, the key is read from its DID).
 
-**Gating calls on a voucher.** A guard reads the voucher from the call (\`Call(session_voucher=...)\`). It checks it against the validators your policy trusts: \`heartbeat.trustedValidators\`, with \`heartbeat.quorum\` for how many must agree.
+**Gating calls on a voucher.** A guard reads the voucher from the call (\`Call(session_voucher=...)\`). It checks it against the watchers your policy trusts: \`heartbeat.trustedWatchers\` (or its older name, \`heartbeat.trustedValidators\`), with \`heartbeat.quorum\` for how many must agree.
 
 - A freshness tier with \`requireSession\` set refuses a call with no voucher: \`no live session\`.
 - A voucher whose trust has faded below the tier's \`trustThreshold\` is refused: \`trust below threshold\`.

@@ -96,7 +96,7 @@ Release 4.0 is a simplification. The protocol is the same. There are fewer ways 
 - **One policy file.** `vouch-policy.json` says who may call, what each caller may do, how old a credential may be and what the network settings are. Every guard, the MCP signer, the validator, the sidecar and the media server read it. `vouch policy init --root yourcompany.com` writes one that works as it is, and `vouch policy check` checks one.
 - **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
 - **One key variable.** `VOUCH_KEY` names the signing key: a key file, `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
-- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 44 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
+- **One package, small import.** `pip install vouch-protocol` is the core. Each profile, server, guard adapter and framework integration is an extra of the same name. `import vouch` gives you 46 names. The rest lives under `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`, `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`, `vouch.servers`, `vouch.tools` and `vouch.integrations`.
 
 ### SDKs
 
@@ -3864,7 +3864,7 @@ test vectors.
   the signer, the verifier (sync and `averify`), guards, KMS, reputation,
   revocation and the CLI.
   - It's one package with extras (`pip install "vouch-protocol[langchain]"`).
-  - `import vouch` gives you 44 names. Everything else you import from its module,
+  - `import vouch` gives you 46 names. Everything else you import from its module,
     such as `vouch.crypto`, `vouch.profiles` and `vouch.servers`.
   - These parts run on the Rust core, through an extension built into the
     package: the verifier, signer, delegation and grant-chain checks, attenuation,
@@ -5525,14 +5525,61 @@ right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
-heartbeat. A validator (a service you run or trust) checks each heartbeat and
-hands back a short-lived SessionVoucher: a signed note that says "this agent
-checked in just now and looked fine". Trust in that note fades over time, so the
-agent has to keep checking in.
+heartbeat. A watcher (a service you run or trust, with an identity of its own)
+checks each heartbeat and hands back a short-lived live pass: a signed note that
+says "this agent checked in just now and looked fine". Trust in that pass fades
+over time, so the agent has to keep checking in.
 
-Think of an office building. A guard checks your badge at the front door. Then
-you sign in again at each floor, and the sign-in from an hour ago no longer
-counts.
+The specification and the older calls use other words for the same two things:
+a watcher is a validator (`HeartbeatValidator`, the `vouch validator` command),
+and a live pass is a SessionVoucher (a session voucher). Both sets of names work.
+
+Think of a visitor badge that must be stamped again at the front desk every
+minute. The desk is the watcher, and the stamp is the live pass. The guard at
+each door only looks at the badge.
+
+## The short way (release 4.5.0 or later)
+
+```python
+from vouch import Agent, Call, Watcher
+
+agent = Agent(persist=False)
+watcher = Watcher(Agent(persist=False))   # the watcher has an identity of its own
+
+live_pass = watcher.check(agent.heartbeat(to=watcher.did))
+call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
+
+# For an agent that keeps running: a timer, and the latest pass.
+agent.start_heartbeats(to="https://watcher.example.com", every=60)
+call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
+agent.stop_heartbeats()
+```
+
+- `agent.heartbeat(to=...)` makes and signs the next heartbeat. The agent keeps
+  one session, so each heartbeat follows the one before it. Name several
+  watchers at once with `to=[did_a, did_b]`. `retry=True` resends the last one.
+- `watcher.check(...)` returns the signed live pass, or raises
+  `HeartbeatRefused` with the reason in plain words (`e.reasons` holds the codes).
+- A watcher refuses a heartbeat from its own DID or its own key
+  (`subject_is_validator`), and `agent.heartbeat(to=agent.did)` is refused too:
+  an agent can never vouch for itself.
+- `HeartbeatSession(agent)` takes the agent alone. A signer of another DID is
+  refused with: "This heartbeat session is for <agent DID>, but the signer given
+  is <other DID>. A heartbeat must be signed by the agent it reports on. Pass the
+  agent alone: HeartbeatSession(agent)."
+- A guard's policy names the watchers it trusts in `heartbeat.trustedWatchers`
+  (the older `trustedValidators` still works; both, naming different watchers,
+  is refused). `vouch watcher` is another name for `vouch validator`.
+- The live pass travels in `Call(live_pass=...)` (or `session_voucher=`), the
+  `Vouch-Session-Voucher` HTTP header, or the MCP `_meta` key
+  `com.vouch-protocol/session-voucher`.
+
+| | Watcher | Guard |
+|---|---|---|
+| It asks | "Are you still there?" | "May you do this?" |
+| Where it runs | Beside the agent's owner, or as a shared service (`vouch watcher`) | At the door of the tool, server or database |
+| What comes in | A heartbeat, every minute or so | One call, with its signed credential |
+| What goes out | A live pass, good for about 2 minutes | Allowed, or refused with a reason |
 
 It's built on top of the credential layer and uses the SessionVoucher credential
 format.
@@ -12806,7 +12853,7 @@ A refused request's span shows the action as `<action>` and `vouch.refusal.reaso
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 44 names most programs need (`AgentIdentity` (new in 4.5.0; on 4.4.1 use `Agent`), `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 46 names most programs need (`AgentIdentity` (new in 4.5.0; on 4.4.1 use `Agent`), `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 

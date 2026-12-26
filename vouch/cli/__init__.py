@@ -7800,10 +7800,12 @@ def _run_command(argv: "list[str] | None") -> int:
 
     p_validator = subparsers.add_parser(
         "validator",
-        help="Run a heartbeat validator: it checks an agent's signed heartbeats and issues "
-        "short-lived SessionVouchers",
-        description="Run a heartbeat validator: it checks an agent's signed heartbeats and "
-        "issues short-lived SessionVouchers. It speaks plain HTTP, so put a TLS proxy in "
+        aliases=["watcher"],
+        help="Run a heartbeat watcher (also called a validator): it checks an agent's signed "
+        "heartbeats and gives back short-lived live passes (SessionVouchers)",
+        description="Run a heartbeat watcher (also called a validator; vouch watcher and vouch "
+        "validator are the same command): it checks an agent's signed heartbeats and "
+        "gives back short-lived live passes (SessionVouchers). It speaks plain HTTP, so put a TLS proxy in "
         "front of it whenever agents reach it over a network. GET /sessions and GET "
         "/vouchers answer anyone who can reach it. Revocations made with POST /revoke are "
         "kept in --data-dir and survive a restart; each validator needs a data directory of "
@@ -7998,7 +8000,7 @@ def _run_command(argv: "list[str] | None") -> int:
             return cmd_keys_convert(args)
         p_keys.print_help()
         return 0
-    elif args.command == "validator":
+    elif args.command in ("validator", "watcher"):
         # Loaded only here: the validator needs the [validator] extra (FastAPI),
         # and every other command must work without it.
         try:

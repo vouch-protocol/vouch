@@ -5,14 +5,61 @@ right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
-heartbeat. A validator (a service you run or trust) checks each heartbeat and
-hands back a short-lived SessionVoucher: a signed note that says "this agent
-checked in just now and looked fine". Trust in that note fades over time, so the
-agent has to keep checking in.
+heartbeat. A watcher (a service you run or trust, with an identity of its own)
+checks each heartbeat and hands back a short-lived live pass: a signed note that
+says "this agent checked in just now and looked fine". Trust in that pass fades
+over time, so the agent has to keep checking in.
 
-Think of an office building. A guard checks your badge at the front door. Then
-you sign in again at each floor, and the sign-in from an hour ago no longer
-counts.
+The specification and the older calls use other words for the same two things:
+a watcher is a validator (`HeartbeatValidator`, the `vouch validator` command),
+and a live pass is a SessionVoucher (a session voucher). Both sets of names work.
+
+Think of a visitor badge that must be stamped again at the front desk every
+minute. The desk is the watcher, and the stamp is the live pass. The guard at
+each door only looks at the badge.
+
+## The short way (release 4.5.0 or later)
+
+```python
+from vouch import Agent, Call, Watcher
+
+agent = Agent(persist=False)
+watcher = Watcher(Agent(persist=False))   # the watcher has an identity of its own
+
+live_pass = watcher.check(agent.heartbeat(to=watcher.did))
+call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
+
+# For an agent that keeps running: a timer, and the latest pass.
+agent.start_heartbeats(to="https://watcher.example.com", every=60)
+call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
+agent.stop_heartbeats()
+```
+
+- `agent.heartbeat(to=...)` makes and signs the next heartbeat. The agent keeps
+  one session, so each heartbeat follows the one before it. Name several
+  watchers at once with `to=[did_a, did_b]`. `retry=True` resends the last one.
+- `watcher.check(...)` returns the signed live pass, or raises
+  `HeartbeatRefused` with the reason in plain words (`e.reasons` holds the codes).
+- A watcher refuses a heartbeat from its own DID or its own key
+  (`subject_is_validator`), and `agent.heartbeat(to=agent.did)` is refused too:
+  an agent can never vouch for itself.
+- `HeartbeatSession(agent)` takes the agent alone. A signer of another DID is
+  refused with: "This heartbeat session is for <agent DID>, but the signer given
+  is <other DID>. A heartbeat must be signed by the agent it reports on. Pass the
+  agent alone: HeartbeatSession(agent)."
+- A guard's policy names the watchers it trusts in `heartbeat.trustedWatchers`
+  (the older `trustedValidators` still works; both, naming different watchers,
+  is refused). `vouch watcher` is another name for `vouch validator`.
+- The live pass travels in `Call(live_pass=...)` (or `session_voucher=`), the
+  `Vouch-Session-Voucher` HTTP header, or the MCP `_meta` key
+  `com.vouch-protocol/session-voucher`.
+
+| | Watcher | Guard |
+|---|---|---|
+| It asks | "Are you still there?" | "May you do this?" |
+| Where it runs | Beside the agent's owner, or as a shared service (`vouch watcher`) | At the door of the tool, server or database |
+| What comes in | A heartbeat, every minute or so | One call, with its signed credential |
+| What goes out | A live pass, good for about 2 minutes | Allowed, or refused with a reason |
 
 It's built on top of the credential layer and uses the SessionVoucher credential
 format.

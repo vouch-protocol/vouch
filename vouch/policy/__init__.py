@@ -1280,7 +1280,9 @@ class _Reader:
 
     def heartbeat(self, value: Any) -> HeartbeatPolicy:
         p = "/heartbeat"
-        s = self.obj(value, p, ("trustedValidators", "quorum", "client", "validator"))
+        s = self.obj(
+            value, p, ("trustedValidators", "trustedWatchers", "quorum", "client", "validator")
+        )
         cp = f"{p}/client"
         c = self.obj(s.get("client"), cp, ("validator", "interval"))
         url = self.string(c, "validator", cp, 2048)
@@ -1294,8 +1296,21 @@ class _Reader:
         validator: Optional[ValidatorPolicy] = None
         if s.get("validator") is not None or "validator" in s:
             validator = self.validator(s.get("validator"))
+        trusted = self.did_list(s, "trustedValidators", p, max_items=16)
+        if "trustedWatchers" in s:
+            # The everyday name for the same list. Both may be given only when
+            # they name the same watchers.
+            watchers = self.did_list(s, "trustedWatchers", p, max_items=16)
+            if "trustedValidators" in s and set(watchers) != set(trusted):
+                self.err(
+                    f"{p}/trustedWatchers",
+                    "names other watchers than trustedValidators: give one of the two "
+                    "(trustedWatchers is the newer name for the same list)",
+                )
+            else:
+                trusted = watchers
         return HeartbeatPolicy(
-            trusted_validators=self.did_list(s, "trustedValidators", p, max_items=16),
+            trusted_validators=trusted,
             quorum=self.integer(s, "quorum", p, 1, 1, 16),
             client=client,
             validator=validator,

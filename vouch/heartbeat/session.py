@@ -685,6 +685,41 @@ def _first_heartbeat_problem(request: HeartbeatRequest) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+def _agent_parts(value: Any) -> Optional[Tuple[str, Any]]:
+    """The DID and the signer of an agent (an `Agent`, or anything with both a
+    `did` and a `signer`), or None when `value` is not one."""
+    if value is None or isinstance(value, str):
+        return None
+    did = getattr(value, "did", None)
+    signer = getattr(value, "signer", None)
+    if isinstance(did, str) and signer is not None and not isinstance(signer, str):
+        return did, signer
+    return None
+
+
+def signer_mismatch_message(subject_did: Any, signer_did: Any) -> str:
+    """The refusal for a heartbeat signer that is not the agent the session
+    is about."""
+    signer_text = _plain(signer_did) if isinstance(signer_did, str) else "a signer with no DID"
+    return (
+        f"This heartbeat session is for {_plain(subject_did)}, but the signer given is "
+        f"{signer_text}. A heartbeat must be signed by the agent it reports on. "
+        "Pass the agent alone: HeartbeatSession(agent)."
+    )
+
+
+def _plain(value: Any, limit: int = 120) -> str:
+    """`value` as text for a message: cut to `limit` characters, with each
+    character that does not print written as its escape."""
+    text = str(value)
+    text = text if len(text) <= limit else text[:limit] + "..."
+    return (
+        text
+        if text.isprintable()
+        else "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+    )
+
+
 @dataclass
 class HeartbeatSession:
     """
@@ -707,8 +742,13 @@ class HeartbeatSession:
       # answer is lost, send session.retry_request() instead of building a
       # new heartbeat: the validator answers a resent heartbeat again.
 
+    Give the agent alone, `HeartbeatSession(agent)`: the session takes its
+    DID and its signer from it. `Agent.heartbeat()` does this for you.
+
     Attributes:
-      subject_did: The agent's DID.
+      subject_did: The agent's DID, or the agent itself (an `Agent`, or
+        anything with a `did` and a `signer`). A signer of another DID is
+        refused, unless `allow_foreign_signer` is set.
       session_id: A stable identifier for this run of the agent.
       collector: Behavioral signal collector (created if not supplied).
       chain: Canary commit/reveal chain (created if not supplied).
@@ -758,14 +798,14 @@ class HeartbeatSession:
       from vouch import AgentIdentity, HeartbeatSession
 
       agent = AgentIdentity(persist=False)
-      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      session = HeartbeatSession(agent)
       session.record_action(b"read:calendar")
       request = session.build_request().to_dict()  # send this to your validator
       print(request["subject_did"] == agent.did)  # True
       ```
     """
 
-    subject_did: str
+    subject_did: Any
     session_id: str = field(default_factory=lambda: f"urn:uuid:{uuid.uuid4()}")
     collector: BehavioralCollector = field(default_factory=BehavioralCollector)
     chain: CanaryChain = field(default_factory=CanaryChain)
@@ -806,12 +846,25 @@ class HeartbeatSession:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        agent = _agent_parts(self.subject_did)
+        if agent is not None:
+            # HeartbeatSession(agent): the agent names its DID and its signer.
+            self.subject_did = agent[0]
+            if self.signer is None:
+                self.signer = agent[1]
+        if not isinstance(self.subject_did, str):
+            raise HeartbeatError("give the agent, or its DID: HeartbeatSession(agent)")
+        signer_of_agent = _agent_parts(self.signer)
+        if signer_of_agent is not None:
+            self.signer = signer_of_agent[1]
         if (
             self.signer is not None
             and not self.allow_foreign_signer
             and getattr(self.signer, "did", None) != self.subject_did
         ):
-            raise HeartbeatError("the heartbeat signer's DID must be the session's subject_did")
+            raise HeartbeatError(
+                signer_mismatch_message(self.subject_did, getattr(self.signer, "did", None))
+            )
         if self.audience is not None and _audience_list(self.audience) is None:
             raise HeartbeatError(
                 f"audience must be a validator DID or a list of 1 to {MAX_AUDIENCE} of them"

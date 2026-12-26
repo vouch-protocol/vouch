@@ -497,6 +497,20 @@
             ]
           ]
         },
+        "trustedWatchers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/did"
+          },
+          "uniqueItems": true,
+          "maxItems": 16,
+          "description": "Another name for trustedValidators: the DIDs of the watchers whose live passes (SessionVouchers) a guard accepts. Give one of the two, or both naming the same watchers. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+          "examples": [
+            [
+              "did:web:watcher.acme.com"
+            ]
+          ]
+        },
         "quorum": {
           "type": "integer",
           "minimum": 1,

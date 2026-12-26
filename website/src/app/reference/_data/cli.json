@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,validator,watcher,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -3563,8 +3563,8 @@
     },
     {
       "path": "validator",
-      "summary": "Run a heartbeat validator: it checks an agent's signed heartbeats and issues short-lived SessionVouchers",
-      "description": "Run a heartbeat validator: it checks an agent's signed heartbeats and issues short-lived SessionVouchers. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /vouchers answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each validator needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.validator.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
+      "summary": "Run a heartbeat watcher (also called a validator): it checks an agent's signed heartbeats and gives back short-lived live passes (SessionVouchers)",
+      "description": "Run a heartbeat watcher (also called a validator; vouch watcher and vouch validator are the same command): it checks an agent's signed heartbeats and gives back short-lived live passes (SessionVouchers). It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /vouchers answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each validator needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.validator.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
       "usage": "vouch validator [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",

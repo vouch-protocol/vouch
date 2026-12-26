@@ -940,7 +940,9 @@
         "HeartbeatSession.record_action", "HeartbeatSession.retry_request",
         "HeartbeatSession.set_authority_state", "HeartbeatSession.start_new_session",
         "HeartbeatSession.take_opening_resend", "StripHeartbeatSidecars",
-        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*"
+        "vouch.heartbeat.behavioral.*", "vouch.heartbeat.session.*", "Agent.heartbeat",
+        "Agent.start_heartbeats", "Agent.stop_heartbeats", "AgentIdentity.heartbeat",
+        "AgentIdentity.start_heartbeats", "AgentIdentity.stop_heartbeats"
       ]
     },
     {
@@ -964,7 +966,8 @@
         "HeartbeatValidator.session_state", "HeartbeatValidator.validate",
         "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
         "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.validator.*", "behavioral::*",
-        "heartbeat_rules", "heartbeat::rules_json"
+        "heartbeat_rules", "heartbeat::rules_json", "vouch.heartbeat.watcher.*", "Watcher.check",
+        "Watcher", "HeartbeatRefused"
       ]
     },
     {

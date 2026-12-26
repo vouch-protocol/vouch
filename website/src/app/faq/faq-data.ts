@@ -210,11 +210,27 @@ A grant can also carry live conditions, such as "business hours only". Every age
         q: 'What is the heartbeat?',
         a: `A renewal loop for agents that run for a long time.
 
-Every interval, the agent sends a signed heartbeat to a validator. The validator answers with a short-lived session voucher. That's a credential that says "this agent was alive and in sequence a moment ago".
+Every interval, the agent sends a signed heartbeat to a watcher. The watcher answers with a short-lived live pass. That's a credential that says "this agent was here and in sequence a moment ago".
 
-If the agent crashes, goes offline or stops sending, the voucher runs out and no new one comes. Trust ends on its own, with nothing to clean up.
+If the agent crashes, goes offline or stops sending, the live pass runs out and no new one comes. Trust ends on its own, with nothing to clean up.
 
-Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+In code it is one line: \`live_pass = watcher.check(agent.heartbeat(to=watcher.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
+
+Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.
+
+The specification calls the watcher a validator, and the live pass a SessionVoucher (or session voucher). Both sets of names work.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
+      },
+      {
+        q: 'The watcher and the guard sound alike. What is the difference?',
+        a: `They ask different questions.
+
+- **The watcher asks "are you still there?"** It runs beside the agent's owner, or as a shared service (\`vouch watcher\`). A heartbeat comes in every minute or so, and a live pass, good for about 2 minutes, goes out.
+- **The guard asks "may you do this?"** It runs at the door of the tool, server or database. One call comes in with its signed credential, and the answer is allowed, or refused with a reason.
+
+The guard can ask for a live pass from a watcher it trusts before it lets a call through. That is where the two meet.
+
+A watcher has an identity of its own. It never gives a live pass to a heartbeat from its own key, and a guard refuses a live pass the agent signed itself, so an agent cannot vouch for itself.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -223,7 +239,7 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, session vouchers, authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks session vouchers, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (session vouchers), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript and Go SDKs. The Rust core checks session vouchers, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],

@@ -865,7 +865,7 @@ Release 4.0 is a simplification. The same protocol, with fewer ways to do each t
 - One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
 - One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
 - One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
-- One package with extras. `import vouch` gives 44 names, and everything else is at its full module path.
+- One package with extras. `import vouch` gives 46 names, and everything else is at its full module path.
 
 The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 

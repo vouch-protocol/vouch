@@ -79,6 +79,12 @@ from vouch.heartbeat.session import (
 # ---------------------------------------------------------------------------
 
 
+#: The refusal for a heartbeat from the validator's own identity (its DID, or
+#: its key under another DID). Only a `vouch.heartbeat.watcher.Watcher` asks
+#: for this check: an agent never gets a live pass from itself.
+SUBJECT_IS_VALIDATOR = "subject_is_validator"
+
+
 class HeartbeatStoreInterface(ABC):
     """
     Abstract storage backend for HeartbeatValidator per-session state.
@@ -591,6 +597,10 @@ class HeartbeatValidator:
     """
     Single-validator implementation of the Heartbeat Protocol verifier side.
 
+    For everyday use, `vouch.heartbeat.watcher.Watcher` wraps this class with
+    the identity that signs the live passes (SessionVouchers):
+    `Watcher(identity).check(heartbeat)` validates and signs in one call.
+
     Maintains per-(subject_did, session_id) canary chain state. On each
     heartbeat:
 
@@ -720,6 +730,11 @@ class HeartbeatValidator:
         default_factory=OrderedDict, init=False, repr=False
     )
     _trusted: Dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+    # Set by vouch.heartbeat.watcher.Watcher: refuse a heartbeat whose subject
+    # is this validator's own DID, or whose proof verifies under `_own_key`
+    # (the raw Ed25519 public key of the identity that signs the passes).
+    _refuse_own: bool = field(default=False, init=False, repr=False)
+    _own_key: Optional[bytes] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         from vouch.status.authority import trusted_authority_keys
@@ -1048,6 +1063,9 @@ class HeartbeatValidator:
             sig_reason, agent_key = self._signature_key(request, req.subject_did)
             if sig_reason is not None:
                 return HeartbeatValidationResult(ok=False, reasons=[sig_reason])
+        if self._refuse_own and self._is_own(req.subject_did, agent_key):
+            # A Watcher never gives a live pass to itself (by its DID or its key).
+            return HeartbeatValidationResult(ok=False, reasons=[SUBJECT_IS_VALIDATOR])
 
         if req.audience is None:
             if self.require_audience:
@@ -1396,6 +1414,21 @@ class HeartbeatValidator:
         reason, _ = self._signature_key(request, subject_did)
         return reason
 
+    def _is_own(self, subject_did: str, agent_key: Any) -> bool:
+        """Whether a heartbeat comes from this validator's own identity: its
+        DID, or (when the proof was checked) its key under another DID."""
+        if subject_did == self.validator_did:
+            return True
+        if agent_key is None or self._own_key is None:
+            return False
+        from cryptography.hazmat.primitives import serialization
+
+        try:
+            raw = agent_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        except (AttributeError, ValueError, TypeError):
+            return False
+        return raw == self._own_key
+
     def _signature_key(
         self, request: Dict[str, Any], subject_did: str
     ) -> Tuple[Optional[str], Any]:
@@ -1559,6 +1592,7 @@ __all__ = [
     "HeartbeatValidationResult",
     "HeartbeatStoreInterface",
     "MemoryHeartbeatStore",
+    "SUBJECT_IS_VALIDATOR",
     "is_latched",
     "session_key",
 ]

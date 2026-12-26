@@ -1749,6 +1749,38 @@
       ]
     },
     {
+      "key": "heartbeat.trustedWatchers",
+      "pointer": "/heartbeat/trustedWatchers",
+      "section": "heartbeat",
+      "description": "Another name for trustedValidators: the DIDs of the watchers whose live passes (SessionVouchers) a guard accepts. Give one of the two, or both naming the same watchers. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+      "type": "list of DIDs",
+      "allowed": "at most 16 items; no repeats; A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace.",
+      "example": [
+        "did:web:watcher.acme.com"
+      ],
+      "snippet": {
+        "version": 1,
+        "heartbeat": {
+          "trustedWatchers": [
+            "did:web:watcher.acme.com"
+          ]
+        }
+      },
+      "refusals": [
+        {
+          "value": "one",
+          "message": "must be a list"
+        },
+        {
+          "value": [
+            "agents.acme.com"
+          ],
+          "message": "is not a DID"
+        }
+      ],
+      "newIn": "4.5.0"
+    },
+    {
       "key": "heartbeat.quorum",
       "pointer": "/heartbeat/quorum",
       "section": "heartbeat",

@@ -694,7 +694,7 @@ def step_heartbeat(state: OnboardState, io: WizardIO) -> None:
     if state.tier != "regulated":
         deploy = io.ask(
             "heartbeat_deploy",
-            "Deploy a heartbeat validator? (recommended for any agent running > 5 min)",
+            "Deploy a heartbeat watcher (also called a validator)? (recommended for any agent running > 5 min)",
             default="yes",
             choices=["yes", "no"],
         )

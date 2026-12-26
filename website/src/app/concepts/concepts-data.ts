@@ -865,13 +865,13 @@ The passphrase protects the key while it sits on disk. Once a program unlocks it
     question: 'Why check an agent again while it is working?',
     line: 'The agent checks in every minute, so a server knows it is still running and still allowed.',
     intro:
-      'A credential shows who the agent was when it signed. It can\'t show what happened after: the agent may have crashed, its key may have been copied, or its owner may have stopped it. So the agent checks in every minute, and a server can ask for proof that it checked in a moment ago.',
+      'A credential shows who the agent was when it signed. It can\'t show what happened after: the agent may have crashed, its key may have been copied, or its owner may have stopped it. So the agent checks in with a watcher every minute, and a server can ask for proof that it checked in a moment ago.',
     flow: [
-      { lane: 'agent', text: 'The agent sends a signed heartbeat to a validator, every minute.', sends: 'heartbeat' },
-      { lane: 'server', text: 'The validator checks the heartbeat is signed by the agent, and follows on from the last one.' },
-      { lane: 'server', text: 'The validator answers with a voucher: this agent was alive a moment ago.', sends: 'voucher (lasts 2 minutes)' },
-      { lane: 'agent', text: 'The agent signs its call, and sends the voucher with it.', sends: 'credential + voucher' },
-      { lane: 'server', text: 'The guard checks the voucher is live, comes from a validator the policy trusts, and shows enough trust.', no: ['no live session', 'trust below threshold'], noNote: 'A voucher that ran out reads `no live session`.' },
+      { lane: 'agent', text: 'The agent sends a signed heartbeat to a watcher, every minute.', sends: 'heartbeat' },
+      { lane: 'server', text: 'The watcher checks the heartbeat is signed by the agent, and follows on from the last one.' },
+      { lane: 'server', text: 'The watcher answers with a live pass: this agent was here a moment ago.', sends: 'live pass (lasts 2 minutes)' },
+      { lane: 'agent', text: 'The agent signs its call, and sends the live pass with it.', sends: 'credential + live pass' },
+      { lane: 'server', text: 'The guard checks the live pass has not run out, comes from a watcher the policy trusts, and shows enough trust.', no: ['no live session', 'trust below threshold'], noNote: 'A live pass that ran out reads `no live session`.' },
       { lane: 'server', text: 'On sensitive and critical actions, the guard also checks the owner\'s latest word.', no: ['authority not fresh'] },
       { lane: 'server', text: 'The tool runs.' },
     ],
@@ -886,24 +886,37 @@ A credential signed in the morning can't know any of this. Something has to keep
 
 ## How it works
 
-1. Every minute, the agent sends a signed heartbeat to a validator. A validator is a small service that watches agents.
-2. The validator checks the heartbeat follows on from the last one.
-3. It answers with a voucher that lasts 2 minutes. The voucher says "this agent was alive a moment ago".
-4. A guard asks for a current voucher with each call.
+1. Every minute, the agent sends a signed heartbeat to a watcher. A watcher is a small service, with an identity of its own, that keeps an eye on agents.
+2. The watcher checks the heartbeat follows on from the last one.
+3. It answers with a live pass that lasts 2 minutes. The live pass says "this agent was here a moment ago".
+4. A guard asks for a current live pass with each call.
 
-If the agent stops sending, its voucher runs out, and trust ends on its own. There is nothing to clean up.
+If the agent stops sending, its live pass runs out, and trust ends on its own. There is nothing to clean up.
+
+## The watcher and the guard
+
+They sound alike, but they ask different questions:
+
+| | Watcher | Guard |
+|---|---|---|
+| It asks | "Are you still there?" | "May you do this?" |
+| Where it runs | Beside the agent's owner, or as a shared service (\`vouch watcher\`) | At the door of the tool, server or database |
+| What comes in | A heartbeat, every minute or so | One call, with its signed credential |
+| What goes out | A live pass, good for about 2 minutes | Allowed, or refused with a reason |
+
+The specification calls the watcher a validator, and the live pass a SessionVoucher. Older code uses those names, and they keep working.
 
 ## Catching a copied key
 
 Each new session names the session before it. If one key opens two sessions that both name the same earlier one, the key exists twice.
 
-The validator keeps both signed openings as proof that anyone can check. In its strict mode, it freezes the agent until the key is replaced.
+The watcher keeps both signed openings as proof that anyone can check. In its strict mode, it freezes the agent until the key is replaced.
 
 ## When the owner says stop
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
 
-Guards compare the counter and refuse old vouchers at once. You choose how strict to be, for each kind of action:
+Guards compare the counter and refuse old live passes at once. You choose how strict to be, for each kind of action:
 
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.
@@ -911,13 +924,13 @@ Guards compare the counter and refuse old vouchers at once. You choose how stric
 
 ## An everyday picture
 
-A visitor badge that must be stamped again at the front desk every minute. Leave the building, or have your visit cancelled, and the next stamp never comes.
+A visitor badge that must be stamped again at the front desk every minute. The desk is the watcher, and the stamp is the live pass. Leave the building, or have your visit cancelled, and the next stamp never comes. The guard at each door only looks at the badge.
 
 ## A million agents
 
 That is about 17,000 heartbeats a second. Your options:
 
-- **Run more validators.** It means more services to run. A guard can ask for vouchers from several validators at once. Asking for more validators than you run is a setup mistake, and it is refused.
+- **Run more watchers.** It means more services to run. A guard can ask for live passes from several watchers at once. Asking for more watchers than you run is a setup mistake, and it is refused.
 - **Send heartbeats less often.** A crash or a stolen key then takes longer to notice.
 - **Use the tiers.** Only critical actions ask for a live reading.
 
@@ -933,68 +946,71 @@ Heartbeats are not an add-on. They come with every install of Vouch Protocol, in
     ],
     card: {
       job: 'It keeps trust live while an agent works. The agent checks in every minute, and a server can ask for proof that it did so a moment ago.',
-      who: 'The agent\'s side sends heartbeats. A validator, run by the owner or the server\'s side, answers each one with a voucher that lasts 2 minutes. The guard checks the voucher.',
+      who: 'The agent\'s side sends heartbeats. A watcher, run by the owner or the server\'s side, answers each one with a live pass that lasts 2 minutes. The guard checks the live pass.',
       questions: [
-        { ask: 'Does the call carry a live voucher from a validator the policy trusts?', no: ['no live session'] },
-        { ask: 'Is the voucher\'s trust above the level this kind of action needs?', no: ['trust below threshold'] },
+        { ask: 'Does the call carry a live pass from a watcher the policy trusts?', no: ['no live session'] },
+        { ask: 'Is the live pass\'s trust above the level this kind of action needs?', no: ['trust below threshold'] },
         { ask: 'Is the agent still under its authority\'s latest word?', no: ['authority not fresh'] },
       ],
       questionsNote: `
-These are the guard's answers. They run only on the tiers of the policy that ask for them. A voucher that has run out reads \`no live session\`, the same as no voucher at all. The validator has questions of its own: is each heartbeat signed by the agent, meant for this validator, and next in order? See the [heartbeat quickstart](/help/#state-verifiability-quickstart).
+These are the guard's answers. They run only on the tiers of the policy that ask for them. A live pass that has run out reads \`no live session\`, the same as no live pass at all. The watcher has questions of its own: is each heartbeat signed by the agent, meant for this watcher, and next in order? See the [heartbeat quickstart](/help/#state-verifiability-quickstart).
 `,
       notDo: [
         'It does not slow down every call. Only tiers that ask for a live session refuse a call without one.',
-        'It does not let an agent vouch for itself. A voucher signed by the agent\'s own key is refused.',
+        'It does not let an agent vouch for itself. A watcher refuses a heartbeat from its own key, and a guard refuses a live pass signed by the agent\'s own key.',
         'It does not replace revocation. It makes a stop show up faster.',
       ],
       example: `
-Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, and was tested on release 4.4.1.
+Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
 
 \`\`\`python
-from vouch import Agent, Call, Guard, HeartbeatSession, HeartbeatValidator, Signer
-from vouch.credential import sign_session_voucher
-from vouch.keys import generate_identity
+from vouch import Agent, Call, Guard, Watcher
 
 agent = Agent(persist=False)
-watcher = Signer.from_keypair(generate_identity())  # the validator's own key
-validator = HeartbeatValidator(validator_did=watcher.did)
+watcher = Watcher(Agent(persist=False))  # the watcher has an identity of its own
 
-# The agent sends one heartbeat. The validator answers with a voucher.
-session = HeartbeatSession(subject_did=agent.did, signer=agent.signer, audience=watcher.did)
-result = validator.validate(session.build_request().to_dict())
-voucher = sign_session_voucher(result.session_voucher, watcher)
-print("heartbeat accepted:", result.ok)
+# The agent sends one heartbeat. The watcher answers with a live pass.
+live_pass = watcher.check(agent.heartbeat(to=watcher.did))
+print("heartbeat accepted")
 
 guard = Guard({
     "version": 1,
     "target": "bank",
     "trust": {"issuers": [agent.did]},
     "rules": [{"did": agent.did, "allow": [{"action": "pay", "resource": "accounts/7"}]}],
-    "heartbeat": {"trustedValidators": [watcher.did]},
+    "heartbeat": {"trustedWatchers": [watcher.did]},
     "freshness": {"tiers": {"routine": {"requireSession": True}}},
 })
 
 
-def pay(with_voucher):
+def pay(with_pass):
     credential = agent.sign(action="pay", target="bank", resource="accounts/7")
-    call = Call(action="pay", resource="accounts/7", session_voucher=with_voucher)
+    call = Call(action="pay", resource="accounts/7", live_pass=with_pass)
     decision = guard.check(credential, call)
     return "allowed" if decision.allowed else f"refused: {decision.reason}"
 
 
-print("pay, with a live voucher:", pay(voucher))
-print("pay, with no voucher:", pay(None))
+print("pay, with a live pass:", pay(live_pass))
+print("pay, with no live pass:", pay(None))
 \`\`\`
 
 It prints this:
 
 \`\`\`text
-heartbeat accepted: True
-pay, with a live voucher: allowed
-pay, with no voucher: refused: no live session
+heartbeat accepted
+pay, with a live pass: allowed
+pay, with no live pass: refused: no live session
 \`\`\`
 
-The policy asks routine calls for a live session, so the call without a voucher is refused.
+The policy asks routine calls for a live session, so the call without a live pass is refused.
+
+For an agent that keeps running, one call keeps the heartbeats going on a timer, and \`agent.live_pass\` always holds the latest pass:
+
+\`\`\`python
+agent.start_heartbeats(to="https://watcher.example.com", every=60)
+call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
+agent.stop_heartbeats()
+\`\`\`
 `,
     },
   },

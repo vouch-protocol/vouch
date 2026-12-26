@@ -53,7 +53,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 from datetime import datetime
 from typing import (
     Any,
@@ -255,6 +255,8 @@ class Call:
       tier: the consequence tier; None means the allowing rule's, else the
         policy's default.
       session_voucher: a SessionVoucher that came with the call.
+      live_pass: another name for ``session_voucher`` (a live pass from a
+        watcher). Giving both, and different, is a ValueError.
       log_resource: what the decision log line shows for what the call acts
         on. A refused line shows its digest. With ``log_args`` set, None
         means the line shows the arguments' digest alone.
@@ -308,6 +310,17 @@ class Call:
     resource_as_sent: Optional[str] = None
     amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
     log_args: Optional[str] = None
+    live_pass: InitVar[Optional[Any]] = None
+
+    def __post_init__(self, live_pass: Optional[Any]) -> None:
+        if live_pass is None:
+            return
+        if self.session_voucher is None:
+            object.__setattr__(self, "session_voucher", live_pass)
+        elif self.session_voucher != live_pass:
+            raise ValueError(
+                "Call got both live_pass and session_voucher, and they differ. Give one of them."
+            )
 
 
 @dataclass(frozen=True, init=False)

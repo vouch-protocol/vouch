@@ -62,6 +62,8 @@ _LAZY = {
     "HeartbeatSession": "vouch.heartbeat.session",
     "HeartbeatScheduler": "vouch.heartbeat.scheduler",
     "HeartbeatValidator": "vouch.heartbeat.validator",
+    "Watcher": "vouch.heartbeat.watcher",
+    "HeartbeatRefused": "vouch.heartbeat.watcher",
     "verify_session_voucher": "vouch.heartbeat.voucher",
     "evaluate_trust": "vouch.heartbeat.trust",
     # accountability

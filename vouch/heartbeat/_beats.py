@@ -1,0 +1,368 @@
+"""
+An agent's heartbeats in one call: `agent.heartbeat()`, `agent.start_heartbeats()`,
+`agent.stop_heartbeats()` and `agent.live_pass`.
+
+Each agent DID has one heartbeat session in a process. It lives here, in
+memory, so every heartbeat follows the one before it, whichever `Agent`
+object of that DID makes it. The session's lineage (which session follows
+which) is one chain per DID, so one agent never runs two sessions side by
+side: several watchers are named together, `to=[a, b]`.
+
+A saved identity keeps its lineage in a file next to its keys (see
+`vouch.heartbeat.lineage.AgentLineageStore`), so a restarted agent's new
+session names the one it had before, and its last opening is sent again
+when no watcher confirmed it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import threading
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Union
+
+from vouch import timefmt
+from vouch.heartbeat.session import MAX_AUDIENCE, HeartbeatError, HeartbeatSession, _plain
+
+log = logging.getLogger("vouch.heartbeat")
+
+#: How long `start_heartbeats` waits for a watcher's `GET /healthz`.
+HEALTHZ_TIMEOUT_SECONDS = 10.0
+#: How long one heartbeat send to a watcher may take.
+SEND_TIMEOUT_SECONDS = 30.0
+#: How long `stop_heartbeats` waits for the send in flight.
+STOP_TIMEOUT_SECONDS = 35.0
+
+_lock = threading.Lock()
+_beats: Dict[str, "_Beats"] = {}
+# The last session of each DID whose heartbeats were stopped, for an agent
+# with no lineage file: its next session follows it.
+_ended: Dict[str, str] = {}
+
+
+def _self_message(did: str) -> str:
+    return (
+        f"An agent cannot be its own watcher: {_plain(did)} would sign its own live pass, "
+        "and every guard refuses that. Use a watcher with its own identity."
+    )
+
+
+def _other_watcher_message(current: List[str]) -> str:
+    named = ", ".join(_plain(d) for d in current)
+    return (
+        f"This agent already sends its heartbeats to {named}. To use several watchers, name "
+        "them all in the first call: agent.heartbeat(to=[did_a, did_b]). To move to another "
+        "watcher, call agent.stop_heartbeats() first."
+    )
+
+
+def _watcher_dids(to: Any) -> List[str]:
+    """The DIDs `to` names: a DID, a Watcher (anything with a `did`), or a
+    list of them."""
+    items = list(to) if isinstance(to, (list, tuple)) else [to]
+    dids: List[str] = []
+    for item in items:
+        did = item if isinstance(item, str) else getattr(item, "did", None)
+        if not isinstance(did, str) or not did.startswith("did:"):
+            raise HeartbeatError(
+                "to must be the watcher's DID, the Watcher, or a list of them: "
+                "agent.heartbeat(to=watcher.did)"
+            )
+        if did not in dids:
+            dids.append(did)
+    if not 1 <= len(dids) <= MAX_AUDIENCE:
+        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} watchers")
+    return dids
+
+
+def _audience_of(dids: List[str]) -> Union[str, List[str]]:
+    return dids[0] if len(dids) == 1 else sorted(dids)
+
+
+class _Beats:
+    """One agent DID's heartbeat session in this process, and its timer."""
+
+    def __init__(self, agent: Any, dids: List[str]) -> None:
+        self.did: str = agent.did
+        self.dids = sorted(dids)
+        self.store: Any = None
+        self.lock = threading.RLock()
+        self.timer: Optional["_Timer"] = None
+        self.session = self._open(agent, dids)
+
+    def _open(self, agent: Any, dids: List[str]) -> HeartbeatSession:
+        from vouch.heartbeat import lineage
+
+        minted_here = bool(getattr(agent, "_minted_here", False))
+        directory = lineage.default_lineage_dir()
+        name = hashlib.sha256(self.did.encode("utf-8")).hexdigest()[:32] + ".json"
+        has_file = os.path.exists(os.path.join(directory, name))
+        saved = getattr(agent, "_store", None) is not None
+        predecessor: Any = None
+        if has_file or saved:
+            # A lineage file next to the keys: the history survives a restart,
+            # and a second process with this key is refused.
+            self.store = lineage.AgentLineageStore(self.did, directory, create=minted_here)
+        elif self.did in _ended:
+            predecessor = {"session": _ended[self.did]}
+        elif minted_here:
+            predecessor = lineage.GENESIS  # made in this process, never saved
+        try:
+            session = HeartbeatSession(
+                agent,
+                audience=_audience_of(dids),
+                predecessor=predecessor,
+                lineage_store=self.store,
+            )
+        except BaseException:
+            self.close()
+            raise
+        # After a restart, a one-shot heartbeat never hears whether the last
+        # opening arrived: its earlier openings ride along with the first one.
+        if session._resend_opening is not None:
+            session.attach_lineage = True
+        return session
+
+    def same_watchers(self, dids: List[str]) -> bool:
+        return sorted(dids) == self.dids
+
+    def close(self) -> None:
+        if self.store is not None:
+            try:
+                self.store.close()
+            finally:
+                self.store = None
+
+
+def _beats_for(agent: Any, to: Any) -> _Beats:
+    """The agent's session, made on the first call. `to` must name the same
+    watchers as the session's, when it is given."""
+    did = getattr(agent, "did", None)
+    if not isinstance(did, str) or not did:
+        raise HeartbeatError("the agent has no DID")
+    dids = _watcher_dids(to) if to is not None else None
+    if dids is not None and did in dids:
+        raise HeartbeatError(_self_message(did))
+    with _lock:
+        beats = _beats.get(did)
+        if beats is None:
+            if dids is None:
+                raise HeartbeatError(
+                    "Name the watcher on the first heartbeat: agent.heartbeat(to=watcher.did)"
+                )
+            beats = _Beats(agent, dids)
+            _beats[did] = beats
+        elif dids is not None and not beats.same_watchers(dids):
+            raise HeartbeatError(_other_watcher_message(beats.dids))
+        return beats
+
+
+def heartbeat(agent: Any, to: Any = None, retry: bool = False) -> Dict[str, Any]:
+    """See `Agent.heartbeat`."""
+    beats = _beats_for(agent, to)
+    with beats.lock:
+        if beats.timer is not None:
+            raise HeartbeatError(
+                "This agent's heartbeats run on a timer. Read agent.live_pass, or call "
+                "agent.stop_heartbeats() first."
+            )
+        if retry:
+            return beats.session.retry_request().to_dict()
+        return beats.session.build_request().to_dict()
+
+
+def session_of(agent: Any) -> Optional[HeartbeatSession]:
+    """See `Agent.heartbeat_session`."""
+    with _lock:
+        beats = _beats.get(getattr(agent, "did", None) or "")
+    return beats.session if beats is not None else None
+
+
+# -- the timer --------------------------------------------------------------
+
+
+def _healthz_did(url: str) -> str:
+    """The watcher's DID, as its `GET /healthz` names it."""
+    import httpx
+
+    try:
+        response = httpx.get(f"{url}/healthz", timeout=HEALTHZ_TIMEOUT_SECONDS)
+        response.raise_for_status()
+        did = response.json().get("validator")
+    except Exception as e:  # noqa: BLE001 - said plainly, with what to check
+        raise HeartbeatError(
+            f"Could not read the watcher's DID from {_plain(url)}/healthz "
+            f"({type(e).__name__}). Check the address and that the watcher runs."
+        ) from None
+    if not isinstance(did, str) or not did.startswith("did:"):
+        raise HeartbeatError(f"{_plain(url)}/healthz does not name the watcher's DID")
+    return did
+
+
+def _base_url(url: str) -> str:
+    if not url.startswith(("http://", "https://")):
+        raise HeartbeatError(
+            "to must be a Watcher, a watcher's address (http:// or https://), or a list of "
+            "addresses"
+        )
+    url = url.rstrip("/")
+    return url[: -len("/heartbeat")] if url.endswith("/heartbeat") else url
+
+
+class _Timer:
+    """A HeartbeatScheduler on a thread of its own, with its own event loop,
+    so it starts and stops with plain calls from any program."""
+
+    def __init__(self, beats: _Beats, targets: List[Any], every: float, on_problem: Any) -> None:
+        from vouch.heartbeat.scheduler import HeartbeatScheduler
+
+        self._targets = targets
+        self._on_problem = on_problem
+        self._client: Any = None
+        self.scheduler = HeartbeatScheduler(
+            beats.session,
+            interval_seconds=every,
+            submit_callback=self._submit,
+            on_failure=self._failed,
+            learn_audience=False,
+        )
+        self._loop = asyncio.new_event_loop()
+        self._stop: Optional[asyncio.Event] = None
+        self._started = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="vouch-heartbeats", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+        self._started.wait(STOP_TIMEOUT_SECONDS)
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        try:
+            self._loop.run_until_complete(self._main())
+        finally:
+            self._loop.close()
+
+    async def _main(self) -> None:
+        self._stop = asyncio.Event()
+        if any(isinstance(t, str) for t in self._targets):
+            import httpx
+
+            self._client = httpx.AsyncClient(timeout=SEND_TIMEOUT_SECONDS)
+        try:
+            self.scheduler.start()
+            self._started.set()
+            await self._stop.wait()
+            await self.scheduler.stop()
+        finally:
+            self._started.set()
+            if self._client is not None:
+                await self._client.aclose()
+
+    async def _send(self, target: Any, body: Dict[str, Any]) -> Any:
+        if isinstance(target, str):
+            response = await self._client.post(f"{target}/heartbeat", json=body)
+            response.raise_for_status()
+            return response.json()
+        return target._answer(body)
+
+    async def _submit(self, request: Any) -> Any:
+        body = request.to_dict()
+        if len(self._targets) == 1:
+            return await self._send(self._targets[0], body)
+        return list(
+            await asyncio.gather(
+                *(self._send(t, body) for t in self._targets), return_exceptions=True
+            )
+        )
+
+    async def _failed(self, exc: Exception) -> None:
+        if self._on_problem is None:
+            log.warning("heartbeat failed: %s: %s", type(exc).__name__, exc)
+            return
+        try:
+            self._on_problem(exc)
+        except Exception:  # noqa: BLE001 - a failing handler must not stop the beats
+            log.exception("on_problem raised")
+
+    def stop(self) -> None:
+        loop, stop = self._loop, self._stop
+        if stop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(stop.set)
+            except RuntimeError:  # the loop already ended
+                pass
+        self._thread.join(STOP_TIMEOUT_SECONDS)
+
+
+def start(agent: Any, to: Any, every: float = 60.0, on_problem: Any = None) -> None:
+    """See `Agent.start_heartbeats`."""
+    if isinstance(every, bool) or not isinstance(every, (int, float)) or every <= 0:
+        raise HeartbeatError("every must be a number of seconds above 0")
+    if on_problem is not None and not callable(on_problem):
+        raise HeartbeatError("on_problem must be a function that takes the problem")
+    items = list(to) if isinstance(to, (list, tuple)) else [to]
+    if not 1 <= len(items) <= MAX_AUDIENCE:
+        raise HeartbeatError(f"to must name 1 to {MAX_AUDIENCE} watchers")
+    targets: List[Any] = []
+    dids: List[str] = []
+    for item in items:
+        if isinstance(item, str):
+            base = _base_url(item)
+            targets.append(base)
+            dids.append(_healthz_did(base))
+        elif callable(getattr(item, "_answer", None)) and isinstance(
+            getattr(item, "did", None), str
+        ):
+            targets.append(item)
+            dids.append(item.did)
+        else:
+            raise HeartbeatError(
+                "to must be a Watcher, a watcher's address (http:// or https://), or a list of them"
+            )
+    beats = _beats_for(agent, dids)
+    with beats.lock:
+        if beats.timer is not None:
+            raise HeartbeatError("This agent's heartbeats already run on a timer")
+        timer = _Timer(beats, targets, float(every), on_problem)
+        beats.timer = timer
+        timer.start()
+
+
+def stop(agent: Any) -> None:
+    """See `Agent.stop_heartbeats`."""
+    did = getattr(agent, "did", None) or ""
+    with _lock:
+        beats = _beats.pop(did, None)
+    if beats is None:
+        return
+    with beats.lock:
+        timer, beats.timer = beats.timer, None
+        if timer is not None:
+            timer.stop()
+        _ended[did] = beats.session.session_id
+        beats.close()
+
+
+def live_pass(agent: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """See `Agent.live_pass`."""
+    with _lock:
+        beats = _beats.get(getattr(agent, "did", None) or "")
+    timer = beats.timer if beats is not None else None
+    if timer is None:
+        return None
+    latest = timer.scheduler.latest_voucher
+    if not isinstance(latest, dict):
+        return None
+    until = latest.get("validUntil")
+    try:
+        if timefmt.parse_protocol_time(until) <= timefmt.resolve_now(now):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return latest
+
+
+__all__: List[str] = []
