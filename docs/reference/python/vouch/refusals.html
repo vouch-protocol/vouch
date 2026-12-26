@@ -132,13 +132,22 @@ logging and testing only: never decide on it whether a call may run.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">help_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">object</span>, </span><span class="param"><span class="n">detail</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">help_for</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">object</span>,</span><span class="param">	<span class="n">detail</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">case</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">time</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#help_for"></a>
     
             <div class="docstring"><p>The help for a refusal reason, and its detail when there is one.</p>
+
+<p><code>case</code> names one case of the reason, such as which check failed, when
+the caller knows it (<code>verifier_help_case</code>). Its help is used when the
+table has it for this exact reason and detail; otherwise the case changes
+nothing. <code>time</code> is a time the case's help may name, such as when a
+request stopped being valid. It is added, in the table's sentence, only
+after the case's own help and only when it is written exactly as UTC ISO
+8601 with Z. A caller hands over only a time it has checked: one from a
+signature that holds.</p>
 
 <p>Returns None when the table has no help for the text. A refusal is never
 held back for want of help.</p>

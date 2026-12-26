@@ -116,6 +116,12 @@ export interface CredentialVerificationResult {
    * not known" or "a post-quantum proof is missing". `error` is the same with and without it.
    */
   cause?: string;
+  /**
+   * For a refusal over the validity window whose signature holds: the signed end time (expired) or
+   * start time (not yet valid), in UTC ISO 8601 with Z. Left out otherwise, since unsigned times could
+   * have been changed.
+   */
+  windowTime?: string;
   /** The DID or the grant's digest on the server's own revoked list (`vouch revoke`) that refused it. */
   revokedEntry?: string;
   /** What to do next, in one or two plain sentences, when the credential was refused and the table has help for it. */

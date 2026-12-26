@@ -27,6 +27,8 @@ import {
   logDigest,
   PeerSpiffe,
   SpiffeError,
+  REASON_NO_MATCHING_RULE,
+  helpFor,
   refusalPayload,
   resolvePolicy,
   resourceProblem,
@@ -647,6 +649,123 @@ function refusalResult(decision: Decision, tool: string): Obj {
   return { content: [{ type: 'text', text: JSON.stringify(refusalPayload(decision, tool)) }], isError: true };
 }
 
+/** The help case for a tool the caller sees in this server's tool list. */
+const HELP_CASE_LISTED = 'tool_listed';
+/** The most tool names the owner is told about, once each, per guard. */
+const MAX_TOLD = 1000;
+const toldOwner = new WeakMap<object, Set<string>>();
+
+/** How many pages of the server's own tool list a refusal reads, and how long it may take (ms). */
+const LIST_PAGES = 5;
+let listMs = 2000;
+/** How long the names a caller was shown are kept (ms), and for how many callers per server. */
+const LIST_KEPT_MS = 5000;
+const LIST_KEPT_CALLERS = 256;
+const seenNames = new WeakMap<object, Map<string, { until: number; names: ReadonlySet<string> }>>();
+
+/** For tests: how long the tool list may take. */
+export function setListTimeoutForTests(ms: number): void {
+  listMs = ms;
+}
+
+/**
+ * True when `name` is in the answer this server's own `tools/list` handler
+ * gives the caller of this request (asked with its `extra`, at most LIST_PAGES
+ * pages within the time limit). The names are kept for that caller's session a
+ * few seconds, so refusals in a row ask once. Any failure, a list that takes too
+ * long, or no handler: false.
+ */
+async function listedToCaller(low: Obj, name: string, extra: unknown, identity: unknown): Promise<boolean> {
+  // The caller, for keeping the names it was shown: always with the identity
+  // the guard verified, so callers that sign as different identities never
+  // share. Then its session; or, with no HTTP request and no signed-in user
+  // (stdio, in memory), the connection itself. Anything else (HTTP with no
+  // session, which cannot be told from another caller) keeps nothing.
+  const said = asObj(extra);
+  const session = said?.sessionId;
+  const overHttp = said?.requestInfo !== undefined || said?.http !== undefined || said?.request !== undefined;
+  let caller: string | undefined;
+  if (typeof identity !== 'string' || identity === '') caller = undefined;
+  else if (typeof session === 'string' && session !== '') caller = `s:${session}\n${identity}`;
+  else if (!overHttp && said?.authInfo === undefined) caller = `l:${identity}`;
+  let kept = seenNames.get(low);
+  if (!kept) seenNames.set(low, (kept = new Map()));
+  const now = Date.now();
+  const held = caller === undefined ? undefined : kept.get(caller);
+  if (held && held.until > now) return held.names.has(name);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), listMs);
+  });
+  const names = await Promise.race([listedNames(low, extra), late]).finally(() => clearTimeout(timer));
+  if (names === undefined) return false;
+  if (caller !== undefined) {
+    if (kept.size >= LIST_KEPT_CALLERS) {
+      for (const [key, entry] of kept) if (entry.until <= now) kept.delete(key);
+      if (kept.size >= LIST_KEPT_CALLERS) kept.delete(kept.keys().next().value as string);
+    }
+    kept.set(caller, { until: now + LIST_KEPT_MS, names });
+  }
+  return names.has(name);
+}
+
+/** The tool names this server's own `tools/list` handler shows the caller, from at most LIST_PAGES pages. */
+async function listedNames(low: Obj, extra: unknown): Promise<ReadonlySet<string> | undefined> {
+  const handlers = low._requestHandlers;
+  const list = handlers instanceof Map ? (handlers.get('tools/list') as Handler | undefined) : undefined;
+  if (!list) return undefined;
+  const names = new Set<string>();
+  let cursor: unknown;
+  try {
+    for (let page = 0; page < LIST_PAGES; page++) {
+      const params = cursor === undefined ? {} : { cursor };
+      const result = asObj(await list({ method: 'tools/list', params }, extra));
+      const tools = result?.tools;
+      if (Array.isArray(tools)) {
+        for (const tool of tools) {
+          const found = asObj(tool)?.name;
+          if (typeof found === 'string') names.add(found);
+        }
+      }
+      cursor = result?.nextCursor;
+      if (typeof cursor !== 'string' || !cursor) break;
+    }
+  } catch {
+    // The server's own listing failed: nothing is known of the tool.
+    return undefined;
+  }
+  return names;
+}
+
+/**
+ * `decision`, with help that says the tool exists, when it was refused for
+ * having no rule and the caller sees the tool in this server's tool list. A
+ * tool that is not in that list (none by that name, or one the server hides)
+ * keeps the general help, so the refusal says no more than the list does. The
+ * owner's log says, once per tool, which policy file and action to change.
+ */
+async function sayListed(decision: Decision, guard: Guard, low: Obj, name: string, extra: unknown): Promise<Decision> {
+  if (decision.allowed || decision.reason !== REASON_NO_MATCHING_RULE) return decision;
+  // The identity the guard verified for this call, for keeping the names.
+  if (!(await listedToCaller(low, name, extra, decision.passport?.issuer))) return decision;
+  let told = toldOwner.get(guard);
+  if (!told) toldOwner.set(guard, (told = new Set()));
+  if (!told.has(name) && told.size < MAX_TOLD) {
+    told.add(name);
+    const policy = guard.policy;
+    const where = policy.file ?? (policy.source === '<memory>' ? 'given in code' : policy.source);
+    // eslint-disable-next-line no-console
+    console.error(
+      `Vouch Protocol: a call to the listed tool ${JSON.stringify(name)} was refused: no rule in the policy ` +
+        `(${where}) allows it for the caller. If it should be allowed, add the action ${JSON.stringify(name)} ` +
+        'to a rule for that identity there',
+    );
+  }
+  // A copy: the code sent is read again from the reason and detail, which say the same.
+  const help = helpFor(decision.reason, decision.detail, HELP_CASE_LISTED) ?? decision.help;
+  return { ...decision, help, helpCase: HELP_CASE_LISTED };
+}
+
 function notProtected(tool: string): never {
   // eslint-disable-next-line no-console
   console.error(`DENY   -  ${logDigest(tool)}  -  ${REASON_NOT_PROTECTED}`);
@@ -1069,7 +1188,9 @@ export function guardedMcpServer(BaseMcpServer: any, line: SdkLine = { tlsConnec
               };
               if (!check) return original!(forward(), extra);
               const [decision, passed] = await check(asObj(params?.arguments) ?? {}, extra);
-              if (!decision.allowed) return refusalResult(decision, tool as string);
+              if (!decision.allowed) {
+                return refusalResult(await sayListed(decision, this.vouchGuard, low, tool as string, extra), tool as string);
+              }
               if (!still()) return notProtectedResult(tool as string);
               const call = callOf(extra);
               if (call && body !== undefined) this.#checked.set(call, body);
@@ -1815,7 +1936,7 @@ function guardOne<T extends object>(McpServer: any, server: T, options: GuardSer
         settings.namesNone = fixedResourceProblem(settings.resource, tool, names) !== undefined;
       }
       const decision = own ? ownCredential(tool) : await decide(guard, tool, args, params._meta, target, peers.current(), settings);
-      if (!decision.allowed) return refusalResult(decision, tool);
+      if (!decision.allowed) return refusalResult(await sayListed(decision, guard, low, tool, extra), tool);
       // The defaults that were counted are the ones the tool gets.
       const passed = { ...(request as Obj), params: { ...params, arguments: { ...settings.defaults, ...withoutCredential(args) } } };
       return original(passed, extra);

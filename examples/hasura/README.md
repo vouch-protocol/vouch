@@ -130,6 +130,8 @@ Every role comes from the mapping you write: exact DIDs, organisation DIDs and D
 
 ## Agent Example
 
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
+
 `AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ```python

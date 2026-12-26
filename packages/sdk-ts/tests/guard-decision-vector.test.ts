@@ -171,9 +171,11 @@ async function decide(given: Obj): Promise<Obj> {
   const guard = guardFor(given, host, (line) => lines.push(line));
   const decision = await guard.check(given.credential ?? undefined, given.call as Call);
   put.mockRestore();
-  // The help is not in the vector: it comes from the shared table.
+  // The help is not in the vector: it comes from the shared table, picked by
+  // the check that failed (helpCase) and the signed time when it holds.
+  const { helpCase, helpTime } = decision as Decision & { helpCase?: string; helpTime?: string };
   expect(decision.help ?? null, `${given.name}: help`).toBe(
-    decision.allowed ? null : (helpFor(decision.reason, decision.detail) ?? null),
+    decision.allowed ? null : (helpFor(decision.reason, decision.detail, helpCase, helpTime) ?? null),
   );
   return {
     decision: {

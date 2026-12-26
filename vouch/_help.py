@@ -38,10 +38,17 @@ so the lookup stays fast whatever the text is.
 A reason or detail that holds a zero byte has no row, so it has no help and no
 code. The C ABI reads a text only up to a zero byte, so this keeps every
 language on the same answer.
+
+A few reasons also have help for one case, such as which check failed. Code that
+knows the case passes it (``help_for(reason, detail, case)``), and the case's
+help is used when the exact reason has that case and the case is for this
+detail. The reason, detail and code stay as they are. ``verifier_help_case``
+gives the case that fits a verifier's refusal text and cause.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import _help_data as _d
@@ -54,6 +61,7 @@ __all__ = [
     "help_for_group",
     "help_for_message",
     "is_table_text",
+    "verifier_help_case",
 ]
 
 #: The fixed codes a refusal can carry, spelled the same in every language.
@@ -151,12 +159,52 @@ def _row(reason: object, detail: object) -> Optional[Tuple[str, Optional[str]]]:
     return _find(reason, detail if isinstance(detail, str) and detail else None, 0)
 
 
-def help_for(reason: object, detail: object = None) -> Optional[str]:
+def _case_help(reason: object, detail: object, case: object) -> Optional[str]:
+    """The help for ``case`` of the exact ``reason``, when it is for ``detail``."""
+    if not isinstance(case, str) or not isinstance(reason, str) or "\x00" in reason:
+        return None
+    found = _d.CASES.get((reason, case))
+    if found is None:
+        return None
+    wanted, text = found
+    given = detail if isinstance(detail, str) and detail else None
+    return text if wanted is None or wanted == given else None
+
+
+_TIME = re.compile(_d.TIME_PATTERN)
+
+
+def _timed(reason: object, case: object, text: str, time: object) -> str:
+    """``text`` with the case's time sentence, when the case has one and
+    ``time`` is written exactly as UTC ISO 8601 with Z; else ``text``."""
+    if not isinstance(time, str) or _TIME.fullmatch(time) is None:
+        return text
+    parts = _d.CASE_TIMES.get((reason, case)) if isinstance(reason, str) else None
+    if parts is None:
+        return text
+    return f"{text} {parts[0]}{time}{parts[1]}"
+
+
+def help_for(
+    reason: object, detail: object = None, case: object = None, time: object = None
+) -> Optional[str]:
     """The help for a refusal reason, and its detail when there is one.
+
+    ``case`` names one case of the reason, such as which check failed, when
+    the caller knows it (``verifier_help_case``). Its help is used when the
+    table has it for this exact reason and detail; otherwise the case changes
+    nothing. ``time`` is a time the case's help may name, such as when a
+    request stopped being valid. It is added, in the table's sentence, only
+    after the case's own help and only when it is written exactly as UTC ISO
+    8601 with Z. A caller hands over only a time it has checked: one from a
+    signature that holds.
 
     Returns None when the table has no help for the text. A refusal is never
     held back for want of help.
     """
+    found_case = _case_help(reason, detail, case)
+    if found_case is not None:
+        return _timed(reason, case, found_case, time)
     row = _row(reason, detail)
     if row is None:
         return None
@@ -166,6 +214,28 @@ def help_for(reason: object, detail: object = None) -> Optional[str]:
         if found is not None:
             return found
     return _d.REASONS[key]
+
+
+def verifier_help_case(reason: object, cause: object = None) -> Optional[str]:
+    """The case of ``credential did not verify`` that fits what the verifier
+    found: its refusal text, and its cause (for the log) when it gave one.
+
+    None when no case fits, so the general help stays. A refusal for the
+    validity window has a case only when the verifier also checked the
+    signature, because only then are the times the signer's.
+
+    Example:
+      ```python
+      from vouch._help import verifier_help_case
+
+      print(verifier_help_case("the signature does not verify"))  # signature
+      print(verifier_help_case("the credential expired", "the signature holds"))  # expired
+      print(verifier_help_case("the credential expired"))  # None
+      ```
+    """
+    if not isinstance(reason, str):
+        return None
+    return _d.VERIFIER_CASES.get((reason, cause if isinstance(cause, str) and cause else None))
 
 
 def code_for(reason: object, detail: object = None) -> Optional[str]:
@@ -226,7 +296,7 @@ class _KeepsCode:
     own words.
     """
 
-    __slots__ = ("_given",)
+    __slots__ = ("_given", "_case")
 
     def _keep_code(self, code: Optional[str], reason: Optional[str], detail: Optional[str]) -> None:
         given = (code, (reason, detail)) if code in REFUSAL_CODES else None
@@ -238,16 +308,60 @@ class _KeepsCode:
             return given[0]
         return code_for(reason, detail)
 
-    def __getstate__(self) -> Tuple[Dict[str, Any], Any]:
-        return dict(self.__dict__), getattr(self, "_given", None)
+    def _keep_case(
+        self,
+        case: Optional[str],
+        reason: Optional[str],
+        detail: Optional[str],
+        time: Optional[str] = None,
+    ) -> None:
+        """Keep the help case (``help_for``), and the time it may name, for
+        these words, the same way."""
+        if not isinstance(case, str):
+            kept: Any = None
+        elif isinstance(time, str):
+            kept = (case, (reason, detail), time)
+        else:
+            kept = (case, (reason, detail))
+        object.__setattr__(self, "_case", kept)
+
+    def _case_of(self, reason: Optional[str], detail: Optional[str]) -> Optional[str]:
+        kept = getattr(self, "_case", None)
+        if kept is not None and kept[1] == (reason, detail):
+            return kept[0]
+        return None
+
+    def _case_time_of(self, reason: Optional[str], detail: Optional[str]) -> Optional[str]:
+        """The time kept with the help case for these words, or None."""
+        kept = getattr(self, "_case", None)
+        if kept is not None and len(kept) == 3 and kept[1] == (reason, detail):
+            return kept[2]
+        return None
+
+    def __getstate__(self) -> Tuple[Any, ...]:
+        state: Tuple[Any, ...] = (dict(self.__dict__), getattr(self, "_given", None))
+        case = getattr(self, "_case", None)
+        return state + (case,) if case is not None else state
 
     def __setstate__(self, state: Any) -> None:
+        case = None
+        if isinstance(state, tuple) and len(state) == 3:
+            state, case = state[:2], state[2]
         own, given = state if isinstance(state, tuple) and len(state) == 2 else (state, None)
         if isinstance(own, dict):
             self.__dict__.update(own)
         if not (isinstance(given, tuple) and len(given) == 2 and isinstance(given[1], tuple)):
             given = None
+        if not (
+            isinstance(case, tuple)
+            and len(case) in (2, 3)
+            and isinstance(case[0], str)
+            and isinstance(case[1], tuple)
+            and (len(case) == 2 or isinstance(case[2], str))
+        ):
+            case = None
         object.__setattr__(self, "_given", given)
+        object.__setattr__(self, "_case", case)
 
 
 def _message(text: str, exit_code: Optional[int], depth: int) -> Optional[str]:
@@ -306,8 +420,23 @@ def is_table_text(text: object) -> bool:
     global _TEXTS
     if _TEXTS is None:
         texts = set(_d.REASONS.values()) | set(_d.GROUP_HELP.values())
+        texts.update(found for _detail, found in _d.CASES.values())
         for exact, templates in _d.DETAILS.values():
             texts.update(exact.values())
             texts.update(found for _parts, found in templates)
         _TEXTS = frozenset(texts)
-    return isinstance(text, str) and text in _TEXTS
+    if not isinstance(text, str):
+        return False
+    if text in _TEXTS:
+        return True
+    # A case's help with its time sentence, the time written as UTC with Z.
+    for (reason, case), (before, after) in _d.CASE_TIMES.items():
+        found = _d.CASES.get((reason, case))
+        if found is None:
+            continue
+        lead = f"{found[1]} {before}"
+        if text.startswith(lead) and text.endswith(after):
+            middle = text[len(lead) : len(text) - len(after)]
+            if _TIME.fullmatch(middle) is not None:
+                return True
+    return False

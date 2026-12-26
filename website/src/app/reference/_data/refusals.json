@@ -721,6 +721,26 @@
           ]
         },
         {
+          "reason": "the credential expired",
+          "meaning": "Now is past validUntil, clock skew included.",
+          "fix": "Sign a fresh credential. If it should not have expired, check the clocks.",
+          "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ]
+        },
+        {
+          "reason": "the credential is not yet valid",
+          "meaning": "Now is before validFrom, clock skew included.",
+          "fix": "Wait until validFrom, or check the signer's clock.",
+          "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ]
+        },
+        {
           "reason": "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries",
           "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
           "fix": "Sign again with sign_hybrid (signHybrid): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
@@ -855,26 +875,6 @@
           "meaning": "validUntil is earlier than validFrom.",
           "fix": "Sign again with a window that ends after it starts.",
           "help": "The credential's end time is earlier than its start time. Sign it again with a window that ends after it starts.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
-          "reason": "the credential expired",
-          "meaning": "Now is past validUntil, clock skew included.",
-          "fix": "Sign a fresh credential. If it should not have expired, check the clocks.",
-          "help": "The credential's time has run out. Sign a fresh one, and if it should not have run out yet, check the clocks of the signer and this machine.",
-          "code": null,
-          "sources": [
-            "core/vouch-core/src/decision.rs"
-          ]
-        },
-        {
-          "reason": "the credential is not yet valid",
-          "meaning": "Now is before validFrom, clock skew included.",
-          "fix": "Wait until validFrom, or check the signer's clock.",
-          "help": "The credential's start time is still in the future. Wait until it starts, or check the signer's clock.",
           "code": null,
           "sources": [
             "core/vouch-core/src/decision.rs"
