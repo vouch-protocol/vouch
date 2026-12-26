@@ -159,6 +159,7 @@ def test_other_the_hasura_session(case):
 
 @each(LISTING["tools"])
 def test_listing_says_what_to_sign(case):
+    pytest.importorskip("mcp")  # the texts come from vouch.guard.mcp
     assert listing.listed(case) == case["listed"]
     assert listing.defaults(case["tool"]) == case["defaults"]
 
@@ -206,6 +207,7 @@ def test_listing_of_a_real_server(case):
 
 @each(LISTING["instructions"])
 def test_listing_the_instructions(case):
+    pytest.importorskip("mcp")  # the texts come from vouch.guard.mcp
     assert listing.instructions(case) == case["text"]
     assert len(case["text"]) <= LISTING["maxInstructions"]
 
@@ -314,4 +316,6 @@ def test_spiffe_a_file_of_bindings(case, tmp_path):
     ids=["card", "other", "listing", "registry", "span", "spiffe", "late"],
 )
 def test_the_files_come_out_the_same_again(made, stored):
+    if made is listing:
+        pytest.importorskip("mcp")  # the texts come from vouch.guard.mcp
     assert json.loads(json.dumps(made.build())) == stored
