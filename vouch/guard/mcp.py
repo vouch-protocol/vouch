@@ -536,6 +536,27 @@ def _caller_key(
     return None, None
 
 
+def _request_behind(lowlevel: Any, context: Any) -> Any:
+    """The request context of the client request a call came in, for asking
+    the tool list as that caller. None for a call with no request behind it,
+    such as ``server.call_tool(...)`` from a notebook: no client asked, so
+    nothing says which tools the caller may see, and a list asked with no
+    request could show tools the server hides from its callers.
+
+    Args:
+      lowlevel: the server's low-level server.
+      context: the request context a check was given, an SDK ``Context``, or None.
+    """
+    if _by_method(lowlevel):  # mcp 2.x: the context the request was handed
+        try:
+            inner = getattr(context, "request_context", context)
+        except Exception:  # noqa: BLE001 - an SDK Context outside a request
+            return None
+        return inner if getattr(inner, "session", None) is not None else None
+    var = _sdk_request_ctx()  # mcp 1.x: the request the SDK is serving now
+    return None if var is None else var.get(None)
+
+
 async def _listed(
     lowlevel: Any,
     name: str,
@@ -546,10 +567,14 @@ async def _listed(
     """True when ``name`` is in the answer this server's own ``tools/list``
     handler gives the caller of this request (asked with its context, at most
     ``_LIST_PAGES`` pages within ``_LIST_SECONDS``). The names are kept for
-    that caller a few seconds, so refusals in a row ask once. Any failure, a
-    list that takes too long, or no handler: False."""
+    that caller a few seconds, so refusals in a row ask once. A call with no
+    client request behind it, any failure, a list that takes too long, or no
+    handler: False."""
     import time
 
+    context = _request_behind(lowlevel, context)
+    if context is None:
+        return False
     key, session = _caller_key(lowlevel, context, identity, peer)
     now = time.monotonic()
     try:
@@ -590,6 +615,32 @@ async def _listed_names(lowlevel: Any, context: Any) -> Optional[frozenset]:
     """The tool names this server's own ``tools/list`` handler shows the
     caller of this request, from at most ``_LIST_PAGES`` pages. None when
     there is no handler or it fails."""
+    tools = await _listed_tools(lowlevel, context)
+    return None if tools is None else frozenset(tools)
+
+
+async def _caller_sees(lowlevel: Any, name: str, context: Any) -> Tuple[bool, Any]:
+    """``(True, its input schema)`` when the caller of this request sees the
+    tool ``name`` in this server's own tool list. ``(False, None)`` when it
+    does not, or when that cannot be known: a call with no client request
+    behind it, a list that fails or takes longer than ``_LIST_SECONDS``."""
+    import anyio
+
+    asked = _request_behind(lowlevel, context)
+    if asked is None:
+        return False, None
+    tools: Optional[Dict[str, Any]] = None
+    with anyio.move_on_after(_LIST_SECONDS):
+        tools = await _listed_tools(lowlevel, asked)
+    if tools is None or name not in tools:
+        return False, None
+    return True, tools[name]
+
+
+async def _listed_tools(lowlevel: Any, context: Any) -> Optional[Dict[str, Any]]:
+    """The tools this server's own ``tools/list`` handler shows the caller of
+    this request, from at most ``_LIST_PAGES`` pages: name -> input schema.
+    None when there is no handler or it fails."""
     table = _handlers(lowlevel) if lowlevel is not None else None
     if not table:
         return None
@@ -614,20 +665,20 @@ async def _listed_names(lowlevel: Any, context: Any) -> Optional[frozenset]:
                 return handler(types.ListToolsRequest(method="tools/list", params=params))
 
         cursor = None
-        names: Set[str] = set()
+        tools: Dict[str, Any] = {}
         for _ in range(_LIST_PAGES):
             result = await ask(cursor)
             answer = getattr(result, "root", result)
             for tool in getattr(answer, "tools", None) or ():
                 found = getattr(tool, "name", None)
                 if isinstance(found, str):
-                    names.add(found)
+                    tools.setdefault(found, _field(tool, "input_schema", "inputSchema"))
             cursor = _field(answer, "next_cursor", "nextCursor")
             if not isinstance(cursor, str) or not cursor:
                 break
     except Exception:  # noqa: BLE001 - the server's own listing failed: not known
         return None
-    return frozenset(names)
+    return tools
 
 
 async def _say_listed(
@@ -642,8 +693,9 @@ async def _say_listed(
     for having no rule and the caller sees the tool in this server's tool
     list. A tool that is not in that list (none by that name, or one the
     server hides) keeps the general help, so the refusal says no more than
-    the list does. The owner's log says, once per tool, which policy file and
-    action to change."""
+    the list does. So does a call with no client request behind it, such as
+    ``server.call_tool(...)`` from a notebook. The owner's log says, once per
+    tool, which policy file and action to change."""
     if decision.allowed or decision.reason != REASON_NO_MATCHING_RULE:
         return decision
     # The identity the guard verified for this call, for keeping the names.
@@ -2735,12 +2787,27 @@ def guard_server(
 
     async def own_credential(
         name: str, arguments: Dict[str, Any], meta: Any, context: Any = None
-    ) -> Optional[Decision]:
-        """The refusal for a ``credential`` argument that is not the caller's
-        (that one came in ``_meta``) and that the tool takes itself: it is
-        removed from the arguments, so the tool would run without it."""
+    ) -> Tuple[Optional[Decision], bool]:
+        """``(refusal or None, ask again)`` for a ``credential`` argument that
+        is not the caller's (that one came in ``_meta``) and that the tool
+        takes itself: it is removed from the arguments, so the tool would run
+        without it. Asked before the guard, it reads only the tool list this
+        caller sees, so the refusal never shows a tool the list hides. For any
+        other tool, ``ask again`` is True: ``own_credential_after`` answers
+        once the guard has allowed the call."""
         if _meta_value(meta) in (None, "") or arguments.get(CREDENTIAL_ARG) in (None, ""):
-            return None
+            return None, False
+        seen, schema = await _caller_sees(lowlevel, name, context)
+        if not seen:
+            return None, True
+        properties = schema.get("properties") if isinstance(schema, dict) else None
+        if not isinstance(properties, dict) or CREDENTIAL_ARG not in properties:
+            return None, False
+        return _not_protected(name, DETAIL_OWN_CREDENTIAL), False
+
+    async def own_credential_after(name: str, context: Any = None) -> Optional[Decision]:
+        """The same refusal, for a call the guard allowed to a tool the caller
+        was not seen to list: read from the tool as the server holds it."""
         if CREDENTIAL_ARG not in await _tool_properties(server, lowlevel, name, context):
             return None
         return _not_protected(name, DETAIL_OWN_CREDENTIAL)
@@ -2749,7 +2816,7 @@ def guard_server(
         if meta is None:
             # mcp 2.x hands the gate the request context; mcp 1.x keeps it aside.
             meta = _meta_of(context) if context is not None else _current_request_meta()
-        refusal = await own_credential(name, arguments, meta, context)
+        refusal, again = await own_credential(name, arguments, meta, context)
         if refusal is not None:
             return refusal.refusal_text(name), arguments
         credential, call = await call_for(name, arguments, meta, context)
@@ -2759,6 +2826,9 @@ def guard_server(
                 decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
             )
             return _round_note(decision, context).refusal_text(name), arguments
+        refusal = await own_credential_after(name, context) if again else None
+        if refusal is not None:
+            return refusal.refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
     if lowlevel is not None:
@@ -2796,7 +2866,7 @@ def guard_server(
                     meta = _current_request_meta()
             else:
                 meta = _current_request_meta()
-            refusal = await own_credential(name, args, meta)
+            refusal, again = await own_credential(name, args, meta, context)
             if refusal is not None:
                 raise _tool_error(refusal, name)
             credential, call = await call_for(name, args, meta, context)
@@ -2806,6 +2876,9 @@ def guard_server(
                     decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
                 )
                 raise _tool_error(_round_note(decision, context), name)
+            refusal = await own_credential_after(name, context) if again else None
+            if refusal is not None:
+                raise _tool_error(refusal, name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)
             if inspect.isawaitable(result):

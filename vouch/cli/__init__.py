@@ -4133,6 +4133,16 @@ def _revoked_list_named_in(file: str) -> Optional[str]:
         ) from None
 
 
+def _policy_init_usage(args: argparse.Namespace) -> int:
+    """A usage mistake in ``vouch policy init``: print its usage line under
+    the error, as argparse does, and exit 2, so the help says to check the
+    options rather than calling it unexpected."""
+    usage = getattr(args, "policy_init_usage", None)
+    if callable(usage):
+        print(usage().rstrip("\n"), file=sys.stderr)
+    return 2
+
+
 def _policy_init(args: argparse.Namespace) -> int:
     from vouch.policy import Policy
     from vouch.policy._edit import allow_signing, is_personal, one_at_a_time, replace_text
@@ -4149,14 +4159,14 @@ def _policy_init(args: argparse.Namespace) -> int:
                 "accepts. Write a file for each",
                 file=sys.stderr,
             )
-            return 1
+            return _policy_init_usage(args)
         if not args.action:
             print(
                 "Error: say what it may sign: vouch policy init --signer --action ACTION "
                 "(such as send_email; --resource and --target narrow it)",
                 file=sys.stderr,
             )
-            return 1
+            return _policy_init_usage(args)
         from vouch.keys.source import KeySourceError
 
         own = args.did or _own_did(None)
@@ -7123,6 +7133,8 @@ def _run_command(argv: "list[str] | None") -> int:
     p_policy_init = policy_subparsers.add_parser(
         "init", help="Write a vouch-policy.json, ready to use when you name a --root"
     )
+    # Its usage line, for the mistakes argparse cannot see (--signer without --action).
+    p_policy_init.set_defaults(policy_init_usage=p_policy_init.format_usage)
     p_policy_init.add_argument(
         "file", nargs="?", help="Where to write it (default: vouch-policy.json)"
     )

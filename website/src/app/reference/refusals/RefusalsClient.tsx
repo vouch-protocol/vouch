@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import RefShell, { matches, useInitialQuery } from '../_components/RefShell';
-import { Inline, slug } from '../_components/RefParts';
+import { Inline, NewBadge, slug } from '../_components/RefParts';
 import type { RefusalData } from '../_components/types';
 import { REFUSAL_CODES } from './codes';
 
@@ -36,11 +36,23 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                         <code>code</code>. It is one word, spelled the same in every language, so your program can match on it. When
                         there is no code, match on the reason. The{' '}
                         <a className="prose-link" href="/help/#refusal-codes">guide</a> shows an example and where to find the code.
+                        {data.released && (
+                            <>
+                                {' '}
+                                The <code>code</code> field, and the lookup that gives the code for a reason (<code>code_for</code> from{' '}
+                                <code>vouch.refusals</code> in Python, <code>codeFor</code> in TypeScript and Java,{' '}
+                                <code>CodeFor</code> in Go and .NET, <code>code(forReason:)</code> in Swift), are new in {data.released.next}. Most code words below
+                                were already in refusal text before. The ones marked new were not.
+                            </>
+                        )}
                     </p>
                     <dl className="space-y-3">
                         {codes.map((c) => (
                             <div key={c.code} id={`code-${slug(c.code)}`} className="scroll-mt-24">
-                                <dt className="font-mono text-[0.92rem] text-burgundy break-words">{c.code}</dt>
+                                <dt className="font-mono text-[0.92rem] text-burgundy break-words">
+                                    {c.code}
+                                    <NewBadge version={c.newIn} />
+                                </dt>
                                 <dd className="text-ink-soft leading-relaxed">
                                     <Inline text={c.meaning} />
                                 </dd>
@@ -55,7 +67,10 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                     <p className="text-ink-soft leading-relaxed mb-8 max-w-prose">{g.description}</p>
                     {g.reasons.map((r) => (
                         <article key={r.reason} id={`reason-${slug(r.reason)}`} className="mt-8 first:mt-0 scroll-mt-24">
-                            <h3 className="font-mono text-[0.98rem] text-burgundy break-words">{r.reason}</h3>
+                            <h3 className="font-mono text-[0.98rem] text-burgundy break-words">
+                                {r.reason}
+                                <NewBadge version={r.newIn} />
+                            </h3>
                             <p className="text-ink-soft leading-relaxed mt-2">
                                 <Inline text={r.meaning} />
                             </p>

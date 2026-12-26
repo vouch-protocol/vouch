@@ -65,6 +65,16 @@ launchers refuse to download it. The PyPI and npm publish workflows run
 `python3 scripts/check_sidecar_pins.py` first and stop when either pin file
 lacks the launchers' `SIDECAR_VERSION` or any of its five binaries.
 
+## After a Python release: move the "new in" marks
+
+The developer reference on the website is built from main, so it shows the
+next release. Anything the last release did not have is marked "new in" the
+next number. After you push a `py-v*` tag, move those marks on:
+
+1. `python3 scripts/reference/released.py py-vX.Y.Z --next A.B.C`, with the tag
+   you just pushed and the number the next release will carry.
+2. `python3 scripts/reference/build_all.py`, then commit the changes.
+
 ## Required repository secrets
 
 Add these under Settings, Secrets and variables, Actions:
