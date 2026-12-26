@@ -70,10 +70,19 @@ def _methods(did):
 
 PARTIES = [_party(), _party("agent.example.org")]
 CASES = [(party, method, ok) for party in PARTIES for method, ok in _methods(party[0].did)]
-IDS = [
-    ("did:key " if s.did.startswith("did:key:") else "did:web ") + method.replace(s.did, "<did>")
-    for (s, _), method, _ in CASES
-]
+
+
+def _case_id(did, method):
+    """A name without the parts made new in each process: parallel test workers
+    have to collect the same names."""
+    kind = "did:key " if did.startswith("did:key:") else "did:web "
+    name = method.replace(did, "<did>")
+    if kind == "did:key ":
+        name = name.replace(did.split(":")[-1], "<key>")
+    return kind + name
+
+
+IDS = [_case_id(s.did, method) for (s, _), method, _ in CASES]
 
 
 def _resigned(document, signer, method):
