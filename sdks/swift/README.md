@@ -92,6 +92,10 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
 - Each decision is one line on standard error. Pass `log:` to send it to your own log.
 
+## Trust data
+
+`StatusList`, `Attenuation`, `SessionVoucher`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, session vouchers, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
+
 ## Names shared with the other SDKs
 
 The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.

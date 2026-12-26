@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 219,
+  "mayBeMissing": 194,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -758,7 +758,7 @@
         "cpp": "vouch::Policy::check",
         "dotnet": "Policy.CheckRules",
         "java": "Policy.checkRules",
-        "swift": {"missing": "being built"}
+        "swift": "Policy.checkRules(did:action:target:resource:chain:)"
       },
       "also": [
         "load_policy_rules", "load_rules", "load_rules_file", "normalize_pattern",
@@ -836,7 +836,7 @@
         "typescript": "DeviceRegistry",
         "go": "signer.DeviceRegistry",
         "rust": "fleet::verify_delegated_chain",
-        "cpp": {"missing": "planned", "today": "vouch::verify_delegated_chain"},
+        "cpp": "vouch::VouchFleet",
         "dotnet": "VouchFleet.DeviceRegistry",
         "java": "VouchFleet.DeviceRegistry",
         "swift": "VouchFleet.DeviceRegistry"
@@ -856,16 +856,17 @@
         "typescript": "verifyDelegationChain",
         "go": "attenuation.ValidateChain",
         "rust": "attenuation::validate_chain",
-        "cpp": "vouch::attenuation_rules",
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "cpp": "vouch::attenuation::validate_chain",
+        "dotnet": "Attenuation.ValidateChain",
+        "java": "Attenuation.validateChain",
+        "swift": "Attenuation.validateChain(_:options:)"
       },
       "also": [
         "attenuation.*", "attenuation::*", "attenuation::rules_json", "attenuation_rules",
         "delegation::*", "validate_delegation_chain", "verify_chain_time_bound",
         "verify_delegation_chain_request", "VerifyDelegationChain",
-        "vouch.delegation.attenuation.*"
+        "vouch.delegation.attenuation.*", "Attenuation", "Attenuation.ValidateChainJson",
+        "Attenuation.Options"
       ]
     },
     {
@@ -875,11 +876,11 @@
         "python": "vouch.status.list.StatusList",
         "typescript": "StatusList",
         "go": "signer.StatusList",
-        "rust": "status_list::encode_bitstring",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned", "today": "statusListRules(requestJson:)"}
+        "rust": "sdk::StatusList",
+        "cpp": "vouch::StatusList",
+        "dotnet": "StatusList",
+        "java": "StatusList",
+        "swift": "StatusList"
       },
       "also": [
         "build_status_list_credential", "buildStatusListEntry", "FromStateDict", "NewStatusList",
@@ -887,7 +888,9 @@
         "StatusList.decode", "StatusList.encode", "StatusList.from_state_dict",
         "StatusList.get_status", "StatusList.is_set", "StatusList.Length", "StatusList.rawBytes",
         "StatusList.reinstate", "StatusList.revoke", "StatusList.set_status",
-        "StatusList.StatusListID", "StatusList.StatusPurpose", "StatusList.to_state_dict"
+        "StatusList.StatusListID", "StatusList.StatusPurpose", "StatusList.to_state_dict",
+        "status_list::encode_bitstring", "StatusList::new", "StatusList::with_length",
+        "StatusList.BuildStatusListCredential", "StatusList.BuildStatusListEntry"
       ]
     },
     {
@@ -919,13 +922,14 @@
         "go": "signer.VerifySessionVoucher",
         "rust": "session_voucher::verify_session_voucher",
         "cpp": "vouch::verify_session_voucher",
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "dotnet": "SessionVoucher.Verify",
+        "java": "SessionVoucher.verify",
+        "swift": "SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)"
       },
       "also": [
         "evaluate_trust", "session_voucher::*", "verify_session_voucher",
-        "vouch.heartbeat.trust.*", "vouch.heartbeat.voucher.*"
+        "vouch.heartbeat.trust.*", "vouch.heartbeat.voucher.*", "SessionVoucher",
+        "SessionVoucher.evaluate_trust", "SessionVoucher.verify", "SessionVoucher.verify_quorum"
       ]
     },
     {
@@ -1202,16 +1206,20 @@
         "typescript": "verifyIdentityChain",
         "go": "signer.VerifyIdentityChain",
         "rust": "root_of_trust::verify_identity_chain",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned", "today": "rootOfTrustRules(requestJson:)"}
+        "cpp": "vouch::root_of_trust::verify_identity_chain",
+        "dotnet": "RootOfTrust.VerifyIdentityChain",
+        "java": "RootOfTrust.verifyIdentityChain",
+        "swift": "RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)"
       },
       "also": [
         "buildAgentIdentity", "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
         "registerRecognizedIssuer", "root_of_trust::*", "root_of_trust::rules_json",
         "root_of_trust::rules_json_text", "root_of_trust_rules", "vouch.identity.root_of_trust.*",
-        "WalkRootOfTrust", "build_agent_identity_credential"
+        "WalkRootOfTrust", "build_agent_identity_credential",
+        "root_of_trust.build_agent_identity", "root_of_trust.build_agent_identity_credential",
+        "root_of_trust.build_recognized_issuer", "root_of_trust.build_root_of_trust",
+        "root_of_trust.generate_did_key_identity", "RootOfTrust", "RootOfTrust.BuildOptions",
+        "RootOfTrust.ChainOptions"
       ]
     },
     {
@@ -1260,16 +1268,18 @@
         "typescript": "ed25519KeyFromDidKey",
         "go": "signer.DIDKeyFromEd25519",
         "rust": "keys::ed25519_to_did_key",
-        "cpp": {"missing": "planned"},
-        "dotnet": "AgentIdentity.PublicKeyForIssuer",
-        "java": "AgentIdentity.publicKeyForIssuer",
-        "swift": "Vouch.didKey(fromEd25519:)"
+        "cpp": "vouch::did_key_from_ed25519_public",
+        "dotnet": "DidKey.DidKeyFromEd25519Public",
+        "java": "DidKey.didKeyFromEd25519Public",
+        "swift": "DidKey.didKeyFromEd25519Public(_:)"
       },
       "also": [
         "AgentIdentity.PublicKeyForIssuer", "assertionKey", "did_web::*", "didWebToUrl",
         "ed25519", "Ed25519FromDIDKey", "ed25519KeyFromDocument", "IsDIDKey", "keys::*",
         "mldsa44KeyFromDocument", "parseDidWeb", "publishesMlDsa44Key", "resolveDidWebDocument",
-        "verification_method::*", "vouch.did.key.*", "vouch.did.web.*", "WithoutPinnedDidKey"
+        "verification_method::*", "vouch.did.key.*", "vouch.did.web.*", "WithoutPinnedDidKey",
+        "VouchAgent.PublicKeyForIssuer", "VouchAgent.publicKeyForIssuer", "didKey",
+        "ed25519_public_from_did_key", "DidKey.Ed25519PublicFromDidKey", "DidKey.IsDidKey"
       ]
     },
     {
@@ -1342,15 +1352,18 @@
         "typescript": "encodeEd25519Public",
         "go": "signer.EncodeEd25519Public",
         "rust": "multikey::encode_ed25519_public",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned", "today": "encodeEd25519Multikey(publicKey:)"}
+        "cpp": "vouch::multikey::encode_ed25519_public",
+        "dotnet": "Multikey.EncodeEd25519Public",
+        "java": "Multikey.encodeEd25519Public",
+        "swift": "Multikey.encodeEd25519Public(_:)"
       },
       "also": [
         "decodeMultikey", "isStrictEd25519Signature", "isWeakEd25519Point", "multicodecVarint",
         "multikey::*", "multikeyAlgorithm", "MultikeyDecode", "VerifyEd25519Strict",
-        "vouch.crypto.ed25519_check.*", "vouch.crypto.multikey.*"
+        "vouch.crypto.ed25519_check.*", "vouch.crypto.multikey.*", "multikey.algorithm_of",
+        "multikey.decode", "multikey.encode", "multikey.encode_mldsa44_public",
+        "multikey.encode_slhdsa128_public", "Multikey", "Multikey.Decoded",
+        "Multikey.Decoded.algorithm", "Multikey.Decoded.publicKey"
       ]
     },
     {
@@ -1361,16 +1374,18 @@
         "typescript": "parseProtocolTime",
         "go": "signer.ParseProtocolTime",
         "rust": "time::parse_protocol_time_ns",
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned", "today": "timeRules(requestJson:)"}
+        "cpp": "vouch::parse_protocol_time",
+        "dotnet": "ProtocolTime.ParseProtocolTime",
+        "java": "ProtocolTime.parseProtocolTime",
+        "swift": "ProtocolTime.parseProtocolTime(_:)"
       },
       "also": [
         "checkClockSkew", "ClockSkew", "compareProtocolTimes", "formatProtocolTime",
         "isProtocolTime", "parseProtocolTimeNs", "time::*", "time_json::*",
         "time_json::rules_json", "time_rules", "tryParseProtocolTimeNs", "vouch.timefmt.*",
-        "windowState"
+        "windowState", "ProtocolTime", "ProtocolTime.CheckClockSkew",
+        "ProtocolTime.FormatProtocolTime", "ProtocolTime.IsProtocolTime",
+        "ProtocolTime.ParseProtocolTimeNs", "ProtocolTime.WindowState"
       ]
     },
     {

@@ -67,6 +67,9 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use trust::{
+    build_status_list_credential, build_status_list_entry, StatusList, StatusListError,
+};
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};
