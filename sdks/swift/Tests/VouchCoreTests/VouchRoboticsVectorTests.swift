@@ -324,7 +324,10 @@ final class VouchRoboticsVectorTests: XCTestCase {
                 "toleranceM": c["toleranceM"], "threshold": c["threshold"], "targetDid": c["targetDid"],
                 "trustedIssuers": trusted, "now": now])
             return .obj(["confirmed": try VJ.parse(VouchRobotics.locationConfirmed(paramsJson: prm)),
-                         "count": try VJ.parse(VouchRobotics.countConsistent(paramsJson: prm))])
+                         "count": try VJ.parse(VouchRobotics.countConsistent(paramsJson: p([
+                             "observations": c["observations"], "publicKeys": c["keys"],
+                             "claimedPosition": c["claimedPosition"], "toleranceM": c["toleranceM"],
+                             "targetDid": c["targetDid"], "trustedIssuers": trusted, "now": now])))])
         case "bundle_custody":
             return .obj(["ok": try VJ.parse(VouchRobotics.custodyChainOk(paramsJson: p(["transfers": c["transfers"],
                 "publicKeys": c["keys"], "bundleId": c["bundleId"], "originator": c["originator"],

@@ -255,8 +255,12 @@ export function checkSignedPhysicalAction(
   keys: Keys,
   opts: CheckSignedPhysicalActionOptions = {}
 ): CheckResult {
-  const own = checkPhysicalAction({}, action);
-  if (!own.ok) return own;
+  // The action's own values are judged before any scope: the plain check runs
+  // against a stand-in scope and only its reasons about the action are kept.
+  const own = checkPhysicalAction({ maxForceN: 0 }, action).reasons.filter((x) =>
+    x.startsWith('action_malformed:')
+  );
+  if (own.length > 0) return { ok: false, reasons: own };
   const refused: CheckResult = { ok: false, reasons: [SCOPE_NOT_VERIFIED] };
   const k = keyArgs(credential, keys);
   if (!k) return refused;

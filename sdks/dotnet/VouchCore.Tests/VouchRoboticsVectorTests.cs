@@ -279,7 +279,9 @@ public class VouchRoboticsVectorTests
                     ("toleranceM", c["toleranceM"]), ("threshold", c["threshold"]), ("targetDid", c["targetDid"]),
                     ("trustedIssuers", trusted), ("now", now));
                 got["confirmed"] = Parse(VouchRobotics.LocationConfirmed(prm));
-                got["count"] = Parse(VouchRobotics.CountConsistent(prm));
+                got["count"] = Parse(VouchRobotics.CountConsistent(P(("observations", c["observations"]), ("publicKeys", c["keys"]),
+                    ("claimedPosition", c["claimedPosition"]), ("toleranceM", c["toleranceM"]), ("targetDid", c["targetDid"]),
+                    ("trustedIssuers", trusted), ("now", now))));
                 return got;
             }
             case "bundle_custody":

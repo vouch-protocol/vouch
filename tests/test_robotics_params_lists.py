@@ -80,9 +80,7 @@ def test_a_member_read_through_a_helper_is_found(src):
     found = {f.name: keys for f, _, _, keys, *_ in _checker().facades(src)}
     # now_or reads "now", pk_map reads "publicKeys", ReplayIn::from reads the
     # replay members.
-    assert {"publicKeys", "robotDid", "trustedOperators", "now"} <= found[
-        "verify_odd_credential"
-    ]
+    assert {"publicKeys", "robotDid", "trustedOperators", "now"} <= found["verify_odd_credential"]
     assert {"verifierEpoch", "maxEpochGap", "seenEpoch", "seenNonces"} <= found[
         "verify_bundle_trust"
     ]

@@ -916,6 +916,7 @@ pub fn verify_geoscoped_grant(
     parent_region: Option<&Value>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent_region);
     Ok(
         verify_geoscoped_grant_bound(credential, public_key, parent_region, now_iso)?
             .map(|(_, subject)| subject),

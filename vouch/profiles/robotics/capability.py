@@ -288,6 +288,16 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
 SCOPE_NOT_VERIFIED = "scope credential does not verify"
 
 
+def _unreadable_action(action: PhysicalAction) -> List[str]:
+    """Why an action's values cannot be read, before any scope is looked at.
+
+    The plain check runs against a stand-in scope, and only its reasons about
+    the action itself are kept.
+    """
+    res = check_physical_action({"maxForceN": 0}, action)
+    return [r for r in res.reasons if r.startswith(("action_malformed:", "zone_not_allowed:"))]
+
+
 def check_signed_physical_action(
     credential: Dict[str, Any],
     action: PhysicalAction,
@@ -323,9 +333,9 @@ def check_signed_physical_action(
         verify gives ok False and the one reason "scope credential does not
         verify".
     """
-    own = check_physical_action({}, action)
-    if not own.ok:
-        return own
+    unreadable = _unreadable_action(action)
+    if unreadable:
+        return CheckResult(ok=False, reasons=unreadable)
     refused = CheckResult(ok=False, reasons=[SCOPE_NOT_VERIFIED])
     request = _core.action_json(action)
     key = _core.issuer_key(credential, public_key)

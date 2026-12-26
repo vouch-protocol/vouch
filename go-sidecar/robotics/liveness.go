@@ -113,7 +113,7 @@ func digestCount(d map[string]any, key string) int {
 // (its maxima, whether it is a breach, and whether the scope could be read)
 // and the collector adds it to the digest.
 func (c *MotionCollector) Record(r MotionRecord) error {
-	sample, bad := actionJSON(PhysicalAction{ForceN: r.ForceN, SpeedMps: r.SpeedMps, NearHumans: r.NearHumans, Zone: r.Zone, TimeHm: r.TimeHm})
+	sample, bad := actionJSON(PhysicalAction{ForceN: r.ForceN, SpeedMps: r.SpeedMps, NearHumans: r.NearHumans, Zone: r.Zone, TimeHm: r.TimeHm, NoHumansNear: r.NoHumansNear})
 	if len(bad) > 0 {
 		if strings.Contains(bad[0], "force_n") {
 			return &MotionError{"force_n must be a finite non-negative number"}

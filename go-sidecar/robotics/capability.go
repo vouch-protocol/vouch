@@ -16,6 +16,7 @@ package robotics
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -221,8 +222,17 @@ const ReasonScopeNotVerified = "scope credential does not verify"
 // CheckPhysicalAction. A credential that does not verify gives OK false and
 // the one reason ReasonScopeNotVerified.
 func CheckSignedPhysicalAction(cred map[string]any, action PhysicalAction, keys Keys, subjectDID string, now time.Time) CheckResult {
-	if own := CheckPhysicalAction(map[string]any{}, action); !own.OK {
-		return own
+	// The action's own values are judged before any scope: the plain check
+	// runs against a stand-in scope and only its reasons about the action are
+	// kept.
+	var unreadable []string
+	for _, r := range CheckPhysicalAction(map[string]any{"maxForceN": 0}, action).Reasons {
+		if strings.HasPrefix(r, "action_malformed:") {
+			unreadable = append(unreadable, r)
+		}
+	}
+	if len(unreadable) > 0 {
+		return CheckResult{OK: false, Reasons: unreadable}
 	}
 	refused := CheckResult{OK: false, Reasons: []string{ReasonScopeNotVerified}}
 	a, problems := actionJSON(action)

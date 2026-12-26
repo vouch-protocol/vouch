@@ -218,7 +218,10 @@ func TestTheCollectorDigestIsTheCoreDigest(t *testing.T) {
 			if err := c.Record(r); err != nil {
 				t.Fatal(err)
 			}
-			s, _ := actionJSON(PhysicalAction(r))
+			s, _ := actionJSON(PhysicalAction{
+				ForceN: r.ForceN, SpeedMps: r.SpeedMps, NearHumans: r.NearHumans,
+				Zone: r.Zone, TimeHm: r.TimeHm, NoHumansNear: r.NoHumansNear,
+			})
 			sent = append(sent, s)
 		}
 		want, err := rcallObject("motion_digest", map[string]any{"params": map[string]any{"scope": jsonOrEmpty(scope), "samples": sent}})
