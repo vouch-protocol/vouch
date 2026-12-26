@@ -104,12 +104,23 @@ def python_request(module: Any, case: Dict[str, Any]) -> Dict[str, Any]:
     if len(seen) != 1:
         return {"refusal": f"{len(seen)} connections"}
     got = seen[0]
-    return {
+    sent = bytes(got["socket"].sent)
+    out = {
         "host": got["host"],
         "port": got["port"],
         "tls": got["tls"],
-        "bytesB64": base64.b64encode(bytes(got["socket"].sent)).decode("ascii"),
+        "bytesB64": base64.b64encode(sent).decode("ascii"),
     }
+    # A token over plain http to a one-word name goes only to the private
+    # addresses the name stands for, as SidecarClient._exchange decides.
+    if (
+        b"\r\nAuthorization:" in sent
+        and not got["tls"]
+        and not module._is_this_machine(got["host"])
+        and module._SERVICE_NAME.fullmatch(got["host"])
+    ):
+        out["privateOnly"] = True
+    return out
 
 
 def cases() -> List[Dict[str, Any]]:
@@ -251,6 +262,15 @@ def cases() -> List[Dict[str, Any]]:
         "a token over plain http to a one-word service name is sent",
         url="http://vouch-sidecar:8877",
         token="t0k3n",
+    )
+    add(
+        "a token over https to a one-word service name is sent to any address",
+        url="https://vouch-sidecar:8877",
+        token="t0k3n",
+    )
+    add(
+        "no token over plain http to a one-word service name may go to any address",
+        url="http://vouch-sidecar:8877",
     )
     add(
         "a saved token is left out over plain http to a private address",

@@ -795,6 +795,12 @@ fn too_many_values(body: &[u8], most: usize) -> bool {
 ///   without it, and `tokenSent` is false.
 /// - When `addresses` is not null, connect only to one of them, with no
 ///   look-up. `localhost` is always 127.0.0.1 or ::1.
+/// - When `privateOnly` is true (a token over plain http to a one-word name),
+///   look the name up, then drop every address that is not loopback
+///   (127/8, ::1), private (10/8, 172.16/12, 192.168/16, fc00::/7) or
+///   link-local (169.254/16, fe80::/10), and refuse the call without sending
+///   anything when none is left: a search domain or a name server can send
+///   such a name to the internet. The member is left out otherwise.
 /// - Read the answer with `httpAnswer`, kind `sidecar`.
 pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -913,6 +919,9 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     } else {
         Value::Null
     };
+    // A token over plain http to a name the caller looks up: only the
+    // nearby addresses the name stands for may get it.
+    let private_only = token.is_some() && !at.tls && addresses.is_null();
     // The bytes hold the token, so their text is moved into the answer, which
     // the caller wipes. json! would copy it and drop the first copy unwiped.
     let mut answer = Map::new();
@@ -920,6 +929,9 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     answer.insert("port".into(), json!(at.port));
     answer.insert("tls".into(), Value::Bool(at.tls));
     answer.insert("addresses".into(), addresses);
+    if private_only {
+        answer.insert("privateOnly".into(), Value::Bool(true));
+    }
     answer.insert("tokenSent".into(), Value::Bool(token.is_some()));
     answer.insert("bytesB64".into(), Value::String(b64(bytes.as_bytes())));
     Ok(Value::Object(answer))
