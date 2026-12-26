@@ -1,6 +1,7 @@
 // The audit trail, outcomes, history, limits on a permission and actions that
 // wait, against the shared vectors and with damaged input.
 
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -160,6 +161,74 @@ describe('audit trail', () => {
     const link = `${file}.link`;
     fs.symlinkSync(file, link);
     expect(() => new AuditTrail(link)).toThrow();
+  });
+});
+
+describe('audit trail, one writer at a time', () => {
+  it('lets two writers take turns and keeps one chain', () => {
+    const file = tmp();
+    const first = new AuditTrail(file);
+    const second = new AuditTrail(file);
+    first.append({ action: 'a' });
+    second.append({ action: 'b' });
+    first.append({ action: 'c' });
+    second.append({ action: 'd' });
+    const read = AuditTrail.read(file);
+    expect(read.ok).toBe(true);
+    expect(read.state.count).toBe(4);
+    expect(fs.existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  it('waits while another program holds the lock, then writes', () => {
+    const file = tmp();
+    const trail = new AuditTrail(file);
+    trail.append({ action: 'a' });
+    const holder = `
+      const fs = require('fs'), os = require('os');
+      const lock = process.argv[1] + '.lock';
+      fs.writeFileSync(lock, process.pid + '@' + os.hostname(), { flag: 'wx' });
+      process.stdout.write('held\\n');
+      setTimeout(() => fs.rmSync(lock), 400);
+    `;
+    const child = spawn(process.execPath, ['-e', holder, file], { stdio: ['ignore', 'pipe', 'inherit'] });
+    return new Promise<void>((resolve, reject) => {
+      child.stdout.once('data', () => {
+        try {
+          const started = Date.now();
+          trail.append({ action: 'b' });
+          expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+          expect(AuditTrail.read(file).state.count).toBe(2);
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+      child.once('error', reject);
+      child.once('exit', (code) => reject(new Error(`the lock holder ended early with ${code}`)));
+    }).finally(() => child.kill());
+  });
+
+  it('refuses after the wait while the lock stays held, and writes nothing', () => {
+    const file = tmp();
+    const trail = new AuditTrail(file);
+    trail.append({ action: 'a' });
+    const before = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(`${file}.lock`, `${process.pid}@${os.hostname()}`);
+    trail.lockWaitMs = 150;
+    expect(() => trail.append({ action: 'b' })).toThrow('the audit trail stays locked by another program');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    fs.rmSync(`${file}.lock`);
+    trail.append({ action: 'b' });
+    expect(AuditTrail.read(file).state.count).toBe(2);
+  });
+
+  it('clears a lock left by a program that has ended', () => {
+    const file = tmp();
+    const ended = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']);
+    fs.writeFileSync(`${file}.lock`, `${ended.stdout.toString()}@${os.hostname()}`);
+    new AuditTrail(file).append({ action: 'a' });
+    expect(AuditTrail.read(file).state.count).toBe(1);
+    expect(fs.existsSync(`${file}.lock`)).toBe(false);
   });
 });
 

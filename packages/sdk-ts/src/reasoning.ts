@@ -12,6 +12,15 @@ import { plain, strict, type Answer, type Params } from './records';
  * Signs an action with the reasons for it: {seed, issuerDid,
  * verificationMethod, intent, justification, validFrom, credentialId,
  * includeReasoning?, escrowReceipt?, sealedAt?, created?}. Returns the credential.
+ *
+ * @example
+ * ```ts
+ * import { signReasonedAction } from '@vouch-protocol-official/sdk';
+ * const credential = signReasonedAction({
+ *   seed: signer.seed, issuerDid: signer.did, verificationMethod: signer.verificationMethod,
+ *   intent: justification.intent, justification, validFrom: '2026-01-01T00:00:00Z', credentialId: 'urn:uuid:1',
+ * });
+ * ```
  */
 export function signReasonedAction(params: Params): Answer {
   return plain('signReasonedAction', params);
@@ -20,6 +29,13 @@ export function signReasonedAction(params: Params): Answer {
 /**
  * Why a reasoned action does not hold up, or null when it does: {credential,
  * publicKey (base64), escrowPublicKey?, requireEscrow?, now?, clockSkewSeconds?}.
+ *
+ * @example
+ * ```ts
+ * import { checkReasonedAction } from '@vouch-protocol-official/sdk';
+ * const reason = checkReasonedAction({ credential, publicKey });
+ * console.log(reason ?? 'holds up');
+ * ```
  */
 export function checkReasonedAction(params: Params): string | null {
   return plain('checkReasonedAction', { requireEscrow: false, ...params }).reason as string | null;
@@ -30,6 +46,14 @@ export function checkReasonedAction(params: Params): string | null {
  * credential, publicKey (base64)}. `resolve` fetches one piece of evidence and
  * answers {text}, {json} or {bytesB64}, or null when it cannot. This library
  * fetches nothing itself.
+ *
+ * @example
+ * ```ts
+ * import { verifyJustification } from '@vouch-protocol-official/sdk';
+ * const resolve = (ref: string) => (ref in records ? { text: records[ref] } : null);
+ * const answer = await verifyJustification({ justification, credential, publicKey }, resolve);
+ * console.log(answer.reason);
+ * ```
  */
 export async function verifyJustification(
   params: Params,
@@ -60,6 +84,16 @@ export async function verifyJustification(
  * gives an issuer's key (a Multikey, or null: a did:key then uses the key it
  * holds). `revoked` says whether a link id or a DID is revoked. A lookup that
  * fails refuses.
+ *
+ * @example
+ * ```ts
+ * import { verifyCapability } from '@vouch-protocol-official/sdk';
+ * const answer = await verifyCapability(
+ *   { chain: [link], context: { action: 'pay', amount: 50 }, rootIssuer: 'did:web:agent.example', now: '2026-01-01T00:10:00Z' },
+ *   () => multikey,
+ * );
+ * console.log(answer.ok);
+ * ```
  */
 export async function verifyCapability(
   params: Params,
@@ -93,42 +127,121 @@ export async function verifyCapability(
   throw new Error('the capability check still asks for more after its answers');
 }
 
-/** One link of a permission with limits. */
+/**
+ * One link of a permission with limits.
+ *
+ * @example
+ * ```ts
+ * import { buildCapability } from '@vouch-protocol-official/sdk';
+ * const { document: link } = buildCapability({
+ *   signer, to: 'did:web:helper.example', attenuation: { action: ['pay'] },
+ *   validFrom: '2026-01-01T00:00:00Z', now: '2026-01-01T00:00:00Z',
+ * });
+ * ```
+ */
 export function buildCapability(params: Params): Answer {
   return strict('buildCapability', params);
 }
 
-/** Takes {"caveat", "context"}: does this limit allow the action? */
+/**
+ * Takes {"caveat", "context"}: does this limit allow the action?
+ *
+ * @example
+ * ```ts
+ * import { evaluateCaveat } from '@vouch-protocol-official/sdk';
+ * const caveat = { id: 'c1', type: 'value_ceiling', params: { field: 'amount', max: 100 } };
+ * console.log(evaluateCaveat({ caveat, context: { amount: 50 } }).ok); // true
+ * ```
+ */
 export function evaluateCaveat(params: Params): Answer {
   return strict('evaluateCaveat', params);
 }
 
-/** Takes {"chain"}: every limit of the chain. */
+/**
+ * Takes {"chain"}: every limit of the chain.
+ *
+ * @example
+ * ```ts
+ * import { chainCaveats } from '@vouch-protocol-official/sdk';
+ * const { caveats } = chainCaveats({ chain: [link] });
+ * ```
+ */
 export function chainCaveats(params: Params): Answer {
   return strict('chainCaveats', params);
 }
 
-/** Announce a big action, and start its waiting time. */
+/**
+ * Announce a big action, and start its waiting time.
+ *
+ * @example
+ * ```ts
+ * import { commitIntent } from '@vouch-protocol-official/sdk';
+ * const { document: intentCredential } = commitIntent({
+ *   signer, intent: { action: 'transfer_funds', target: 'acct:vendor-1' },
+ *   reversibilityClass: 'irreversible-financial', minSeconds: 3600, opensAt: '2026-01-01T00:00:00Z',
+ * });
+ * ```
+ */
 export function commitIntent(params: Params): Answer {
   return strict('commitIntent', params);
 }
 
-/** Takes {"credential", "publicKey"}: is the announcement genuine? */
+/**
+ * Takes {"credential", "publicKey"}: is the announcement genuine?
+ *
+ * @example
+ * ```ts
+ * import { verifyIntent } from '@vouch-protocol-official/sdk';
+ * const answer = verifyIntent({ credential: intentCredential, publicKey });
+ * console.log(answer.ok);
+ * ```
+ */
 export function verifyIntent(params: Params): Answer {
   return strict('verifyIntent', params);
 }
 
-/** Stop an announced action. */
+/**
+ * Stop an announced action.
+ *
+ * @example
+ * ```ts
+ * import { vetoIntent } from '@vouch-protocol-official/sdk';
+ * const { document: veto } = vetoIntent({
+ *   signer: reviewer, intentCredential, validFrom: '2026-01-01T00:10:00Z',
+ * });
+ * ```
+ */
 export function vetoIntent(params: Params): Answer {
   return strict('vetoIntent', params);
 }
 
-/** Say the waiting time is over and the action runs. */
+/**
+ * Say the waiting time is over and the action runs.
+ *
+ * @example
+ * ```ts
+ * import { execute } from '@vouch-protocol-official/sdk';
+ * const { document: executeCredential } = execute({
+ *   signer, intentCredential, closedAt: '2026-01-01T01:00:00Z',
+ * });
+ * ```
+ */
 export function execute(params: Params): Answer {
   return strict('execute', params);
 }
 
-/** May the action run? {"ok", "reason"}. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule. */
+/**
+ * May the action run? {"ok", "reason"}. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule.
+ *
+ * @example
+ * ```ts
+ * import { checkExecution } from '@vouch-protocol-official/sdk';
+ * const answer = checkExecution({
+ *   executeCredential, intentCredential, executorPublicKey: publicKey, seenAt: '2026-01-01T00:00:00Z', now: '2026-01-01T01:00:00Z',
+ * });
+ * console.log(answer.ok, answer.reason);
+ * ```
+ */
 export function checkExecution(params: Params): Answer {
   return strict('checkExecution', params);
 }

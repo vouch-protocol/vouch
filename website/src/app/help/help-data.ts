@@ -6235,7 +6235,7 @@ print(verify_against_head(load_trail(path).entries, head, key))             # (F
 
 What to know:
 
-- **Other languages.** TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. In TypeScript, give each file one writer at a time, because Node cannot lock the file.
+- **Other languages.** TypeScript, Go, Rust, C++, .NET, Java and Swift keep the same trail, with the same checks. In TypeScript, writers take turns through a lock file next to the trail, \`audit.jsonl.lock\`. Do not write one file from TypeScript and another language at the same moment.
 - **Reopening.** Opening a path that already holds a trail checks it and carries on from its last entry. A file that doesn't check out raises \`ValueError\`.
 - **Other writers.** Before each append, the writer checks whether the file changed since its last write (its inode, size, times and last line). It reads it again only when it did. It takes on entries another writer added. If the file was cut short, rewritten or forked behind its back, it refuses with \`ValueError\` and writes nothing.
 - **The file itself.** The path must name a regular file. A symbolic link at the path, or another file swapped in after the trail was opened, is refused with \`ValueError\`. On POSIX the file must also have exactly one hard link and belong to the user running the writer. That's checked at open and at every append.

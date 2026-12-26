@@ -283,8 +283,10 @@ trail.append({ action: 'pay', actor: 'did:web:agent.example', resource: 'invoice
 console.log(trail.verify().ok); // true
 ```
 
-Node cannot lock the file the way the other languages do, so give each trail
-file one writer at a time.
+Writers take turns: each append holds a lock file next to the trail,
+`audit.jsonl.lock`, and removes it when done. Node cannot take the system file
+lock the other languages use, so do not write one trail from TypeScript and
+another language at the same moment.
 
 ## One name in every SDK
 

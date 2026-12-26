@@ -6,6 +6,7 @@
 // that refuses to sign, throws.
 
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { ruleCall } from './core';
@@ -13,92 +14,252 @@ import { accountability, asText, type Answer, type Params } from './records';
 
 export type { Answer, Params } from './records';
 
-/** Takes {"document", "publicKey"}: is a signed export whole and signed by this key? */
+/**
+ * Takes {"document", "publicKey"}: is a signed export whole and signed by this key?
+ *
+ * @example
+ * ```ts
+ * import { verifyExport } from '@vouch-protocol-official/sdk';
+ * const document = trail.signedExport(signer).document;
+ * console.log(verifyExport({ document, publicKey }).ok);
+ * ```
+ */
 export function verifyExport(params: Params): Answer {
   return accountability('verifyExport', params);
 }
 
-/** Takes {"signer", "reviewer", "actionRef", "decision", "note"?, "reviewedAt"?}: record that a person looked. */
+/**
+ * Takes {"signer", "reviewer", "actionRef", "decision", "note"?, "reviewedAt"?}: record that a person looked.
+ *
+ * @example
+ * ```ts
+ * import { buildOversight } from '@vouch-protocol-official/sdk';
+ * const { document } = buildOversight({
+ *   signer, reviewer: 'did:web:reviewer.example', actionRef: 'urn:uuid:1', decision: 'approved',
+ * });
+ * ```
+ */
 export function buildOversight(params: Params): Answer {
   return accountability('buildOversight', params);
 }
 
-/** Takes {"document", "publicKey"}: is it signed by this key? */
+/**
+ * Takes {"document", "publicKey"}: is it signed by this key?
+ *
+ * @example
+ * ```ts
+ * import { verifyOversight } from '@vouch-protocol-official/sdk';
+ * const answer = verifyOversight({ document, publicKey });
+ * console.log(answer.ok, answer.reasons);
+ * ```
+ */
 export function verifyOversight(params: Params): Answer {
   return accountability('verifyOversight', params);
 }
 
-/** Takes {"entry" | "entryText" | "entryBytes"}: the digest a public log keeps. */
+/**
+ * Takes {"entry" | "entryText" | "entryBytes"}: the digest a public log keeps.
+ *
+ * @example
+ * ```ts
+ * import { entryDigest } from '@vouch-protocol-official/sdk';
+ * const { digest } = entryDigest({ entryText: 'first entry' });
+ * ```
+ */
 export function entryDigest(params: Params): Answer {
   return accountability('entryDigest', params);
 }
 
-/** Takes {"digests"}: the root of the log. */
+/**
+ * Takes {"digests"}: the root of the log.
+ *
+ * @example
+ * ```ts
+ * import { logRoot } from '@vouch-protocol-official/sdk';
+ * const { rootHash, treeSize } = logRoot({ digests });
+ * ```
+ */
 export function logRoot(params: Params): Answer {
   return accountability('logRoot', params);
 }
 
-/** Takes {"digests", "index", "treeSize"?}: that an entry is in the log. */
+/**
+ * Takes {"digests", "index", "treeSize"?}: that an entry is in the log.
+ *
+ * @example
+ * ```ts
+ * import { inclusionProof } from '@vouch-protocol-official/sdk';
+ * const { proof, treeSize } = inclusionProof({ digests, index: 0 });
+ * ```
+ */
 export function inclusionProof(params: Params): Answer {
   return accountability('inclusionProof', params);
 }
 
-/** Takes {"digests", "oldSize"}: that nothing was taken out of the log. */
+/**
+ * Takes {"digests", "oldSize"}: that nothing was taken out of the log.
+ *
+ * @example
+ * ```ts
+ * import { consistencyProof } from '@vouch-protocol-official/sdk';
+ * const { proof } = consistencyProof({ digests, oldSize: 1 });
+ * ```
+ */
 export function consistencyProof(params: Params): Answer {
   return accountability('consistencyProof', params);
 }
 
-/** Takes {"digests", "logId", "signer"}: the log signs where it stands. */
+/**
+ * Takes {"digests", "logId", "signer"}: the log signs where it stands.
+ *
+ * @example
+ * ```ts
+ * import { signTreeHead } from '@vouch-protocol-official/sdk';
+ * const { document: treeHead } = signTreeHead({ digests, logId: 'my-log', signer });
+ * ```
+ */
 export function signTreeHead(params: Params): Answer {
   return accountability('signTreeHead', params);
 }
 
-/** Takes {"treeHead", "logPublicKey", "logId"?}. */
+/**
+ * Takes {"treeHead", "logPublicKey", "logId"?}.
+ *
+ * @example
+ * ```ts
+ * import { verifyTreeHead } from '@vouch-protocol-official/sdk';
+ * const answer = verifyTreeHead({ treeHead, logPublicKey: publicKey });
+ * console.log(answer.ok, answer.treeSize);
+ * ```
+ */
 export function verifyTreeHead(params: Params): Answer {
   return accountability('verifyTreeHead', params);
 }
 
-/** Takes {"entry", "index", "treeHead", "proof", "logPublicKey", "logId"?}. */
+/**
+ * Takes {"entry", "index", "treeHead", "proof", "logPublicKey", "logId"?}.
+ *
+ * @example
+ * ```ts
+ * import { checkInclusion } from '@vouch-protocol-official/sdk';
+ * const answer = checkInclusion({
+ *   entryText: 'first entry', index: 0, treeHead, proof, logPublicKey: publicKey,
+ * });
+ * console.log(answer.ok, answer.reason);
+ * ```
+ */
 export function checkInclusion(params: Params): Answer {
   return accountability('checkInclusion', params);
 }
 
-/** Takes {"oldHead", "newHead", "proof", "logPublicKey", "logId"?}. */
+/**
+ * Takes {"oldHead", "newHead", "proof", "logPublicKey", "logId"?}.
+ *
+ * @example
+ * ```ts
+ * import { checkConsistency } from '@vouch-protocol-official/sdk';
+ * const answer = checkConsistency({ oldHead, newHead, proof, logPublicKey: publicKey });
+ * console.log(answer.ok, answer.reason);
+ * ```
+ */
 export function checkConsistency(params: Params): Answer {
   return accountability('checkConsistency', params);
 }
 
-/** Takes {"signer", "claim", "settlement", ...}: say what you expect, before the action. */
+/**
+ * Takes {"signer", "claim", "settlement", ...}: say what you expect, before the action.
+ *
+ * @example
+ * ```ts
+ * import { commitOutcome } from '@vouch-protocol-official/sdk';
+ * const commit = commitOutcome({
+ *   signer, claim: { price: 10 }, settlement: { method: 'oracle', resolutionCriteria: 'close' },
+ * });
+ * ```
+ */
 export function commitOutcome(params: Params): Answer {
   return accountability('commitOutcome', params);
 }
 
-/** Takes {"commitment", "publicKey"}. */
+/**
+ * Takes {"commitment", "publicKey"}.
+ *
+ * @example
+ * ```ts
+ * import { verifyCommitment } from '@vouch-protocol-official/sdk';
+ * const answer = verifyCommitment({ commitment: commit.document, publicKey });
+ * console.log(answer.ok);
+ * ```
+ */
 export function verifyCommitment(params: Params): Answer {
   return accountability('verifyCommitment', params);
 }
 
-/** Takes {"signer", "commitment", "outcome", ...}: sign what came of it. */
+/**
+ * Takes {"signer", "commitment", "outcome", ...}: sign what came of it.
+ *
+ * @example
+ * ```ts
+ * import { attestOutcome } from '@vouch-protocol-official/sdk';
+ * const attestation = attestOutcome({
+ *   signer, commitment: commit.document, outcome: { price: 11 }, secret: commit.secret,
+ * });
+ * ```
+ */
 export function attestOutcome(params: Params): Answer {
   return accountability('attestOutcome', params);
 }
 
-/** Takes {"attestation", "publicKey", "commitment"?, "committerPublicKey"?}. */
+/**
+ * Takes {"attestation", "publicKey", "commitment"?, "committerPublicKey"?}.
+ *
+ * @example
+ * ```ts
+ * import { verifyAttestation } from '@vouch-protocol-official/sdk';
+ * const answer = verifyAttestation({ attestation: attestation.document, publicKey });
+ * console.log(answer.ok);
+ * ```
+ */
 export function verifyAttestation(params: Params): Answer {
   return accountability('verifyAttestation', params);
 }
 
-/** Takes {"method", "reference", ...}: a proof that a commitment existed by a time. */
+/**
+ * Takes {"method", "reference", ...}: a proof that a commitment existed by a time.
+ *
+ * @example
+ * ```ts
+ * import { timestampAnchor } from '@vouch-protocol-official/sdk';
+ * const { anchor } = timestampAnchor({ method: 'rfc3161', reference: 'receipt-123' });
+ * ```
+ */
 export function timestampAnchor(params: Params): Answer {
   return accountability('timestampAnchor', params);
 }
 
-/** Takes {"ledger", ...}: where the records of an agent are kept. */
+/**
+ * Takes {"ledger", ...}: where the records of an agent are kept.
+ *
+ * @example
+ * ```ts
+ * import { accountabilityPointer } from '@vouch-protocol-official/sdk';
+ * const { pointer } = accountabilityPointer({ ledger: 'https://ledger.example' });
+ * ```
+ */
 export function accountabilityPointer(params: Params): Answer {
   return accountability('accountabilityPointer', params);
 }
 
-/** Takes {"did", "records"}: the history as a plain text table. */
+/**
+ * Takes {"did", "records"}: the history as a plain text table.
+ *
+ * @example
+ * ```ts
+ * import { renderTable } from '@vouch-protocol-official/sdk';
+ * const history = buildHistory({ did: 'did:web:agent.example', auditTrails: ['audit.jsonl'] });
+ * console.log(renderTable({ did: history.did, records: history.records }).table);
+ * ```
+ */
 export function renderTable(params: Params): Answer {
   return accountability('historyTable', params);
 }
@@ -182,6 +343,13 @@ const HISTORY_OPTIONS = ['did', 'keys', 'auditHeadKey', 'auditHeadSigners', 'log
  * vouchers?, keys?, auditHeadKey?, auditHeadSigners?, logPublicKey?,
  * mldsa44Keys?} to {did, counts, records}. Each record says how far it was
  * checked. Node only.
+ *
+ * @example
+ * ```ts
+ * import { buildHistory } from '@vouch-protocol-official/sdk';
+ * const history = buildHistory({ did: 'did:web:agent.example', auditTrails: ['audit.jsonl'] });
+ * console.log(history.counts);
+ * ```
  */
 export function buildHistory(params: Params): Answer {
   for (const name of Object.keys(params)) {
@@ -263,19 +431,89 @@ function headMembers(signedHead?: string, publicKey?: string): Params {
   return { ...(signedHead ? { signedHead } : {}), ...(publicKey ? { publicKey } : {}) };
 }
 
+/** A busy lock is tried again after this pause, for at most LOCK_WAIT_MS, as in Python. */
+const LOCK_PAUSE_MS = 50;
+const LOCK_WAIT_MS = 60_000;
+
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Whether the lock file names a program on this computer that has ended. */
+function lockIsStale(lockPath: string): boolean {
+  let text: string;
+  try {
+    text = fs.readFileSync(lockPath, 'utf8');
+  } catch {
+    return false;
+  }
+  const match = /^(\d+)@(.*)$/.exec(text.trim());
+  if (!match || match[2] !== os.hostname()) return false;
+  try {
+    process.kill(Number(match[1]), 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+/**
+ * Takes the trail's lock file, made with 'wx' so only one writer gets it, and
+ * returns what removes it. A lock left by a program on this computer that has
+ * ended is cleared. Waits at most a minute, then refuses.
+ */
+function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS): () => void {
+  const lockPath = `${trailPath}.lock`;
+  const until = Date.now() + waitMs;
+  for (;;) {
+    let fd: number;
+    try {
+      fd = fs.openSync(lockPath, 'wx', 0o600);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (lockIsStale(lockPath)) {
+        fs.rmSync(lockPath, { force: true });
+        continue;
+      }
+      if (Date.now() >= until) throw new Error('the audit trail stays locked by another program');
+      pause(LOCK_PAUSE_MS);
+      continue;
+    }
+    try {
+      fs.writeSync(fd, `${process.pid}@${os.hostname()}`);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return () => fs.rmSync(lockPath, { force: true });
+  }
+}
+
 /**
  * A file where each line is chained to the one before, so a changed or missing
  * line shows. Node only.
  *
- * Node cannot take the file lock the other languages write under, so give each
- * trail file one writer at a time. A write by somebody else between two
- * appends is read and checked, and refused if it does not keep this chain.
+ * One writer at a time: each append holds `<trail>.lock`, a file made only when
+ * nobody else holds it and removed when the append ends, so two writers in
+ * Node take turns. Node cannot take the system file lock Python and the core
+ * write under, so do not write one file from Node and another language at the
+ * same moment. A write by somebody else between two appends is read and
+ * checked, and refused if it does not keep this chain.
+ *
+ * @example
+ * ```ts
+ * import { AuditTrail } from '@vouch-protocol-official/sdk';
+ * const trail = new AuditTrail('audit.jsonl');
+ * trail.append({ action: 'read_file', actor: 'did:web:agent.example' });
+ * console.log(trail.verify().ok); // true
+ * ```
  */
 export class AuditTrail {
   readonly path: string;
   /** How many entries the signed head given at open covers. */
   readonly provenCount: number;
   private current: Answer;
+  /** How long an append waits for another writer to finish. */
+  lockWaitMs: number = LOCK_WAIT_MS;
 
   /**
    * Opens a trail (a missing file is a new one) and checks every line. With a
@@ -298,6 +536,15 @@ export class AuditTrail {
   append(entry: AuditEntry): Answer {
     const record: Params = { timestamp: new Date().toISOString().replace(/\.\d+Z$/, 'Z') };
     for (const [name, value] of Object.entries(entry)) if (value !== undefined) record[name] = value;
+    const release = takeTrailLock(this.path, this.lockWaitMs);
+    try {
+      return this.appendLocked(record);
+    } finally {
+      release();
+    }
+  }
+
+  private appendLocked(record: Params): Answer {
     const fd = fs.openSync(
       this.path,
       fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | NO_FOLLOW,
