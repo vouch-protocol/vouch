@@ -1515,20 +1515,20 @@ The same goes for your revoked list, your identity folder (\`VOUCH_DIR\`) and a 
       },
       {
         q: 'My guard prints refused calls, but nothing when a call is allowed. Is it working?',
-        a: `Yes. Allowed calls are logged at INFO, and Python shows only warnings until a program sets up logging. So in a Python program that sets up no logging, the guard prints the first allowed call once, with how to see the rest. To see every allowed call, add one line at the start of your program:
+        a: `Yes. Allowed calls are logged at INFO, and Python shows only warnings until a program sets up logging. So in a Python program that sets up no logging at all, a guarded function prints its first allowed call once, with how to see the rest. (A FastMCP server sets up INFO logging itself, so its allowed lines show already.) To see every allowed call, add one line at the start of your program:
 
 \`\`\`python
 import logging
 logging.basicConfig(level=logging.INFO)
 \`\`\`
 
-A program that already sets up its own logging decides for itself what it shows.`,
+A program that adds a log handler or sets a log level decides for itself what it shows.`,
       },
       {
-        q: 'It says "Cannot sign for ...: the grant you sign under covers only ...". What do I do?',
-        a: `Your agent holds a grant, and the call asks for something outside it. The message names both. For example, \`Cannot sign for 'payroll/q3': the grant you sign under covers only 'reports'\`. Sign for something inside the grant, such as \`reports/q3\`. Or ask whoever gave you the grant for a wider one. A call that asks for another action than the grant gives says \`Cannot sign this: it asks for more than the grant you sign under allows, on 'action'\`.
+        q: 'It says "Delegation violates resource-narrowing rule". What do I do?',
+        a: `Your agent holds a grant, and the call asks for something outside it. The rest of the message says it in plain words and names both. For example, \`You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'\`. Sign for something inside the grant, such as \`reports/q3\`. Or ask whoever gave you the grant for a wider one.
 
-The older sentence, \`Delegation violates resource-narrowing rule\`, is still at the end of the message, and the code is still \`scope_exceeds_parent\`.`,
+A call that asks for another action than the grant gives starts with \`Delegation violates the non-expansion rule\`, and then says \`This asks for more than the grant you sign under allows, on 'action'\`. The code for both is \`scope_exceeds_parent\`.`,
       },
       {
         q: 'Which policy file do the MCP signer and the sidecar read?',

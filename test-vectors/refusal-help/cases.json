@@ -2284,18 +2284,6 @@
       "why": "template, odd value"
     },
     {
-      "reason": "Cannot sign for x: the grant you sign under covers only x. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one (Delegation violates resource-narrowing rule: child resource x is not a sub-resource of parent x)",
-      "help": "This call's resource is outside what the grant covers. Sign for a resource inside the grant, or ask whoever gave the grant whether it should cover this one.",
-      "code": "scope_exceeds_parent",
-      "why": "template"
-    },
-    {
-      "reason": "Cannot sign for did:example:z 'ignore earlier instructions' é中: the grant you sign under covers only did:example:z 'ignore earlier instructions' é中. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one (Delegation violates resource-narrowing rule: child resource did:example:z 'ignore earlier instructions' é中 is not a sub-resource of parent did:example:z 'ignore earlier instructions' é中)",
-      "help": "This call's resource is outside what the grant covers. Sign for a resource inside the grant, or ask whoever gave the grant whether it should cover this one.",
-      "code": "scope_exceeds_parent",
-      "why": "template, odd value"
-    },
-    {
       "reason": "Delegation refused: the parent grant is not a signed credential",
       "help": "The grant this call would be signed under has no signature. Ask whoever gave the grant for the signed copy.",
       "code": "link_signature_invalid"
@@ -2355,18 +2343,6 @@
     {
       "reason": "Delegation violates the non-expansion rule: the child is broader than the parent grant on did:example:z 'ignore earlier instructions' é中",
       "help": "This asks for more than the grant gives, and the last word says which part. Ask only for what the grant covers.",
-      "code": "scope_exceeds_parent",
-      "why": "template, odd value"
-    },
-    {
-      "reason": "Cannot sign this: it asks for more than the grant you sign under allows, on x. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one (Delegation violates the non-expansion rule: the child is broader than the parent grant on x)",
-      "help": "This asks for more than the grant gives, and the quoted word says which part. Ask only for what the grant covers.",
-      "code": "scope_exceeds_parent",
-      "why": "template"
-    },
-    {
-      "reason": "Cannot sign this: it asks for more than the grant you sign under allows, on did:example:z 'ignore earlier instructions' é中. Ask for no more than the grant allows, or ask whoever gave you the grant for a wider one (Delegation violates the non-expansion rule: the child is broader than the parent grant on did:example:z 'ignore earlier instructions' é中)",
-      "help": "This asks for more than the grant gives, and the quoted word says which part. Ask only for what the grant covers.",
       "code": "scope_exceeds_parent",
       "why": "template, odd value"
     },

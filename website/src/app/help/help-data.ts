@@ -3207,7 +3207,7 @@ tools = sign_tools([charge, refund], signer=agent, parent=grant,
                 target="api.bank", resource="invoices/{invoice_id}")
 \`\`\`
 
-A call outside the grant doesn't run. It raises \`SigningRefusedError\`. The message says what the call asked for and what the grant covers, for example \`Cannot sign for 'payroll/q3': the grant you sign under covers only 'reports'\`.
+A call outside the grant doesn't run. It raises \`SigningRefusedError\`. The message says what the call asked for and what the grant covers, for example \`You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'\`, after the rule's own sentence.
 
 Without \`resource=\`, the call's resource is its first argument, which doesn't sit under the grant, so that raises too.
 
@@ -3539,7 +3539,7 @@ A client that can't set \`_meta\` can pass the credential as the optional \`cred
 
 ## What you see per call
 
-The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. In a Python program that sets up no logging, the first allowed call still prints one line, with how to see every one: \`logging.basicConfig(level=logging.INFO)\`. An allowed line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written:
+The server logs one line per decision. Allowed calls log at INFO and refused calls at WARNING. A FastMCP server sets up logging at INFO when it starts, so both kinds of line show with no setup of your own. If your server shows only warnings, add \`logging.basicConfig(level=logging.INFO)\` to see allowed calls too. An allowed line carries a fingerprint (digest) of the arguments. For a tool with a \`resource=\` it also shows what the call acts on. On a refused call, the tool name and the resource are the caller's own words, so the line shows a short digest of each instead. The same text always gives the same digest. An issuer your policy names is shown as written:
 
 \`\`\`
 ALLOW  did:key:z6Mkt8AJSrr1WLq8KecbzQvBFv1ynWj7AD5SKS5kzEqJAbPX  read_file  reports/q3.txt args=sha256:8eaed9be67cd4415

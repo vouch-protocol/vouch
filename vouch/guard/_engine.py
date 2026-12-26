@@ -1388,26 +1388,52 @@ _first_allowed_lock = threading.Lock()
 _first_allowed_shown = False
 
 
+def _logging_untouched() -> bool:
+    """True when the program set up no logging at all: Python's defaults
+    everywhere this guard's log lines pass, and no handler anywhere.
+
+    No handler or level on ``vouch.guard``, ``vouch`` or the root (the root
+    still at WARNING), nothing turned off, and no logger in the process with a
+    handler other than a NullHandler. A server such as gunicorn or uvicorn
+    puts handlers on its own loggers, so it counts as set up.
+    """
+    root = logging.getLogger()
+    if root.handlers or root.level != logging.WARNING or logger.manager.disable:
+        return False
+    node: Optional[logging.Logger] = logger
+    while node is not None and node is not root:
+        if node.handlers or node.level != logging.NOTSET or node.disabled or not node.propagate:
+            return False
+        node = node.parent
+    for other in list(logger.manager.loggerDict.values()):
+        if isinstance(other, logging.Logger) and any(
+            not isinstance(h, logging.NullHandler) for h in other.handlers
+        ):
+            return False
+    return True
+
+
 def _first_allowed(line: Tuple[Any, ...]) -> None:
     """Show the first allowed call of a guarded function once, on standard
     error, when the program set up no logging at all.
 
     Python then shows warnings only, so refused calls print and allowed ones
     do not, and someone trying the guard for the first time sees nothing when
-    it works. A program that set up logging in any way (a handler anywhere, or
-    no last-resort output) is left to its own settings, and nothing more is
-    ever shown after the first line, so a busy server's output is not filled.
+    it works. The first allowed call decides, once: if the program set up
+    logging in any way (see :func:`_logging_untouched`), or there is no
+    last-resort output, nothing is ever shown, and a program's own settings
+    are left as they are. Nothing more is shown after the first line.
     """
     global _first_allowed_shown
-    last_resort = logging.lastResort
-    if _first_allowed_shown or last_resort is None or logger.hasHandlers():
-        return
-    if logger.manager.disable >= logging.INFO or logger.disabled:
+    if _first_allowed_shown:
         return
     with _first_allowed_lock:
         if _first_allowed_shown:
             return
         _first_allowed_shown = True
+    last_resort = logging.lastResort
+    if last_resort is None or not _logging_untouched():
+        return
     fmt, *args = line
     record = logger.makeRecord(
         logger.name, logging.INFO, __file__, 0, fmt + FIRST_ALLOWED_NOTE, tuple(args), None

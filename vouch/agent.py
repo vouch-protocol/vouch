@@ -249,7 +249,7 @@ class Agent:
         Raises:
           IdentityError: none can be used, saying why.
         """
-        from vouch.autosign import open_saved_identity
+        from vouch.autosign import attach_saved_post_quantum_key, open_saved_identity
         from vouch.keys import KeyManager, keystore_problem, with_key_advice
         from vouch.keys.source import KeySourceError, check_private_half, did_key_for
         from vouch.keys.source import key_spec, load_private_key
@@ -281,12 +281,25 @@ class Agent:
             except KeySourceError as e:
                 raise IdentityError(str(e)) from None
             if did is None or did == named:
-                return cls.load(
-                    private_key,
-                    named,
-                    default_expiry_seconds=default_expiry_seconds,
-                    allow_key_export=allow_key_export,
-                )
+                try:
+                    agent = cls.load(
+                        private_key,
+                        named,
+                        default_expiry_seconds=default_expiry_seconds,
+                        allow_key_export=allow_key_export,
+                    )
+                except ValueError as e:
+                    # Never another identity: the environment names this one,
+                    # as it does for sign_tools (for example a VOUCH_DID that
+                    # is a did:key of a different key).
+                    both = "VOUCH_KEY and VOUCH_DID" if os.getenv("VOUCH_DID") else "VOUCH_KEY"
+                    raise IdentityError(f"{both} cannot sign: {e}") from None
+                # The same post-quantum key sign_tools uses for this identity.
+                try:
+                    attach_saved_post_quantum_key(agent.signer, named)
+                except Exception as e:  # noqa: BLE001 - a locked or damaged entry
+                    logger.debug("No saved post-quantum key for %s: %s", named, e)
+                return agent
         try:
             km = KeyManager()
         except OSError as e:

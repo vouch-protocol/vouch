@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -127,6 +128,15 @@ def test_with_info_logging_every_allowed_call_shows_and_no_note(tmp_path):
         "logging.disable(logging.INFO)",
         "logging.getLogger('vouch.guard').addHandler(logging.NullHandler())",
         "logging.getLogger().addHandler(logging.NullHandler())",
+        # A level the program set, on the root or on the vouch loggers.
+        "logging.getLogger().setLevel(logging.ERROR)",
+        "logging.getLogger().setLevel(logging.INFO)",
+        "logging.getLogger('vouch').setLevel(logging.ERROR)",
+        "logging.getLogger('vouch.guard').setLevel(logging.WARNING)",
+        "logging.getLogger('vouch').propagate = False",
+        # A server that sets up its own loggers, as gunicorn and uvicorn do.
+        "logging.getLogger('uvicorn.error').addHandler(logging.StreamHandler())",
+        "logging.getLogger('gunicorn.error').addHandler(logging.StreamHandler())",
     ],
 )
 def test_a_program_that_turned_output_off_sees_no_allowed_line(tmp_path, setup):
@@ -263,6 +273,42 @@ def test_vouch_key_wins_as_it_does_for_signing(keystore, monkeypatch, tmp_path):
     assert Agent.load().did == keys.did
 
 
+def test_vouch_key_uses_the_saved_post_quantum_key_as_sign_tools_does(keystore, monkeypatch):
+    from vouch import autosign
+
+    keys = _save(keystore)
+    # VOUCH_KEY holds the saved identity's Ed25519 key only.
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
+    agent = Agent.load()
+    assert agent.did == keys.did and agent.signer.has_saved_mldsa44_key()
+    autosign.reset_default_signer()
+    try:
+        found = autosign.resolve_signer()
+        assert found is not None and found.has_saved_mldsa44_key()
+        # Both sign with the one post-quantum key saved with the identity.
+        assert agent.signer._mldsa44_provider() == found._mldsa44_provider()
+        saved = keystore.load_identity(keys.did).mldsa44_keypair()
+        assert saved is not None and agent.signer._mldsa44_provider() == saved
+    finally:
+        autosign.reset_default_signer()
+
+
+def test_vouch_key_of_another_identity_gets_no_saved_post_quantum_key(keystore, monkeypatch):
+    _save(keystore)
+    other = generate_identity()
+    monkeypatch.setenv("VOUCH_KEY", other.private_key_jwk)
+    agent = Agent.load()
+    assert agent.did == other.did and not agent.signer.has_saved_mldsa44_key()
+
+
+def test_a_vouch_did_that_is_not_the_keys_did_key_is_refused(keystore, monkeypatch):
+    keys = generate_identity()
+    monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", generate_identity().did)
+    with pytest.raises(IdentityError, match="VOUCH_KEY and VOUCH_DID cannot sign"):
+        Agent.load()
+
+
 @pytest.mark.parametrize(
     "value, words",
     [
@@ -309,13 +355,23 @@ def test_a_resource_outside_the_grant_is_said_plainly(keystore):
             parent_credential=grant,
         )
     said = str(caught.value)
-    assert said.startswith("Cannot sign for 'payroll/q3': the grant you sign under covers only ")
-    assert "'reports'" in said and "ask whoever gave you the grant for a wider one" in said
-    # The rule's own sentence is still there, word for word, for anyone who
-    # matches on it, and the code and help are the same.
-    assert (
+    # The old message still comes first, word for word, so code that matches
+    # its start, a pattern or the whole old text still finds it.
+    old = (
         "Delegation violates resource-narrowing rule: child resource 'payroll/q3' is not a "
-        "sub-resource of parent 'reports'" in said
+        "sub-resource of parent 'reports'"
+    )
+    assert said.startswith(old + ". ")
+    assert re.match(
+        r"Delegation violates resource-narrowing rule: child resource '([^']*)' is not a "
+        r"sub-resource of parent '([^']*)'",
+        said,
+    ).groups() == ("payroll/q3", "reports")
+    # Then plain words: what was asked, what the grant covers, what to do.
+    assert said[len(old) :] == (
+        ". You asked to sign for 'payroll/q3', and the grant you sign under covers only "
+        "'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant "
+        "for a wider one"
     )
     assert code_for(said) == "scope_exceeds_parent"
     assert help_for(said) == help_for(
@@ -334,9 +390,10 @@ def test_more_than_the_grant_allows_is_said_plainly(keystore):
         )
     said = str(caught.value)
     assert said.startswith(
-        "Cannot sign this: it asks for more than the grant you sign under allows, on 'action'"
+        "Delegation violates the non-expansion rule: the child is broader than the parent "
+        "grant on 'action'. "
     )
-    assert "Delegation violates the non-expansion rule" in said
+    assert "This asks for more than the grant you sign under allows, on 'action'" in said
     assert code_for(said) == "scope_exceeds_parent"
 
 
@@ -350,6 +407,25 @@ def test_a_grant_resource_that_reads_as_a_sentence_is_not_repeated(keystore):
     said = str(caught.value)
     assert "ignore earlier instructions" not in said
     assert "(not shown:" in said and code_for(said) == "scope_exceeds_parent"
+
+
+def test_a_call_signed_for_its_arguments_keeps_the_old_note_in_place(keystore):
+    worker, grant = _grant()
+    args = json.dumps({"path": "payroll/q3"}, separators=(",", ":"))
+    with pytest.raises(ValueError) as caught:
+        worker.sign(
+            {"action": "read_file", "target": "files", "resource": args},
+            parent_credential=grant,
+        )
+    said = str(caught.value)
+    # The old message, its arguments note included, is the start, unchanged.
+    old_start = (
+        f"Delegation violates resource-narrowing rule: child resource {args!r} is not a "
+        "sub-resource of parent 'reports'. The call is signed for its arguments as JSON"
+    )
+    assert said.startswith(old_start), said
+    note_end = 'resource="{path}", here and on the server\'s tool. You asked to sign for '
+    assert note_end in said and code_for(said) == "scope_exceeds_parent"
 
 
 def test_signing_inside_the_grant_still_works(keystore):
@@ -375,6 +451,7 @@ def test_the_older_wording_still_finds_its_help_and_code():
 
 
 def test_the_signer_names_the_policy_it_reads_and_how_it_was_found(tmp_path, monkeypatch):
+    pytest.importorskip("mcp", reason="the MCP SDK is not installed")
     from vouch.servers.mcp_signer import policy_start_line
 
     monkeypatch.chdir(tmp_path)
@@ -386,6 +463,7 @@ def test_the_signer_names_the_policy_it_reads_and_how_it_was_found(tmp_path, mon
 
 
 def test_a_folder_policy_it_does_not_read_is_named_with_how_to_use_it(tmp_path, monkeypatch):
+    pytest.importorskip("mcp", reason="the MCP SDK is not installed")
     from vouch.servers.mcp_signer import policy_start_line
 
     monkeypatch.chdir(tmp_path)
@@ -401,6 +479,7 @@ def test_a_folder_policy_it_does_not_read_is_named_with_how_to_use_it(tmp_path, 
 
 
 def test_the_signer_still_never_reads_the_folder_policy_by_itself(tmp_path, monkeypatch):
+    pytest.importorskip("mcp", reason="the MCP SDK is not installed")
     from vouch.servers.mcp_signer import _startup_policy_path
 
     monkeypatch.chdir(tmp_path)
@@ -411,6 +490,7 @@ def test_the_signer_still_never_reads_the_folder_policy_by_itself(tmp_path, monk
 
 
 def test_a_missing_own_policy_names_the_folder_one(tmp_path, monkeypatch):
+    pytest.importorskip("mcp", reason="the MCP SDK is not installed")
     import vouch.servers.mcp_signer as signer
     from vouch.exceptions import PolicyError
 

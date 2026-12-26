@@ -146,7 +146,7 @@ func TestHelpHeaderRules(t *testing.T) {
 	}
 }
 
-func TestRefusalBodiesAreUnchanged(t *testing.T) {
+func TestRefusalReasonStaysTheFirstLine(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{})
 	rec := do(t, h, "GET", "/sign", "")
 	if rec.Code != http.StatusMethodNotAllowed || rec.Body.String() != "method not allowed\n" {
@@ -162,11 +162,50 @@ func TestRefusalBodiesAreUnchanged(t *testing.T) {
 			t.Errorf("%q: got %d %q", sent, rec.Code, body)
 		}
 		if !strings.HasPrefix(rest, "Send the header Content-Type: application/json") ||
-			!strings.Contains(rest, "curl -H 'Content-Type: application/json'") {
+			!strings.Contains(rest, "curl -H 'Content-Type: application/json'") ||
+			!strings.Contains(rest, "with your own action, target and resource") {
 			t.Errorf("%q: no how-to in %q", sent, body)
 		}
 		if rec.Header().Get(helpHeaderName) == "" {
 			t.Errorf("%q: the help header is gone", sent)
+		}
+	}
+}
+
+// The example names the address this sidecar listens on, the path that was
+// asked for and, when a token is needed, the variable that holds it. Nothing
+// the caller sent is repeated, and the token itself never is.
+func TestTheJSONHeaderExampleFitsThisSidecar(t *testing.T) {
+	plainText := func(r *http.Request) {
+		r.Header.Set("Content-Type", "text/plain")
+		r.Header.Set("Authorization", "Bearer s3cret-token")
+	}
+	for _, c := range []struct {
+		listen, path, want string
+		token              string
+	}{
+		{"", "/sign", "http://127.0.0.1:8877/sign", ""},
+		{"127.0.0.1:9100", "/sign", "http://127.0.0.1:9100/sign", ""},
+		{"0.0.0.0:9200", "/sign", "http://127.0.0.1:9200/sign", "s3cret-token"},
+		{"[::]:9300", "/sign/hybrid", "http://[::1]:9300/sign/hybrid", "s3cret-token"},
+		{"[::1]:9400", "/sign", "http://[::1]:9400/sign", ""},
+	} {
+		h := localHandler(t, newTestSigner(t), serverConfig{listen: c.listen, token: c.token})
+		rec := do(t, h, "POST", c.path, `{}`, plainText)
+		body := rec.Body.String()
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%s: got %d %q", c.listen, rec.Code, body)
+			continue
+		}
+		if !strings.HasSuffix(strings.TrimSpace(body), " "+c.want) {
+			t.Errorf("%s: want the example to end with %s, got %q", c.listen, c.want, body)
+		}
+		hasAuth := strings.Contains(body, `-H "Authorization: Bearer $VOUCH_SIDECAR_TOKEN"`)
+		if hasAuth != (c.token != "") {
+			t.Errorf("%s: token line %v in %q", c.listen, hasAuth, body)
+		}
+		if strings.Contains(body, "s3cret") {
+			t.Errorf("%s: the token is repeated in %q", c.listen, body)
 		}
 	}
 }

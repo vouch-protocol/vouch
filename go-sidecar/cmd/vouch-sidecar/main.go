@@ -240,7 +240,9 @@ func main() {
 		}
 	}
 
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	handler := newHandler(s, serverConfig{
+		listen:              addr,
 		did:                 id.did,
 		sensitive:           *sensitive,
 		hybrid:              settings.hybrid,
@@ -260,7 +262,6 @@ func main() {
 		grantSet:            grantSet,
 	})
 
-	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	srv := newHTTPServer(addr, handler)
 
 	publicKey, _ := s.PublicKeyMultikey()

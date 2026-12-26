@@ -634,6 +634,26 @@ def _saved_post_quantum_provider(
     return provide
 
 
+def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
+    """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
+
+    VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
+    identity (the same public key), unlocked, its saved ML-DSA-44 key is used,
+    so post-quantum proofs carry the same key on every run. Otherwise nothing
+    changes.
+
+    Raises:
+      Exception: the keystore entry is locked or damaged; the signer is left
+        as it was.
+    """
+    km = KeyManager()
+    stored = km.get_public_key(did)
+    same = stored is not None and _public_x(stored) == _public_x(signer.get_public_key_jwk())
+    passphrase = passphrase_from_env() if same and km.is_locked(did) else None
+    if same and km.load_identity(did, passphrase) is not None:
+        signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+
+
 def _public_x(jwk_json: str) -> Optional[str]:
     try:
         value = json.loads(jwk_json).get("x")
@@ -795,18 +815,8 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
             look.refuse(f"{both} cannot sign: {e}")
             return None
         else:
-            # VOUCH_KEY holds the Ed25519 key only. When the keystore holds
-            # the same identity, unlocked, its saved post-quantum key is used,
-            # so post-quantum proofs carry the same key on every run.
             try:
-                km = KeyManager()
-                stored = km.get_public_key(did)
-                same = stored is not None and _public_x(stored) == _public_x(
-                    signer.get_public_key_jwk()
-                )
-                passphrase = passphrase_from_env() if same and km.is_locked(did) else None
-                if same and km.load_identity(did, passphrase) is not None:
-                    signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+                attach_saved_post_quantum_key(signer, did)
             except Exception as e:  # a locked or damaged keystore entry
                 look.log(logging.DEBUG, "No saved post-quantum key for %s: %s", did, e)
             if not signer.has_saved_mldsa44_key():
