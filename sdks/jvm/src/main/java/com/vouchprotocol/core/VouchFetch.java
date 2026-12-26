@@ -179,6 +179,8 @@ public final class VouchFetch {
             socket.setSoTimeout((int) Math.min(left(deadline), Integer.MAX_VALUE));
             int count = in.read(buffer);
             boolean ended = count < 0;
+            // A connection shut at the deadline can read as a clean end.
+            if (ended) left(deadline);
             if (!ended) got.write(buffer, 0, count);
             if (!ended && got.size() < needed) continue;
             Map<String, Object> answer = VouchAgent.coreRule(GuardNative.write(VouchCalls.request("fn", "httpAnswer",

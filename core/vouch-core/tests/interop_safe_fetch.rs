@@ -411,6 +411,15 @@ fn an_answer_is_read_by_length_by_chunks_or_to_the_end() {
         ),
         json!({"status": 200, "text": "ab\n"})
     );
+    // A log or a status list must say where it ends.
+    for kind in ["log", "statusList"] {
+        for ended in [false, true] {
+            assert_eq!(
+                answer(kind, b"HTTP/1.1 200 OK\r\n\r\n{}", ended),
+                json!({"refusal": "the answer has no Content-Length and is not chunked"})
+            );
+        }
+    }
 }
 
 #[test]

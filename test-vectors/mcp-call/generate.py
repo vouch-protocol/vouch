@@ -376,6 +376,22 @@ def cases() -> List[Dict[str, Any]]:
                 {"id": [{"n": value}]},
             )
         )
+    # A whole float from 2**53 up whose shortest digits, the ones JSON
+    # writes, are not its exact value: 2.0**63 is written 9223372036854776000,
+    # a different whole number. Every language refuses it too.
+    for label, value in [
+        ("2**63", 9.223372036854776e18),
+        ("-(2**63)", -9.223372036854776e18),
+        ("1.2345678901234567e19", 1.2345678901234567e19),
+    ]:
+        add(
+            one(
+                f"a whole float whose JSON digits are not its value is refused: {label}",
+                [tool("read", all_, ["id"])],
+                "read",
+                {"id": value},
+            )
+        )
     add(
         one(
             "a whole number past 2**53 is written exactly",

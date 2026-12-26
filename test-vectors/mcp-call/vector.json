@@ -1161,6 +1161,114 @@
    ]
   },
   {
+   "name": "a whole float whose JSON digits are not its value is refused: 2**63",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": 9.223372036854776e+18
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float whose JSON digits are not its value is refused: -(2**63)",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": -9.223372036854776e+18
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "a whole float whose JSON digits are not its value is refused: 1.2345678901234567e19",
+   "calls": [
+    {
+     "pages": [
+      [
+       {
+        "name": "read",
+        "inputSchema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         }
+        },
+        "_meta": {
+         "com.vouch-protocol/intent": {
+          "arguments": "all"
+         }
+        }
+       }
+      ]
+     ],
+     "tool": "read",
+     "target": "crm",
+     "arguments": {
+      "id": 1.2345678901234567e+19
+     },
+     "expect": {
+      "refusal": "read was not sent: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+      "listed": false
+     }
+    }
+   ]
+  },
+  {
    "name": "a whole number past 2**53 is written exactly",
    "calls": [
     {

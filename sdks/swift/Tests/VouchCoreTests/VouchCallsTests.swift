@@ -376,6 +376,7 @@ final class VouchCallsTests: XCTestCase {
         XCTAssertThrowsError(try VouchFetch.safeFetchJson("https://status.example/list", network: plain)) {
             XCTAssertTrue("\($0)".contains("TLS"), "\($0)")
         }
+        XCTAssertTrue(wire.dialed.isEmpty, "connected before refusing")
         #endif
     }
 }

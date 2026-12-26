@@ -104,6 +104,8 @@ public sealed class VouchNetwork
         while (true)
         {
             int read = await stream.ReadAsync(buffer, stop).ConfigureAwait(false);
+            // A connection shut at the deadline can read as a clean end.
+            if (read == 0) stop.ThrowIfCancellationRequested();
             got.Write(buffer, 0, read);
             if (read != 0 && got.Length < needed) continue;
             JsonObject answer = VouchAgent.CoreRule(new JsonObject

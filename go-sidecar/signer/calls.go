@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"os"
+	"reflect"
+	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -112,6 +117,57 @@ func jsonArguments(value any, depth int) error {
 	return nil
 }
 
+// wideFloat reports a whole float64 that JSON cannot carry exactly: one
+// outside the 64-bit range, or one from 2^53 up whose shortest digits, which
+// encoding/json writes, are not its exact value (2^63 is written
+// 9223372036854776000). Python and the core refuse the same.
+func wideFloat(f float64) bool {
+	if math.IsInf(f, 0) || math.IsNaN(f) || f != math.Trunc(f) {
+		return false
+	}
+	if f >= 18446744073709551616.0 || f < -9223372036854775808.0 {
+		return true
+	}
+	if math.Abs(f) < 9007199254740992.0 {
+		return false
+	}
+	shortest := strconv.FormatFloat(f, 'f', -1, 64)
+	return shortest != new(big.Float).SetFloat64(f).Text('f', 0)
+}
+
+// wideArgument reports an argument that holds such a float.
+func wideArgument(value reflect.Value, depth int) bool {
+	if depth > 512 || !value.IsValid() {
+		return false
+	}
+	switch value.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return wideFloat(value.Float())
+	case reflect.Interface, reflect.Pointer:
+		return !value.IsNil() && wideArgument(value.Elem(), depth+1)
+	case reflect.Map:
+		for it := value.MapRange(); it.Next(); {
+			if wideArgument(it.Value(), depth+1) {
+				return true
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < value.Len(); i++ {
+			if wideArgument(value.Index(i), depth+1) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := 0; i < value.NumField(); i++ {
+			field := value.Type().Field(i)
+			if field.IsExported() && !strings.HasPrefix(field.Tag.Get("json"), "-") && wideArgument(value.Field(i), depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // grantUnder is the grant a call is signed under, the words that say which it
 // is, and whether VOUCH_GRANT named it.
 func (a *AgentIdentity) grantUnder(given []map[string]any) ([]map[string]any, string, bool, error) {
@@ -175,6 +231,9 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 	given, err := core.Marshal(arguments)
 	if err != nil {
 		return nil, notSent("an argument has no JSON form (" + err.Error() + ")")
+	}
+	if wideArgument(reflect.ValueOf(arguments), 0) {
+		return nil, notSent("an argument " + wideField)
 	}
 	chain, under, _, err := a.grantUnder(opts.ParentChain)
 	if err != nil {

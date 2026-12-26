@@ -26,9 +26,13 @@ WIDE = (
         1e21,
         1e300,
         -1e19,
-        # Inside the range, but JSON writes digits that are not its value.
+        # Whole floats inside the range whose shortest digits are not their
+        # value: Python writes them with an exponent, but RFC 8785, JavaScript
+        # and Go write those digits out (2.0**63 as 9223372036854776000), which
+        # read back as a different whole number.
         1.2345678901234567e19,
         2.0**63,
+        -(2.0**63),
     ],
 )
 def test_a_wide_whole_number_is_refused_at_any_depth(value):

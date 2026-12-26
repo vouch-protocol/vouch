@@ -6,8 +6,8 @@
 //! far to `httpAnswer`. The core says how much more it needs, or what the
 //! answer is. It reads the answer the way the Python reference does
 //! (`vouch/net/ssrf.py`): the status line and headers in at most 16 KiB, a
-//! body by Content-Length, chunked, or up to the end of the connection, and
-//! every byte received counted toward one limit.
+//! body by Content-Length, chunked, or (a DID document only) up to the end of
+//! the connection, and every byte received counted toward one limit.
 
 use serde_json::{json, Value};
 
@@ -15,6 +15,8 @@ use crate::error::{CoreError, Result};
 use crate::fetch_rules::{checked_body, refusal, Kind, MAX_HEAD_BYTES};
 use crate::rule_request::object;
 
+/// Why a log or a status list with no stated end is refused.
+const UNFRAMED: &str = "the answer has no Content-Length and is not chunked";
 /// The longest chunk-size line.
 const MAX_CHUNK_LINE: usize = 1024;
 /// The answers that ask for a redirect.
@@ -129,7 +131,7 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
     let body = match (kind, status) {
         // An answer that has no body, as Python's http.client reads it.
         (Kind::Sidecar, 204) => Vec::new(),
-        _ => match body(view, &head, kind.max_bytes(), ended) {
+        _ => match body(view, &head, kind, ended) {
             Step::Ready(body) => body,
             Step::More(n) => return more(n),
             Step::Stop(why) => return refusal(why),
@@ -272,8 +274,12 @@ fn head(view: &[u8], ended: bool) -> Step<Head> {
 }
 
 /// The body: by Content-Length, chunked, or up to the end of the connection.
-/// Any other transfer encoding is refused. It may be at most `max` bytes.
-fn body(view: &[u8], head: &Head, max: usize, ended: bool) -> Step<Vec<u8>> {
+/// Any other transfer encoding is refused. It may be at most the kind's
+/// limit. A log or a status list must say where it ends, by Content-Length or
+/// chunks: an answer cut short by a dropped connection then cannot pass as a
+/// whole one.
+fn body(view: &[u8], head: &Head, kind: Kind, ended: bool) -> Step<Vec<u8>> {
+    let max = kind.max_bytes();
     let larger = || Step::Stop(format!("the document is larger than {max} bytes"));
     let length = head.get("content-length");
     if let Some(encoding) = head.get("transfer-encoding") {
@@ -297,6 +303,9 @@ fn body(view: &[u8], head: &Head, max: usize, ended: bool) -> Step<Vec<u8>> {
             false if ended => Step::Stop("the answer ended early".into()),
             false => Step::More(Some(need - view.len())),
         };
+    }
+    if matches!(kind, Kind::Log | Kind::StatusList) {
+        return Step::Stop(UNFRAMED.into());
     }
     if view.len() - head.end > max {
         return larger();

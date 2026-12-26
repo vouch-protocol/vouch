@@ -118,6 +118,9 @@ impl Network {
         tls: bool,
         deadline: Instant,
     ) -> Result<Box<dyn Stream>, String> {
+        if tls && self.tls.is_none() {
+            return Err("https needs a TLS function: give one with Network::tls".into());
+        }
         let mut last = "no address was found".to_string();
         for ip in addresses {
             let time = left(deadline)?;
@@ -217,6 +220,11 @@ pub(crate) fn exchange(
     loop {
         left(deadline)?;
         let read = stream.read(&mut buffer).map_err(slow)?;
+        if read == 0 {
+            // The watcher shuts the connection at the deadline, which a TLS
+            // function may report as a clean end.
+            left(deadline)?;
+        }
         bytes.extend_from_slice(&buffer[..read]);
         if read != 0 && bytes.len() < needed {
             continue;
@@ -252,6 +260,9 @@ fn fetch(request: Value, kind: &str, network: &Network) -> Result<String, BoxErr
         return Err("the core gave no address".into());
     };
     let port = port as u16;
+    if network.tls.is_none() {
+        return Err("https needs a TLS function: give one with Network::tls".into());
+    }
     let deadline = Instant::now() + Duration::from_secs(at["seconds"].as_u64().unwrap_or(10));
     let found = match host.parse::<IpAddr>() {
         Ok(ip) => vec![ip],
@@ -297,4 +308,78 @@ pub fn safe_fetch_did_log(
 pub fn safe_fetch_json(url: &str, network: &Network) -> Result<String, BoxError> {
     let request = json!({"fn": "fetchUrl", "kind": "statusList", "url": url});
     fetch(request, "statusList", network)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// A server on this machine that sends `answer` and then waits, holding
+    /// the connection open.
+    fn stalling(answer: &'static [u8]) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut buffer = [0u8; 4096];
+                let _ = socket.read(&mut buffer);
+                let _ = socket.write_all(answer);
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        port
+    }
+
+    /// A TLS function that passes the connection through and waits on reads
+    /// with no time limit, as a lenient TLS library may.
+    fn lenient(port: u16) -> Network {
+        Network::new()
+            .connect(move |_, _, _| TcpStream::connect(("127.0.0.1", port)))
+            .tls(|tcp, _| {
+                tcp.set_read_timeout(None)?;
+                Ok(Box::new(tcp))
+            })
+    }
+
+    #[test]
+    fn a_connection_shut_at_the_deadline_is_a_timeout_and_not_an_answer() {
+        let port = stalling(b"HTTP/1.1 200 OK\r\n\r\n{}");
+        let network = lenient(port);
+        let deadline = Instant::now() + Duration::from_millis(400);
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let stream = network
+            .open(&[ip], port, "e.example", true, deadline)
+            .unwrap();
+        let got = exchange(stream, b"GET / HTTP/1.1\r\n\r\n", "document", deadline);
+        assert_eq!(got.err().as_deref(), Some("it did not answer in time"));
+    }
+
+    #[test]
+    fn https_with_no_tls_function_is_refused_before_connecting() {
+        let tried = Arc::new(AtomicBool::new(false));
+        let seen = tried.clone();
+        let network = Network::new().connect(move |_, _, _| {
+            seen.store(true, Ordering::SeqCst);
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                "no connection in this test",
+            ))
+        });
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let why = network
+            .open(&[ip], 443, "e.example", true, deadline)
+            .err()
+            .unwrap();
+        assert!(why.contains("https needs a TLS function"), "{why}");
+        assert!(!tried.load(Ordering::SeqCst));
+        let why = safe_fetch_json("https://e.example/status/1", &network).unwrap_err();
+        assert!(
+            why.to_string().contains("https needs a TLS function"),
+            "{why}"
+        );
+        assert!(!tried.load(Ordering::SeqCst));
+    }
 }

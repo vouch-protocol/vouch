@@ -224,6 +224,11 @@ function grantedTarget(under: Under): string | undefined {
 
 // -- the arguments -----------------------------------------------------------------
 
+/** A whole number from 2**53 up whose shortest digits, which JSON writes, are not its value. */
+function inexact(whole: number): boolean {
+  return Math.abs(whole) >= 2 ** 53 && BigInt(String(whole)) !== BigInt(whole);
+}
+
 /**
  * The arguments as the JSON text that sends them. They are signed in this form,
  * and sent in it, so what is signed is what is sent. A value JSON would drop or
@@ -247,10 +252,13 @@ function asSent(args: Obj, refuse: Refuse): string {
       }
       if (typeof value === 'number') {
         if (!Number.isFinite(value)) noForm(String(value));
-        // JSON.stringify writes a whole number below 1e21 with every digit,
-        // and one from 1e21 up reads back the same as its digits: either way
-        // it has no exact reading outside the 64-bit range, in any language.
-        if (Number.isInteger(value) && (value >= 2 ** 64 || value < -(2 ** 63))) {
+        // JSON.stringify writes a whole number below 1e21 with its shortest
+        // digits, and one from 1e21 up reads back the same as its digits:
+        // either way it has no exact reading outside the 64-bit range, in any
+        // language. Inside the range, from 2**53 up, the shortest digits may
+        // not be the value: 2**63 is written 9223372036854776000. Python and
+        // the core refuse the same numbers.
+        if (Number.isInteger(value) && (value >= 2 ** 64 || value < -(2 ** 63) || inexact(value))) {
           refuse(
             'an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text',
           );

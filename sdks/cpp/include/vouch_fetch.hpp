@@ -324,6 +324,7 @@ inline std::vector<std::string> net_addresses(const Network& network, const std:
 // Connect to the first of `addresses` that answers, then TLS when asked.
 inline Watched net_open(const Network& network, const std::vector<std::string>& addresses,
                         std::uint16_t port, const std::string& host, bool tls, Deadline deadline) {
+  if (tls && !network.tls) throw VouchError("https needs a TLS function: give one with Network::tls");
   std::string last = "no address was found";
   for (const std::string& address : addresses) {
     const std::chrono::milliseconds time = time_left(deadline);
@@ -336,7 +337,6 @@ inline Watched net_open(const Network& network, const std::vector<std::string>& 
       continue;
     }
     time_left(deadline);
-    if (tls && !network.tls) throw VouchError("https needs a TLS function: give one with Network::tls");
     Watched out{std::make_unique<Watchdog>(tcp, deadline), tcp};
     if (tls) {
       out.stream = network.tls(std::move(tcp), host);
@@ -408,6 +408,7 @@ inline std::string net_fetch(const Json& request, const char* kind, const Networ
     if (const Json* why = at.find("refusal")) throw VouchError(why->as_text());
     const std::string host = at.at("host").as_text();
     const auto port = static_cast<std::uint16_t>(at.at("port").as_number());
+    if (!network.tls) throw VouchError("https needs a TLS function: give one with Network::tls");
     const Deadline deadline = std::chrono::steady_clock::now() +
                               std::chrono::seconds(static_cast<long long>(at.at("seconds").as_number()));
     const std::vector<std::string> found =

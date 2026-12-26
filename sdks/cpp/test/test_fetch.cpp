@@ -430,6 +430,12 @@ void errors() {
   no_tls.tls = nullptr;
   Got got = fetch("statusList", "https://example.com/status/1", {}, no_tls);
   check(!got.ok && got.text == "https needs a TLS function: give one with Network::tls", "no TLS: " + got.text);
+  check(wire.seen->dialed.empty(), "no TLS: connected before refusing");
+  vouch::SidecarClient secure;
+  secure.url("https://127.0.0.1:8877").token("").network(no_tls);
+  got = attempt([&] { return secure.health(); });
+  check(!got.ok && got.text.find("https needs a TLS function") != std::string::npos, "no TLS sidecar: " + got.text);
+  check(wire.seen->dialed.empty(), "no TLS sidecar: connected before refusing");
 
   wire.reply("HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\n{}");
   vouch::SidecarClient client;

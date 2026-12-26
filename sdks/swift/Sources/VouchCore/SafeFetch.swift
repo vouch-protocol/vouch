@@ -55,6 +55,10 @@ public struct VouchNetwork {
     // One request to the first address that answers, and its answer.
     func exchange(_ addresses: [String], _ port: Int, _ host: String, secure: Bool, request: Data,
                   kind: String, deadline: Date) throws -> String {
+        #if !canImport(Network)
+        // No system TLS here: refuse before connecting.
+        if secure, tls == nil { throw SafeFetchError("https needs a TLS connector: set VouchNetwork.tls") }
+        #endif
         var last: Error = SafeFetchError("no address was found")
         for ip in addresses {
             let plain: VouchStream
@@ -103,6 +107,8 @@ public struct VouchNetwork {
         while true {
             stream.setTimeout(try left(deadline))
             let chunk = try stream.receive()
+            // A connection shut at the deadline can read as a clean end.
+            if chunk.isEmpty { _ = try left(deadline) }
             got.append(chunk)
             if !chunk.isEmpty, got.count < needed { continue }
             let answer = try coreRule([
