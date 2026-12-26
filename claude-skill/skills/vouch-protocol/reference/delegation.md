@@ -27,7 +27,7 @@ The resource is a plain prefix, not a pattern. `--resource orders` covers `order
 
 A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
-A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 4.5.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
 
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
@@ -53,6 +53,8 @@ Without the `vouch trust` line, the check is refused. The message says the chain
 A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing. So is a worker whose grant was changed after the company signed it.
 
 The same flow in one Python file, with three in-memory identities:
+
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 import vouch
@@ -317,7 +319,7 @@ vouch verify credential.json
 Where the trusted roots come from:
 
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
-- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot`; the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0, and in the next TypeScript release); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
@@ -476,7 +478,7 @@ Set `validUntil` on the delegation link to the expiry you want. Even if the agen
 ### Single-use delegation
 Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
 
-If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore`).
+If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`)).
 
 ## End every grant an agent holds, at once (grant epochs)
 

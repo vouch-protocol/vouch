@@ -174,6 +174,8 @@ comes from an authority source you give the guard. That's a function that return
 `AuthorityFacts` (`last_seen_epoch`, `current_status`, or the attached `state`
 with `trusted_authorities`).
 
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
+
 ```python
 from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
 from vouch.guard import AuthorityFacts

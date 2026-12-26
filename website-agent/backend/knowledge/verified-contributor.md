@@ -37,7 +37,7 @@ is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 ```
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. Those verify with `vouch.verify(credential, trusted_root=["vouch-protocol.com"])`.
+Badges issued after the project root's grants are re-minted carry a chain back to the root. Those verify with `vouch.verify(credential, trusted_root=["vouch-protocol.com"])` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
 
 Until then, badges are issued without the chain. They verify against the contributor issuer's DID, as above.
 

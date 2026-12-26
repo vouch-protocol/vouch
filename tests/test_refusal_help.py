@@ -42,6 +42,7 @@ def every_help_text() -> List[str]:
         texts.extend(exact.values())
         texts.extend(text for _parts, text in templates)
     texts.extend(_help_data.GROUP_HELP.values())
+    texts.extend(text for _detail, text in _help_data.CASES.values())
     return texts
 
 

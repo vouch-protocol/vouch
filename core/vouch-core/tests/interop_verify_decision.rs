@@ -55,7 +55,7 @@ fn decisions_match_reference() {
                     assert_eq!(got["valid"], false, "{name}: must fail closed");
                     continue;
                 }
-                for k in ["valid", "reason", "cause", "passport"] {
+                for k in ["valid", "reason", "cause", "windowTime", "passport"] {
                     if got[k] != expect[k] {
                         failures.push(format!("{name}: {k} {} != {}", got[k], expect[k]));
                     }

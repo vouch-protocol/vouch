@@ -202,6 +202,11 @@ else:
 )
 def test_a_missing_extra_names_its_install_line(module, blocked, extra):
     out = _run(_BLOCK.format(blocked=sorted(blocked), module=module))
+    if extra.startswith("mcp") and sys.version_info < (3, 10):
+        # The mcp package needs Python 3.10 or newer, so on 3.9 the message
+        # says that, since the install line could not work there.
+        assert "needs Python 3.10 or newer" in out, out
+        return
     assert f'pip install "vouch-protocol[{extra}]"' in out, out
 
 
