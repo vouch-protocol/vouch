@@ -177,6 +177,39 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
     expect(asked).toBe(1);
   });
 
+  it('another identity on the same connection asks the list again', async () => {
+    let asked = 0;
+    const first = await Agent.create(undefined, { persist: false });
+    const second = await Agent.create(undefined, { persist: false });
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [first.did, second.did] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: 'read', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const low = new Low({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
+    handle(low, 'tools/list', async () => {
+      asked += 1;
+      return { tools: [tool('read'), tool('delete')] };
+    });
+    handle(low, 'tools/call', async () => ({ content: [{ type: 'text', text: 'ran' }] }));
+    entry.guardServer(low, { guard: new Guard(policy, { replayStore: new MemoryReplayStore() }) });
+    const client = await connect(low);
+    const call = async (agent: Any, name: string) => {
+      const credential = await agent.sign({ intent: { action: name, target: TARGET, resource: '{"path":"a"}' } });
+      return body(await client.callTool({ name, arguments: { path: 'a' }, _meta: { [entry.CREDENTIAL_META_KEY]: credential } }));
+    };
+    expect((await call(first, 'delete')).help).toBe(LISTED);
+    expect((await call(first, 'delete')).help).toBe(LISTED);
+    const before = asked;
+    expect((await call(second, 'delete')).help).toBe(LISTED);
+    expect(asked).toBe(before + 1);
+  });
+
   it('a tool list that fails, hangs, or names the tool past the pages read keeps the general help', async () => {
     setListTimeoutForTests(100);
     try {

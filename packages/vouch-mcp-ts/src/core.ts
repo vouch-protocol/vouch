@@ -675,13 +675,19 @@ export function setListTimeoutForTests(ms: number): void {
  * few seconds, so refusals in a row ask once. Any failure, a list that takes too
  * long, or no handler: false.
  */
-async function listedToCaller(low: Obj, name: string, extra: unknown): Promise<boolean> {
-  // The caller: its session, or, on a connection with no sessions and no
-  // signed-in identity, the connection itself. A caller known only by its
-  // identity is never kept, so one caller never reads another's list.
-  const session = asObj(extra)?.sessionId;
-  const caller =
-    typeof session === 'string' && session !== '' ? `s:${session}` : asObj(extra)?.authInfo === undefined ? '' : undefined;
+async function listedToCaller(low: Obj, name: string, extra: unknown, identity: unknown): Promise<boolean> {
+  // The caller, for keeping the names it was shown: always with the identity
+  // the guard verified, so callers that sign as different identities never
+  // share. Then its session; or, with no HTTP request and no signed-in user
+  // (stdio, in memory), the connection itself. Anything else (HTTP with no
+  // session, which cannot be told from another caller) keeps nothing.
+  const said = asObj(extra);
+  const session = said?.sessionId;
+  const overHttp = said?.requestInfo !== undefined || said?.http !== undefined || said?.request !== undefined;
+  let caller: string | undefined;
+  if (typeof identity !== 'string' || identity === '') caller = undefined;
+  else if (typeof session === 'string' && session !== '') caller = `s:${session}\n${identity}`;
+  else if (!overHttp && said?.authInfo === undefined) caller = `l:${identity}`;
   let kept = seenNames.get(low);
   if (!kept) seenNames.set(low, (kept = new Map()));
   const now = Date.now();
@@ -740,7 +746,8 @@ async function listedNames(low: Obj, extra: unknown): Promise<ReadonlySet<string
  */
 async function sayListed(decision: Decision, guard: Guard, low: Obj, name: string, extra: unknown): Promise<Decision> {
   if (decision.allowed || decision.reason !== REASON_NO_MATCHING_RULE) return decision;
-  if (!(await listedToCaller(low, name, extra))) return decision;
+  // The identity the guard verified for this call, for keeping the names.
+  if (!(await listedToCaller(low, name, extra, decision.passport?.issuer))) return decision;
   let told = toldOwner.get(guard);
   if (!told) toldOwner.set(guard, (told = new Set()));
   if (!told.has(name) && told.size < MAX_TOLD) {

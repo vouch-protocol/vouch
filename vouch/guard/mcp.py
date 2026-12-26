@@ -481,19 +481,32 @@ _SEEN: "weakref.WeakKeyDictionary[Any, Dict[Any, Tuple[float, frozenset, Any]]]"
 )
 
 
-def _caller_key(lowlevel: Any, context: Any) -> Tuple[Any, Any]:
+def _caller_key(
+    lowlevel: Any, context: Any, identity: Optional[str], peer: Optional[str] = None
+) -> Tuple[Any, Any]:
     """Who asked, for keeping the tool names they were shown: (key, the
-    session to hold weakly, or None). (None, None) when it is not known.
+    session to hold weakly, or None). (None, None) when it is not known, and
+    then nothing is kept: the list is asked fresh.
 
-    - Over HTTP, the caller is told by its own headers: its Authorization
-      header and its Mcp-Session-Id, both hashed. With the 2026-07-28
-      revision of MCP each request has a session of its own, so the session
-      object cannot say it.
-    - Over stdio or in memory on mcp 2.x, one client talks to the server.
-    - Otherwise (mcp 1.x with no HTTP request), the caller's session.
+    Every key holds the caller's verified identity (the DID the guard checked)
+    and the SPIFFE ID of its workspace when there is one, so two callers that
+    sign as different identities never share, even over one connection, and
+    a list that hides tools by the signed identity is kept apart by it.
+
+    - On mcp 1.x, a caller with a session: that session (SSE and streamable
+      HTTP keep one per client).
+    - Over HTTP otherwise: a hash of the caller's Authorization header and
+      Mcp-Session-Id. A request with neither keeps nothing, since it cannot
+      be told from another caller's (cookies, an API key header, a client
+      certificate, a proxy).
+    - Over stdio or in memory on mcp 2.x, where one client talks to the
+      server: the identity alone.
     """
     import hashlib
 
+    if not isinstance(identity, str) or not identity:
+        return None, None
+    who = (identity, peer if isinstance(peer, str) else None)
     request = getattr(context, "request", None) if context is not None else None
     inside = None
     if lowlevel is not None:
@@ -503,24 +516,34 @@ def _caller_key(lowlevel: Any, context: Any) -> Tuple[Any, Any]:
             inside = None
     if request is None and inside is not None:
         request = getattr(inside, "request", None)
+    if not _by_method(lowlevel):  # mcp 1.x keeps a session per client
+        session = getattr(context, "session", None) or getattr(inside, "session", None)
+        if session is not None:
+            return ("session", id(session), who), session
     headers = getattr(request, "headers", None)
     if headers is not None and hasattr(headers, "get"):
         try:
-            said = "\n".join(
-                str(headers.get(name) or "") for name in ("authorization", "mcp-session-id")
-            )
+            said = [str(headers.get(name) or "") for name in ("authorization", "mcp-session-id")]
         except Exception:  # noqa: BLE001 - headers that cannot be read: not known
             return None, None
-        return ("http", hashlib.sha256(said.encode("utf-8", "replace")).hexdigest()), None
-    if _by_method(lowlevel):
-        return ("local",), None
-    session = getattr(context, "session", None) or getattr(inside, "session", None)
-    if session is None:
+        if not any(said):
+            return None, None
+        digest = hashlib.sha256("\n".join(said).encode("utf-8", "replace")).hexdigest()
+        return ("http", digest, who), None
+    if request is not None:
         return None, None
-    return ("session", id(session)), session
+    if _by_method(lowlevel):
+        return ("local", who), None
+    return None, None
 
 
-async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
+async def _listed(
+    lowlevel: Any,
+    name: str,
+    context: Any,
+    identity: Optional[str] = None,
+    peer: Optional[str] = None,
+) -> bool:
     """True when ``name`` is in the answer this server's own ``tools/list``
     handler gives the caller of this request (asked with its context, at most
     ``_LIST_PAGES`` pages within ``_LIST_SECONDS``). The names are kept for
@@ -528,7 +551,7 @@ async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
     list that takes too long, or no handler: False."""
     import time
 
-    key, session = _caller_key(lowlevel, context)
+    key, session = _caller_key(lowlevel, context, identity, peer)
     now = time.monotonic()
     try:
         kept = _SEEN.setdefault(lowlevel, {}) if lowlevel is not None else None
@@ -609,7 +632,12 @@ async def _listed_names(lowlevel: Any, context: Any) -> Optional[frozenset]:
 
 
 async def _say_listed(
-    decision: Decision, guard: Guard, name: str, lowlevel: Any, context: Any
+    decision: Decision,
+    guard: Guard,
+    name: str,
+    lowlevel: Any,
+    context: Any,
+    peer: Optional[str] = None,
 ) -> Decision:
     """``decision``, with help that says the tool exists, when it was refused
     for having no rule and the caller sees the tool in this server's tool
@@ -619,7 +647,10 @@ async def _say_listed(
     action to change."""
     if decision.allowed or decision.reason != REASON_NO_MATCHING_RULE:
         return decision
-    if not await _listed(lowlevel, name, context):
+    # The identity the guard verified for this call, for keeping the names.
+    passport = decision.passport
+    identity = getattr(passport, "iss", None) if passport is not None else None
+    if not await _listed(lowlevel, name, context, identity, peer):
         return decision
     told = _TOLD.setdefault(guard, set())
     if name not in told and len(told) < _MAX_TOLD:
@@ -1308,7 +1339,12 @@ class FastMCP(_BaseServer):  # type: ignore[misc, valid-type]
             decision = await _RAW_CHECKS[fn](arguments, meta, context, defaults)
         if not decision.allowed:
             decision = await _say_listed(
-                decision, self._vouch_guard, name, self._vouch_lowlevel, context
+                decision,
+                self._vouch_guard,
+                name,
+                self._vouch_lowlevel,
+                context,
+                _peer_of(self._vouch_peer, context),
             )
             return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
@@ -2720,7 +2756,9 @@ def guard_server(
         credential, call = await call_for(name, arguments, meta, context)
         decision = await guard.acheck(credential, call)
         if not decision.allowed:
-            decision = await _say_listed(decision, guard, name, lowlevel, context)
+            decision = await _say_listed(
+                decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
+            )
             return _round_note(decision, context).refusal_text(name), arguments
         return None, {k: v for k, v in arguments.items() if k != CREDENTIAL_ARG}
 
@@ -2765,7 +2803,9 @@ def guard_server(
             credential, call = await call_for(name, args, meta, context)
             decision = await guard.acheck(credential, call)
             if not decision.allowed:
-                decision = await _say_listed(decision, guard, name, lowlevel, context)
+                decision = await _say_listed(
+                    decision, guard, name, lowlevel, context, getattr(call, "peer_spiffe_id", None)
+                )
                 raise _tool_error(_round_note(decision, context), name)
             stripped = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
             result = original(name, stripped, *rest, **kw)

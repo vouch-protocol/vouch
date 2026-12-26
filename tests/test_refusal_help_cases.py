@@ -410,19 +410,71 @@ async def test_a_tool_list_that_fails_or_hangs_keeps_the_general_help(monkeypatc
     assert answer["help"] == GENERAL
 
 
-def test_callers_over_http_are_told_apart_by_their_own_headers():
-    pytest.importorskip("mcp")
+def _keys() -> Any:
     from types import SimpleNamespace
 
     from vouch.guard.mcp import _caller_key
 
-    def asked(**headers: str) -> Any:
-        return SimpleNamespace(request=SimpleNamespace(headers=headers), session=object())
+    # A low-level server of each line of the MCP SDK, as the adapter tells them apart.
+    two = SimpleNamespace(_request_handlers={})
+    one = SimpleNamespace(request_handlers={})
 
-    # Each request may have a session of its own, so the headers tell the caller.
-    alice = _caller_key(None, asked(authorization="Bearer a"))
-    assert alice == _caller_key(None, asked(authorization="Bearer a"))
-    assert alice != _caller_key(None, asked(authorization="Bearer b"))
-    assert alice != _caller_key(None, asked(authorization="Bearer a", **{"mcp-session-id": "s1"}))
+    def asked(session: Any = None, **headers: str) -> Any:
+        return SimpleNamespace(
+            request=SimpleNamespace(headers=headers),
+            session=session if session is not None else object(),
+        )
+
+    return _caller_key, two, one, asked
+
+
+def test_callers_over_http_are_told_apart_by_their_own_headers():
+    pytest.importorskip("mcp")
+    key, two, _one, asked = _keys()
+    # On mcp 2.x each request may have a session of its own, so the headers tell the caller.
+    alice = key(two, asked(authorization="Bearer a"), "did:key:a")
+    assert alice[0] is not None
+    assert alice == key(two, asked(authorization="Bearer a"), "did:key:a")
+    assert alice != key(two, asked(authorization="Bearer b"), "did:key:a")
+    assert alice != key(
+        two, asked(authorization="Bearer a", **{"mcp-session-id": "s1"}), "did:key:a"
+    )
     # The key holds no header text.
     assert "Bearer" not in repr(alice)
+
+
+def test_callers_with_no_headers_never_share_a_list():
+    pytest.importorskip("mcp")
+    key, two, _one, asked = _keys()
+    # Cookies, an API key header, a client certificate or a proxy cannot be
+    # told apart here, so nothing is kept: each refusal asks the list fresh.
+    assert key(two, asked(), "did:key:a") == (None, None)
+    assert key(two, asked(**{"x-api-key": "k1"}), "did:key:a") == (None, None)
+
+
+def test_the_same_header_with_another_identity_never_shares():
+    pytest.importorskip("mcp")
+    key, two, _one, asked = _keys()
+    a = key(two, asked(authorization="Bearer x"), "did:key:a")
+    b = key(two, asked(authorization="Bearer x"), "did:key:b")
+    assert a[0] is not None and b[0] is not None and a != b
+    # In stdio or in memory, the identity tells callers apart too.
+    assert key(two, None, "did:key:a") != key(two, None, "did:key:b")
+    # The workspace of the caller counts as well.
+    assert key(two, None, "did:key:a", "spiffe://x/a") != key(
+        two, None, "did:key:a", "spiffe://x/b"
+    )
+    # With no verified identity, nothing is kept.
+    assert key(two, None, None) == (None, None)
+
+
+def test_two_sessions_on_mcp_1_never_share():
+    pytest.importorskip("mcp")
+    key, _two, one, asked = _keys()
+    # SSE on mcp 1.x: the session id is in the URL, not a header, so the
+    # caller's session tells them apart.
+    first, second = object(), object()
+    a = key(one, asked(session=first), "did:key:a")
+    b = key(one, asked(session=second), "did:key:a")
+    assert a[0] is not None and b[0] is not None and a[0] != b[0]
+    assert a[1] is first and b[1] is second
