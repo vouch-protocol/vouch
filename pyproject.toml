@@ -113,7 +113,7 @@ tracing = [
 ]
 # SPIFFE workload identity bridge (vouch.identity.spiffe): reading SVIDs from
 # the SPIFFE Workload API and checking JWT-SVIDs. py-spiffe needs Python 3.10.
-spiffe = ["spiffe==0.4.0; python_version >= '3.10'"]
+spiffe = ["spiffe==0.4.2; python_version >= '3.10'"]
 # Cloud KMS: Ed25519 keys in AWS KMS or Google Cloud KMS. (Azure Key Vault
 # has no Ed25519 keys, so it has no extra.)
 aws = ["boto3>=1.40.0"]
