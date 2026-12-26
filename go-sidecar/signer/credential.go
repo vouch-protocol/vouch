@@ -99,7 +99,13 @@ type SignOptions struct {
 // Sign issues a Verifiable Credential with a Data Integrity proof using the
 // eddsa-jcs-2022 cryptosuite (Specification §5, §7.1). Returns the credential
 // as a map suitable for JSON serialization.
-func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
+func (s *Signer) Sign(opts SignOptions) (cred map[string]any, err error) {
+	end := s.startSignSpan(opts)
+	defer func() { end(cred, err) }()
+	return s.sign(opts)
+}
+
+func (s *Signer) sign(opts SignOptions) (map[string]any, error) {
 	request, err := s.issueRequest(opts)
 	if err != nil {
 		return nil, err
@@ -380,7 +386,13 @@ func (s *Signer) SignPostQuantum(opts SignOptions) (map[string]any, error) {
 // document (Specification §13.2). A signer that holds an SLH-DSA-SHA2-128s
 // key adds an slhdsa128-jcs-2024 proof (SLH-DSA) as a third member;
 // opts.PostQuantumSuites chooses the post-quantum proofs by name instead.
-func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
+func (s *Signer) SignHybrid(opts SignOptions) (cred map[string]any, err error) {
+	end := s.startSignSpan(opts)
+	defer func() { end(cred, err) }()
+	return s.signHybrid(opts)
+}
+
+func (s *Signer) signHybrid(opts SignOptions) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
 	}

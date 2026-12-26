@@ -53,6 +53,12 @@ type TrustEvaluation struct {
 // The error is for a caller mistake (no validators, a bad key, a threshold
 // out of range), never a verdict.
 func VerifySessionVoucher(voucher any, validators map[string]string, opts SessionVoucherOptions) (SessionVoucherVerdict, error) {
+	verdict, err := verifySessionVoucher(voucher, validators, opts)
+	traceVoucher(voucher, verdict, err)
+	return verdict, err
+}
+
+func verifySessionVoucher(voucher any, validators map[string]string, opts SessionVoucherOptions) (SessionVoucherVerdict, error) {
 	if len(validators) == 0 {
 		return SessionVoucherVerdict{}, errors.New("VerifySessionVoucher needs at least one trusted validator")
 	}

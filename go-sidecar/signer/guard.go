@@ -300,6 +300,24 @@ type GuardCall struct {
 	// the call. Nil compares nothing; a spend cap in the grant still needs
 	// the amount stated.
 	Amount *float64
+	// AmountFunc, when set, gives the amount in place of Amount. It is called
+	// only for a credential that passed every other check, so a refused call
+	// asks for nothing. An error, or a number Amount would refuse, refuses the
+	// call.
+	AmountFunc func() (float64, error)
+	// Transport is how the call came, for the trace span: "mcp", "http",
+	// "function", "hasura", "a2a" or "openai". "" is "function".
+	Transport string
+
+	// then runs on a call that is otherwise allowed, before the credential is
+	// marked used: a decision it returns is the answer instead.
+	then func(allowed GuardDecision) *GuardDecision
+	// What the log line shows in place of Resource: a text of the server's own
+	// (logResource), and the digest of the call's arguments, shown on a refused
+	// line as it is (logArgs).
+	logResource, logArgs string
+	// resourceError says why no resource could be made of the call's arguments.
+	resourceError string
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -478,6 +496,7 @@ type Guard struct {
 	logf     func(string, GuardDecision)
 	logSet   bool
 	peer     PeerCheck
+	registry RevocationChecker
 	// wall is the clock the fetch budget runs on. It is the real one, also
 	// when now is a clock of the host's own.
 	wall func() time.Time
@@ -621,6 +640,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 
 // Check decides one call. It never panics and logs exactly one line.
 func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
+	end := startGuardSpan(call)
 	defer func() {
 		if r := recover(); r != nil {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
@@ -638,6 +658,7 @@ func (g *Guard) Check(credential any, call GuardCall) (decision GuardDecision) {
 			}
 		}
 		g.log(decision, call)
+		end(decision)
 	}()
 	decision = g.decide(credential, call)
 	return decision
@@ -689,6 +710,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// 3. and 4. The claimed intent, lifetime and chain.
+	if call.AmountFunc != nil {
+		call.Amount = nil // asked for later, and compared then
+	}
+	if call.resourceError != "" {
+		d := resourceRefusal(call.resourceError)
+		d.Issuer = shown
+		return d
+	}
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	if d, refused := g.claimRefusal(subject["intent"], credential["validFrom"], credential["validUntil"], claimed, hasDelegationChain(credential), call, target, false); refused {
 		d.Issuer = shown
@@ -792,6 +821,11 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
 		}
 	}
+	if g.registry != nil {
+		if reason, note := g.registryRefusal(passport); reason != "" {
+			return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
+		}
+	}
 	var bindingUntil time.Time
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
@@ -821,6 +855,13 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		return GuardDecision{
 			Reason: GuardReasonUntrustedIssuer, Detail: GuardDetailNoWorkspaceCheck,
 			Note: "build the guard with signer.WithGuardPeerCheck(spiffe bindings)", Issuer: shown, Passport: passport,
+		}
+	}
+
+	if call.AmountFunc != nil {
+		if d, refused := amountRefusal(call.AmountFunc, passport.Intent); refused {
+			d.Issuer, d.Passport = shown, passport
+			return d
 		}
 	}
 
@@ -857,6 +898,12 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		return d
 	}
 
+	if call.then != nil {
+		if d := call.then(GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}); d != nil {
+			return *d
+		}
+	}
+
 	// 9. Mark it used, last. A store keeps a key until its credential ends, so
 	// its answer counts only up to then.
 	if !call.Presentation {
@@ -876,7 +923,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// 10. Allow.
-	if call.Amount == nil {
+	if call.Amount == nil && call.AmountFunc == nil {
 		g.sayUncounted(call.Action, credential)
 	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
@@ -1228,7 +1275,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	opts = append(opts, func(c *verifyConfig) { c.listEnds = ends })
 	started := g.now()
-	outcome, err := VerifyWithOutcome(credential, opts...)
+	outcome, err := verifyWithOutcome(credential, opts...)
 	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
@@ -1655,6 +1702,12 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		if len(resource) > 128 || !printableASCII(resource) {
 			resource = "-"
 		}
+		if call.logResource != "" {
+			resource = cutTo(call.logResource, 300)
+			if strings.IndexFunc(resource, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+				resource = "<unprintable>"
+			}
+		}
 		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
 	} else {
 		// A refused call's claimed issuer, action and resource are the
@@ -1681,7 +1734,14 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		if sent, _ := help.CodeFor(decision.Reason, decision.Detail); decision.Code != "" && decision.Code != sent {
 			detail += " code=" + decision.Code
 		}
-		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), shown.Digest(call.Resource), detail), " ")
+		resource := shown.Digest(call.Resource)
+		if call.logResource != "" {
+			resource = shown.Digest(call.logResource)
+		}
+		if call.logArgs != "" {
+			resource = call.logArgs
+		}
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), resource, detail), " ")
 	}
 	if g.logf != nil {
 		func() {
@@ -1700,6 +1760,14 @@ func (g *Guard) names(did string) bool {
 		return true
 	}
 	return containsDID(g.policy.Issuers, did) || containsDID(g.policy.Roots, did)
+}
+
+// cutTo is text of at most limit characters.
+func cutTo(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-3]) + "..."
+	}
+	return text
 }
 
 // loggable is a caller's text for a log line, cut when it is long. Text with a

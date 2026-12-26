@@ -21,6 +21,11 @@ var (
 	guardCount    = regexp.MustCompile(`^[a-z]{1,16}=[0-9?]{1,20}$`)
 )
 
+// GuardDetailStarFromFunction is the detail other SDKs give when a resource
+// function returns "*". This SDK takes templates only.
+const GuardDetailStarFromFunction = "the resource holds '*', which a rule reads as a pattern for many names: " +
+	"a resource function gives one name"
+
 // guardFixedDetails are the details a refused line shows as written. The
 // SPIFFE ones are package spiffe's, word for word (it imports this package).
 var guardFixedDetails = map[string]bool{
@@ -39,6 +44,12 @@ var guardFixedDetails = map[string]bool{
 	"no SPIFFE binding for this issuer":                  true,
 	"the SPIFFE binding did not verify":                  true,
 	"the mTLS peer SPIFFE ID does not match the binding": true,
+	GuardDetailCardChanged:                               true,
+	GuardDetailCardAddress:                               true,
+	GuardDetailCardForeign:                               true,
+	GuardDetailNotCanonical:                              true,
+	GuardDetailOwnCredential:                             true,
+	GuardDetailStarFromFunction:                          true,
 }
 
 // guardFixedNotes are the notes a refused line shows as written.
@@ -74,6 +85,9 @@ func refusedDetail(reason, detail string) string {
 	switch {
 	case detail == "":
 		return ""
+	case strings.HasPrefix(detail, GuardDetailTemplate+": "):
+		// It names only the owner's template and its fields.
+		return loggable(detail)
 	case guardFixedDetails[detail]:
 		return detail
 	case reason == GuardReasonMismatch && strings.HasPrefix(detail, "intent.action is "):

@@ -597,8 +597,8 @@
       "what": "Refuse a DID that a revocation registry lists.",
       "names": {
         "python": "vouch.status.registry.RevocationRegistry",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
+        "typescript": "RevocationRegistry",
+        "go": "signer.RevocationRegistry",
         "rust": {"missing": "planned"},
         "cpp": {"missing": "planned"},
         "dotnet": {"missing": "planned"},
@@ -618,8 +618,8 @@
       "what": "Check a signed agent card (A2A) before you talk to the agent.",
       "names": {
         "python": "vouch.guard.a2a.check_agent_card",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
+        "typescript": "checkAgentCard",
+        "go": "signer.Guard.CheckAgentCard",
         "rust": {"missing": "planned"},
         "cpp": {"missing": "planned"},
         "dotnet": {"missing": "planned"},
@@ -635,8 +635,8 @@
       "what": "Check a tool call in the shape the OpenAI API gives it.",
       "names": {
         "python": "vouch.guard.openai.check_tool_call",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
+        "typescript": "checkToolCall",
+        "go": "signer.Guard.CheckOpenAIToolCall",
         "rust": {"missing": "planned"},
         "cpp": {"missing": "planned"},
         "dotnet": {"missing": "planned"},
@@ -652,8 +652,8 @@
       "what": "Give a Hasura role to a request whose credential passes the guard.",
       "names": {
         "python": "vouch.guard.hasura.HasuraWebhook",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
+        "typescript": "HasuraWebhook",
+        "go": "signer.HasuraWebhook",
         "rust": {"missing": "planned"},
         "cpp": {"missing": "planned"},
         "dotnet": {"missing": "planned"},
@@ -1396,7 +1396,7 @@
       "names": {
         "python": "vouch.telemetry.enable",
         "typescript": "enableTelemetry",
-        "go": {"missing": "planned"},
+        "go": "signer.EnableTelemetry",
         "rust": {"missing": "planned"},
         "cpp": {"missing": "planned"},
         "dotnet": {"missing": "planned"},

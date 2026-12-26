@@ -645,11 +645,19 @@ type VerifyOutcome struct {
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
+	outcome, err := verifyWithOutcome(credential, opts...)
+	traceVerify(outcome.Valid, outcome.Passport, outcome.Reason, err)
+	return outcome, err
+}
+
+// verifyWithOutcome is VerifyWithOutcome with no trace span, for a guard, whose
+// own span reports the decision.
+func verifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
 	var limit, cause, key, entry string
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
 	})
-	ok, passport, reason, err := VerifyWithReason(credential, all...)
+	ok, passport, reason, err := verifyWithReason(credential, all...)
 	code := ""
 	if ok {
 		limit, cause = "", ""
@@ -721,6 +729,12 @@ func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *Credent
 // refused: the reference's refusal text, the same in every SDK ("" when it
 // verified).
 func VerifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, string, error) {
+	ok, passport, reason, err := verifyWithReason(credential, opts...)
+	traceVerify(ok, passport, reason, err)
+	return ok, passport, reason, err
+}
+
+func verifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, string, error) {
 	cfg := verifyConfig{skew: 30}
 	for _, o := range opts {
 		if o != nil {
@@ -762,7 +776,8 @@ func VerifyCredential(
 	}
 	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds}
 	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
-	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
+	ok, passport, reason, err := verifyCredentialCfg(credential, cfg)
+	traceVerify(ok, passport, reason, err)
 	return ok, passport, err
 }
 
@@ -806,7 +821,8 @@ func Verify(
 ) (bool, *CredentialPassport, error) {
 	cfg := verifyConfig{publicKey: publicKey, skew: clockSkewSeconds}
 	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
-	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
+	ok, passport, reason, err := verifyCredentialCfg(credential, cfg)
+	traceVerify(ok, passport, reason, err)
 	return ok, passport, err
 }
 

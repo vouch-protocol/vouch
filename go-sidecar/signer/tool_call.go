@@ -237,6 +237,7 @@ func (g *Guard) decideResource(credential any, call GuardCall, text, asSent stri
 // gets its help, and one line is logged. The line shows shown for the call, and
 // never the arguments themselves.
 func (g *Guard) concluded(call GuardCall, shown string, decide func() GuardDecision) (decision GuardDecision) {
+	end := startGuardSpan(call)
 	defer func() {
 		if r := recover(); r != nil {
 			decision = guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
@@ -247,6 +248,7 @@ func (g *Guard) concluded(call GuardCall, shown string, decide func() GuardDecis
 		}
 		call.Resource = shown
 		g.log(decision, call)
+		end(decision)
 	}()
 	return decide()
 }

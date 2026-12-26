@@ -39,6 +39,8 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **The Go guard does more of what the Python guard does.** It can check an A2A agent card (`guard.CheckAgentCard`), an OpenAI tool call (`guard.CheckOpenAIToolCall`) and calls to Hasura (`signer.NewHasuraWebhook`). It can ask a list of revoked agents (`signer.WithGuardRevocationRegistry`), ask your code what a call spends, and send trace spans to your own tracer (`signer.EnableTelemetry`). Go makes no network request for the list by itself: you give it the function that fetches.
+- **More guard checks in TypeScript.** The TypeScript SDK can now check an A2A Agent Card (`checkAgentCard`), an OpenAI tool call (`checkToolCall`) and a Hasura request (`HasuraWebhook`). A guard can ask which DIDs are revoked (`revocationRegistry`), and can ask for a call's amount after every other check passed. For example: `await checkAgentCard(guard, card)`.
 - **Open your saved identity in one line.** `agent = AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the same one `sign_tools` signs as. Before, you needed a key store and the DID kept somewhere by hand. With several identities saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. A locked one opens with `VOUCH_KEY_PASSPHRASE`. `AgentIdentity.load(private_key_jwk, did)` works as before.
 - **Check a reputation proof at another moment.** `verify_reputation_proof` and `verify_reputation_credential` take `at=`, and `clock_skew_seconds=` from 0 to 120.
 - **Keep Pacing Profile state over a restart.** Pass the saved `tally` and `admitted` to `AdmissionController`, the saved `remaining` and `consumed` to `NonceLedger`, and the saved `last_seen` to `LivenessChain`.
