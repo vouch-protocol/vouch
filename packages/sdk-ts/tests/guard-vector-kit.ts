@@ -69,8 +69,12 @@ export function makeGuard(given: Obj): Made {
 
 /** The decision, what was asked for and what was marked, as `expected` wants them. */
 export function seen(given: Obj, made: Made, got: Decision): Obj {
-  // The help is not in the vector: it comes from the shared table.
-  expect(got.help ?? null, `${given.name}: help`).toBe(got.allowed ? null : (helpFor(got.reason, got.detail) ?? null));
+  // The help is not in the vector: it comes from the shared table, picked by
+  // the check that failed (helpCase) and the signed time when it holds.
+  const { helpCase, helpTime } = got as Decision & { helpCase?: string; helpTime?: string };
+  expect(got.help ?? null, `${given.name}: help`).toBe(
+    got.allowed ? null : (helpFor(got.reason, got.detail, helpCase, helpTime) ?? null),
+  );
   return {
     decision: {
       allowed: got.allowed,
