@@ -14,6 +14,13 @@ export {
   refusalPayload,
 } from './engine';
 export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, GuardOptions } from './engine';
+export type { RevocationCheck } from './engine';
+export { checkAgentCard, CARD_ACTION, CARD_RESOURCE, DETAIL_CARD_ADDRESS, DETAIL_CARD_CHANGED, DETAIL_CARD_FOREIGN } from './a2a';
+export type { CheckAgentCardOptions } from './a2a';
+export { checkToolCall } from './openai';
+export type { CheckToolCallOptions } from './openai';
+export { HasuraWebhook, HASURA_ACTION } from './hasura';
+export type { HasuraHeaders, HasuraWebhookOptions, RoleMapping } from './hasura';
 export { GRANT_EPOCH_KEY } from './epochs';
 export type { EpochSource } from './epochs';
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';

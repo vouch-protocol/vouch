@@ -224,6 +224,14 @@ For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Reque
 
 If your workloads already have SPIFFE identities, `SpiffeBindings` ties each agent to the workload it runs as. The agent signs a binding with `issueBinding`, the server gives the guard its bindings (`new Guard(policy, { spiffe })`, as a list or as the name of the file that `vouch bind` writes), and the guard allows a call only when the mTLS peer is the workload the verified issuer is bound to. Add `peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) }` to `checkRequest` and the guard reads the peer from the client certificate Node.js verified. It reads it only when `socket.authorized` is true, never from a header, and it needs exactly one `spiffe://` URI SAN on a non-CA certificate that chains to the trust bundle of the domain the ID names. `examples/spiffe-peer-guard.ts` runs the whole flow, and `docs/spiffe-bridge.md` in the repository explains it.
 
+### More things a guard can check
+
+- `checkAgentCard(guard, card)` checks the signed credential on an A2A Agent Card, and that every address in the card belongs to who signed it.
+- `checkToolCall(guard, toolCall, credential)` checks one tool call in the shape the OpenAI API gives it.
+- `new HasuraWebhook(guard, { resource }).authenticate(headers)` gives a Hasura role to a request whose credential passes.
+- `new Guard(policy, { revocationRegistry: new RevocationRegistry() })` refuses a DID that your own list, or the list its domain publishes, says is revoked.
+- A call's `amount` can be a function. The guard asks it only after every other check passed.
+
 ## Sidecar client
 
 ```typescript

@@ -16,7 +16,8 @@
  *  6. Verify (proofs, issuer binding, window, chain from the roots, status).
  *  7. Check the verified values again, and ask the rules again.
  *  8. The tier's freshness checks (session voucher, authority state,
- *     equivocation proofs).
+ *     equivocation proofs), grant epochs, the DID revocation registry, the
+ *     caller's workspace, then the amount when it is given as a function.
  *
  * The rules behind steps 6 and 8 run in the Rust core (`../core`), the same
  * code as every other Vouch Protocol SDK: this engine fetches, keeps the
@@ -52,6 +53,7 @@ import {
   tierOf,
   type Policy,
 } from '../policy';
+import { RevocationUnavailable } from '../revocation-registry';
 import { RevokedList, listNames } from '../policy/revoked';
 import {
   REASON_INVALID_RESOURCE,
@@ -186,7 +188,22 @@ export const DETAIL_NO_WORKSPACE_CHECK = 'this server does not check which works
 /** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
 function fixedDetail(detail: string | undefined): string | undefined {
   const start = detail?.startsWith(`${DETAIL_TEMPLATE}: `) ? DETAIL_TEMPLATE : detail;
-  return start !== undefined && (FIXED_DETAILS.has(start) || SPIFFE_DETAILS.has(start)) ? start : undefined;
+  return start !== undefined && (FIXED_DETAILS.has(start) || SPIFFE_DETAILS.has(start) || ADDED_WORDS.has(start))
+    ? start
+    : undefined;
+}
+
+/** Fixed refusal words an adapter adds to its own refusals (the A2A card check). */
+const ADDED_WORDS = new Set<string>();
+
+/**
+ * Let a refused log line and span show these words as written. An adapter calls
+ * this once, with its own constant sentences, never text built from a call.
+ *
+ * @internal
+ */
+export function addFixedWords(...words: string[]): void {
+  for (const word of words) ADDED_WORDS.add(word);
 }
 
 const FIXED_DETAILS = new Set([
@@ -323,9 +340,10 @@ export interface Call {
    * cannot state a small amount and spend a large one. A finite number of at
    * most 2^53 - 1 in size either way; anything else refuses the call.
    * Undefined (or null) compares nothing; a spend cap in the grant still
-   * needs the amount stated.
+   * needs the amount stated. Or a function that gives the number, which the
+   * guard calls only for a credential that passed every other check.
    */
-  amount?: number;
+  amount?: number | (() => number | Promise<number>);
 }
 
 /** The guard's answer. `reason` and `detail` are fixed strings. */
@@ -415,6 +433,14 @@ export interface GuardOptions {
    * so a guard that verifies offline with nothing live needs nothing.
    */
   epochs?: EpochSource;
+  /**
+   * A DID revocation registry (`isRevoked(did)`, such as `RevocationRegistry`),
+   * asked for the verified issuer and every DID in its chain before the
+   * credential is marked used. "Revoked" refuses as `credential revoked`; no
+   * answer within `network.fetchBudget`, or anything but true or false, as
+   * `revocation status unavailable`.
+   */
+  revocationRegistry?: RevocationCheck;
   now?: () => Date;
   /**
    * Where the one line per decision goes. Left out or `true`: stderr, as
@@ -422,6 +448,23 @@ export interface GuardOptions {
    * for a host's own logger.
    */
   log?: boolean | GuardLogSink;
+}
+
+/** What a guard asks about each DID (see `GuardOptions.revocationRegistry`). */
+export interface RevocationCheck {
+  isRevoked(did: string): boolean | Promise<boolean>;
+}
+
+/**
+ * What an adapter with more to check gives {@link Guard.checked}.
+ *
+ * @internal
+ */
+export interface CheckExtras {
+  /** Mark a `consume: false` call's credential used once `then` passed, and hold it to the single-use lifetime cap. */
+  singleUse?: boolean;
+  /** Runs on the would-be allow, before the credential is marked used: a decision it returns is the answer. */
+  then?: (decision: Decision) => Decision | undefined;
 }
 
 /** Receives the guard's one line per decision (see `GuardOptions.log`). */
@@ -474,6 +517,7 @@ export function callResource(
   }
   if (resource !== undefined) {
     const value = typeof resource === 'string' ? fillTemplate(resource, payload) : resource(payload);
+    if (typeof resource === 'string' && value === '') throw new TemplateError('the template gives no text for these arguments');
     if (typeof value !== 'string' || value.length === 0) {
       throw new Error('resource must give a non-empty string');
     }
@@ -649,6 +693,10 @@ export class Guard {
     if (options.log !== undefined && typeof options.log !== 'boolean' && typeof options.log !== 'function') {
       throw new PolicyError('log must be true, false or a function');
     }
+    const registry = options.revocationRegistry;
+    if (registry !== undefined && typeof (registry as { isRevoked?: unknown } | null)?.isRevoked !== 'function') {
+      throw new PolicyError('revocationRegistry answers isRevoked(did), as RevocationRegistry does');
+    }
     if (options.replayStore !== undefined) {
       if (!options.replayStore || typeof (options.replayStore as ReplayStore).checkAndMark !== 'function') {
         throw new PolicyError('replayStore must be a store object; a guard always remembers the credentials it accepts');
@@ -691,7 +739,17 @@ export class Guard {
    * `GuardOptions.log` says otherwise).
    */
   async check(credential: unknown, call: Call): Promise<Decision> {
-    if (!telemetryEnabled()) return this.checkCore(credential, call);
+    return this.checked(credential, call);
+  }
+
+  /**
+   * {@link check}, for an adapter that has more to check. One decision is
+   * logged: the final one.
+   *
+   * @internal
+   */
+  async checked(credential: unknown, call: Call, extras: CheckExtras = {}): Promise<Decision> {
+    if (!telemetryEnabled()) return this.checkCore(credential, call, extras);
     return observe(
       'vouch.guard',
       'guard',
@@ -700,7 +758,7 @@ export class Guard {
         [ATTR_TIER]: showableText(call.tier || undefined, '<tier>'),
       },
       async (op) => {
-        const decision = await this.checkCore(credential, call);
+        const decision = await this.checkCore(credential, call, extras);
         // A refused call's action is `<action>`: the caller chose it.
         op.set(ATTR_ACTION, guardAction(call.action, decision.allowed));
         // The detail only when it is one of the fixed ones (an untrusted
@@ -722,7 +780,7 @@ export class Guard {
     );
   }
 
-  private async checkCore(credential: unknown, call: Call): Promise<Decision> {
+  private async checkCore(credential: unknown, call: Call, extras: CheckExtras): Promise<Decision> {
     let decision: Decision;
     let hosts: string[] | undefined;
     try {
@@ -734,7 +792,7 @@ export class Guard {
         decision = deny(busy);
       } else {
         hosts = peeked;
-        decision = await this.decide(credential, call);
+        decision = await this.decide(credential, call, extras);
       }
     } catch (error) {
       decision = deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, {
@@ -776,9 +834,11 @@ export class Guard {
     return this.options.now ? this.options.now() : new Date();
   }
 
-  private async decide(raw: unknown, call: Call): Promise<Decision> {
+  private async decide(raw: unknown, call: Call, extras: CheckExtras): Promise<Decision> {
     const p = this.policy;
     const target = call.target ?? p.target;
+    // A credential that is spent on use is held to the single-use cap.
+    const spend = call.consume !== false || extras.singleUse === true;
 
     // 1. Read the credential.
     const [credential, problem] = parseCredential(raw, p.credential.maxBytes);
@@ -825,7 +885,7 @@ export class Guard {
     }
     let refusal =
       intentMismatch(subject?.intent, call, target) ??
-      this.lifetimeRefusal(credential.validFrom, credential.validUntil, call, false) ??
+      this.lifetimeRefusal(credential.validFrom, credential.validUntil, spend, false) ??
       this.chainRefusal(claimed, hasChain(credential));
     if (refusal) return withExtra(refusal, { issuer: shown });
     if (p.network.fetchHosts.length > 0) {
@@ -862,7 +922,7 @@ export class Guard {
     // 7. The verified values again.
     refusal =
       intentMismatch(passport.intent, call, target) ??
-      this.lifetimeRefusal(passport.validFrom, passport.validUntil, call, true) ??
+      this.lifetimeRefusal(passport.validFrom, passport.validUntil, spend, true) ??
       this.chainRefusal(passport.issuer as string, ((passport.delegationChain as unknown[]) ?? []).length > 0) ??
       this.grantLifetimeRefusal(passport);
     if (refusal) return withExtra(refusal, { issuer: shown, passport });
@@ -895,6 +955,12 @@ export class Guard {
       if (epochNote !== undefined) {
         return deny(REASON_AUTHORITY, DETAIL_GRANT_EPOCH, { passport, issuer: shown, note: epochNote });
       }
+    }
+
+    // The DID revocation registry, asked about everybody in the chain.
+    if (this.options.revocationRegistry) {
+      const refused = await registryRefusal(this.options.revocationRegistry, passport, p.network.fetchBudget);
+      if (refused) return deny(refused[0], undefined, { passport, issuer: shown, note: refused[1] });
     }
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
@@ -933,6 +999,19 @@ export class Guard {
       });
     }
 
+    // An amount given as a function is asked for only now.
+    if (typeof call.amount === 'function') {
+      try {
+        refusal = amountMismatch(passport.intent, await call.amount());
+      } catch (error) {
+        // It cannot say: refused.
+        refusal = deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT, {
+          note: error instanceof Error ? error.name : typeof error,
+        });
+      }
+      if (refusal) return withExtra(refusal, { issuer: shown, passport });
+    }
+
     // The look-ups take time, and so does the store: a credential, grant,
     // status list, session voucher, authority state, intent seal or workspace
     // binding that ended meanwhile no longer counts. Nothing is fetched again.
@@ -959,9 +1038,13 @@ export class Guard {
     refusal = late();
     if (refusal) return refusal;
 
+    const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    const other = extras.then?.(allowed);
+    if (other) return other;
+
     // 9. Mark it used, last. A store keeps a key until its credential ends, so
     // its answer counts only up to then.
-    if (call.consume !== false) {
+    if (spend) {
       // Every accepted credential is marked, whatever its window, the same
       // way the Python engine's _mark does: the lifetime cap (step 4) keeps
       // every window short enough to remember.
@@ -989,7 +1072,7 @@ export class Guard {
 
     // 10. Allow.
     if (call.amount === undefined) this.sayUncounted(call, credential);
-    return { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    return allowed;
   }
 
   /**
@@ -1039,14 +1122,14 @@ export class Guard {
     return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_LIFETIME);
   }
 
-  private lifetimeRefusal(validFrom: unknown, validUntil: unknown, call: Call, strict: boolean): Decision | undefined {
+  private lifetimeRefusal(validFrom: unknown, validUntil: unknown, spend: boolean, strict: boolean): Decision | undefined {
     // The strict protocol-time grammar, to the nanosecond, the same reading
     // the replay store and the Python engine use.
     const from = tryParseProtocolTimeNs(validFrom);
     const until = tryParseProtocolTimeNs(validUntil);
     if (from === null || until === null) return strict ? deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED) : undefined;
     const c = this.policy.credential;
-    const limit = call.consume === false ? c.maxPresentationLifetime : c.maxLifetime;
+    const limit = spend ? c.maxLifetime : c.maxPresentationLifetime;
     if (until - from > BigInt(Math.round(limit * 1e9))) return deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME);
     return undefined;
   }
@@ -1474,7 +1557,7 @@ export function refusedDetail(reason: string | undefined, detail: string | undef
  * (which could hold a URL, a DID or other text from the call) is a digest.
  */
 export function refusedNote(note: string): string {
-  if (FIXED_NOTES.has(note) || CODE.test(note) || TYPE_NAME.test(note)) return note;
+  if (FIXED_NOTES.has(note) || ADDED_WORDS.has(note) || CODE.test(note) || TYPE_NAME.test(note)) return note;
   if (note.startsWith(RULES_FIRST) && RULE_REASONS.includes(note.slice(RULES_FIRST.length))) return note;
   const colon = note.indexOf(':');
   if (colon > 0 && CODE.test(note.slice(0, colon))) {
@@ -1654,10 +1737,81 @@ function intentMismatch(intent: unknown, call: Call, target: string | undefined)
     return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${pyRepr(target)}`);
   }
   if (fields.resource !== call.resource) return deny(REASON_MISMATCH, DETAIL_RESOURCE);
-  if (call.amount !== undefined && call.amount !== null) {
-    const spends = comparableAmount(call.amount);
-    if (spends === undefined) return deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT);
-    if (comparableAmount(fields.amount) !== spends) return deny(REASON_MISMATCH, DETAIL_AMOUNT);
+  if (call.amount !== undefined && call.amount !== null && typeof call.amount !== 'function') {
+    return amountMismatch(fields, call.amount);
+  }
+  return undefined;
+}
+
+/** A refusal when `intent` does not state what this call spends, else undefined. */
+function amountMismatch(intent: unknown, amount: unknown): Decision | undefined {
+  const spends = comparableAmount(amount);
+  if (spends === undefined) return deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT);
+  if (comparableAmount(asObj(intent)?.amount) !== spends) return deny(REASON_MISMATCH, DETAIL_AMOUNT);
+  return undefined;
+}
+
+/** Questions one registry may leave unanswered past their deadline before a guard stops asking it. */
+const MAX_LEFT_BEHIND = 8;
+const leftBehind = new WeakMap<object, number>();
+
+/** One question to a registry, answered within `ms` or refused. */
+async function askRevoked(registry: RevocationCheck, did: string, ms: number): Promise<unknown> {
+  if ((leftBehind.get(registry) ?? 0) >= MAX_LEFT_BEHIND) {
+    throw new RevocationUnavailable('the revocation store still owes earlier answers');
+  }
+  const answer: unknown = registry.isRevoked(did);
+  if (typeof (answer as PromiseLike<unknown> | null)?.then !== 'function') return answer;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let late = false;
+  const counted = (by: number) => leftBehind.set(registry, (leftBehind.get(registry) ?? 0) + by);
+  const asked = Promise.resolve(answer as PromiseLike<unknown>).finally(() => {
+    if (late) counted(-1);
+  });
+  try {
+    return await Promise.race([
+      asked,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          late = true;
+          counted(1);
+          reject(new RevocationUnavailable('the revocation store did not answer in time'));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ask a DID revocation registry about the issuer and every DID in its chain,
+ * root first, each once, within `budget` seconds: undefined, or [reason, note].
+ */
+async function registryRefusal(
+  registry: RevocationCheck,
+  passport: Record<string, unknown>,
+  budget: number,
+): Promise<[string, string] | undefined> {
+  const dids = [passport.iss as string];
+  for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
+    for (const did of [link?.issuer, link?.subject]) {
+      if (typeof did === 'string' && did && !dids.includes(did)) dids.push(did);
+    }
+  }
+  const deadline = performance.now() + budget * 1000;
+  try {
+    for (const did of dids) {
+      const left = deadline - performance.now();
+      if (left <= 0) return [REASON_STATUS_UNAVAILABLE, 'revocation_unavailable:budget'];
+      const answer = await askRevoked(registry, did, left);
+      if (answer === true) return [REASON_REVOKED, 'issuer_revoked'];
+      if (answer !== false) return [REASON_STATUS_UNAVAILABLE, 'revocation_unavailable'];
+    }
+  } catch (error) {
+    // An unknown state is not "not revoked".
+    const name = error instanceof Error ? error.name : typeof error;
+    return [REASON_STATUS_UNAVAILABLE, `revocation_unavailable:${name}`];
   }
   return undefined;
 }

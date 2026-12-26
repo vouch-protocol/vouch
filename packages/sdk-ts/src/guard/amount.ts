@@ -53,7 +53,8 @@ export function callSpend(args: Args, amount: Amount | undefined): number | unde
         : Object.prototype.hasOwnProperty.call(payload, amount)
           ? payload[amount]
           : undefined;
-    return typeof value === 'number' ? value : Number.NaN;
+    // A bigint is a whole number too: the guard refuses one past 2^53 - 1.
+    return typeof value === 'number' || typeof value === 'bigint' ? Number(value) : Number.NaN;
   } catch {
     return Number.NaN; // the arguments do not fit: refused
   }
