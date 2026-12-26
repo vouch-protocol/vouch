@@ -100,3 +100,48 @@ fn other_refusals_have_no_window_cause() {
     assert_ne!(decided["reason"], REASON_EXPIRED);
     assert!(decided.get("cause").is_none(), "{decided}");
 }
+
+/// When the decision requires a post-quantum proof too, a time is given only
+/// when every proof of the set holds under a key at hand.
+#[test]
+fn a_required_post_quantum_proof_must_hold_too() {
+    let mut req = request("did:key proof set, ML-DSA-44 key from the resolver");
+    req["now"] = json!("2026-05-01T13:00:00Z");
+    let decided = decide_json(&req).unwrap();
+    assert_eq!(decided["reason"], REASON_EXPIRED);
+    assert_eq!(decided["cause"], CAUSE_SIGNATURE_HOLDS, "{decided}");
+    assert_eq!(decided["windowTime"], req["credential"]["validUntil"]);
+
+    // The ML-DSA-44 proof is changed: the Ed25519 proof alone holds, which is
+    // not enough, so no time is given.
+    let mut bad = req.clone();
+    let proofs = bad["credential"]["proof"].as_array_mut().unwrap();
+    let ml = proofs
+        .iter_mut()
+        .find(|p| p["cryptosuite"] == "mldsa44-jcs-2024")
+        .unwrap();
+    let value = ml["proofValue"].as_str().unwrap().to_string();
+    let swapped = if value.ends_with('A') { "B" } else { "A" };
+    ml["proofValue"] = json!(format!("{}{swapped}", &value[..value.len() - 1]));
+    let decided = decide_json(&bad).unwrap();
+    assert_eq!(decided["reason"], REASON_EXPIRED);
+    assert_eq!(decided["cause"], CAUSE_SIGNATURE_DOES_NOT_HOLD, "{decided}");
+    assert!(decided.get("windowTime").is_none(), "{decided}");
+
+    // requireSuites asks for ML-DSA-44 and its key is not at hand: nothing is said.
+    let mut unknown = req.clone();
+    unknown.as_object_mut().unwrap().remove("mldsa44Keys");
+    unknown["requireSuites"] = json!(["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+    let decided = decide_json(&unknown).unwrap();
+    assert_eq!(decided["reason"], REASON_EXPIRED);
+    assert!(decided.get("cause").is_none(), "{decided}");
+    assert!(decided.get("windowTime").is_none(), "{decided}");
+
+    // requireSuites asks for ML-DSA-44 and the credential has only Ed25519.
+    let mut single = request("expired");
+    single["requireSuites"] = json!(["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+    let decided = decide_json(&single).unwrap();
+    assert_eq!(decided["reason"], REASON_EXPIRED);
+    assert!(decided.get("cause").is_none(), "{decided}");
+    assert!(decided.get("windowTime").is_none(), "{decided}");
+}

@@ -18,6 +18,7 @@ import { Agent, Guard, MemoryReplayStore, helpFor, policyFromObject } from '@vou
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { setListTimeoutForTests } from './core.js';
 import * as one from './index.js';
 import * as two from './server.js';
 
@@ -145,5 +146,54 @@ describe.each(LINES)('on the $line line', ({ entry, Sdk, Low, handle, connect })
     expect((await call('secret')).help).toBe(GENERAL);
     // No such tool anywhere: the same answer.
     expect(await call('nothing_here')).toEqual({ error: 'refused', reason: 'no matching rule', tool: 'nothing_here', help: GENERAL });
+  });
+
+  /** A low-level server whose tool list is `list`, guarded, with a client. */
+  async function lowWith(list: (params: Any) => Promise<Any>) {
+    const agent = await Agent.create(undefined, { persist: false });
+    const low = new Low({ name: TARGET, version: '1.0.0' }, { capabilities: { tools: {} } });
+    handle(low, 'tools/list', async (request: Any) => list(request?.params ?? request));
+    handle(low, 'tools/call', async () => ({ content: [{ type: 'text', text: 'ran' }] }));
+    entry.guardServer(low, { guard: guardFor(agent.did) });
+    const client = await connect(low);
+    const call = async (name: string) => {
+      const credential = await agent.sign({ intent: { action: name, target: TARGET, resource: '{"path":"a"}' } });
+      return body(await client.callTool({ name, arguments: { path: 'a' }, _meta: { [entry.CREDENTIAL_META_KEY]: credential } }));
+    };
+    return { call };
+  }
+  const tool = (name: string) => ({ name, inputSchema: { type: 'object', properties: { path: { type: 'string' } } } });
+
+  it('refusals in a row ask the tool list once', async () => {
+    let asked = 0;
+    const { call } = await lowWith(async () => {
+      asked += 1;
+      return { tools: [tool('read'), tool('delete')] };
+    });
+    for (let i = 0; i < 5; i++) {
+      expect((await call('delete')).help).toBe(LISTED);
+      expect((await call('nothing_here')).help).toBe(GENERAL);
+    }
+    expect(asked).toBe(1);
+  });
+
+  it('a tool list that fails, hangs, or names the tool past the pages read keeps the general help', async () => {
+    setListTimeoutForTests(100);
+    try {
+      const failing = await lowWith(async () => {
+        throw new Error('the list is down');
+      });
+      expect((await failing.call('delete')).help).toBe(GENERAL);
+      const hanging = await lowWith(() => new Promise(() => undefined));
+      expect((await hanging.call('delete')).help).toBe(GENERAL);
+      const long = await lowWith(async (params: Any) => {
+        const page = Number(params?.cursor ?? 0);
+        return page < 9 ? { tools: [tool(`t${page}`)], nextCursor: String(page + 1) } : { tools: [tool('delete')] };
+      });
+      expect((await long.call('delete')).help).toBe(GENERAL);
+      expect((await long.call('t0')).help).toBe(LISTED);
+    } finally {
+      setListTimeoutForTests(2000);
+    }
   });
 });

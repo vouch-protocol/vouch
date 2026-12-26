@@ -19,7 +19,7 @@ import logging
 import pickle
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import pytest
 
@@ -334,3 +334,73 @@ async def test_guard_server_a_tool_the_list_hides():
         "help": GENERAL,
     }
     assert nothing["help"] == GENERAL and nothing["reason"] == "no matching rule"
+
+
+async def _low_server(agent: Agent, tools: Any) -> Any:
+    from tests._mcp_kit import lowlevel_server
+    from vouch.guard.mcp import guard_server
+
+    async def call(name: str, arguments: dict) -> Any:
+        return "ran"
+
+    server = lowlevel_server("files", tools=tools, call=call)
+    guard_server(server, guard=Guard(_policy(agent.did)))
+    return server
+
+
+SCHEMA = {"type": "object", "properties": {"path": {"type": "string"}}}
+
+
+async def test_the_tool_list_is_asked_once_for_refusals_in_a_row():
+    import mcp.types as types
+
+    from tests._mcp_kit import connect
+
+    agent = Agent(persist=False)
+    asked: List[int] = []
+
+    async def tools():
+        asked.append(1)
+        return [
+            types.Tool(name="read", inputSchema=SCHEMA),
+            types.Tool(name="delete", inputSchema=SCHEMA),
+        ]
+
+    server = await _low_server(agent, tools)
+    async with connect(server) as client:
+        before = len(asked)
+        for _ in range(5):
+            assert (await _call(client, agent, "delete"))["help"] == LISTED
+            assert (await _call(client, agent, "nothing_here"))["help"] == GENERAL
+    # The guard asked the list once for these ten refusals.
+    assert len(asked) - before == 1
+
+
+@pytest.mark.parametrize("how", ["raise", "hang"])
+async def test_a_tool_list_that_fails_or_hangs_keeps_the_general_help(monkeypatch, how):
+    import anyio
+    import mcp.types as types
+
+    from tests._mcp_kit import connect
+    from vouch.guard import mcp as guard_mcp
+
+    monkeypatch.setattr(guard_mcp, "_LIST_SECONDS", 0.2)
+    agent = Agent(persist=False)
+    calls: List[int] = []
+
+    async def tools():
+        calls.append(1)
+        # The client's own listing works; the guard's later ones do not.
+        if len(calls) > 1:
+            if how == "raise":
+                raise RuntimeError("the list is down")
+            await anyio.sleep(30)
+        return [types.Tool(name="delete", inputSchema=SCHEMA)]
+
+    server = await _low_server(agent, tools)
+    async with connect(server) as client:
+        await client.list_tools()
+        with anyio.fail_after(10):
+            answer = await _call(client, agent, "delete")
+    assert answer["reason"] == "no matching rule"
+    assert answer["help"] == GENERAL

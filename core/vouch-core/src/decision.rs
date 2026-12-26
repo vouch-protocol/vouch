@@ -1455,10 +1455,6 @@ pub(crate) fn format_time_micros(ns: i128) -> Result<String> {
 
 type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 
-/// The checks that need nothing fetched, in the reference's order: the
-/// shape, the trusted issuers, every proof's own fields, and for a
-/// delegation chain the size guard and depth budget, the trusted roots and
-/// the link fields. `Ok(Err(reason))` is a refusal.
 /// For a credential refused for its validity window, which is checked before
 /// any signature: whether its Ed25519 signature holds, so a host can say the
 /// window is the one its signer signed ([`CAUSE_SIGNATURE_HOLDS`]) or that the
@@ -1468,6 +1464,12 @@ type Precheck<'a> = (Proofs, Option<&'a Vec<Value>>, Vec<String>);
 /// document the host already gave. Nothing is fetched for it, and a chain over
 /// the verifier's budget is not read. None for any other refusal, or when no
 /// such key is at hand. The refusal is the same either way.
+///
+/// When the decision would require a post-quantum proof too (`requireSuites`,
+/// `requirePostQuantum`, or a post-quantum key handed over, resolved or
+/// published), the signature holds only when every proof of the set holds
+/// under a key at hand. A required proof that is missing, or whose key is not
+/// at hand, gives None.
 fn window_signature_cause(
     input: &DecisionInput,
     reason: &str,
@@ -1493,6 +1495,12 @@ fn window_signature_cause(
     if hybrid::Suite::of_proof(&eddsa) != Some(hybrid::Suite::Eddsa) {
         return None;
     }
+    let source = KeySource {
+        keys: effective_keys(input),
+        mldsa44: &input.mldsa44_keys,
+        slhdsa128: &input.slhdsa128_keys,
+        documents: &input.documents,
+    };
     let key = match &input.public_key {
         Some(KeyEntry::Ed25519(k)) => {
             let pinned = strict_ed25519(k)?;
@@ -1503,12 +1511,6 @@ fn window_signature_cause(
         }
         Some(KeyEntry::Unusable) => return None,
         None => {
-            let source = KeySource {
-                keys: effective_keys(input),
-                mldsa44: &input.mldsa44_keys,
-                slhdsa128: &input.slhdsa128_keys,
-                documents: &input.documents,
-            };
             let vm = eddsa.get("verificationMethod").and_then(Value::as_str);
             source.keys(issuer, vm, None, None).ed25519?
         }
@@ -1516,6 +1518,9 @@ fn window_signature_cause(
     let mut candidate = without_proof(cred);
     candidate["proof"] = eddsa;
     if verify_ed25519_proof(&candidate, &key) != Ok(true) {
+        return Some((CAUSE_SIGNATURE_DOES_NOT_HOLD, None));
+    }
+    if !window_post_quantum_holds(input, issuer, &source, &key)? {
         return Some((CAUSE_SIGNATURE_DOES_NOT_HOLD, None));
     }
     // The signature holds, so the times are the signed ones: the end of the
@@ -1531,6 +1536,70 @@ fn window_signature_cause(
         .and_then(|t| parse_protocol_time_ns(t).ok())
         .map(protocol_time_ns_to_iso);
     Some((CAUSE_SIGNATURE_HOLDS, time))
+}
+
+/// For [`window_signature_cause`]: whether the post-quantum proofs the
+/// decision would require hold, under keys already at hand. `Some(true)` when
+/// none is required. None when a required proof is missing, or a proof's key
+/// is not at hand, so nothing is said about the signature.
+fn window_post_quantum_holds(
+    input: &DecisionInput,
+    issuer: &str,
+    source: &KeySource<'_>,
+    ed25519: &[u8],
+) -> Option<bool> {
+    let cred = &input.credential;
+    let set = match cred.get("proof") {
+        Some(Value::Array(items)) => hybrid::set_members(items),
+        _ => None,
+    };
+    let vm = |p: Option<&Value>| {
+        p.and_then(|p| p.get("verificationMethod"))
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let (ml_vm, slh_vm) = match &set {
+        Some(members) => (vm(members.mldsa44), vm(members.slhdsa128)),
+        None => (None, None),
+    };
+    let published = source.keys(issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
+    let mut required = hybrid::Required {
+        post_quantum: input.require_post_quantum,
+        mldsa44: input.mldsa44_public_key.is_some()
+            || published.publishes_mldsa44
+            || input.mldsa44_keys.contains_key(issuer),
+        slhdsa128: input.slhdsa128_public_key.is_some()
+            || published.publishes_slhdsa128
+            || input.slhdsa128_keys.contains_key(issuer),
+    };
+    for suite in &input.require_suites {
+        required = required.with(*suite);
+    }
+    if !required.any() {
+        return Some(true);
+    }
+    let members = set?;
+    if !required.met_by(&hybrid::proof_suites(cred)) {
+        return None;
+    }
+    // A key handed over that is not a key of its kind is refused by the
+    // decision; nothing is said here.
+    let mldsa44 = match &input.mldsa44_public_key {
+        Some(Some(k)) if k.len() == pq::MLDSA44_PUBLIC_LEN => Some(k.clone()),
+        Some(_) => return None,
+        None => published.mldsa44,
+    };
+    let slhdsa128 = match &input.slhdsa128_public_key {
+        Some(Some(k)) if k.len() == crate::slh::SLHDSA128_PUBLIC_LEN => Some(k.clone()),
+        Some(_) => return None,
+        None => published.slhdsa128,
+    };
+    if (members.mldsa44.is_some() && mldsa44.is_none())
+        || (members.slhdsa128.is_some() && slhdsa128.is_none())
+    {
+        return None;
+    }
+    Some(verify_proof_set(cred, ed25519, mldsa44.as_deref(), slhdsa128.as_deref()) == Ok(true))
 }
 
 /// A protocol time in nanoseconds as UTC ISO 8601 with `Z`: whole seconds,
@@ -1550,6 +1619,10 @@ fn protocol_time_ns_to_iso(ns: i128) -> String {
     )
 }
 
+/// The checks that need nothing fetched, in the reference's order: the
+/// shape, the trusted issuers, every proof's own fields, and for a
+/// delegation chain the size guard and depth budget, the trusted roots and
+/// the link fields. `Ok(Err(reason))` is a refusal.
 fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, String>> {
     let skew = check_clock_skew(input.clock_skew_seconds)?;
     let now = parse_protocol_time_ns(&input.now)?;
@@ -2856,6 +2929,8 @@ crate::nesting::nested_fields!(Proofs; eddsa, mldsa, slhdsa);
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_window_time_is_utc_with_z() {
         let at = |t: &str| protocol_time_ns_to_iso(parse_protocol_time_ns(t).unwrap());
@@ -2867,8 +2942,6 @@ mod tests {
         );
         assert_eq!(at("2026-05-01T14:04:00+02:00"), "2026-05-01T12:04:00Z");
     }
-
-    use super::*;
 
     #[test]
     fn showable_dids() {

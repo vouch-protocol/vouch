@@ -464,20 +464,85 @@ _MAX_TOLD = 1000
 _TOLD: "weakref.WeakKeyDictionary[Any, Set[str]]" = weakref.WeakKeyDictionary()
 
 
+#: How many pages of the server's own tool list a refusal reads, how long
+#: it may take, and how long the names a caller sees are kept (seconds).
+_LIST_PAGES = 5
+_LIST_SECONDS = 2.0
+_LIST_KEPT_SECONDS = 5.0
+#: The most callers whose listed names are kept, per server.
+_LIST_KEPT_CALLERS = 256
+
+#: The tool names each caller was shown, per server: id of the caller ->
+#: (until, names, a weak reference to the caller, so a new caller that gets
+#: the same id never reads another caller's names).
+_SEEN: "weakref.WeakKeyDictionary[Any, Dict[int, Tuple[float, frozenset, Any]]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _caller_of(lowlevel: Any, context: Any) -> Any:
+    """The session of the caller of this request, or None."""
+    session = getattr(context, "session", None)
+    if session is None and lowlevel is not None:
+        try:
+            session = getattr(lowlevel.request_context, "session", None)
+        except (LookupError, AttributeError):
+            session = None
+    return session
+
+
 async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
     """True when ``name`` is in the answer this server's own ``tools/list``
-    handler gives the caller of this request (asked with its context, page
-    by page, at most 100 pages). Any failure, or no handler: False."""
+    handler gives the caller of this request (asked with its context, at most
+    ``_LIST_PAGES`` pages within ``_LIST_SECONDS``). The names are kept for
+    that caller a few seconds, so refusals in a row ask once. Any failure, a
+    list that takes too long, or no handler: False."""
+    import time
+
+    caller = _caller_of(lowlevel, context)
+    now = time.monotonic()
+    try:
+        kept = _SEEN.setdefault(lowlevel, {}) if lowlevel is not None else None
+    except TypeError:  # a server that cannot be weakly referenced keeps nothing
+        kept = None
+    if kept is not None and caller is not None:
+        held = kept.get(id(caller))
+        if held is not None and held[0] > now and held[2]() is caller:
+            return name in held[1]
+    import anyio
+
+    names: Optional[frozenset] = None
+    with anyio.move_on_after(_LIST_SECONDS):
+        names = await _listed_names(lowlevel, context)
+    if names is None:
+        return False
+    if kept is not None and caller is not None:
+        try:
+            ref = weakref.ref(caller)
+        except TypeError:  # a caller that cannot be weakly referenced is not kept
+            return name in names
+        if len(kept) >= _LIST_KEPT_CALLERS:
+            stale = [k for k, held in kept.items() if held[0] <= now or held[2]() is None]
+            for key in stale or list(kept)[:1]:
+                kept.pop(key, None)
+        kept[id(caller)] = (now + _LIST_KEPT_SECONDS, names, ref)
+    return name in names
+
+
+async def _listed_names(lowlevel: Any, context: Any) -> Optional[frozenset]:
+    """The tool names this server's own ``tools/list`` handler shows the
+    caller of this request, from at most ``_LIST_PAGES`` pages. None when
+    there is no handler or it fails."""
     table = _handlers(lowlevel) if lowlevel is not None else None
     if not table:
-        return False
+        return None
     try:
         import mcp.types as types
 
         if _by_method(lowlevel):  # mcp 2.x
             entry = table.get("tools/list")
             if entry is None or context is None:
-                return False
+                return None
 
             def ask(cursor: Any) -> Any:
                 return entry.handler(context, types.PaginatedRequestParams(cursor=cursor))
@@ -485,25 +550,27 @@ async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
         else:  # mcp 1.x
             handler = table.get(types.ListToolsRequest)
             if handler is None:
-                return False
+                return None
 
             def ask(cursor: Any) -> Any:
                 params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
                 return handler(types.ListToolsRequest(method="tools/list", params=params))
 
         cursor = None
-        for _ in range(100):
+        names: Set[str] = set()
+        for _ in range(_LIST_PAGES):
             result = await ask(cursor)
             answer = getattr(result, "root", result)
             for tool in getattr(answer, "tools", None) or ():
-                if getattr(tool, "name", None) == name:
-                    return True
+                found = getattr(tool, "name", None)
+                if isinstance(found, str):
+                    names.add(found)
             cursor = _field(answer, "next_cursor", "nextCursor")
             if not isinstance(cursor, str) or not cursor:
-                return False
+                break
     except Exception:  # noqa: BLE001 - the server's own listing failed: not known
-        return False
-    return False
+        return None
+    return frozenset(names)
 
 
 async def _say_listed(

@@ -655,29 +655,80 @@ const HELP_CASE_LISTED = 'tool_listed';
 const MAX_TOLD = 1000;
 const toldOwner = new WeakMap<object, Set<string>>();
 
+/** How many pages of the server's own tool list a refusal reads, and how long it may take (ms). */
+const LIST_PAGES = 5;
+let listMs = 2000;
+/** How long the names a caller was shown are kept (ms), and for how many callers per server. */
+const LIST_KEPT_MS = 5000;
+const LIST_KEPT_CALLERS = 256;
+const seenNames = new WeakMap<object, Map<string, { until: number; names: ReadonlySet<string> }>>();
+
+/** For tests: how long the tool list may take. */
+export function setListTimeoutForTests(ms: number): void {
+  listMs = ms;
+}
+
 /**
  * True when `name` is in the answer this server's own `tools/list` handler
- * gives the caller of this request (asked with its `extra`, page by page, at
- * most 100 pages). Any failure, or no handler: false.
+ * gives the caller of this request (asked with its `extra`, at most LIST_PAGES
+ * pages within the time limit). The names are kept for that caller's session a
+ * few seconds, so refusals in a row ask once. Any failure, a list that takes too
+ * long, or no handler: false.
  */
 async function listedToCaller(low: Obj, name: string, extra: unknown): Promise<boolean> {
+  // The caller: its session, or, on a connection with no sessions and no
+  // signed-in identity, the connection itself. A caller known only by its
+  // identity is never kept, so one caller never reads another's list.
+  const session = asObj(extra)?.sessionId;
+  const caller =
+    typeof session === 'string' && session !== '' ? `s:${session}` : asObj(extra)?.authInfo === undefined ? '' : undefined;
+  let kept = seenNames.get(low);
+  if (!kept) seenNames.set(low, (kept = new Map()));
+  const now = Date.now();
+  const held = caller === undefined ? undefined : kept.get(caller);
+  if (held && held.until > now) return held.names.has(name);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), listMs);
+  });
+  const names = await Promise.race([listedNames(low, extra), late]).finally(() => clearTimeout(timer));
+  if (names === undefined) return false;
+  if (caller !== undefined) {
+    if (kept.size >= LIST_KEPT_CALLERS) {
+      for (const [key, entry] of kept) if (entry.until <= now) kept.delete(key);
+      if (kept.size >= LIST_KEPT_CALLERS) kept.delete(kept.keys().next().value as string);
+    }
+    kept.set(caller, { until: now + LIST_KEPT_MS, names });
+  }
+  return names.has(name);
+}
+
+/** The tool names this server's own `tools/list` handler shows the caller, from at most LIST_PAGES pages. */
+async function listedNames(low: Obj, extra: unknown): Promise<ReadonlySet<string> | undefined> {
   const handlers = low._requestHandlers;
   const list = handlers instanceof Map ? (handlers.get('tools/list') as Handler | undefined) : undefined;
-  if (!list) return false;
+  if (!list) return undefined;
+  const names = new Set<string>();
   let cursor: unknown;
   try {
-    for (let page = 0; page < 100; page++) {
+    for (let page = 0; page < LIST_PAGES; page++) {
       const params = cursor === undefined ? {} : { cursor };
       const result = asObj(await list({ method: 'tools/list', params }, extra));
       const tools = result?.tools;
-      if (Array.isArray(tools) && tools.some((tool) => asObj(tool)?.name === name)) return true;
+      if (Array.isArray(tools)) {
+        for (const tool of tools) {
+          const found = asObj(tool)?.name;
+          if (typeof found === 'string') names.add(found);
+        }
+      }
       cursor = result?.nextCursor;
-      if (typeof cursor !== 'string' || !cursor) return false;
+      if (typeof cursor !== 'string' || !cursor) break;
     }
   } catch {
     // The server's own listing failed: nothing is known of the tool.
+    return undefined;
   }
-  return false;
+  return names;
 }
 
 /**
