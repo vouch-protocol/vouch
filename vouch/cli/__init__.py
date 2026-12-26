@@ -3213,10 +3213,15 @@ def cmd_revoke(args: argparse.Namespace) -> int:
             print(f"   {new}")
         print(f"   To take it back: {_undo_command(args, entry)}")
         if done.first:
+            # Say what was made and where, and the one command that keeps a
+            # list made before (lost, moved or shared) in use instead.
+            keep = _revoke_command(args, "--list", "OLD-LIST.json")
+            print(f"   This made a new revoked list, {done.path}, with only this entry in it.")
             print(
-                "   This made a new list. If there was one before, put it back: it says who else "
-                "is stopped."
+                "   If you had a revoked list before, keep using it instead (this entry moves "
+                f"into it): {keep}"
             )
+            print("   (OLD-LIST.json is where that list is.)")
         _say_what_came_over(args, done)
         _say_the_rest(args, done)
         if stranger is not None:
@@ -4313,7 +4318,10 @@ def _policy_init(args: argparse.Namespace) -> int:
     else:
         print(f"   Start your server with VOUCH_POLICY={shlex.quote(path_as_found(path))}")
     if roots:
-        print("   Then give each agent a grant, as the company named above:")
+        # A root is a company's domain (did:web) or any other DID, so the
+        # line names it instead of calling it a company.
+        signer = roots[0] if len(roots) == 1 else "one of the identities above"
+        print(f"   Then give each agent a grant, signed as {signer}:")
         resource = next(filter(None, map(_under_pattern, args.resource or [])), "TOOL")
         action = ",".join(args.action) if args.action else "TOOL"
         target = f" --target {shlex.quote(args.target)}" if args.target else ""

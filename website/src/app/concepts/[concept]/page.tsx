@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ConceptBody from '../ConceptBody';
+import JobCardView from '../JobCardView';
 import { CONCEPTS, getConcept } from '../concepts-data';
 
 export const dynamicParams = false;
@@ -40,6 +41,16 @@ export default function ConceptPage({ params }: { params: { concept: string } })
           <p className="text-ink-soft text-[1.1rem] leading-relaxed max-w-prose">{concept.intro}</p>
         </div>
       </section>
+
+      {concept.card && (
+        <section className="border-b border-rule">
+          <div className="container-wide py-10 md:py-12">
+            <div className="max-w-prose">
+              <JobCardView card={concept.card} />
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="border-b border-rule">
         <div className="container-wide py-10 md:py-12">

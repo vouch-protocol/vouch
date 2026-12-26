@@ -60,8 +60,16 @@ export VOUCH_POLICY="examples/mcp_server_sqlite/vouch-policy.json"
 python3 examples/mcp_server_sqlite/server.py
 ```
 
-Edit `vouch-policy.json` to name your agent's DID first. `setup_demo.py` in the
-filesystem example mints one if you need it.
+First put your agent's DID in the rules. One command writes the same rules for
+it (`--force` replaces the example file):
+
+```bash
+vouch policy init examples/mcp_server_sqlite/vouch-policy.json --force --root did:key:z6Mk... --target sqlite --action read_table,find_rows --resource 'public.*' --resource 'public.*/**'
+```
+
+`vouch whoami` prints your DID. The rules then trust that DID, and anyone it
+gives a grant to, and still allow only reading. The server reads the rules when
+it starts, so restart it after a change.
 
 ## One thing worth noticing
 

@@ -14,8 +14,10 @@ into a single object you pass around::
     ok, who = agent.verify(signed)                 # knows its own key
     agent.did, agent.public_key_jwk               # plain attributes
 
-    # rehydrate from stored keys / env, no new identity minted:
-    agent2 = vouch.AgentIdentity.load(private_key_jwk, did)
+    # open the identity `vouch init` saved, no new identity minted:
+    agent2 = vouch.AgentIdentity.load()
+    # or open a key you hold:
+    agent3 = vouch.AgentIdentity.load(private_key_jwk, did)
 
 ``AgentIdentity`` is sugar over the existing :class:`~vouch.signer.Signer`,
 :class:`~vouch.verifier.Verifier`, and :func:`~vouch.keys.generate_identity`.
@@ -74,8 +76,9 @@ _HELD_ELSEWHERE = (
 class Agent:
     """An agent identity bundled with its signer.
 
-    Construct it to mint a fresh identity, or use :meth:`load` /
-    :meth:`from_keypair` / :meth:`from_store` to rehydrate an existing one. With
+    Construct it to mint a fresh identity. ``AgentIdentity.load()`` opens the identity
+    this computer saved (the one ``vouch init`` made), and :meth:`load` with a
+    key, :meth:`from_keypair` and :meth:`from_store` open any other one. With
     a ``domain`` the identity is ``did:web:<domain>``; without one it is a
     self-certifying ``did:key`` (verifiable offline, no DID document to host).
 
@@ -201,28 +204,54 @@ class Agent:
     @classmethod
     def load(
         cls,
-        private_key_jwk: str,
-        did: str,
+        private_key_jwk: Optional[str] = None,
+        did: Optional[str] = None,
         *,
         public_key_jwk: Optional[str] = None,
         default_expiry_seconds: int = 300,
-        allow_key_export: bool = True,
+        allow_key_export: Optional[bool] = None,
     ) -> "Agent":
-        """Rehydrate an Agent from stored keys (no new identity is minted).
+        """Open an existing identity (no new identity is minted).
 
-        The public key is derived from the private key when not supplied. The
-        caller already holds the raw key here, so ``allow_key_export`` defaults
-        to True; pass False to still gate it.
+        With no key, it opens the identity this computer saved, the one
+        ``vouch init`` made and ``sign_tools`` signs as: the key ``VOUCH_KEY``
+        names, else the identity ``did`` (or ``VOUCH_DID``) names in the
+        keystore, else the only one saved there. A locked identity opens with
+        ``VOUCH_KEY_PASSPHRASE``. The raw key then stays gated
+        (``allow_key_export`` defaults to False).
+
+        With a key, it opens that key as ``did``. The public key is derived
+        from the private key when not supplied. The caller already holds the
+        raw key here, so ``allow_key_export`` defaults to True; pass False to
+        still gate it.
 
         The key and the DID must belong together: a supplied public key must
         be the private key's own, and a ``did:key`` must be the one the key
         makes (a did:web DID's key is published in its DID document, which
         verifiers check when they resolve it).
 
+        Example:
+          ```python
+          from vouch import AgentIdentity
+
+          agent = AgentIdentity.load()  # the identity `vouch init` saved
+          print(agent.did)
+          ```
+
         Raises:
+          IdentityError: with no key, no saved identity can be used; the
+            message says why and what to run.
           ValueError: the public key is not the private key's, or the did:key
             is another key's.
+          TypeError: a key was given without its DID.
         """
+        if private_key_jwk is None:
+            if public_key_jwk is not None:
+                raise TypeError("AgentIdentity.load: public_key_jwk needs private_key_jwk with it")
+            return cls._saved(did, default_expiry_seconds, bool(allow_key_export))
+        if did is None:
+            raise TypeError("AgentIdentity.load: a private key needs its DID (did=...)")
+        export = True if allow_key_export is None else allow_key_export
         derived = _public_jwk_from_private(private_key_jwk)
         if public_key_jwk is None:
             public_key_jwk = derived
@@ -238,8 +267,98 @@ class Agent:
         return cls.from_keypair(
             keypair,
             default_expiry_seconds=default_expiry_seconds,
-            allow_key_export=allow_key_export,
+            allow_key_export=export,
         )
+
+    @classmethod
+    def _saved(
+        cls, did: Optional[str], default_expiry_seconds: int, allow_key_export: bool
+    ) -> "Agent":
+        """The identity this computer saved (see :meth:`load`).
+
+        Raises:
+          IdentityError: none can be used, saying why.
+        """
+        from vouch.autosign import attach_saved_post_quantum_key, open_saved_identity
+        from vouch.keys import KeyManager, keystore_problem, with_key_advice
+        from vouch.keys.source import KeySourceError, check_private_half, did_key_for
+        from vouch.keys.source import key_spec, load_private_key
+        from vouch.keys.store import EncryptedFileKeyStore
+
+        try:
+            spec = key_spec()
+        except KeySourceError as e:
+            raise IdentityError(str(e)) from None
+        if spec is not None and spec.kind == "ephemeral":
+            if did is None:
+                raise IdentityError(
+                    "VOUCH_KEY is 'ephemeral', which makes a new key on every run, so there "
+                    "is no saved identity to load. Unset VOUCH_KEY to load the one `vouch "
+                    "init` saved, or use AgentIdentity(persist=False) for a throwaway one"
+                )
+        elif spec is not None and spec.kind == "kms":
+            if did is None:
+                raise IdentityError(
+                    "VOUCH_KEY names a cloud key (kms:), which only `vouch sidecar` signs "
+                    "with, so it cannot be loaded here. Sign through the sidecar"
+                )
+        elif spec is not None:
+            # The key VOUCH_KEY names: the one this process signs as.
+            try:
+                private_key, file_did = load_private_key(spec, passphrase_from_env())
+                check_private_half(private_key, spec)
+                named = os.getenv("VOUCH_DID") or file_did or did_key_for(private_key, spec)
+            except KeySourceError as e:
+                raise IdentityError(str(e)) from None
+            if did is None or did == named:
+                try:
+                    agent = cls.load(
+                        private_key,
+                        named,
+                        default_expiry_seconds=default_expiry_seconds,
+                        allow_key_export=allow_key_export,
+                    )
+                except ValueError as e:
+                    # Never another identity: the environment names this one,
+                    # as it does for sign_tools (for example a VOUCH_DID that
+                    # is a did:key of a different key).
+                    both = "VOUCH_KEY and VOUCH_DID" if os.getenv("VOUCH_DID") else "VOUCH_KEY"
+                    raise IdentityError(f"{both} cannot sign: {e}") from None
+                # The same post-quantum key sign_tools uses for this identity.
+                try:
+                    attach_saved_post_quantum_key(agent.signer, named)
+                except Exception as e:  # noqa: BLE001 - a locked or damaged entry
+                    logger.debug("No saved post-quantum key for %s: %s", named, e)
+                return agent
+        try:
+            km = KeyManager()
+        except OSError as e:
+            raise IdentityError(
+                keystore_problem() or f"the keystore cannot be opened ({e.strerror or e})"
+            ) from None
+        keypair, passphrase, problem = open_saved_identity(km, did)
+        if problem is not None:
+            raise IdentityError(with_key_advice(problem))
+        if keypair is None:
+            raise IdentityError(
+                f"no identity is saved in {km.key_dir}. Run `vouch init` once to make one, "
+                "and AgentIdentity.load() opens it on every run after that. (An identity "
+                "AgentIdentity() saved in the OS keyring opens when VOUCH_KEY is "
+                "keyring:<its DID>.)"
+            )
+        try:
+            agent = cls.from_keypair(
+                keypair,
+                default_expiry_seconds=default_expiry_seconds,
+                allow_key_export=allow_key_export,
+            )
+        except ValueError as e:
+            raise IdentityError(
+                f"the identity in {km._get_filename(keypair.did)} is damaged ({e}). Restore "
+                "it from a backup"
+            ) from None
+        agent._store = EncryptedFileKeyStore(km.key_dir, passphrase)
+        return agent
 
     @classmethod
     def from_keypair(

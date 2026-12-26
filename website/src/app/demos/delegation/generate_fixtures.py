@@ -244,11 +244,20 @@ forged_root["proof"] = data_integrity.build_proof(
     private_key=mallory._raw_priv,
     verification_method=root_grant["proof"]["verificationMethod"],
 )
-forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0},
-    parent_credential=forged_root,
-    valid_from=NOW,
-)
+# A signer checks the signature of a grant it signs under when the issuer's key
+# is at hand (a did:key always is), so Mallory builds the leaf herself, with the
+# same one-link chain a signer would have made.
+forged_intent = {"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0}
+forged_link = {
+    "issuer": alice.did,
+    "subject": mallory.did,
+    "intent": forged_intent,
+    "validFrom": forged_root["validFrom"],
+    "validUntil": forged_root["validUntil"],
+    "parentProofValue": forged_root["proof"]["proofValue"][:64],
+    "parentCredential": forged_root,
+}
+forged_leaf = hand_built(mallory, forged_intent, [forged_link])
 add(
     "g", "A grant that claims to be Alice's, signed by someone else", mallory, "DENIED", forged_leaf
 )

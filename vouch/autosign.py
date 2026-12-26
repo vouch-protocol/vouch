@@ -74,6 +74,7 @@ from vouch.keys import (
     IdentityExposedError,
     IdentityError,
     KeyManager,
+    KeyPair,
     WrongPasswordError,
     keystore_problem,
     passphrase_from_env,
@@ -633,6 +634,26 @@ def _saved_post_quantum_provider(
     return provide
 
 
+def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
+    """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
+
+    VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
+    identity (the same public key), unlocked, its saved ML-DSA-44 key is used,
+    so post-quantum proofs carry the same key on every run. Otherwise nothing
+    changes.
+
+    Raises:
+      Exception: the keystore entry is locked or damaged; the signer is left
+        as it was.
+    """
+    km = KeyManager()
+    stored = km.get_public_key(did)
+    same = stored is not None and _public_x(stored) == _public_x(signer.get_public_key_jwk())
+    passphrase = passphrase_from_env() if same and km.is_locked(did) else None
+    if same and km.load_identity(did, passphrase) is not None:
+        signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+
+
 def _public_x(jwk_json: str) -> Optional[str]:
     try:
         value = json.loads(jwk_json).get("x")
@@ -641,16 +662,18 @@ def _public_x(jwk_json: str) -> Optional[str]:
     return value if isinstance(value, str) else None
 
 
-def _signer_from_keystore(
-    km: KeyManager, look: _Look, wanted_did: Optional[str] = None
-) -> Tuple[Optional[Signer], bool]:
-    """The saved identity to sign as, and whether to stop looking.
+def open_saved_identity(
+    km: KeyManager, wanted_did: Optional[str] = None
+) -> Tuple[Optional[KeyPair], Optional[str], Optional[str]]:
+    """The saved identity this process signs as, the passphrase that opened
+    it, and why none can be used: ``(keypair, passphrase, problem)``.
 
-    That is the identity VOUCH_DID names, else the only one in the keystore.
-    When several are saved and none is named, when the named one is not saved,
+    That is the identity ``wanted_did`` or VOUCH_DID names, else the only one
+    in the keystore. Nothing saved at all gives ``(None, None, None)``. When
+    several are saved and none is named, when the named one is not saved,
     when it is locked with no passphrase set, or when a saved identity is
-    damaged or cannot be opened, no signer is returned and the search stops:
-    never another identity, and never a throwaway one.
+    damaged or cannot be opened, the problem says so: never another identity,
+    and never a throwaway one.
     """
     saved = sorted({entry["did"] for entry in km.list_identities()})
     wanted = wanted_did or os.getenv("VOUCH_DID") or None
@@ -658,53 +681,70 @@ def _signer_from_keystore(
     if problem is None and (wanted not in saved if wanted else not saved):
         problem = km.file_problem(wanted)
     if problem is not None:
-        look.refuse(problem)
-        return None, True
+        return None, None, problem
     if not saved:
         # Nothing is saved at all: the usual "no identity" path applies.
-        return None, False
+        return None, None, None
     if wanted:
         if wanted not in saved:
-            look.refuse(
+            return (
+                None,
+                None,
                 f"VOUCH_DID is {wanted}, but no identity is saved for it in {km.key_dir}. "
                 "Set VOUCH_DID to a saved identity (`vouch whoami` prints it), or unset it"
+                if not wanted_did
+                else f"no identity is saved for {wanted} in {km.key_dir}. "
+                "`vouch whoami` prints the saved one",
             )
-            return None, True
         did = wanted
     elif len(saved) > 1:
-        look.refuse(
+        return (
+            None,
+            None,
             f"several identities are saved ({', '.join(saved)}): set VOUCH_DID to the one "
-            "to sign as"
+            "to sign as",
         )
-        return None, True
     else:
         did = saved[0]
 
     locked = km.is_locked(did)
     passphrase = passphrase_from_env() if locked else None
     if locked and not passphrase:
-        look.refuse(
-            f"the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it"
+        return (
+            None,
+            None,
+            f"the identity {did} is locked with a passphrase: set VOUCH_KEY_PASSPHRASE to it",
         )
-        return None, True
     try:
-        kp = km.load_identity(did, passphrase)
+        return km.load_identity(did, passphrase), passphrase, None
     except IdentityDamagedError as e:
         # Never sign as someone else, or as a throwaway identity, because a
         # real identity is broken. Say so plainly instead.
-        look.refuse(
-            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+        return (
+            None,
+            None,
+            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup",
         )
-        return None, True
     except WrongPasswordError:
-        look.refuse(f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}")
-        return None, True
+        return None, None, f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}"
     except IdentityExposedError as e:
-        look.refuse(str(e))
-        return None, True
+        return None, None, str(e)
     except (IdentityError, OSError) as e:
-        look.refuse(f"the identity {did} cannot be read ({e})")
+        return None, None, f"the identity {did} cannot be read ({e})"
+
+
+def _signer_from_keystore(
+    km: KeyManager, look: _Look, wanted_did: Optional[str] = None
+) -> Tuple[Optional[Signer], bool]:
+    """The saved identity to sign as (see :func:`open_saved_identity`), and
+    whether to stop looking: no signer is returned when none can be used, and
+    the search stops unless nothing is saved at all."""
+    kp, passphrase, problem = open_saved_identity(km, wanted_did)
+    if problem is not None:
+        look.refuse(problem)
         return None, True
+    if kp is None:
+        return None, False
     try:
         signer = Signer(
             private_key=kp.private_key_jwk,
@@ -716,7 +756,7 @@ def _signer_from_keystore(
     except ValueError as e:
         # For example a did:key file whose key is not the one its DID names.
         look.refuse(
-            f"the identity in {km._get_filename(did)} is damaged ({e}). Restore it from a backup"
+            f"the identity in {km._get_filename(kp.did)} is damaged ({e}). Restore it from a backup"
         )
         return None, True
     look.log(logging.INFO, "Vouch autosign using keystore identity %s", kp.did)
@@ -775,18 +815,8 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
             look.refuse(f"{both} cannot sign: {e}")
             return None
         else:
-            # VOUCH_KEY holds the Ed25519 key only. When the keystore holds
-            # the same identity, unlocked, its saved post-quantum key is used,
-            # so post-quantum proofs carry the same key on every run.
             try:
-                km = KeyManager()
-                stored = km.get_public_key(did)
-                same = stored is not None and _public_x(stored) == _public_x(
-                    signer.get_public_key_jwk()
-                )
-                passphrase = passphrase_from_env() if same and km.is_locked(did) else None
-                if same and km.load_identity(did, passphrase) is not None:
-                    signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+                attach_saved_post_quantum_key(signer, did)
             except Exception as e:  # a locked or damaged keystore entry
                 look.log(logging.DEBUG, "No saved post-quantum key for %s: %s", did, e)
             if not signer.has_saved_mldsa44_key():

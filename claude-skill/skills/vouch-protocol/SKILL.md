@@ -149,23 +149,20 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run `vouch` with no arguments for a short menu (sign git commits, or create an agent identity). For a full agent setup with recommended defaults and no prompts, `vouch onboard --quick` writes a working identity, a `vouch-policy.json`, a verifier, and heartbeat config in one command. Point non-programmers here first, then move to the SDK snippets below when they want to write code.
 
-For someone new who wants to learn by doing, point them to the first lesson, a notebook: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+For someone new who wants to learn by doing, and has Vouch Protocol 4.5.0 or newer, point them to the notebook lesson: `examples/notebooks/01-first-guarded-server.ipynb` (https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 
 ### "How do I sign my agent's action?"
 
-Three-line Python:
+An `Agent` holds an identity and signs with it, so one object does both:
 
 ```python
-from vouch import generate_identity, Signer
+from vouch import Agent
 
-keys = generate_identity("agent.example.com")  # returns a KeyPair
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign(
-    intent={
-        "action": "submit_claim",
-        "target": "claim:HC-001",
-        "resource": "https://insurance.example.com/claims/HC-001",
-    },
+agent = Agent(persist=False)  # a new did:key identity, kept in memory only
+signed = agent.sign(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
     valid_seconds=300,
 )
 ```
@@ -174,15 +171,22 @@ The `signed` dict is a full Verifiable Credential with a Data Integrity
 proof attached as a sibling object. It is human-readable JSON.
 
 TypeScript and Go equivalents in `reference/typescript-sdk.md` and
-`reference/go-sidecar.md`.
+`reference/go-sidecar.md`. The lower-level way, with `generate_identity` and
+`Signer`, is in `reference/python-sdk.md`.
+
+For someone new who wants a protected MCP server, point them to the lesson in
+the repository, `docs/lessons/first-protected-mcp-server.md` (it also runs as a
+Colab notebook), and see `reference/quickstart.md`. Install with
+`pip install "vouch-protocol[mcp]"`: the `[mcp]` extra brings the MCP SDK.
 
 ### "How do I verify a credential someone else signed?"
 
 ```python
-from vouch import Verifier
+import vouch
 
-# verify returns a (is_valid, passport) tuple
-outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+# verify returns a (is_valid, passport) tuple. A did:key issuer counts once
+# you name it; agent.did is the DID of the agent that signed above.
+outcome = vouch.verify(signed, trusted_roots=[agent.did])
 is_valid, passport = outcome
 if is_valid:
     print(f"Verified: {passport.sub} did {passport.intent}")
@@ -206,8 +210,9 @@ Use the post-quantum profile. The post-quantum library is bundled with
 `pip install vouch-protocol`, so there is nothing else to install. Then:
 
 ```python
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_post_quantum(
+from vouch import Verifier
+
+signed = agent.signer.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -216,8 +221,8 @@ signed = signer.sign_post_quantum(
 # document (`vouch did-document --post-quantum`); for a local check, pass it.
 ok, passport = Verifier.verify(
     signed,
-    public_key=keys.public_key_jwk,
-    mldsa44_public_key=signer.public_key_mldsa44(),
+    public_key=agent.public_key_jwk,
+    mldsa44_public_key=agent.signer.public_key_mldsa44(),
 )
 ```
 

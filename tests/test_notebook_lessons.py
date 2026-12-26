@@ -178,7 +178,9 @@ def test_the_first_lesson_allows_and_refuses_what_it_says(tmp_path):
         "allowed: customer 7: Ada Lovelace",
         "refused before sending: read_customer was not sent: it cannot be signed under the "
         "grant (Delegation violates resource-narrowing rule: child resource 'customer/8' is "
-        "not a sub-resource of parent 'customer/7')",
+        "not a sub-resource of parent 'customer/7'. You asked to sign for 'customer/8', and "
+        "the grant you sign under covers only 'customer/7'. Sign for a resource inside the "
+        "grant, or ask whoever gave you the grant for a wider one)",
         "refused: untrusted issuer",
     ], "\n".join(out)
     # The rules written in Python are the policy file's rules.
