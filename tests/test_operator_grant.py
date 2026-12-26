@@ -900,6 +900,31 @@ def test_ctrl_c_while_making_room_never_lets_an_old_credential_in_again():
     that went is taken again, and the next one is still taken. Before: the old
     ones went first and the floor rose after, so a Ctrl-C between the two let
     one of them through again."""
+    if "coverage" in sys.modules:
+        # Coverage watches every step too, and on Python 3.12 a Ctrl-C raised
+        # from a step it also watches crashes Python, so run it once more alone.
+        import subprocess
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cov",
+                "-p",
+                "no:cacheprovider",
+                __file__ + "::test_ctrl_c_while_making_room_never_lets_an_old_credential_in_again",
+            ],
+            cwd=os.path.dirname(here),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+        return
     step = 0
     while True:
         step += 1
