@@ -48,7 +48,14 @@ from typing import Any, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Tu
 
 from vouch._operator_grant import check_credential, checks_so_far, intent_copy
 from vouch._person import offer_identity_soon
-from vouch._template import TemplateError, check_resource, field_names, field_text, fill_template
+from vouch._template import (
+    FIELD,
+    TemplateError,
+    check_resource,
+    field_names,
+    field_text,
+    fill_template,
+)
 from vouch.autosign import (
     AmountField,
     IntentField,
@@ -288,7 +295,55 @@ def _template_shown(why: str, template: str) -> str:
         whole = "{" + name + "}"
         if len(whole) > _SHOWN_CHARS:
             why = why.replace(whole, _field(name))
+    # The character that ends a field is the template's too.
+    for piece in FIELD.split(template)[2::2]:
+        end = piece[:1]
+        if end and not " " <= end <= "~":
+            why = why.replace(
+                f"holds '{end}', which ends that field", f"holds {_shown(end)}, which ends that field"
+            )
     return why
+
+
+def _amount_shown(why: str, args: Dict[str, Any], filled: Dict[str, Any]) -> str:
+    """A refusal about the amount, with a default the server published put
+    as :func:`_published` shows it: ``ascii()``, cut short."""
+    added = [name for name in filled if name not in args]
+    if not added:
+        return why
+    value = filled[added[0]]
+    if not why.endswith(repr(value)):
+        return why
+    return why[: len(why) - len(repr(value))] + _published(ascii(value))
+
+
+def _fixed_text_problem(template: str) -> Optional[str]:
+    """Why the template's own text, the part around its fields, cannot be
+    signed as it is: the same checks a value put in a field gets."""
+    pieces = FIELD.split(template)[::2]
+    if any("*" in piece for piece in pieces):
+        what = "has '*' in its own text, which a rule reads as a pattern for many names"
+        return f"the template {_shown(template)} {what}"
+    for piece in pieces:
+        if not piece.isprintable():
+            what = (
+                "has a character in its own text that cannot be seen (a control character, a "
+                "line break or an invisible mark), so it may not be read as it looks"
+            )
+        elif unicodedata.normalize("NFC", piece) != piece:
+            what = (
+                "writes a letter and its accent as two characters in its own text. Unicode also "
+                "writes them as one (NFC), so the same word could be two different texts"
+            )
+        elif unicodedata.normalize("NFKC", piece) != piece:
+            what = (
+                "has a character in its own text that Unicode reads as another one (such as a "
+                "full-width / or . or a ligature), so it may be read as something else"
+            )
+        else:
+            continue
+        return f"the template {_shown(template)} {what}"
+    return None
 
 
 def _canonical(value: Any) -> str:
@@ -365,6 +420,9 @@ def _read_entry(listed: Dict[str, Any], said: Any) -> Any:
             return _Unclear(
                 f"the server's resource template is unclear: {_template_shown(why, template)}"
             )
+        problem = _fixed_text_problem(template)
+        if problem:
+            return _Unclear(f"the server's resource template is unclear: {problem}")
     amount = said.get("amount")
     if "amount" in said and (not isinstance(amount, str) or amount not in names):
         return _Unclear(
@@ -529,7 +587,11 @@ class CallSigning:
             "target": target,
             "resource": self.resource_for(name, args, spec),
         }
-        spend = call_amount(self.amount_for(spec), self.filled(args, spec), parent)
+        filled = self.filled(args, spec)
+        try:
+            spend = call_amount(self.amount_for(spec), filled, parent)
+        except ValueError as e:
+            raise type(e)(_amount_shown(str(e), args, filled)) from e
         if spend is not None:
             intent["amount"] = spend
         return intent

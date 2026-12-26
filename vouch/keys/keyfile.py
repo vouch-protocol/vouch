@@ -35,6 +35,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -56,8 +57,10 @@ KEYRING_SERVICE = "vouch-protocol"
 BRIDGE_KEYRING_SERVICE = "vouch-protocol"
 BRIDGE_KEYRING_ACCOUNT = "private_key"
 
-_TOP_MEMBERS = {"@context", "id", "verificationMethod"}
-_METHOD_MEMBERS = {"id", "type", "controller", "publicKeyMultibase", "secretKeyMultibase"}
+_TOP_MEMBERS = ("@context", "id", "verificationMethod")
+_METHOD_MEMBERS = ("id", "type", "controller", "publicKeyMultibase", "secretKeyMultibase")
+#: A member name short and plain enough to repeat in an error.
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9_@-]{1,20}")
 
 _OLDER_FORMAT = (
     "this is an older key file (a JWK or an identity file); convert it once with "
@@ -187,9 +190,13 @@ def loads(text: str) -> KeyFile:
         name in data for name in ("kty", "d", "private_key", "public_key", "encrypted")
     ):
         raise KeyFileError(_OLDER_FORMAT)
-    unknown = sorted(set(data) - _TOP_MEMBERS)
+    unknown = sorted(set(data) - set(_TOP_MEMBERS))
     if unknown:
-        raise KeyFileError(f"the key file has an unknown member {unknown[0]!r}")
+        raise KeyFileError(
+            f"the key file has an unknown member {unknown[0]!r}"
+            if _plain_name(unknown[0])
+            else f"the key file has a member it does not know. It takes: {', '.join(_TOP_MEMBERS)}"
+        )
     did = data.get("id")
     if not isinstance(did, str) or not did.startswith("did:"):
         raise KeyFileError('the key file must name its identity: "id" is a DID')
@@ -223,6 +230,19 @@ def _is_slhdsa128_method(method: Any) -> bool:
     return isinstance(secret, str) and secret.startswith("u")
 
 
+def _plain_name(name: str) -> bool:
+    """Whether a member name may be repeated in an error. Any other is not:
+    it may be a key pasted in the wrong place, and errors end up in logs."""
+    return _PLAIN_NAME.fullmatch(name) is not None
+
+
+def _unknown_in_key(name: str) -> str:
+    """The error for a key that holds a member it does not know."""
+    if _plain_name(name):
+        return f"unknown member {name!r}"
+    return f"it has a member it does not know. A key takes: {', '.join(_METHOD_MEMBERS)}"
+
+
 def _named(did: str, slot: Optional[str] = None) -> str:
     """The key file's DID (with ``#slot``) for an error, or words for it when
     the DID is long or holds odd characters: errors end up in logs, and a key
@@ -235,9 +255,9 @@ def _named(did: str, slot: Optional[str] = None) -> str:
 
 
 def _read_slhdsa128_method(did: str, method: Dict[str, Any]) -> Tuple[bytes, bytes]:
-    unknown = sorted(set(method) - _METHOD_MEMBERS)
+    unknown = sorted(set(method) - set(_METHOD_MEMBERS))
     if unknown:
-        raise KeyFileError(f"unknown member {unknown[0]!r}")
+        raise KeyFileError(_unknown_in_key(unknown[0]))
     if method.get("type") != "Multikey":
         raise KeyFileError('its "type" must be "Multikey"')
     if method.get("controller") != did:
@@ -264,9 +284,9 @@ def _read_method(
 ) -> Tuple[Optional[bytes], Optional[Tuple[bytes, bytes]]]:
     if not isinstance(method, dict):
         raise KeyFileError("it is not an object")
-    unknown = sorted(set(method) - _METHOD_MEMBERS)
+    unknown = sorted(set(method) - set(_METHOD_MEMBERS))
     if unknown:
-        raise KeyFileError(f"unknown member {unknown[0]!r}")
+        raise KeyFileError(_unknown_in_key(unknown[0]))
     if method.get("type") != "Multikey":
         raise KeyFileError('its "type" must be "Multikey"')
     if method.get("controller") != did:

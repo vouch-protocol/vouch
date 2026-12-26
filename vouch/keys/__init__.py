@@ -314,6 +314,14 @@ def _digest(private_key: bytes) -> str:
     return hashlib.sha256(private_key).hexdigest()
 
 
+def _shown_did(did: str) -> str:
+    """The DID asked for, as a message repeats it: whole when it is a plain
+    one, else words for it. It may come from a command line or a request."""
+    from vouch.verifier import shown_did
+
+    return shown_did(did)
+
+
 def _damaged(what: str) -> IdentityDamagedError:
     return IdentityDamagedError(f"identity file is damaged: {what}")
 
@@ -962,7 +970,8 @@ def _identity_from_data(data: Dict[str, Any], did: str, password: Optional[str])
     else:
         if password:
             raise WrongPasswordError(
-                f"the identity file for {did} is not locked, but a passphrase was given. "
+                f"the identity file for {_shown_did(did)} is not locked, but a passphrase was "
+                "given. "
                 "If it was saved without a passphrase, unset VOUCH_KEY_PASSPHRASE. Otherwise "
                 "it may have been replaced; check it before using it"
             )
@@ -1256,7 +1265,9 @@ class KeyManager:
         """
         data = self._read_file(did)
         if "id" in data and data["id"] != did:
-            raise IdentityError(f"the keystore file for {did} names a different identity")
+            raise IdentityError(
+                f"the keystore file for {_shown_did(did)} names a different identity"
+            )
         return data
 
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:

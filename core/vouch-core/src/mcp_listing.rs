@@ -332,30 +332,25 @@ fn unclear_template(template: &str, names: &[String]) -> Option<String> {
 /// as it is: the same checks a value put in a field gets.
 fn fixed_text_problem(template: &str) -> Option<String> {
     let pieces = fixed_texts(template);
-    let shown = published(template);
-    if pieces.iter().any(|piece| piece.contains('*')) {
-        return Some(format!(
-            "the template {shown} holds '*' in its own text, which a rule reads as a pattern \
-             for many names"
-        ));
-    }
-    let what = match pieces.iter().find_map(|piece| text_problem(piece))? {
-        TextProblem::Unseen => {
-            "a character that cannot be seen (a control character, a line break or an \
-             invisible mark)"
-        }
-        TextProblem::TwoForms => {
-            "a letter and its accent written as two characters, which Unicode also writes as \
-             one (NFC)"
-        }
-        TextProblem::ReadAsAnother => {
-            "a character that Unicode reads as another one (such as a full-width / or . or a \
-             ligature)"
+    let what = if pieces.iter().any(|piece| piece.contains('*')) {
+        "has '*' in its own text, which a rule reads as a pattern for many names"
+    } else {
+        match pieces.iter().find_map(|piece| text_problem(piece))? {
+            TextProblem::Unseen => {
+                "has a character in its own text that cannot be seen (a control character, a \
+                 line break or an invisible mark), so it may not be read as it looks"
+            }
+            TextProblem::TwoForms => {
+                "writes a letter and its accent as two characters in its own text. Unicode \
+                 also writes them as one (NFC), so the same word could be two different texts"
+            }
+            TextProblem::ReadAsAnother => {
+                "has a character in its own text that Unicode reads as another one (such as a \
+                 full-width / or . or a ligature), so it may be read as something else"
+            }
         }
     };
-    Some(format!(
-        "the template {shown} holds {what} in its own text, so it may not be read as it looks"
-    ))
+    Some(format!("the template {} {what}", published(template)))
 }
 
 /// Whether the `credential` argument of a tool's schema is the caller's

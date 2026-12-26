@@ -775,6 +775,37 @@ def cases() -> List[Dict[str, Any]]:
             {"id": "1", "x": "2"},
         )
     )
+    for label, default in (
+        ("a long published default amount", orders + "A" * 500),
+        ("a published default amount past ASCII", "\u00e9\u202e5"),
+        ("a long published default amount in a list", [orders * 10]),
+    ):
+        priced = tool("pay", {"arguments": "all", "amount": "amt"}, ["amt"])
+        priced["inputSchema"]["properties"]["amt"] = {"type": "number", "default": default}
+        add(one(f"{label} is cut short and in ASCII in the refusal", [priced], "pay", {}))
+    for label, template in (
+        ("turns text around", "acct/7/\u202e{id}"),
+        ("holds '*'", "acct/7/*/{id}"),
+        ("writes a letter and its accent apart", "acct/7/e\u0301/{id}"),
+        ("holds a ligature", "acct/7/\ufb01/{id}"),
+        ("holds a control character", "acct/7/\u001b[2J/{id}"),
+    ):
+        add(
+            one(
+                f"a template whose own text {label} is unclear",
+                [tool("read", {"resource": template}, ["id"])],
+                "read",
+                {"id": "1"},
+            )
+        )
+    add(
+        one(
+            "a field-end character past ASCII is shown in ASCII in the refusal",
+            [tool("read", {"resource": "files/{a}\u0436{b}"}, ["a", "b"])],
+            "read",
+            {"a": "x\u0436y", "b": "z"},
+        )
+    )
     add(
         one(
             "with no target and no grant the call is refused", lying, "read", {"id": 1}, target=None
