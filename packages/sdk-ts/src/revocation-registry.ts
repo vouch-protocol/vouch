@@ -11,7 +11,19 @@ import { parseDidWebvh } from './did-webvh';
 import { isJsonInteger, isJsonObject, nestingTooDeep, parsePyJson, PY_INT_MAX_DIGITS } from './pycompat';
 import { safeFetchBytes, SafeFetchError } from './safe-fetch';
 
-/** Revocation status could not be established. Treat the DID as refused. */
+/**
+ * Revocation status could not be established. Treat the DID as refused.
+ *
+ * @example
+ * ```ts
+ * import { HTTPRevocationStore, RevocationUnavailable } from '@vouch-protocol-official/sdk';
+ *
+ * const store = new HTTPRevocationStore();
+ * await store.isRevoked('did:web:').catch((error) => {
+ *   console.log(error instanceof RevocationUnavailable); // true: treat the DID as refused
+ * });
+ * ```
+ */
 export class RevocationUnavailable extends Error {
   constructor(message: string) {
     super(message);
@@ -42,7 +54,18 @@ function inEffect(record: RevocationRecord): boolean {
   return record.effectiveFrom === undefined || record.effectiveFrom === null || Date.now() / 1000 >= record.effectiveFrom;
 }
 
-/** Revocations kept in memory. */
+/**
+ * Revocations kept in memory.
+ *
+ * @example
+ * ```ts
+ * import { MemoryRevocationStore } from '@vouch-protocol-official/sdk';
+ *
+ * const store = new MemoryRevocationStore();
+ * await store.addRevocation({ did: 'did:web:old.example.com', revokedAt: 1766000000, reason: 'key lost' });
+ * console.log(await store.isRevoked('did:web:old.example.com')); // true
+ * ```
+ */
 export class MemoryRevocationStore implements RevocationStore {
   private readonly records = new Map<string, RevocationRecord>();
 
@@ -136,6 +159,15 @@ export interface HTTPRevocationStoreOptions {
  * The list each domain publishes. A 404 means the domain revokes nothing. Any
  * other failure, and any malformed list, throws {@link RevocationUnavailable},
  * and failures are never cached.
+ *
+ * @example
+ * ```ts
+ * import { HTTPRevocationStore } from '@vouch-protocol-official/sdk';
+ *
+ * const store = new HTTPRevocationStore({ cacheTtl: 60 });
+ * // Only did:web and did:webvh publish a list, so this fetches nothing.
+ * console.log(await store.isRevoked('did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd')); // false
+ * ```
  */
 export class HTTPRevocationStore implements RevocationStore {
   private readonly cache = new Map<string, { records: RevocationRecord[]; at: number }>();

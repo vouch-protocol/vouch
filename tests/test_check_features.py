@@ -283,8 +283,8 @@ def test_a_row_must_say_something_about_every_language(listed, language):
     "reason", ["", "   ", "too short", None, "It is a thin wrapper over the core."]
 )
 def test_a_reason_must_be_a_real_one(listed, reason):
-    row(listed, "fetch")["names"]["cpp"] = {"cannot": reason}
-    only(problems(listed), '"fetch" for C++ gives', "reason")
+    row(listed, "replay.redis")["names"]["cpp"] = {"cannot": reason}
+    only(problems(listed), '"replay.redis" for C++ gives', "reason")
 
 
 @pytest.mark.parametrize("word", ["", "planned for March", "wave 3", None])
@@ -295,7 +295,7 @@ def test_missing_takes_two_words_and_no_date(listed, word):
 
 @pytest.mark.parametrize("cell", [{"name": None}, {"name": ""}, {}, [], "", {"today": "guard"}])
 def test_an_empty_answer_is_no_answer(listed, cell):
-    row(listed, "fetch")["names"]["cpp"] = cell
+    row(listed, "replay.redis")["names"]["cpp"] = cell
     assert len(problems(listed)) == 1
 
 

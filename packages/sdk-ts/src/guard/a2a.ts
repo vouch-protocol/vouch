@@ -50,6 +50,16 @@ export interface CheckAgentCardOptions {
 /**
  * Decide whether an Agent Card's credential is good for this card. A card is a
  * published document, so it is not marked used unless `singleUse` is set.
+ *
+ * @example
+ * ```ts
+ * import { checkAgentCard, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ *
+ * const policy = policyFromObject({ version: 1, target: 'files', trust: { issuers: ['did:web:peer.example.com'] },
+ *   rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }] });
+ * const decision = await checkAgentCard(new Guard(policy), { name: 'Peer', url: 'https://peer.example.com/a2a' });
+ * console.log(decision.allowed); // false: the card carries no credential
+ * ```
  */
 export async function checkAgentCard(
   guard: Guard,
