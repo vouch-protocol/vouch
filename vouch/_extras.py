@@ -6,6 +6,11 @@ A subpackage whose extra is missing raises ImportError with the exact
 
 import importlib
 import importlib.util
+import sys
+
+# The oldest Python each package installs on. Below it, ``pip install`` cannot
+# work, so the message says which Python is needed instead.
+_MIN_PYTHON = {"mcp": (3, 10)}
 
 
 def install_line(extra: str) -> str:
@@ -35,7 +40,8 @@ def missing(extra: str, what: str, package: str, exc: ImportError) -> ImportErro
 
     When the package is not installed at all, the message ends with the one
     command that installs it, and the "No module named" errors that led here
-    are left out, so the last line a person sees is the fix. When the package
+    are left out, so the last line a person sees is the fix. On a Python too old
+    for the package, it names the Python needed instead. When the package
     is installed and still fails to import, that error stays attached: it is
     the one to read.
 
@@ -46,11 +52,19 @@ def missing(extra: str, what: str, package: str, exc: ImportError) -> ImportErro
     except (ImportError, ValueError):
         installed = False
     if not installed:
-        error: ImportError = ModuleNotFoundError(
-            f"{what} needs the {package} package, which is not installed. "
-            f"Install it with: {install_line(extra)}",
-            name=package,
-        )
+        oldest = _MIN_PYTHON.get(package)
+        if oldest and sys.version_info[:2] < oldest:
+            message = (
+                f"{what} needs the {package} package, which needs Python "
+                f"{oldest[0]}.{oldest[1]} or newer; this is Python "
+                f"{sys.version_info[0]}.{sys.version_info[1]}."
+            )
+        else:
+            message = (
+                f"{what} needs the {package} package, which is not installed. "
+                f"Install it with: {install_line(extra)}"
+            )
+        error: ImportError = ModuleNotFoundError(message, name=package)
         error.__suppress_context__ = True
         return error
     error = ImportError(
