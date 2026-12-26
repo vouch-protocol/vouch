@@ -6,7 +6,7 @@ import { CONCEPTS, PARTS, REQUEST_PICTURE } from './concepts-data';
 export const metadata: Metadata = {
   title: 'Concepts explained',
   description:
-    'The core ideas of Vouch Protocol, one page each, in plain words: identity, signing, trust, organisations, delegation, revocation, keys, heartbeats, guards, audit trails, post-quantum signatures and versions.',
+    'The core ideas and parts of Vouch Protocol, one page each, in plain words: identity, signing, trust, organisations, delegation, revocation, keys, heartbeats, policy, guards, vouch connect, the MCP signer, the sidecar, audit trails, post-quantum signatures and versions.',
 };
 
 export default function ConceptsPage() {
