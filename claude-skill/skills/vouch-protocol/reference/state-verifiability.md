@@ -917,6 +917,9 @@ trust if session status is sensitive.
 - A lapsed or broken session is never forgotten that way. For a listed agent it
   waits for `POST /reset`. For an agent that isn't listed, it's let go a day after
   it latched, or sooner when such latches fill their share (below).
+- With `--lapse-requires-reset` (and `--session-lineage enforce`), every lapsed
+  or broken session waits for `POST /reset`, for every agent. While those of
+  unlisted agents fill their share, new sessions of unlisted agents are refused.
 
 **Open validators.** An open validator (`acceptAnyDidKey`) shares its room.
 
@@ -1216,6 +1219,9 @@ memory. It drops idle sessions and caps how many it keeps.
 - The latches of other agents share a quarter of the room
   (`max_unlisted_latched`), the oldest going first. Each is let go a day after it
   latched (`unlisted_latch_seconds`).
+- A validator with `lapse_requires_reset` in enforce mode keeps every lapse and
+  broken chain until `reset_session`, and refuses new sessions of unlisted
+  agents while those fill their share.
 
 **Session keys.** Session keys are the JSON array `[subject_did, session_id]`.
 Older versions wrote `did::session_id` keys. Such a key moves to the new form the

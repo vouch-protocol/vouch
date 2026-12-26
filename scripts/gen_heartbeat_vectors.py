@@ -1355,7 +1355,8 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
     out.append(s)
 
     # Lapses of agents that are not listed fill their share of the room
-    # (maxSessions 8: a share of 2). A listed agent is never refused.
+    # (maxSessions 8: a share of 2). A listed agent is never refused. With
+    # lapseRequiresReset no lapse is let go: newcomers are refused instead.
     listed = key("agent-listed")
     firsts, lates, nexts = [], [], []
     for i, k in enumerate(strangers[:3]):
@@ -1375,10 +1376,9 @@ def _full_store_scripts(val: Key, a: Key, agent: Callable[..., Agent]) -> List[S
             "listed lapse. Then a newcomer, the listed agent, and each lapsed agent's next "
             "session. "
             + (
-                "With lapseRequiresReset the oldest lapse makes room for the newcomer, so "
-                "that agent's lapse is forgotten and its next session is taken. The listed "
-                "agent is taken, and the other two next sessions are refused as "
-                "predecessor_lapsed."
+                "With lapseRequiresReset every lapse is kept until a reset, so the newcomer "
+                "is refused as too_many_sessions. The listed agent is taken, and every next "
+                "session is refused as predecessor_lapsed."
                 if name == "enforce"
                 else "Without lapseRequiresReset the oldest lapse makes room, and every "
                 "session is taken."

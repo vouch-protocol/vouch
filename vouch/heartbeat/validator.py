@@ -111,12 +111,23 @@ class HeartbeatStoreInterface(ABC):
     the chain, which the validator shows the agent. State written by older
     versions lacks them, which reads as False and None.
 
-    A state with `lapsed` or `canary_broken` set is latched: a store keeps it
-    until `delete` (an operator's reset), however long the session stays
-    quiet. A store may let go of a session that is not latched once it has
-    been quiet for a while, and may bound the latches of agents not on the
-    operator's list (MemoryHeartbeatStore keeps them for a day, in a share
-    of its room).
+    A state with `lapsed`, `canary_broken` or `superseded` set is latched:
+    a store keeps it until `delete` (an operator's reset), however long the
+    session stays quiet. A store may let go of a session that is not latched
+    once it has been quiet for a while, and may bound the latches of agents
+    not on the operator's list (MemoryHeartbeatStore keeps them for a day,
+    in a share of its room).
+
+    A validator with `lapse_requires_reset` in enforce mode calls
+    `adopt_keep_lapses(True)` on its store before it checks a heartbeat (and
+    `adopt_keep_lapses(False)` when that setting is off again). From then on
+    the store never lets go of a lapse or a broken chain but by `delete`:
+    not to make room, not after a while. When those fill the room it keeps
+    for them, it refuses new sessions (too_many_sessions) until an operator
+    resets some. A store without that method gets a warning in the log: it
+    must keep lapses until a reset on its own. A store that also has
+    `sessions_of(agent)` has the validator's lineage registry keep the chain
+    head of every agent it holds a session of.
 
     Session keys are JSON arrays [subject_did, session_id]. Keys written by
     older versions are "subject_did::session_id"; the validator reads such a
@@ -201,6 +212,13 @@ def _agent_of_key(session_key: str) -> str:
     return session_key.split("::", 1)[0]
 
 
+def _holds_lapse(state: Optional[Dict[str, Any]]) -> bool:
+    """True for a latch kept until a reset when lapses must be reset: a lapse
+    or a broken chain. A session that is only superseded is never an agent's
+    chain head, so its latch follows the usual rules."""
+    return bool(state) and bool(state.get("lapsed") or state.get("canary_broken"))
+
+
 def is_latched(state: Optional[Dict[str, Any]]) -> bool:
     """True for a session that has lapsed, whose canary chain broke, or that
     a newer session of the agent superseded: it stays refused until an
@@ -242,6 +260,17 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
     first. Each is also let go `unlisted_latch_seconds` (a day by default)
     after it latched. A session let go is forgotten: the agent's next
     heartbeat for it starts a new session.
+
+    A HeartbeatValidator with `lapse_requires_reset` in enforce mode turns on
+    `adopt_keep_lapses`. From then on no lapse or broken chain is let go but
+    by `delete`, whoever the agent is: not by time, and not to make room for
+    other agents' latches. While lapses and broken chains of agents outside
+    `exempt` fill their share, a new session of an agent outside `exempt` is
+    refused (SessionLimitError) instead. A latch that is only `superseded`
+    keeps the rules above, and is the first to make room. When an agent
+    holds `max_sessions_per_agent` latches, its own oldest one still gives
+    way to a newer one, a superseded one first: that one is never the
+    agent's chain head, which is its newest session.
 
     Fair share: `max_sessions_per_other_agent` gives agents outside `exempt`
     a smaller per-agent cap (an open validator sets it). When the total is
@@ -335,6 +364,10 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         # Latched sessions of agents outside `exempt`, oldest latch first, with
         # the time each latched. Only these are ever let go by time or share.
         self._unlisted_latched: "OrderedDict[str, float]" = OrderedDict()
+        # With `keep_lapses`: the lapses and broken chains among them, kept
+        # apart, oldest latch first. These are let go only by `delete`.
+        self._keep_lapses = False
+        self._unlisted_kept: "OrderedDict[str, float]" = OrderedDict()
         self._orphans: List[str] = []
 
     def adopt_defaults(self, *, idle_seconds: float, clock: Callable[[], datetime]) -> None:
@@ -358,6 +391,25 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
         with self._lock:
             if self._evict_idle_given is None:
                 self._evict_idle = max(self._evict_idle or 0.0, float(seconds))
+
+    def adopt_keep_lapses(self, on: bool = True) -> None:
+        """Keep every lapse and broken chain until `delete` from now on
+        (`on`), or go back to the usual rules."""
+        with self._lock:
+            on = bool(on)
+            if on == self._keep_lapses:
+                return
+            self._keep_lapses = on
+            if on:
+                for key in [k for k in self._unlisted_latched if _holds_lapse(self._latched[k])]:
+                    self._unlisted_kept[key] = self._unlisted_latched.pop(key)
+            else:
+                merged = sorted(
+                    list(self._unlisted_latched.items()) + list(self._unlisted_kept.items()),
+                    key=lambda item: item[1],
+                )
+                self._unlisted_latched = OrderedDict(merged)
+                self._unlisted_kept = OrderedDict()
 
     def _now(self) -> float:
         clock = self._clock
@@ -397,6 +449,7 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
     def _drop_latched_locked(self, key: str) -> None:
         del self._latched[key]
         self._unlisted_latched.pop(key, None)
+        self._unlisted_kept.pop(key, None)
         agent = _agent_of_key(key)
         keys = self._latched_of.get(agent)
         if keys is not None:
@@ -455,9 +508,15 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
                 return
         raise SessionLimitError("too_many_sessions")
 
+    def _keeps_locked(self, state: Dict[str, Any]) -> bool:
+        """Whether a latch is kept until a reset, whatever the room."""
+        return self._keep_lapses and _holds_lapse(state)
+
     def _latch_locked(self, key: str, agent: str, state: Dict[str, Any], now: float) -> None:
         if key in self._latched:
             self._latched[key] = dict(state)
+            if key in self._unlisted_latched and self._keeps_locked(state):
+                self._unlisted_kept[key] = self._unlisted_latched.pop(key)
             return
         if key in self._data:
             self._unlist_live_locked(key)  # it stays known, now latched
@@ -465,15 +524,30 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
             self._make_room_locked(agent, now)
         keys = self._latched_of.setdefault(agent, OrderedDict())
         while len(keys) >= self._cap_for(agent):
-            # An agent's own sessions push out its latches.
-            self._drop_latched_locked(next(iter(keys)))
+            # An agent's own sessions push out its latches, oldest first.
+            # With `keep_lapses`, one that is only superseded goes before a
+            # lapse; a lapse goes only when the agent holds nothing else, and
+            # it is never the agent's chain head (this newer one is).
+            victim = next(iter(keys))
+            if self._keep_lapses:
+                victim = next((k for k in keys if not _holds_lapse(self._latched[k])), victim)
+            self._drop_latched_locked(victim)
             keys = self._latched_of.setdefault(agent, OrderedDict())
         if agent not in self._exempt:
             # Unlisted agents' latches share a bounded part of the room: the
             # oldest of them goes first. A listed agent's latch never goes.
-            while len(self._unlisted_latched) >= self._max_unlisted_latched:
+            # With `keep_lapses` a lapse or broken chain never goes: only
+            # superseded ones make room, and new sessions of unlisted agents
+            # are refused while lapses fill the share (see `put`).
+            while (
+                len(self._unlisted_latched) + len(self._unlisted_kept) >= self._max_unlisted_latched
+                and self._unlisted_latched
+            ):
                 self._drop_latched_locked(next(iter(self._unlisted_latched)))
-            self._unlisted_latched[key] = now
+            if self._keeps_locked(state):
+                self._unlisted_kept[key] = now
+            else:
+                self._unlisted_latched[key] = now
         keys = self._latched_of.setdefault(agent, OrderedDict())
         keys[key] = None
         self._latched[key] = dict(state)
@@ -506,6 +580,16 @@ class MemoryHeartbeatStore(HeartbeatStoreInterface):
                 # A latch is cleared only by delete (an operator's reset).
                 return
             if session_key not in self._data:
+                if (
+                    self._keep_lapses
+                    and agent not in self._exempt
+                    and len(self._unlisted_kept) >= self._max_unlisted_latched
+                ):
+                    # Lapses and broken chains of unlisted agents fill their
+                    # room, and none of them may be let go: take no more
+                    # sessions that could lapse until an operator resets
+                    # some. Listed agents are never refused by this.
+                    raise SessionLimitError("too_many_sessions")
                 live = self._live_of.get(agent)
                 if live is not None and len(live) >= self._cap_for(agent):
                     self._make_own_room_locked(live, now)
@@ -720,6 +804,8 @@ class HeartbeatValidator:
         default_factory=OrderedDict, init=False, repr=False
     )
     _trusted: Dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+    # What `_fit_store` last fitted: (store, lineage, keeps lapses).
+    _fitted: Optional[Tuple[Any, Any, bool]] = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         from vouch.status.authority import trusted_authority_keys
@@ -745,12 +831,45 @@ class HeartbeatValidator:
             if self.validator_did not in members:
                 raise HeartbeatError("quorum_members must include this validator's own DID")
             self.quorum_members = sorted(set(members))
-        adopt = getattr(self.store, "adopt_defaults", None)
+        self._fit_store()
+
+    def _keeps_lapses(self) -> bool:
+        return self.lapse_requires_reset and self.session_lineage == LINEAGE_ENFORCE
+
+    def _fit_store(self) -> None:
+        """Give the store the validator's settings where it was given none.
+        With `lapse_requires_reset` in enforce mode, have it keep every lapse
+        and broken chain until a reset, and have the lineage registry keep
+        the chain head of every agent the store holds a session of, so a
+        kept lapse is always asked about. Run when the validator is made and
+        before each heartbeat, so a store or setting changed later is fitted
+        too (both ways)."""
+        store, lineage, keep = self.store, self.lineage, self._keeps_lapses()
+        fitted = self._fitted
+        if fitted is not None and fitted[0] is store and fitted[1] is lineage and fitted[2] == keep:
+            return
+        self._fitted = (store, lineage, keep)
+        adopt = getattr(store, "adopt_defaults", None)
         if callable(adopt):
             adopt(idle_seconds=self.session_idle_seconds(), clock=lambda: self.clock())
-        adopt_evict = getattr(self.store, "adopt_evict_seconds", None)
+        adopt_evict = getattr(store, "adopt_evict_seconds", None)
         if callable(adopt_evict):
             adopt_evict(self.session_evict_seconds())
+        holds = getattr(store, "sessions_of", None)
+        if lineage is not None:
+            lineage.keep_heads_of(
+                (lambda did: holds(did) > 0) if keep and callable(holds) else None
+            )
+        adopt_keep = getattr(store, "adopt_keep_lapses", None)
+        if callable(adopt_keep):
+            adopt_keep(keep)
+        elif keep:
+            _log().warning(
+                "lapse_requires_reset: the session store %s has no adopt_keep_lapses, so it "
+                "must keep every lapsed or broken session until a reset on its own; a lapse it "
+                "lets go of is followed without one",
+                type(store).__name__,
+            )
 
     def session_idle_seconds(self) -> float:
         """How long a quiet session must be kept: past its lapse, past its
@@ -1016,6 +1135,8 @@ class HeartbeatValidator:
 
     def _validate_once(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
         try:
+            with self._lock:
+                self._fit_store()
             return self._validate(request)
         except SessionLimitError as exc:
             return HeartbeatValidationResult(ok=False, reasons=[str(exc)])
@@ -1470,8 +1591,9 @@ class HeartbeatValidator:
     def reset_session(self, subject_did: str, session_id: str) -> bool:
         """Drop all state for one session: the operator's reset. It clears a
         lapse or a broken chain (the store lets go of an unlisted agent's
-        latch on its own after a while; a listed agent's latch waits for
-        this). The agent's next heartbeat for it starts a fresh chain.
+        latch on its own after a while, unless `lapse_requires_reset` is on
+        in enforce mode; a listed agent's latch always waits for this). The
+        agent's next heartbeat for it starts a fresh chain.
         Returns True when the session was latched."""
         key = self._session_key(subject_did, session_id)
         legacy = self._legacy_key(subject_did, session_id)

@@ -1080,7 +1080,9 @@ _MAX_SESSIONS_PER_UNLISTED_AGENT = 10
 # share is full, the oldest unlisted latch is let go first, and each one is let
 # go a day after it latched (vouch.heartbeat.validator.MemoryHeartbeatStore). A listed
 # agent's latch is kept until POST /reset. So letting sessions lapse cannot
-# fill an open validator for good. Anyone who makes enough did:keys and keeps
+# fill an open validator for good. With --lapse-requires-reset (and enforce
+# mode) every lapse and broken chain is kept until POST /reset instead, and
+# while they fill that quarter, new sessions of unlisted agents are refused. Anyone who makes enough did:keys and keeps
 # their sessions busy can still crowd out other unlisted agents while they keep
 # at it. Its listed agents are never locked out. Name your agents with --agent
 # wherever you can.
@@ -1679,7 +1681,10 @@ class _SessionStore(MemoryHeartbeatStore):
     session is dropped once `idle_seconds` pass since its last accepted
     heartbeat; a lapsed or broken one of a listed agent is kept until POST
     /reset, and one of an unlisted agent for at most a day, in a quarter of
-    the total room (the oldest goes first when it is full). Each agent may
+    the total room (the oldest goes first when it is full). With
+    --lapse-requires-reset in enforce mode, every lapsed or broken one is kept
+    until POST /reset, and a new session of an unlisted agent is refused while
+    they fill that quarter. Each agent may
     hold `max_per_agent` sessions (`max_per_other_agent` for an agent not in
     `exempt`, on an open validator), and all agents together `max_total`; a
     heartbeat that would open one more first takes the place of the oldest
