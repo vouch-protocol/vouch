@@ -52,6 +52,7 @@ pub mod outcomes;
 pub mod pacing;
 pub mod reputation;
 pub mod sidecar;
+pub mod telemetry;
 pub mod tools;
 pub mod transparency;
 pub mod transport;
@@ -62,7 +63,11 @@ pub use crate::rules::RuleDecision;
 pub use audit_trail::{build_history, render_table, AuditEntry, AuditTrail};
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
-pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
+pub use guard::{
+    AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
+    MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,
+    ToolOptions,
+};
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
     VerifyOutcome,

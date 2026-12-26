@@ -1,5 +1,6 @@
 //! `AgentIdentity`: one value that signs and verifies.
 
+use super::telemetry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -475,6 +476,7 @@ impl AgentIdentity {
         parent_credential: Option<Value>,
         post_quantum: bool,
     ) -> Result<String> {
+        let said = telemetry::enabled().then(|| intent.clone());
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -487,6 +489,14 @@ impl AgentIdentity {
             },
             ..Default::default()
         };
+        let issued = self.sign_request(request, post_quantum);
+        if let Some(intent) = said {
+            telemetry::signed(&self.did, intent, issued.as_deref().ok());
+        }
+        issued
+    }
+
+    fn sign_request(&self, request: IssueRequest, post_quantum: bool) -> Result<String> {
         match &self.key {
             Key::Here(key) if !post_quantum => {
                 Ok(issue_credential(&request, &key.seed())?.to_string())
@@ -679,6 +689,17 @@ impl AgentIdentity {
     }
 
     fn checked(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
+        let outcome = self.decided(credential, clock);
+        telemetry::verified(
+            outcome.valid,
+            outcome.reason.as_deref(),
+            outcome.passport.as_ref(),
+            credential,
+        );
+        outcome
+    }
+
+    fn decided(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
         let keys: serde_json::Map<String, Value> = self
             .keys()
             .into_iter()

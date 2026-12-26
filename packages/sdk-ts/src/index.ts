@@ -185,6 +185,9 @@ export {
   checkAmount,
   callSpend,
   GRANT_EPOCH_KEY,
+  checkAgentCard,
+  checkToolCall,
+  HasuraWebhook,
 } from './guard/index';
 export type {
   AuthorityFacts,
@@ -199,7 +202,21 @@ export type {
   Resource,
   Amount,
   EpochSource,
+  RevocationCheck,
+  CheckAgentCardOptions,
+  CheckToolCallOptions,
+  HasuraHeaders,
+  HasuraWebhookOptions,
+  RoleMapping,
 } from './guard/index';
+// Which DIDs are revoked: a registry of your own and the domain's published list.
+export {
+  RevocationRegistry,
+  MemoryRevocationStore,
+  HTTPRevocationStore,
+  RevocationUnavailable,
+} from './revocation-registry';
+export type { RevocationRecord, RevocationStore } from './revocation-registry';
 // A reference epoch source, kept in memory: the highest epoch per DID from published AuthorityStates.
 export { AuthorityEpochs } from './authority-epochs';
 // The SPIFFE bridge: an mTLS peer's SPIFFE ID, a signed binding to an agent DID, and the guard's check.

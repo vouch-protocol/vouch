@@ -13,6 +13,12 @@ Two entry points over the same native core:
 - **Kotlin**: the generated UniFFI binding `vouch_core.kt` (bundled), for Kotlin
   callers who want native types.
 
+### Where revocations are kept, and trace spans
+
+`RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. There is no Redis store built in. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
+
+`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
+
 ## What you get
 
 - JCS canonicalization, Ed25519, did:key/multikey
@@ -68,6 +74,8 @@ String row = gate.run(credential, new Call("read_customer", "customers/7"), () -
 `run` calls your function only when the guard says yes. Otherwise it throws `RefusedException`, and its `help()` says what the caller can do next. Use `check` to get the `Decision` itself. For an MCP server, `checkToolCall(paramsJson, "customers/{id}")` takes the `params` of a `tools/call`, and the tool should run with the `arguments()` of its decision.
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
+
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
 
 ## Check a credential with your agent
 

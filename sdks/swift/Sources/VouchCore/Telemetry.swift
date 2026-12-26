@@ -1,0 +1,63 @@
+import Foundation
+
+/// Trace spans for signing and checking, for your own tracer. Off by default.
+/// The names and fields are those of the Python SDK. A guard gives its own spans
+/// to its `onSpan`.
+public enum Telemetry {
+    private final class State: @unchecked Sendable {
+        let lock = NSLock()
+        var hook: (@Sendable (String) throws -> Void)?
+    }
+
+    private static let state = State()
+
+    /// Give each span of a ``VouchAgent`` sign or verify in this process to
+    /// `onSpan`, as JSON: `name`, `attributes` and `events`. A span never
+    /// changes a result.
+    public static func enable(_ onSpan: @escaping @Sendable (String) throws -> Void) {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        state.hook = onSpan
+    }
+
+    /// Turn the spans off again.
+    public static func disable() {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        state.hook = nil
+    }
+
+    private static var hook: (@Sendable (String) throws -> Void)? {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        return state.hook
+    }
+
+    /// A nil credential is a refused signing: no text the caller chose goes on it.
+    static func signed(did: String, action: String, target: String, resource: String, credential: String?) {
+        guard let to = hook else { return }
+        var intent = ["action": credential == nil ? "<action>" : action, "target": target]
+        intent["resource"] = resource
+        var request: [String: Any] = ["fn": "span", "kind": "sign", "did": did, "intent": intent]
+        if let credential = credential { request["credential"] = credential }
+        emit(request, to: to)
+    }
+
+    /// `answer` is the core's answer, or nil for a refusal with `reason`.
+    static func verified(answer: String?, reason: String?, credential: String) {
+        guard let to = hook else { return }
+        var decision: Any = ["valid": false, "reason": reason ?? ""] as [String: Any]
+        if let answer = answer, let read = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) {
+            decision = read
+        }
+        emit(["fn": "span", "kind": "verify", "decision": decision, "credential": credential], to: to)
+    }
+
+    private static func emit(_ request: [String: Any], to: @Sendable (String) throws -> Void) {
+        // A span, and a tracer that fails, change nothing.
+        guard let text = try? VouchAgent.jsonText(request),
+            let span = try? GuardCore().guardRules(text)
+        else { return }
+        try? to(span)
+    }
+}
