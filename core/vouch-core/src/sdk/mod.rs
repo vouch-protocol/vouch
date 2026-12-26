@@ -57,7 +57,10 @@ pub mod trust;
 pub mod validator;
 
 pub use crate::rules::RuleDecision;
-pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
+pub use guard::{
+    AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook, Refused,
+    RevocationRegistry, SpiffeBindings, ToolOptions,
+};
 pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{

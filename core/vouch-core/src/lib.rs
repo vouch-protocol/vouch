@@ -263,6 +263,8 @@ pub mod sonic;
 #[cfg(feature = "std")]
 pub mod span;
 #[cfg(feature = "std")]
+pub mod spiffe_binding;
+#[cfg(feature = "std")]
 pub mod standing;
 pub mod status_list;
 #[cfg(feature = "std")]

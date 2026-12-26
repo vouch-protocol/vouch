@@ -29,6 +29,8 @@ use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::AuthorityEpochs as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
@@ -36,8 +38,16 @@ use vouch_core::sdk::Guard as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::RevocationRegistry as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::SpiffeBindings as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::status_list::encode_bitstring as _;
@@ -51,6 +61,10 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::verify;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check_agent_card;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Guard::check_openai_tool_call;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check_tool_call;
     #[cfg(feature = "sdk")]

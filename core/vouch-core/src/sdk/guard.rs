@@ -47,6 +47,12 @@ pub struct Call {
     pub consume: bool,
     /// The session voucher that came with the call, or a list of them.
     pub session_voucher: Option<Value>,
+    /// The caller's workload, as your server read it from its mTLS
+    /// certificate. A guard with no [`SpiffeBindings`] refuses a call that
+    /// has one.
+    pub peer_spiffe_id: Option<String>,
+    /// A `VouchSpiffeBinding` that came with the call.
+    pub spiffe_binding: Option<Value>,
 }
 
 impl Call {
@@ -59,6 +65,8 @@ impl Call {
             amount: None,
             consume: true,
             session_voucher: None,
+            peer_spiffe_id: None,
+            spiffe_binding: None,
         }
     }
 
@@ -78,6 +86,12 @@ impl Call {
         }
         if let Some(voucher) = &self.session_voucher {
             call["sessionVoucher"] = voucher.clone();
+        }
+        if let Some(peer) = &self.peer_spiffe_id {
+            call["peerSpiffeId"] = peer.as_str().into();
+        }
+        if let Some(binding) = &self.spiffe_binding {
+            call["spiffeBinding"] = binding.clone();
         }
         call
     }
@@ -132,6 +146,15 @@ pub struct Decision {
 
 /// A decision, and its line for the log. Or why there is none.
 type Answer = Result<(Decision, Option<String>), String>;
+
+/// What the tool says it spends, when it is asked.
+type Amount<'a> = &'a dyn Fn() -> Option<f64>;
+type SpanHook = Box<dyn Fn(&Value) + Send + Sync>;
+
+/// A credential is used up unless the call says `"consume": false`.
+fn true_unless_false(call: &Value) -> bool {
+    call["consume"] != false
+}
 
 impl Decision {
     /// Read a decision of the core. Anything else is no decision.
@@ -219,6 +242,10 @@ pub struct GuardOptions {
     escrow_key: Option<String>,
     clock: Option<Clock>,
     log: Option<Log>,
+    spiffe: Option<SpiffeBindings>,
+    span: Option<SpanHook>,
+    /// Refused issuers a span may name.
+    partners: Vec<String>,
 }
 
 impl GuardOptions {
@@ -301,6 +328,40 @@ impl GuardOptions {
         self
     }
 
+    /// Ask a DID revocation registry whether a DID is revoked. The guard asks
+    /// about the signer, and about who gave and who got each grant. An error
+    /// refuses the call: not knowing is not a no. See [`RevocationRegistry`].
+    pub fn revocation_registry(
+        self,
+        ask: impl Fn(&str) -> Result<bool, BoxError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fetch("registry", ask)
+    }
+
+    /// Check each grant of a chain against these authority epochs.
+    pub fn authority_epochs(self, epochs: Arc<AuthorityEpochs>) -> Self {
+        self.fetch("epochs", move |did| Ok(json!({"by": epochs.said(did)})))
+    }
+
+    /// Check which workload calls, against these bindings.
+    pub fn spiffe(mut self, bindings: SpiffeBindings) -> Self {
+        self.spiffe = Some(bindings);
+        self
+    }
+
+    /// Take one span for each decision, to put on your tracer: `{"name",
+    /// "attributes", "events"}`. `partners` are the DIDs whose refusals the
+    /// span may name.
+    pub fn on_span(
+        mut self,
+        partners: &[&str],
+        hook: impl Fn(&Value) + Send + Sync + 'static,
+    ) -> Self {
+        self.partners = partners.iter().map(|d| d.to_string()).collect();
+        self.span = Some(Box::new(hook));
+        self
+    }
+
     /// Tell the time. Without it, the computer's clock does.
     pub fn clock(mut self, clock: impl Fn() -> SystemTime + Send + Sync + 'static) -> Self {
         self.clock = Some(Box::new(clock));
@@ -313,6 +374,11 @@ impl GuardOptions {
         self
     }
 }
+
+mod extras;
+pub use extras::{
+    AuthorityEpochs, HasuraResponse, HasuraWebhook, RevocationRegistry, SpiffeBindings,
+};
 
 /// Decides whether a call may run, by one policy.
 ///
@@ -417,6 +483,7 @@ impl Guard {
             "policy": guard.policy.text,
             "revokedList": guard.revoked_list()?,
             "can": guard.can(),
+            "workspace": guard.workspace()?,
         }))
         .map_err(|e| PolicyError::new(e.to_string()))?;
         no_errors(&answer)?;
@@ -438,7 +505,27 @@ impl Guard {
     /// Whether this call may run with this credential. `credential` is the
     /// text that came with the call, and empty when none did.
     pub fn check(&self, credential: &str, call: &Call) -> Decision {
-        self.answer(|| self.decide(credential, &call.to_json()))
+        let call = call.to_json();
+        self.spanned("function", &call, || self.decide(credential, &call))
+    }
+
+    /// [`Self::check`] for a call whose amount only your tool can say.
+    /// `amount` is asked once every other check passed, so a refused call
+    /// asks for nothing. `None` refuses the call.
+    pub fn check_with_amount(
+        &self,
+        credential: &str,
+        call: &Call,
+        amount: impl Fn() -> Option<f64>,
+    ) -> Decision {
+        let mut call = call.to_json();
+        if let Some(call) = call.as_object_mut() {
+            call.remove("amount");
+        }
+        self.spanned("function", &call, || {
+            let input = json!({"credential": credential, "call": call});
+            self.decide_input(input, true_unless_false(&call), Some(&amount))
+        })
     }
 
     /// Run `then` when the call may run, and only then.
@@ -494,7 +581,7 @@ impl Guard {
     /// ```
     pub fn check_tool_call_with(&self, params_json: &str, tool: ToolOptions) -> Decision {
         const UNREADABLE: &str = "the tool call cannot be read";
-        self.answer(|| {
+        self.spanned("mcp", &Value::Null, || {
             let params = parse_json_no_duplicates(params_json);
             let asked = (self.core)(&json!({
                 "fn": "toolCall",
@@ -562,6 +649,13 @@ impl Guard {
 
     /// Ask the core until it is done, and get what it asks for on the way.
     fn decide(&self, credential: &str, call: &Value) -> Answer {
+        let input = json!({"credential": credential, "call": call});
+        self.decide_input(input, true_unless_false(call), None)
+    }
+
+    /// `input` is what says which call this is: `credential` and `call`, or
+    /// `card` and `singleUse`. `consume`: the credential is used up.
+    fn decide_input(&self, input: Value, consume: bool, amount: Option<Amount>) -> Answer {
         // Read once, so that the whole call is decided on one list. The empty
         // text is a list that cannot be read, which refuses every call.
         let revoked = match self.revoked_list() {
@@ -571,6 +665,11 @@ impl Guard {
                 Some(String::new())
             }
         };
+        let workspace = self.workspace().map_err(|e| e.to_string())?;
+        let mut can = self.can();
+        if amount.is_some() {
+            can.push("amount");
+        }
         let started = Instant::now();
         let mut answers = Map::new();
         let mut now = self.now();
@@ -580,19 +679,23 @@ impl Guard {
             let mut request = json!({
                 "fn": "step",
                 "policy": self.policy.text,
-                "credential": credential,
-                "call": call,
                 "now": protocol_time(now),
                 "revokedList": revoked,
-                "can": self.can(),
+                "can": can,
                 "answers": answers,
             });
+            for (name, value) in input.as_object().into_iter().flatten() {
+                request[name] = value.clone();
+            }
             if let Some(key) = &self.options.escrow_key {
                 request["escrowKey"] = key.as_str().into();
             }
+            if !workspace.is_null() {
+                request["workspace"] = workspace.clone();
+            }
             let step = (self.core)(&request).map_err(|e| format!("the core gave an error: {e}"))?;
             match step["next"].as_str() {
-                Some("fetch") => self.fetch(&step["fetch"], &mut answers, started)?,
+                Some("fetch") => self.fetch(&step["fetch"], &mut answers, started, amount)?,
                 Some("mark") => {
                     self.keep_seen(&step)?;
                     return self.mark(&step);
@@ -601,9 +704,8 @@ impl Guard {
                     self.keep_seen(&step)?;
                     let answer = Decision::read(step.get("decision"))?;
                     // A call that uses its credential up is allowed by "mark"
-                    // and never here. A missing "consume" is true, as the
-                    // core reads it.
-                    if answer.0.allowed && call["consume"] != false {
+                    // and never here.
+                    if answer.0.allowed && consume {
                         Err("a yes that did not go through the replay store")?;
                     }
                     return Ok(answer);
@@ -614,6 +716,44 @@ impl Guard {
         Err("the call needs too many lookups".into())
     }
 
+    /// The bindings as the core takes them, or null. A file is read now, so
+    /// that a change to it counts at once.
+    fn workspace(&self) -> Result<Value, PolicyError> {
+        Ok(match &self.options.spiffe {
+            None => Value::Null,
+            Some(bindings) => bindings.to_json().map_err(PolicyError::new)?,
+        })
+    }
+
+    /// `decide`, logged, and on a span.
+    fn spanned(&self, transport: &str, call: &Value, decide: impl FnOnce() -> Answer) -> Decision {
+        let decision = self.answer(decide);
+        self.span(transport, call, &decision);
+        decision
+    }
+
+    /// Put the decision on a span. A span never changes a decision.
+    fn span(&self, transport: &str, call: &Value, d: &Decision) {
+        let Some(hook) = &self.options.span else {
+            return;
+        };
+        let request = json!({
+            "fn": "span",
+            "kind": "guard",
+            "transport": transport,
+            "recordRefusedIssuers": self.options.partners,
+            "call": {"action": call["action"], "tier": call["tier"]},
+            "decision": {
+                "allowed": d.allowed, "reason": d.reason, "detail": d.detail,
+                "issuer": d.issuer, "ruleId": d.rule_id, "tier": d.tier,
+                "passport": d.passport,
+            },
+        });
+        if let Ok(span) = (self.core)(&request) {
+            guarded(|| hook(&span));
+        }
+    }
+
     /// Get what the core asks for. What cannot be fetched is `null`, and so is
     /// all that comes after the policy's time for it. The core asks for each
     /// thing once.
@@ -622,12 +762,18 @@ impl Guard {
         asked: &Value,
         answers: &mut Map<String, Value>,
         started: Instant,
+        amount: Option<Amount>,
     ) -> Result<(), &'static str> {
         const UNKNOWN: &str = "the core asked for something unknown";
         let budget = Duration::from_secs(self.policy.read.network.fetch_budget);
         let in_time = || started.elapsed() <= budget;
         let asked = asked.as_object().filter(|asked| !asked.is_empty());
         for (kind, names) in asked.ok_or(UNKNOWN)? {
+            if let (Some(amount), "amount") = (amount, kind.as_str()) {
+                let said = guarded(amount).flatten().and_then(amount_json);
+                answers.insert(kind.clone(), json!({"call": said}));
+                continue;
+            }
             let known = self.options.fetch.iter().find(|(k, _)| k == kind);
             let (_, fetch) = known.ok_or(UNKNOWN)?;
             let found = answers.entry(kind.as_str()).or_insert(json!({}));
@@ -663,6 +809,14 @@ impl Guard {
         let key = step["replay"]["key"].as_str().ok_or(UNREADABLE)?;
         let expires_at = step["replay"]["expiresAt"].as_f64().ok_or(UNREADABLE)?;
         Ok(match mark(&*self.store, key, expires_at, &|| self.now()) {
+            // A binding may end while the store is asked.
+            Marked::First
+                if step["bindingUntil"]
+                    .as_f64()
+                    .is_some_and(|until| super::seconds(self.now()) > until) =>
+            {
+                Decision::read(step.get("ifBindingEnded"))?
+            }
             Marked::First => first,
             Marked::Used => used,
             Marked::Failed => failed,
@@ -1325,6 +1479,23 @@ mod tests {
                 .clock(move || SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64))
                 .log(move |line: &str| log.lock().unwrap().push(line.into()));
             options.escrow_key = case["escrowKey"].as_str().map(Into::into);
+            if let Some(w) = case.get("workspace").filter(|w| w.is_object()) {
+                let texts = |v: &Value| -> Vec<String> {
+                    let all = v.as_array().into_iter().flatten();
+                    all.filter_map(Value::as_str).map(String::from).collect()
+                };
+                let mut bindings = SpiffeBindings::new(w["bindings"].as_array().unwrap().clone())
+                    .clock_skew_seconds(w["clockSkewSeconds"].as_u64().unwrap());
+                if w["trustDomains"].is_array() {
+                    let domains = texts(&w["trustDomains"]);
+                    let domains: Vec<&str> = domains.iter().map(String::as_str).collect();
+                    bindings = bindings.trust_domains(&domains);
+                }
+                if w["acceptPresented"] == true {
+                    bindings = bindings.accept_presented();
+                }
+                options = options.spiffe(bindings);
+            }
             let kinds = case["can"]
                 .as_array()
                 .unwrap()
@@ -1338,9 +1509,14 @@ mod tests {
                     seen.lock()
                         .unwrap()
                         .push((kind.to_string(), name.to_string()));
-                    let answer = answers
-                        .get(name)
-                        .expect("a thing the vector has no answer for");
+                    // A registry is asked about all at once: what the
+                    // vector does not answer, nobody can say.
+                    let answer = match kind {
+                        "registry" => answers.get(name).unwrap_or(&Value::Null),
+                        _ => answers
+                            .get(name)
+                            .expect("a thing the vector has no answer for"),
+                    };
                     match kind {
                         "logs" if answer.is_object() => Ok(answer["text"].clone()),
                         _ => Ok(answer.clone()),
@@ -1367,7 +1543,14 @@ mod tests {
         /// Decide the call of the vector, as JSON.
         fn decide(&self) -> Value {
             let credential = self.case["credential"].as_str().unwrap_or_default();
-            let decide = || self.gate.decide(credential, &self.case["call"]);
+            let decide = || match self.case.get("card") {
+                None => self.gate.decide(credential, &self.case["call"]),
+                Some(card) => {
+                    let once = self.case["singleUse"] == true;
+                    let input = json!({"card": card, "singleUse": once});
+                    self.gate.decide_input(input, once, None)
+                }
+            };
             let d = self.gate.answer(decide);
             let lines = self.lines.lock().unwrap();
             assert_eq!(lines.len(), 1, "{lines:?}");
@@ -1387,7 +1570,22 @@ mod tests {
 
     #[test]
     fn every_decision_of_the_shared_vectors_is_the_same() {
-        let all = vectors("guard-decision/vector.json");
+        assert!(decisions_as_in("guard-decision/vector.json") > 300);
+    }
+
+    #[test]
+    fn every_late_check_of_the_shared_vectors_is_the_same() {
+        assert!(decisions_as_in("guard-late/vector.json") > 85);
+    }
+
+    #[test]
+    fn every_agent_card_of_the_shared_vectors_is_the_same() {
+        assert!(decisions_as_in("agent-card/vector.json") > 120);
+    }
+
+    /// How many cases of a file of decisions ran, all as written.
+    fn decisions_as_in(file: &str) -> usize {
+        let all = vectors(file);
         let (mut ran, mut left_out, mut wrong) = (0, 0, Vec::new());
         for case in all["cases"].as_array().unwrap() {
             if !is_for_rust(case) {
@@ -1413,6 +1611,13 @@ mod tests {
             let guard = Case::new(case, policy, store, Box::new(core));
             let mut got = table_help_checked(guard.decide());
             let mut want = case["expect"].clone();
+            if case["notYet"]
+                .as_array()
+                .is_some_and(|all| all.contains(&json!("rust")))
+            {
+                left_out += 1;
+                continue;
+            }
             if case["freeNote"] == true {
                 for name in ["note", "log"] {
                     got[name] = Value::Null;
@@ -1422,6 +1627,14 @@ mod tests {
             let mut asked: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for (kind, name) in guard.fetched.lock().unwrap().iter() {
                 asked.entry(kind.clone()).or_default().push(name.clone());
+            }
+            // A registry that answers one at a time stops at the first DID
+            // that is not clear: what the vector asked comes first here.
+            if let (Some(asked), Some(wanted)) = (
+                asked.get_mut("registry"),
+                case["asked"]["registry"].as_array(),
+            ) {
+                asked.truncate(wanted.len());
             }
             let marked = guard.marked.lock().unwrap().first().cloned();
             for (what, got, want) in [
@@ -1436,7 +1649,7 @@ mod tests {
                     ));
                 }
             }
-            for (did, version) in case["seen"].as_object().unwrap() {
+            for (did, version) in case["seen"].as_object().into_iter().flatten() {
                 assert_eq!(
                     guard.gate.seen.get(did).unwrap().as_deref(),
                     version.as_str()
@@ -1450,7 +1663,8 @@ mod tests {
             wrong.len(),
             wrong.join("\n")
         );
-        assert!(ran > 300, "only {ran} ran, and {left_out} were left out");
+        println!("{file}: {ran} ran, {left_out} left out");
+        ran
     }
 
     #[test]
@@ -1545,5 +1759,170 @@ mod tests {
             });
             assert_eq!(got, steps["notUsable"], "{}", bad["name"]);
         }
+    }
+
+    fn lines(headers: &Value) -> Vec<(String, String)> {
+        let all = headers.as_array().unwrap().iter();
+        all.map(|h| (h[0].as_str().unwrap().into(), h[1].as_str().unwrap().into()))
+            .collect()
+    }
+
+    /// A guard for a case of the other calls, at the time of the case.
+    fn gate_at(case: &Value) -> Guard {
+        let now = crate::time::iso_to_epoch_seconds(case["now"].as_str().unwrap()).unwrap();
+        let store = case["store"].as_str().unwrap_or("first");
+        let options = GuardOptions::new()
+            .replay_store(Told(store.into(), Seen::default()))
+            .clock(move || SystemTime::UNIX_EPOCH + Duration::from_secs(now as u64));
+        Guard::with_options(
+            Policy::from_json(case["policy"].as_str().unwrap()).unwrap(),
+            options,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn openai_calls_and_hasura_requests_are_decided_as_the_vectors_say() {
+        let all = vectors("other-calls/vector.json");
+        let not_yet = |c: &Value| {
+            c["notYet"]
+                .as_array()
+                .is_some_and(|a| a.contains(&json!("rust")))
+        };
+        for case in all["openai"].as_array().unwrap() {
+            if !is_for_rust(case) || not_yet(case) {
+                continue;
+            }
+            let got = gate_at(case).check_openai_tool_call(
+                &case["toolCall"].to_string(),
+                case["credential"].as_str().unwrap_or_default(),
+                case["resource"].as_str(),
+                case["amount"].as_str(),
+            );
+            let want = &case["expect"];
+            assert_eq!(
+                json!([got.allowed, got.reason, got.detail]),
+                json!([want["allowed"], want["reason"], want["detail"]]),
+                "{}",
+                case["name"]
+            );
+            if got.allowed {
+                assert_eq!(
+                    got.arguments.as_ref(),
+                    Some(&case["arguments"]),
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
+        for case in all["hasura"].as_array().unwrap() {
+            if !is_for_rust(case) || not_yet(case) {
+                continue;
+            }
+            let mut hook = HasuraWebhook::new(
+                gate_at(case),
+                case["resource"].as_str().unwrap(),
+                case["roles"].clone(),
+            )
+            .unwrap();
+            if let Some(name) = case["header"].as_str() {
+                hook = hook.header(name);
+            }
+            let headers = lines(&case["headers"]);
+            let headers: Vec<(&str, &str)> = headers
+                .iter()
+                .map(|(n, v)| (n.as_str(), v.as_str()))
+                .collect();
+            let got = hook.authenticate(&headers);
+            assert_eq!(json!(got.status), case["status"], "{}", case["name"]);
+            let body: Value = serde_json::from_str(&got.body).unwrap();
+            let want = match &case["body"] {
+                Value::String(text) => serde_json::from_str(text).unwrap(),
+                other => other.clone(),
+            };
+            assert_eq!(body, want, "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn a_revoked_did_is_refused_and_a_list_that_cannot_be_read_is_no_answer() {
+        let agent = crate::sdk::AgentIdentity::create().unwrap();
+        let rules = crate::sdk::Rules::new("crm")
+            .trusted_root(agent.did())
+            .allow("read", "a/**")
+            .unwrap();
+        let registry = Arc::new(RevocationRegistry::new());
+        let asked = registry.clone();
+        let options = alone().revocation_registry(move |did| asked.is_revoked(did));
+        let gate = Guard::with_options(rules, options).unwrap();
+        let call = Call::new("read", "a/1");
+        let sign = || agent.sign("read", "crm", "a/1").unwrap();
+        assert!(gate.check(&sign(), &call).allowed);
+        registry.revoke(agent.did(), None);
+        let refused = gate.check(&sign(), &call);
+        assert_eq!(refused.reason.as_deref(), Some("credential revoked"));
+        registry.reinstate(agent.did());
+        assert!(gate.check(&sign(), &call).allowed);
+
+        let web = RevocationRegistry::new().domain_lists(|_| Ok((500, Vec::new())));
+        assert!(web.is_revoked("did:web:example.com:a").is_err());
+        assert!(!web.is_revoked(agent.did()).unwrap());
+        let web = RevocationRegistry::new().domain_lists(|_| Ok((200, b"{}".to_vec())));
+        assert!(web.is_revoked("did:web:example.com:a").is_err());
+        let web = RevocationRegistry::new().domain_lists(|_| Ok((404, Vec::new())));
+        assert!(!web.is_revoked("did:web:example.com:a").unwrap());
+    }
+
+    #[test]
+    fn an_amount_is_asked_for_only_when_all_else_passed() {
+        let agent = crate::sdk::AgentIdentity::create().unwrap();
+        let rules = crate::sdk::Rules::new("bank")
+            .trusted_root(agent.did())
+            .allow("pay", "a/**")
+            .unwrap();
+        let gate = Guard::with_options(rules, alone()).unwrap();
+        let asked = AtomicUsize::new(0);
+        let amount = || {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Some(5.0)
+        };
+        let credential = agent.sign("pay", "bank", "a/1").unwrap();
+        let wrong = gate.check_with_amount(&credential, &Call::new("pay", "a/2"), amount);
+        assert!(!wrong.allowed);
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        // Signed with no amount, and the tool says 5.
+        let refused = gate.check_with_amount(&credential, &Call::new("pay", "a/1"), amount);
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("credential does not match request")
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn authority_epochs_need_a_trusted_authority_and_never_go_down() {
+        assert!(AuthorityEpochs::new(&json!({})).is_err());
+        let agent = crate::sdk::AgentIdentity::create().unwrap();
+        let epochs = AuthorityEpochs::new(&json!([agent.did()])).unwrap();
+        assert!(epochs.publish("{}").is_err());
+        assert!(epochs.publish("not json").is_err());
+        assert_eq!(epochs.epoch(agent.did()), None);
+    }
+
+    #[test]
+    fn a_span_says_the_decision() {
+        let agent = crate::sdk::AgentIdentity::create().unwrap();
+        let rules = crate::sdk::Rules::new("crm")
+            .trusted_root(agent.did())
+            .allow("read", "a/**")
+            .unwrap();
+        let spans: Seen<Value> = Seen::default();
+        let kept = spans.clone();
+        let options = alone().on_span(&[], move |span| kept.lock().unwrap().push(span.clone()));
+        let gate = Guard::with_options(rules, options).unwrap();
+        assert!(!gate.check("", &Call::new("read", "a/1")).allowed);
+        let spans = spans.lock().unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0]["name"], "vouch.guard");
     }
 }
