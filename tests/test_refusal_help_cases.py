@@ -562,8 +562,8 @@ async def test_a_direct_call_gets_the_general_help(kind):
         assert (await _direct(server, agent, "delete", outside)) == direct
 
 
-def _owner_only_list(server: Any) -> None:
-    """Give ``server`` a tool list that hides ``secret`` from every caller
+def _owner_only_list(server: Any, hidden: str = "secret") -> None:
+    """Give ``server`` a tool list that hides ``hidden`` from every caller
     that asks in a request, and shows it only when asked with no request (the
     owner's own view). It stands for a list that filters by who asks."""
     import mcp.types as types
@@ -576,7 +576,7 @@ def _owner_only_list(server: Any) -> None:
         async def listed(ctx: Any, params: Any) -> Any:
             tools = list(await everything())
             if getattr(ctx, "session", None) is not None:
-                tools = [t for t in tools if t.name != "secret"]
+                tools = [t for t in tools if t.name != hidden]
             return types.ListToolsResult(tools=tools)
 
         server._lowlevel_server.add_request_handler(
@@ -593,7 +593,7 @@ def _owner_only_list(server: Any) -> None:
             asking = lowlevel.request_context.session is not None
         except LookupError:  # no request: the owner's view
             asking = False
-        return [t for t in tools if not asking or t.name != "secret"]
+        return [t for t in tools if not asking or t.name != hidden]
 
 
 @pytest.mark.parametrize("kind", ["fastmcp", "guard_server"])
@@ -617,3 +617,102 @@ async def test_a_tool_the_list_hides_keeps_the_general_help_both_ways(kind):
     # The owner's view of the list shows it, but a direct call never asks it.
     assert "secret" in [t.name for t in await server.list_tools()]
     assert (await _direct(server, agent, "secret")) == hidden
+
+
+def test_no_request_behind_a_call_and_no_headers():
+    pytest.importorskip("mcp")
+    from types import SimpleNamespace
+
+    from vouch.guard.mcp import _request_behind
+
+    key, two, one, asked = _keys()
+    # mcp 2.x: a request context with no session, or an SDK Context made
+    # outside a request, is no request at all.
+    assert _request_behind(two, None) is None
+    assert _request_behind(two, SimpleNamespace(session=None)) is None
+
+    class Outside:
+        @property
+        def request_context(self) -> Any:
+            raise ValueError("Context is not available outside of a request")
+
+    assert _request_behind(two, Outside()) is None
+    inside = asked()
+    assert _request_behind(two, inside) is inside
+    assert _request_behind(two, SimpleNamespace(request_context=inside)) is inside
+    # mcp 1.x: no request is being served here.
+    assert _request_behind(one, inside) is None
+    # A request with no headers keeps nothing, with or without a session.
+    no_session = SimpleNamespace(request=SimpleNamespace(headers={}), session=None)
+    assert key(two, no_session, "did:key:a") == (None, None)
+    assert key(two, asked(), "did:key:a") == (None, None)
+
+
+def _login_server(allow: List[str]) -> Any:
+    """The SDK's own server under guard_server, with ``read`` and a ``login``
+    tool that takes a ``credential`` argument of its own, which its tool
+    list hides from every caller."""
+    from tests._mcp_kit import SdkFastMCP
+    from vouch.guard.mcp import guard_server
+
+    agent = Agent(persist=False)
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "target": "files",
+            "trust": {"issuers": [agent.did]},
+            "rules": [
+                {"did": agent.did, "allow": [{"action": a, "resource": "**"} for a in allow]}
+            ],
+        }
+    )
+    server = SdkFastMCP("files")
+
+    @server.tool()
+    def read(path: str) -> str:
+        return "ran"
+
+    @server.tool()
+    def login(path: str, credential: str = "none") -> str:
+        return "ran"
+
+    _owner_only_list(server, hidden="login")
+    guard_server(server, guard=Guard(policy))
+    return server, agent
+
+
+async def _call_with_both(client: Any, agent: Agent, name: str) -> Dict[str, Any]:
+    """A call with the caller's credential in _meta and a ``credential`` argument too."""
+    from vouch.guard._resource import CREDENTIAL_META_KEY
+
+    credential = agent.sign(action=name, target="files", resource='{"path":"a"}')
+    arguments = {"path": "a", "credential": "pw"}
+    result = await client.call_tool(name, arguments, meta={CREDENTIAL_META_KEY: credential})
+    return _answer(result)
+
+
+async def test_a_hidden_tool_with_its_own_credential_is_refused_like_a_missing_one():
+    pytest.importorskip("mcp")
+    from tests._mcp_kit import connect
+
+    server, agent = _login_server(["read"])
+    async with connect(server) as client:
+        assert "login" not in [t.name for t in (await client.list_tools()).tools]
+        hidden = await _call_with_both(client, agent, "login")
+        missing = await _call_with_both(client, agent, "nothing_here")
+    # The same refusal, so the answer shows nothing the list hides.
+    assert hidden == {**missing, "tool": "login"}
+    assert hidden["reason"] == "no matching rule" and hidden["help"] == GENERAL
+
+
+async def test_a_hidden_tool_the_rules_allow_is_still_refused_for_its_own_credential():
+    pytest.importorskip("mcp")
+    from tests._mcp_kit import connect
+
+    # The rules allow login, so the guard lets the call on, and only then is
+    # it refused: the tool would run without its own argument.
+    server, agent = _login_server(["read", "login"])
+    async with connect(server) as client:
+        answer = await _call_with_both(client, agent, "login")
+    assert answer["reason"] == "tool is not protected"
+    assert "remove the tool's argument" in answer["detail"]
