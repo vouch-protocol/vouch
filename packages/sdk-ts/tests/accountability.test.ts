@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   AuditTrail,
@@ -23,7 +23,7 @@ import {
   verifyExport,
   verifyJustification,
 } from '../src';
-import { takeTrailLock } from '../src/trail-lock';
+import { makeLock, releaseLock, takeTrailLock } from '../src/trail-lock';
 
 const DID = 'did:web:agent.example';
 const KEY = '1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=';
@@ -270,6 +270,63 @@ describe('audit trail, one writer at a time', () => {
     takeTrailLock(file)();
     expect(fs.existsSync(`${file}.lock`)).toBe(false);
   });
+
+  it('clears a lock with no owner only when it is a minute old', () => {
+    const file = tmp();
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, '');
+    expect(() => takeTrailLock(file, 100)).toThrow('stays locked');
+    const old = new Date(Date.now() - 61_000);
+    fs.utimesSync(lock, old, old);
+    takeTrailLock(file)();
+    expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  it('leaves no part-made lock file behind', () => {
+    const file = tmp();
+    const trail = new AuditTrail(file);
+    for (let i = 0; i < 3; i++) trail.append({ action: `a${i}` });
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['audit.jsonl']);
+  });
+
+  it('still takes a lock in a folder without links', () => {
+    const file = tmp();
+    const lock = `${file}.lock`;
+    const noLinks = (() => {
+      throw Object.assign(new Error('links are not allowed here'), { code: 'EPERM' });
+    }) as typeof fs.linkSync;
+    expect(makeLock(lock, '1@x', noLinks)).toBe(true);
+    expect(fs.readFileSync(lock, 'utf8')).toBe('1@x');
+    expect(makeLock(lock, '2@x', noLinks)).toBe(false);
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['audit.jsonl.lock']);
+  });
+
+  it('a release tries again, then names the lock it could not delete', () => {
+    const file = tmp();
+    const lock = `${file}.lock`;
+    let failures = 2;
+    const busy = ((p: fs.PathLike, options?: fs.RmOptions) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw Object.assign(new Error('in use'), { code: 'EPERM' });
+      }
+      fs.rmSync(p, options);
+    }) as typeof fs.rmSync;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fs.writeFileSync(lock, 'me');
+      releaseLock(lock, 'me', busy);
+      expect(fs.existsSync(lock)).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
+      failures = Number.MAX_SAFE_INTEGER;
+      fs.writeFileSync(lock, 'me');
+      releaseLock(lock, 'me', busy);
+      expect(fs.existsSync(lock)).toBe(true);
+      expect(warn.mock.calls[0][0]).toContain(`the audit trail's lock file ${lock} could not be deleted`);
+    } finally {
+      warn.mockRestore();
+    }
+  }, 30_000);
 
   it('three writers racing for a lock left by an ended program keep one chain', async () => {
     const file = tmp();

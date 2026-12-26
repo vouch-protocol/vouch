@@ -1088,21 +1088,9 @@ impl LockFile {
         let me = format!("{}@{}", std::process::id(), host_name());
         let start = Instant::now();
         loop {
-            let mut options = OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&path) {
-                Ok(mut file) => {
-                    let written = file.write_all(me.as_bytes()).and_then(|()| file.sync_all());
-                    let lock = LockFile { path, me };
-                    written.map_err(|e| io_refusal("write the lock file of", trail, &e))?;
-                    return Ok(lock);
-                }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            match make_lock(&path, &me) {
+                Ok(true) => return Ok(LockFile { path, me }),
+                Ok(false) => {}
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 Err(e) => return Err(io_refusal("make the lock file of", trail, &e)),
             }
@@ -1120,20 +1108,121 @@ impl LockFile {
     }
 }
 
+/// How long a release keeps trying to delete the lock.
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// A lock this old that holds no owner (empty, unreadable or garbled) is stale.
+const ORPHAN_AGE: Duration = Duration::from_secs(60);
+
 impl Drop for LockFile {
+    /// Delete this writer's own lock. On Windows a delete can fail for a
+    /// moment while another writer reads the lock, so it is tried again for
+    /// up to two seconds; then a warning names the file to delete by hand.
     fn drop(&mut self) {
-        if lock_text(&self.path).as_deref() == Some(self.me.as_str()) {
-            let _ = std::fs::remove_file(&self.path);
+        if lock_text(&self.path).as_deref() != Some(self.me.as_str()) {
+            return;
+        }
+        let start = Instant::now();
+        loop {
+            match std::fs::remove_file(&self.path) {
+                Ok(()) => return,
+                Err(e) if e.kind() == ErrorKind::NotFound => return,
+                Err(e) if start.elapsed() >= RELEASE_WAIT => {
+                    eprintln!(
+                        "the audit trail's lock file {} could not be deleted ({e}). Delete it once no program is writing the trail.",
+                        shown(&self.path)
+                    );
+                    return;
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
         }
     }
 }
 
-/// The text of a lock file, or None when it cannot be read.
+/// A name of this writer's own next to `path`, for a file it moves or makes.
+fn own_name(path: &str, kind: &str) -> String {
+    use std::hash::BuildHasher;
+    let tag = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
+    format!("{path}.{kind}.{}.{tag:x}", std::process::id())
+}
+
+/// A new file at `path`, only if there is none, readable by its owner only.
+fn create_lock_part(path: &str) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// Make the lock file holding `me`, only if there is none, and say whether
+/// it did. The text goes to a file of its own first, which is then linked to
+/// the lock's name: the link fails if a lock is there, and a lock is never
+/// seen empty or half written. Where the folder takes no links, the lock is
+/// made with create_new and written.
+fn make_lock(path: &str, me: &str) -> io::Result<bool> {
+    let own = own_name(path, "new");
+    {
+        let mut file = create_lock_part(&own)?;
+        if let Err(e) = file.write_all(me.as_bytes()).and_then(|()| file.sync_all()) {
+            let _ = std::fs::remove_file(&own);
+            return Err(e);
+        }
+    }
+    let linked = std::fs::hard_link(&own, path);
+    let _ = std::fs::remove_file(&own);
+    match linked {
+        Ok(()) => return Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(_) => {}
+    }
+    let mut file = match create_lock_part(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    file.write_all(me.as_bytes())
+        .and_then(|()| file.sync_all())?;
+    Ok(true)
+}
+
+/// The text of a lock file, or None when it cannot be read. On Windows the
+/// lock is opened so its owner can still delete it while it is read.
 fn lock_text(path: &str) -> Option<String> {
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let file = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_ALL)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .ok()?;
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        file
+    };
+    #[cfg(not(windows))]
     let file = open_existing(path, false).ok()??;
     let mut text = String::new();
     file.take(LOCK_TEXT_MAX).read_to_string(&mut text).ok()?;
     Some(text)
+}
+
+/// Whether the file at `path` was last changed at least `age` ago.
+fn older_than(path: &str, age: Duration) -> bool {
+    std::fs::symlink_metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|changed| changed.elapsed().ok())
+        .is_some_and(|elapsed| elapsed >= age)
 }
 
 /// The process number and computer a lock file names: `pid@host`.
@@ -1154,33 +1243,30 @@ fn lock_owner(text: &str) -> Option<(u32, &str)> {
 
 /// Clear a lock that names a program on this computer that has ended, and
 /// say whether it was cleared. The lock is moved to a name of its own first,
-/// and removed only if the moved file still names that program: a live
-/// writer's lock moved in between is put back. A lock of another computer is
-/// refused at once.
+/// and removed only if the moved file still holds the same text: a live
+/// writer's lock moved in between is put back, by a link that never replaces
+/// a lock that is there. A lock of another computer is refused at once. A
+/// lock with no owner in it (a writer of a folder without links, part way
+/// through) is cleared only when it is a minute old.
 fn clear_stale_lock(path: &str) -> Result<bool> {
-    let Some(text) = lock_text(path) else {
-        return Ok(false);
-    };
-    // A writer between making the file and writing to it.
-    let Some((pid, host)) = lock_owner(&text) else {
-        return Ok(false);
-    };
-    if !host.eq_ignore_ascii_case(&host_name()) {
-        return refuse(format!(
-            "the audit trail is locked by program {pid} on {host}. If that program has surely ended, delete {}",
-            shown(path)
-        ));
+    let text = lock_text(path);
+    match text.as_deref().and_then(lock_owner) {
+        None if !older_than(path, ORPHAN_AGE) => return Ok(false),
+        None => {}
+        Some((pid, host)) if !host.eq_ignore_ascii_case(&host_name()) => {
+            return refuse(format!(
+                "the audit trail is locked by program {pid} on {host}. If that program has surely ended, delete {}",
+                shown(path)
+            ));
+        }
+        Some((pid, _)) if !process_ended(pid) => return Ok(false),
+        Some(_) => {}
     }
-    if !process_ended(pid) {
-        return Ok(false);
-    }
-    use std::hash::BuildHasher;
-    let tag = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
-    let moved = format!("{path}.stale.{}.{tag:x}", std::process::id());
+    let moved = own_name(path, "stale");
     if std::fs::rename(path, &moved).is_err() {
         return Ok(true);
     }
-    let same = lock_text(&moved).as_deref() == Some(text.as_str());
+    let same = lock_text(&moved) == text;
     if !same {
         // Another writer's live lock: put it back, unless a new one is there.
         let _ = std::fs::hard_link(&moved, path);
@@ -1213,11 +1299,32 @@ fn host_name() -> String {
             return String::from_utf8_lossy(&buf[..end]).into_owned();
         }
     }
+    #[cfg(windows)]
+    {
+        // The DNS host name, as Python's socket.gethostname() and Node's
+        // os.hostname() give it; COMPUTERNAME is cut to 15 characters.
+        const COMPUTER_NAME_PHYSICAL_DNS_HOSTNAME: i32 = 5;
+        let mut buf = [0u16; 256];
+        let mut size = buf.len() as u32;
+        // SAFETY: size holds the buffer's length in UTF-16 units, and the call
+        // writes at most that many.
+        let done = unsafe {
+            GetComputerNameExW(
+                COMPUTER_NAME_PHYSICAL_DNS_HOSTNAME,
+                buf.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        if done != 0 {
+            return String::from_utf16_lossy(&buf[..(size as usize).min(buf.len())]);
+        }
+    }
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
 
-/// Whether no program on this computer has the number `pid`. On systems
-/// where this cannot be asked, the answer is no, so the lock waits.
+/// Whether no program on this computer has the number `pid`: signal 0 on
+/// Unix, OpenProcess on Windows. Where this cannot be asked, the answer is
+/// no, so the lock waits.
 fn process_ended(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -1228,11 +1335,40 @@ fn process_ended(pid: u32) -> bool {
         let done = unsafe { kill(pid, 0) };
         done != 0 && io::Error::last_os_error().raw_os_error() == Some(ESRCH)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const ERROR_INVALID_PARAMETER: i32 = 87;
+        const STILL_ACTIVE: u32 = 259;
+        // SAFETY: OpenProcess only asks for a handle; one it gives is closed
+        // below.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            // No process has this number. Any other error (access denied)
+            // means one does.
+            return io::Error::last_os_error().raw_os_error() == Some(ERROR_INVALID_PARAMETER);
+        }
+        let mut code = 0u32;
+        // SAFETY: handle is open, and code is a valid place to write to.
+        let asked = unsafe { GetExitCodeProcess(handle, &mut code) };
+        // SAFETY: handle is open and closed once.
+        unsafe { CloseHandle(handle) };
+        asked != 0 && code != STILL_ACTIVE
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = pid;
         false
     }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetComputerNameExW(name_type: i32, buffer: *mut u16, size: *mut u32) -> i32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+    fn GetExitCodeProcess(process: *mut core::ffi::c_void, code: *mut u32) -> i32;
+    fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
 }
 
 /// The lock on an open file, let go when this is dropped.

@@ -26,6 +26,77 @@ function lockText(lockPath: string): string | null {
   }
 }
 
+/** A lock this old that holds no owner (empty, unreadable or garbled) is stale. */
+const ORPHAN_AGE_MS = 60_000;
+/** How long a release keeps trying to delete the lock, as in Python and the core. */
+const RELEASE_WAIT_MS = 2_000;
+
+function olderThan(lockPath: string, ms: number): boolean {
+  try {
+    return Date.now() - fs.statSync(lockPath).mtimeMs >= ms;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Makes the lock file holding `me`, only if there is none, and says whether
+ * it did. The text goes to a file of its own first, which is then linked to
+ * the lock's name: the link fails if a lock is there, and a lock is never
+ * seen empty or half written. Where the folder takes no links, the lock is
+ * made with 'wx' and written.
+ */
+export function makeLock(lockPath: string, me: string, link: typeof fs.linkSync = fs.linkSync): boolean {
+  const own = `${lockPath}.new.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  fs.writeFileSync(own, me, { flag: 'wx', mode: 0o600 });
+  try {
+    link(own, lockPath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+  } finally {
+    fs.rmSync(own, { force: true });
+  }
+  let fd: number;
+  try {
+    fd = fs.openSync(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
+  }
+  try {
+    fs.writeSync(fd, me);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
+}
+
+/**
+ * Deletes this writer's own lock. On Windows a delete can fail for a moment
+ * while another writer reads the lock, so it is tried again for up to two
+ * seconds; then a warning names the file to delete by hand.
+ */
+export function releaseLock(lockPath: string, me: string, remove: typeof fs.rmSync = fs.rmSync): void {
+  if (lockText(lockPath) !== me) return;
+  const until = Date.now() + RELEASE_WAIT_MS;
+  for (;;) {
+    try {
+      remove(lockPath, { force: true });
+      return;
+    } catch (error) {
+      if (Date.now() >= until) {
+        console.warn(
+          `the audit trail's lock file ${lockPath} could not be deleted (${(error as Error).message}). ` +
+            'Delete it once no program is writing the trail.',
+        );
+        return;
+      }
+      pause(LOCK_PAUSE_MS);
+    }
+  }
+}
+
 function processEnded(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -46,15 +117,17 @@ function processEnded(pid: number): boolean {
 function clearStaleLock(lockPath: string): boolean {
   const text = lockText(lockPath);
   const owner = text === null ? null : LOCK_OWNER.exec(text);
-  // Unreadable, or a writer between making the file and writing to it.
-  if (owner === null) return false;
-  if (owner[2].toLowerCase() !== os.hostname().toLowerCase()) {
+  if (owner === null) {
+    // Unreadable or holding no owner: a writer of a folder without links,
+    // part way through. Only one left that long is cleared.
+    if (!olderThan(lockPath, ORPHAN_AGE_MS)) return false;
+  } else if (owner[2].toLowerCase() !== os.hostname().toLowerCase()) {
     throw new Error(
       `the audit trail is locked by program ${owner[1]} on ${owner[2]}. ` +
         `If that program has surely ended, delete ${lockPath}`,
     );
   }
-  if (!processEnded(Number(owner[1]))) return false;
+  if (owner !== null && !processEnded(Number(owner[1]))) return false;
   const moved = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
     fs.renameSync(lockPath, moved);
@@ -77,8 +150,8 @@ function clearStaleLock(lockPath: string): boolean {
 }
 
 /**
- * Takes the trail's lock file, made with 'wx' so only one writer gets it, and
- * returns what lets it go. Python and every other SDK take the same file, with
+ * Takes the trail's lock file, made so only one writer gets it (see makeLock),
+ * and returns what lets it go. Python and every other SDK take the same file, with
  * the same rules, as well as their system lock. A lock left by a program on
  * this computer that has ended is cleared; a lock of another computer is
  * refused at once. Waits at most a minute, then refuses.
@@ -88,28 +161,16 @@ export function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS):
   const me = `${process.pid}@${os.hostname()}`;
   const until = Date.now() + waitMs;
   for (;;) {
-    let fd: number;
-    try {
-      fd = fs.openSync(lockPath, 'wx', 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (clearStaleLock(lockPath)) continue;
-      if (Date.now() >= until) {
-        throw new Error(
-          `the audit trail stays locked by another program. If no program is writing it, delete ${lockPath}`,
-        );
-      }
-      pause(LOCK_PAUSE_MS + crypto.randomInt(LOCK_PAUSE_MS));
-      continue;
+    if (makeLock(lockPath, me)) {
+      // Let go only of this writer's own lock.
+      return () => releaseLock(lockPath, me);
     }
-    try {
-      fs.writeSync(fd, me);
-    } finally {
-      fs.closeSync(fd);
+    if (clearStaleLock(lockPath)) continue;
+    if (Date.now() >= until) {
+      throw new Error(
+        `the audit trail stays locked by another program. If no program is writing it, delete ${lockPath}`,
+      );
     }
-    // Let go only of this writer's own lock.
-    return () => {
-      if (lockText(lockPath) === me) fs.rmSync(lockPath, { force: true });
-    };
+    pause(LOCK_PAUSE_MS + crypto.randomInt(LOCK_PAUSE_MS));
   }
 }

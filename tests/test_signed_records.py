@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 import types
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2193,3 +2194,117 @@ def test_three_writers_racing_for_a_stale_lock_keep_one_chain(tmp_path):
     assert [w.wait(timeout=120) for w in writers] == [0, 0, 0]
     assert len(at.load_trail(path)) == 61
     assert not os.path.exists(path + ".lock")
+
+
+def test_a_lock_with_no_owner_is_cleared_only_when_a_minute_old(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    lock = path + ".lock"
+    open(lock, "w").close()
+    monkeypatch.setattr(at, "_LOCK_WAIT", 0.2)
+    with pytest.raises(TimeoutError, match="stays locked"):
+        at.AuditTrail(path).append("a")
+    old = time.time() - 61
+    os.utime(lock, (old, old))
+    at.AuditTrail(path).append("a")
+    assert not os.path.exists(lock)
+
+
+def test_no_part_made_lock_file_is_left_behind(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    trail = at.AuditTrail(path)
+    for i in range(3):
+        trail.append(f"a{i}")
+    assert os.listdir(tmp_path) == ["audit.jsonl"]
+
+
+def test_a_folder_without_links_still_gets_a_lock(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    def no_links(src, dst):
+        raise OSError(errno.EPERM, "links are not allowed here")
+
+    monkeypatch.setattr(at.os, "link", no_links)
+    path = str(tmp_path / "audit.jsonl")
+    seen = []
+    real = at._locked
+
+    def spy(fd, shared=False):
+        seen.append(open(path + ".lock").read())
+        return real(fd, shared=shared)
+
+    monkeypatch.setattr(at, "_locked", spy)
+    at.AuditTrail(path).append("a")
+    assert seen == [f"{os.getpid()}@{__import__('socket').gethostname()}"]
+    assert os.listdir(tmp_path) == ["audit.jsonl"]
+    assert at._make_lock(path + ".lock", "1@x") is True
+    assert at._make_lock(path + ".lock", "2@x") is False
+
+
+def test_a_release_tries_again_then_names_the_lock(tmp_path, monkeypatch, caplog):
+    from vouch.accountability import audit_trail as at
+
+    lock = str(tmp_path / "audit.jsonl.lock")
+    me = f"{os.getpid()}@{__import__('socket').gethostname()}"
+    real_unlink = os.unlink
+    failures = [2]
+
+    def busy(path, *args, **kwargs):
+        if path == lock and failures[0]:
+            failures[0] -= 1
+            raise PermissionError(errno.EACCES, "in use")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(at.os, "unlink", busy)
+    with open(lock, "w") as f:
+        f.write(me)
+    at._release_lock(lock, me)
+    assert not os.path.exists(lock)
+
+    failures[0] = 10**6
+    monkeypatch.setattr(at, "_RELEASE_WAIT", 0.1)
+    with open(lock, "w") as f:
+        f.write(me)
+    with caplog.at_level("WARNING", logger=at.__name__):
+        at._release_lock(lock, me)
+    assert f"the audit trail's lock file {lock} could not be deleted" in caplog.text
+
+
+def test_the_windows_process_check(monkeypatch):
+    """OpenProcess with no such process: ended. Access denied: running. An
+    exit code other than STILL_ACTIVE: ended."""
+    import ctypes
+
+    from vouch.accountability import audit_trail as at
+
+    class Call:
+        def __init__(self, run):
+            self.run = run
+
+        def __call__(self, *args):
+            return self.run(*args)
+
+    def kernel(handle, error, code):
+        def get_exit_code(h, out):
+            out._obj.value = code
+            return 1
+
+        k = types.SimpleNamespace(
+            OpenProcess=Call(lambda *a: handle),
+            GetExitCodeProcess=Call(get_exit_code),
+            CloseHandle=Call(lambda h: 1),
+        )
+        monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k2: k, raising=False)
+        monkeypatch.setattr(ctypes, "get_last_error", lambda: error, raising=False)
+
+    kernel(None, 87, 0)
+    assert at._windows_process_ended(1234) is True
+    kernel(None, 5, 0)
+    assert at._windows_process_ended(1234) is False
+    kernel(7, 0, 259)
+    assert at._windows_process_ended(1234) is False
+    kernel(7, 0, 0)
+    assert at._windows_process_ended(1234) is True

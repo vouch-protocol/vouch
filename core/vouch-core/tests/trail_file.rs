@@ -1364,3 +1364,81 @@ fn a_lock_held_by_a_live_program_is_not_taken_or_removed() {
     holder.join().unwrap();
     assert!(!lock.exists());
 }
+
+/// The computer name another language gives, or None when it is not here.
+fn name_from(program: &str, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
+    let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    (out.status.success() && !name.is_empty()).then_some(name)
+}
+
+#[test]
+fn python_node_and_the_core_name_this_computer_the_same_way() {
+    let names: Vec<(&str, String)> = [
+        (
+            "python",
+            name_from(
+                "python3",
+                &["-c", "import socket; print(socket.gethostname())"],
+            ),
+        ),
+        (
+            "node",
+            name_from(
+                "node",
+                &["-e", "process.stdout.write(require('os').hostname())"],
+            ),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(who, name)| name.map(|n| (who, n)))
+    .collect();
+    for (who, name) in names {
+        // A lock of an ended program, named the way this language names the
+        // computer: the core clears it only if it sees the same computer.
+        let folder = Folder::new(&format!("lock-host-{who}"));
+        let path = folder.join("trail.jsonl");
+        let file = file_of(&open(&path).unwrap());
+        fs::write(
+            folder.join("trail.jsonl.lock"),
+            format!("{}@{name}", ended_pid()),
+        )
+        .unwrap();
+        append(&file, &entry(0))
+            .unwrap_or_else(|e| panic!("{who} names this computer {name:?}: {e}"));
+    }
+}
+
+#[test]
+fn a_lock_with_no_owner_waits_until_it_is_a_minute_old() {
+    let folder = Folder::new("lock-orphan");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    fs::write(&lock, "").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(61);
+    fs::File::options()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    append(&file, &entry(0)).unwrap();
+    assert!(!lock.exists());
+}
+
+#[test]
+fn no_part_made_lock_file_is_left_behind() {
+    let folder = Folder::new("lock-parts");
+    let path = folder.join("trail.jsonl");
+    write_trail(&path, 3);
+    let names: Vec<String> = fs::read_dir(folder.join("."))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["trail.jsonl".to_owned()], "{names:?}");
+}

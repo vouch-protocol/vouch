@@ -291,7 +291,9 @@ Writers take turns: each append holds a lock file next to the trail,
 `audit.jsonl.lock`, and removes it when done. Python and every other SDK take
 the same file, so writers in different languages can share one trail. A lock
 left by another computer stops the writer at once and says which program holds
-it.
+it. Containers that share a computer name but not process numbers cannot tell
+whose lock it is, so give each trail one writer process, or keep its writers in
+one container.
 
 ## One name in every SDK
 

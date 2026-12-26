@@ -23,6 +23,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -195,11 +196,47 @@ def _lock_text(path: str) -> Optional[str]:
         os.close(fd)
 
 
+#: A lock this old that holds no owner (empty, unreadable or garbled) is stale.
+_ORPHAN_AGE = 60.0
+#: How long a release keeps trying to delete the lock.
+_RELEASE_WAIT = 2.0
+
+_log = logging.getLogger(__name__)
+
+
+def _windows_process_ended(pid: int) -> bool:
+    """Whether no program on this Windows computer has the number ``pid``,
+    asked with OpenProcess and GetExitCodeProcess."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    process_query_limited_information = 0x1000
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        # ERROR_INVALID_PARAMETER: no process has this number. Any other
+        # error (access denied) means one does.
+        return ctypes.get_last_error() == 87
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value != 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _process_ended(pid: int) -> bool:
-    """Whether no program on this computer has the number ``pid``. On Windows
-    the answer is always no: signal 0 there would end the program."""
+    """Whether no program on this computer has the number ``pid``."""
     if os.name == "nt":
-        return False
+        try:
+            return _windows_process_ended(pid)
+        except (OSError, AttributeError, ValueError):
+            return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -209,22 +246,32 @@ def _process_ended(pid: int) -> bool:
     return False
 
 
+def _older_than(path: str, seconds: float) -> bool:
+    try:
+        return time.time() - os.lstat(path).st_mtime >= seconds
+    except OSError:
+        return False
+
+
 def _clear_stale_lock(lock: str) -> bool:
     """Clear the lock when it names a program on this computer that has
     ended, and say whether it did. The lock is moved to a name of its own
-    first, and removed only if the moved file still names that program: a
-    live writer's lock moved in between is put back. A lock of another
-    computer is refused at once."""
+    first, and removed only if the moved file still holds the same text: a
+    live writer's lock moved in between is put back, by a link that never
+    replaces a lock that is there. A lock of another computer is refused at
+    once. A lock with no owner in it (a writer of a folder without links, part
+    way through) is cleared only when it is a minute old."""
     text = _lock_text(lock)
     owner = _LOCK_OWNER.fullmatch(text) if text is not None else None
     if owner is None:
-        return False
-    if owner.group(2).lower() != socket.gethostname().lower():
+        if not _older_than(lock, _ORPHAN_AGE):
+            return False
+    elif owner.group(2).lower() != socket.gethostname().lower():
         raise TimeoutError(
             f"the audit trail is locked by program {owner.group(1)} on {owner.group(2)}. "
             f"If that program has surely ended, delete {lock}"
         )
-    if not _process_ended(int(owner.group(1))):
+    elif not _process_ended(int(owner.group(1))):
         return False
     moved = f"{lock}.stale.{os.getpid()}.{secrets.token_hex(6)}"
     try:
@@ -246,6 +293,67 @@ def _clear_stale_lock(lock: str) -> bool:
             pass
 
 
+def _make_lock(lock: str, me: str) -> bool:
+    """Make the lock file holding ``me``, only if there is none, and say
+    whether it did. The text goes to a file of its own first, which is then
+    linked to the lock's name: the link fails if a lock is there, and a lock
+    is never seen empty or half written. Where the folder takes no links, the
+    lock is made with O_EXCL and written."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY
+    own = f"{lock}.new.{os.getpid()}.{secrets.token_hex(6)}"
+    fd = os.open(own, flags, 0o600)
+    try:
+        _write_all(fd, me.encode("utf-8"))
+    finally:
+        os.close(fd)
+    try:
+        os.link(own, lock)
+        return True
+    except FileExistsError:
+        return False
+    except (OSError, NotImplementedError):
+        pass
+    finally:
+        try:
+            os.unlink(own)
+        except OSError:
+            pass
+    try:
+        fd = os.open(lock, flags, 0o600)
+    except FileExistsError:
+        return False
+    try:
+        _write_all(fd, me.encode("utf-8"))
+    finally:
+        os.close(fd)
+    return True
+
+
+def _release_lock(lock: str, me: str) -> None:
+    """Delete this writer's own lock. On Windows a delete can fail for a
+    moment while another writer reads the lock, so it is tried again for up
+    to two seconds; then a warning names the file to delete by hand."""
+    if _lock_text(lock) != me:
+        return
+    until = time.monotonic() + _RELEASE_WAIT
+    while True:
+        try:
+            os.unlink(lock)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            if time.monotonic() >= until:
+                _log.warning(
+                    "the audit trail's lock file %s could not be deleted (%s). "
+                    "Delete it once no program is writing the trail.",
+                    lock,
+                    error,
+                )
+                return
+            time.sleep(_LOCK_PAUSE)
+
+
 @contextmanager
 def _lock_file(path: str) -> Iterator[None]:
     """Hold ``<trail>.lock``, a file made only when nobody else holds it, as
@@ -255,32 +363,19 @@ def _lock_file(path: str) -> Iterator[None]:
     lock = path + ".lock"
     me = f"{os.getpid()}@{socket.gethostname()}"
     until = time.monotonic() + _LOCK_WAIT
-    while True:
-        try:
-            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_CLOEXEC | _O_BINARY, 0o600)
-        except FileExistsError:
-            if _clear_stale_lock(lock):
-                continue
-            if time.monotonic() >= until:
-                raise TimeoutError(
-                    "the audit trail stays locked by another program. "
-                    f"If no program is writing it, delete {lock}"
-                ) from None
-            time.sleep(_LOCK_PAUSE)
+    while not _make_lock(lock, me):
+        if _clear_stale_lock(lock):
             continue
-        try:
-            _write_all(fd, me.encode("utf-8"))
-        finally:
-            os.close(fd)
-        break
+        if time.monotonic() >= until:
+            raise TimeoutError(
+                "the audit trail stays locked by another program. "
+                f"If no program is writing it, delete {lock}"
+            )
+        time.sleep(_LOCK_PAUSE)
     try:
         yield
     finally:
-        if _lock_text(lock) == me:
-            try:
-                os.unlink(lock)
-            except OSError:
-                pass
+        _release_lock(lock, me)
 
 
 def _check_owner_and_links(info: os.stat_result) -> None:
