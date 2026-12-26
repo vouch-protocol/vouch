@@ -1302,12 +1302,40 @@ fn the_shared_sidecar_requests() {
             && got["port"] == expect["port"]
             && got["tls"] == expect["tls"]
             && got["bytesB64"] == expect["bytesB64"]
+            && got["privateOnly"] == expect["privateOnly"]
             && got["tokenSent"].as_bool() == Some(carries_token);
         match same {
             true => Ok(()),
             false => Err(format!("{got} (sent {:?})", String::from_utf8_lossy(&sent))),
         }
     });
+}
+
+#[test]
+fn a_token_to_a_one_word_name_over_http_goes_only_to_a_private_address() {
+    let ask = |url: &str, token: Option<&str>| {
+        call(json!({"fn": "sidecarRequest", "url": url, "token": token,
+                    "method": "GET", "path": "/health", "body": null}))
+    };
+    // The caller looks the name up and keeps only nearby addresses.
+    let named = ask("http://vouch-sidecar:8877", Some("tok"));
+    assert_eq!(named["tokenSent"], true);
+    assert_eq!(named["addresses"], Value::Null);
+    assert_eq!(named["privateOnly"], true);
+    // Over https, with no token, or to an address given as numbers or as
+    // localhost, there is nothing to keep out.
+    for (url, token) in [
+        ("https://vouch-sidecar:8877", Some("tok")),
+        ("http://vouch-sidecar:8877", None),
+        ("http://10.0.0.5:8877", Some("tok")),
+        ("http://[fd00::5]:8877", Some("tok")),
+        ("http://localhost:8877", Some("tok")),
+        ("http://127.0.0.1:8877", Some("tok")),
+    ] {
+        let got = ask(url, token);
+        assert!(!refused(&got), "{url}: {got}");
+        assert!(got.get("privateOnly").is_none(), "{url}: {got}");
+    }
 }
 
 #[test]
