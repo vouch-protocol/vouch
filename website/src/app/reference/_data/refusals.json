@@ -526,8 +526,7 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "an address in the card does not belong to the agent that signed it",
@@ -1974,8 +1973,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "intent_mismatch",
@@ -1985,8 +1983,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "unauthorized_executor",
@@ -1996,8 +1993,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "challenge_window_not_elapsed",
@@ -2007,8 +2003,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "vetoed",
@@ -2018,8 +2013,7 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ],
-          "newIn": "4.5.0"
+          ]
         },
         {
           "reason": "intent_not_checked",
@@ -2404,8 +2398,7 @@
     },
     {
       "code": "delegation_parent_mismatch",
-      "meaning": "A grant does not point to the grant above it, or the grants above it were left out.",
-      "newIn": "4.5.0"
+      "meaning": "A grant does not point to the grant above it, or the grants above it were left out."
     },
     {
       "code": "subject_issuer_mismatch",
@@ -2414,18 +2407,15 @@
     },
     {
       "code": "delegation_cycle",
-      "meaning": "The chain comes back to someone who is already in it.",
-      "newIn": "4.5.0"
+      "meaning": "The chain comes back to someone who is already in it."
     },
     {
       "code": "untrusted_principal",
-      "meaning": "The chain does not start with someone the server trusts.",
-      "newIn": "4.5.0"
+      "meaning": "The chain does not start with someone the server trusts."
     },
     {
       "code": "scope_exceeds_parent",
-      "meaning": "A grant, or the call itself, asks for more than the grant above it gives.",
-      "newIn": "4.5.0"
+      "meaning": "A grant, or the call itself, asks for more than the grant above it gives."
     },
     {
       "code": "outside_validity_window",
@@ -2434,23 +2424,19 @@
     },
     {
       "code": "delegation_revoked",
-      "meaning": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked.",
-      "newIn": "4.5.0"
+      "meaning": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked."
     },
     {
       "code": "verifier_budget_exceeded",
-      "meaning": "The chain passes a limit on its size, its number of steps or its total time.",
-      "newIn": "4.5.0"
+      "meaning": "The chain passes a limit on its size, its number of steps or its total time."
     },
     {
       "code": "malformed_delegation",
-      "meaning": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for.",
-      "newIn": "4.5.0"
+      "meaning": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for."
     },
     {
       "code": "delegation_chain_required",
-      "meaning": "The server needs a chain of grants, and the call came without one.",
-      "newIn": "4.5.0"
+      "meaning": "The server needs a chain of grants, and the call came without one."
     },
     {
       "code": "nonce_replay",
@@ -2460,6 +2446,12 @@
   ],
   "released": {
     "version": "4.4.1",
-    "next": "4.5.0"
+    "next": "4.5.0",
+    "packages": {
+      "python": "4.4.1",
+      "typescript": "5.4.1",
+      "dotnet": "4.4.0",
+      "swift": "4.4.0"
+    }
   }
 }

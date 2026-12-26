@@ -7,6 +7,8 @@
 export interface Released {
     version: string;
     next: string;
+    /** Each package's released number, by name (python, typescript, dotnet, swift, jvm). */
+    packages?: Record<string, string>;
 }
 
 export interface PolicyRefusal {

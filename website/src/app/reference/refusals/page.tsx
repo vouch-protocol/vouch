@@ -3,6 +3,7 @@ import data from '../_data/refusals.json';
 import type { RefusalData } from '../_components/types';
 import { NewNote, RefHero } from '../_components/RefParts';
 import RefusalsClient from './RefusalsClient';
+import { REFUSAL_CODES } from './codes';
 
 const refusals = data as unknown as RefusalData;
 
@@ -29,7 +30,7 @@ export default function RefusalsReferencePage() {
                         codes come first.
                         <NewNote
                             released={refusals.released}
-                            marked={refusals.groups.some((g) => g.reasons.some((r) => r.newIn))}
+                            marked={refusals.groups.some((g) => g.reasons.some((r) => r.newIn)) || REFUSAL_CODES.some((c) => c.newIn)}
                         />{' '}
                         Paste the reason or the code you got into the search box.
                     </>

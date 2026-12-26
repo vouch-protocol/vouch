@@ -72,15 +72,17 @@ function Arrow({ from, to, label, quiet }: { from: number; to: number; label?: s
   );
 }
 
-export default function FlowDiagram({ steps, title }: { steps: FlowStep[]; title: string }) {
+export default function FlowDiagram({ steps, title, id }: { steps: FlowStep[]; title: string; id?: string }) {
+  // One id per diagram, so two diagrams on a page never share a label.
+  const flowId = id ?? `flow-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
   const lanes = LANE_ORDER.filter((lane) => steps.some((s) => s.lane === lane));
   const columns = lanes.length;
   const col = (lane: FlowLane) => lanes.indexOf(lane);
   const grid = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
 
   return (
-    <figure className="max-w-[880px]" aria-labelledby="flow-title">
-      <figcaption id="flow-title" className="eyebrow mb-5">
+    <figure className="max-w-[880px]" aria-labelledby={flowId}>
+      <figcaption id={flowId} className="eyebrow mb-5">
         {title}
       </figcaption>
 
@@ -94,7 +96,7 @@ export default function FlowDiagram({ steps, title }: { steps: FlowStep[]; title
         </div>
       )}
 
-      <ol className="list-none">
+      <ol className="list-none" role="list">
         {steps.map((step, i) => {
           const next = steps[i + 1];
           const here = col(step.lane);

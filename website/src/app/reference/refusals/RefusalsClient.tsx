@@ -36,6 +36,15 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                         <code>code</code>. It is one word, spelled the same in every language, so your program can match on it. When
                         there is no code, match on the reason. The{' '}
                         <a className="prose-link" href="/help/#refusal-codes">guide</a> shows an example and where to find the code.
+                        {data.released && (
+                            <>
+                                {' '}
+                                The <code>code</code> field, and the lookup that gives the code for a reason (<code>code_for</code> from{' '}
+                                <code>vouch.refusals</code> in Python, <code>codeFor</code> in TypeScript and Java,{' '}
+                                <code>CodeFor</code> in Go and .NET, <code>code(forReason:)</code> in Swift), are new in {data.released.next}. Most code words below
+                                were already in refusal text before. The ones marked new were not.
+                            </>
+                        )}
                     </p>
                     <dl className="space-y-3">
                         {codes.map((c) => (

@@ -26,7 +26,7 @@ export default function CliReferencePage() {
                     <>
                         All {commands.length} vouch commands, each with its options, defaults and an example to copy.
                         That is {flags} options and arguments in all, read from the command line itself.
-                        <NewNote released={cli.released} marked={marked} /> Install it with{' '}
+                        <NewNote released={cli.released} marked={marked} not={`${cli.released?.version} yet`} /> Install it with{' '}
                         <code>pip install vouch-protocol</code>. Then <code>vouch &lt;command&gt; --help</code> shows the
                         same text in your terminal.
                     </>

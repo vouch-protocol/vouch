@@ -28,7 +28,6 @@ export default function SdksReferencePage() {
                         <NewNote
                             released={sdks.released}
                             marked={sdks.languages.some((l) => l.types.some((t) => t.newIn || t.members.some((m) => m.newIn)))}
-                            not="the released packages yet"
                         />{' '}
                         Go and Rust have their own reference sites, linked below.
                     </>

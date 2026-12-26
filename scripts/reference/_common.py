@@ -184,7 +184,11 @@ def mark_new(section: str, document: Any) -> Any:
     names = {key: set(values) for key, values in released["names"].items()}
     new_in = released["next"]
     # The pages say which release the marks compare against.
-    document["released"] = {"version": released["release"], "next": new_in}
+    document["released"] = {
+        "version": released["release"],
+        "next": new_in,
+        "packages": released.get("packages", {}),
+    }
 
     def known(key: str, name: str) -> bool:
         return name in names.get(key, set())

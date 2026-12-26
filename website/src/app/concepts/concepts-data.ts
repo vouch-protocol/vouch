@@ -471,11 +471,11 @@ Trust only says whose signatures count. What each agent may do comes from the gr
     intro:
       'Yes, in two ways. The simple way: your organisation has one identity and gives each agent a grant. That answers "what may this agent do?" The company way: a root of trust stands behind every agent. That answers "who stands behind this agent?" You can use both.',
     flow: [
-      { lane: 'owner', text: 'Acme makes its root of trust: `vouch root init`.' },
-      { lane: 'owner', text: 'The root recognises a department, such as IT: `vouch root recognize`.' },
-      { lane: 'owner', text: 'The department enrols each agent: `vouch agent enroll`.', sends: 'identity bundle' },
+      { lane: 'owner', text: 'Acme makes its root of trust: `vouch root init --name Acme`.' },
+      { lane: 'owner', text: 'The root recognises a department, such as IT: `vouch root recognize --issuer IT_DID`.' },
+      { lane: 'owner', text: 'The department enrols each agent: `vouch agent enroll --recognition recognition.json --attr owner=Acme`.', sends: 'identity bundle' },
       { lane: 'agent', text: 'The agent keeps its own key, and shows its identity bundle to a server.', sends: 'identity bundle' },
-      { lane: 'server', text: 'The server pins Acme\'s root once, and checks the bundle: `vouch agent verify`.', no: ['Identity bundle rejected: recognized_issuer_not_from_root'], noNote: 'A bundle that does not trace back to Acme\'s root stops here.' },
+      { lane: 'server', text: 'The server pins Acme\'s root once, and checks the bundle: `vouch agent verify --bundle identity-bundle.json --root ACME_ROOT_DID`.', no: ['Identity bundle rejected: recognized_issuer_not_from_root'], noNote: 'A bundle that does not trace back to Acme\'s root stops here.' },
       { lane: 'server', text: 'The server now knows who stands behind the agent.' },
     ],
     body: `
@@ -539,7 +539,7 @@ Someone has to look after the root. Lock its key with a passphrase, and keep it 
     intro:
       'With a grant. A grant is a signed permission slip: "this agent may do this action, on this resource, until this time." It passes on part of what you may do, and never more. Each agent still signs with its own key.',
     flow: [
-      { lane: 'owner', text: 'The owner signs a grant for a helper: this action, on this resource, for this long. It lasts 1 hour unless you say.', sends: 'grant' },
+      { lane: 'owner', text: 'The owner signs a grant for a helper: this action, on this resource, for this long. `vouch delegate`: 1 hour unless you give `--valid-for`. `agent.delegate()` in code: 5 minutes unless you give `valid_seconds`.', sends: 'grant' },
       { lane: 'agent', text: 'The helper signs its call and attaches the grant. Its signer refuses a call wider than the grant.', sends: 'credential + grant', no: ['Delegation violates the non-expansion rule: ...', 'Delegation violates resource-narrowing rule: ...'], noNote: 'Nothing is sent.' },
       { lane: 'server', text: 'The server checks the chain starts at someone it trusts.', no: ['untrusted issuer'] },
       { lane: 'server', text: 'The server checks every grant is in date, and no wider than the one above it.', no: ['credential did not verify (a delegating grant has expired)'] },
@@ -554,7 +554,15 @@ Someone has to look after the root. Lock its key with a passphrase, and keep it 
 vouch delegate --to <agent DID> --action submit_claim --resource orders --valid-for 8h --out grant.json
 \`\`\`
 
-Without \`--valid-for\`, a grant lasts 1 hour.
+Without \`--valid-for\`, a grant from \`vouch delegate\` lasts 1 hour.
+
+In code, \`agent.delegate()\` gives a grant that lasts 5 minutes. To make it last longer, give \`valid_seconds\`:
+
+\`\`\`python
+grant = owner.delegate(action="read", target="crm", resource="customers/42", to=helper.did, valid_seconds=3600)
+\`\`\`
+
+This grant lasts one hour.
 
 ## Passing it on
 
@@ -671,7 +679,7 @@ The second verifier trusts someone else, so it refuses the chain, and names the 
     intro:
       'Every credential runs out on its own, and short lifetimes cover most cases. To stop something now, you have three ways: stop an agent at your own server, cancel one credential, or revoke the agent\'s key.',
     flow: [
-      { lane: 'owner', text: 'The owner runs `vouch revoke` with the agent\'s DID. It writes `vouch-revoked.json` next to the server\'s policy.', sends: 'revoked list' },
+      { lane: 'owner', text: 'The owner runs `vouch revoke AGENT_DID`. It writes `vouch-revoked.json` next to the server\'s policy.', sends: 'revoked list' },
       { lane: 'server', text: 'The server reads that list from the next call on.', then: 'later, a call comes in' },
       { lane: 'agent', text: 'The agent signs a call, as before.', sends: 'credential' },
       { lane: 'server', text: 'The guard checks the server\'s own revoked list.', no: ['credential revoked (this server revoked the agent, or one above it)'] },
@@ -1279,7 +1287,7 @@ Next, put the same guard in front of an MCP server: [a protected MCP server](/he
       'With `vouch connect`. It sits between your assistant and a protected MCP server. The assistant talks to it like any MCP server. It signs each call on its way out, under your grant. The assistant never handles a credential.',
     flow: [
       { lane: 'owner', text: 'The server\'s owner gives you a grant, such as "read customer 42".', sends: 'grant' },
-      { lane: 'agent', text: 'You connect once: `vouch connect --save`. You see what each tool acts on.', then: 'later' },
+      { lane: 'agent', text: 'You connect once: `vouch connect <server> --save`. You see what each tool acts on.', then: 'later' },
       { lane: 'agent', text: 'Your assistant calls a tool, like any MCP tool.', sends: 'tool call (no credential)' },
       { lane: 'agent', text: '`vouch connect` checks your grant covers the call, then signs it.', sends: 'signed call (works once)', no: ['<tool> was not sent: it cannot be signed under the grant VOUCH_GRANT names: ...'], noNote: 'The call is never sent. The assistant is told why.' },
       { lane: 'server', text: 'The server\'s guard checks the call, and the tool runs.' },
@@ -1445,7 +1453,7 @@ The read was signed and allowed. The delete was never sent, because your grant c
     intro:
       'Add the MCP signer to your assistant. It is an MCP server that holds the key in its own process. It gives the assistant tools such as sign, verify and delegate. The model sees the answers, never the key.',
     flow: [
-      { lane: 'agent', text: 'You write what it may sign: `vouch policy init ~/.vouch/policy.json --signer`.', then: 'later' },
+      { lane: 'agent', text: 'You write what it may sign: `vouch policy init ~/.vouch/policy.json --signer --action ACTION`.', then: 'later' },
       { lane: 'agent', text: 'The assistant calls the signer\'s `sign` tool.', sends: 'what to sign' },
       { lane: 'agent', text: 'The MCP signer checks its own policy, then signs with the key it holds.', sends: 'credential', no: ['no matching rule'], noNote: 'The answer carries a `fix`: the command a person runs to allow it.' },
       { lane: 'agent', text: 'The assistant sends its call with the credential.', sends: 'credential, with the call' },

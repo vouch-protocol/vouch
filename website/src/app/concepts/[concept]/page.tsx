@@ -46,7 +46,7 @@ export default function ConceptPage({ params }: { params: { concept: string } })
       {concept.flow && (
         <section className="border-b border-rule">
           <div className="container-wide py-10 md:py-12">
-            <FlowDiagram steps={concept.flow} title="How it flows, step by step" />
+            <FlowDiagram steps={concept.flow} title="How it flows, step by step" id={`flow-${concept.id}`} />
           </div>
         </section>
       )}

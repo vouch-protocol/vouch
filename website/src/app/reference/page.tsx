@@ -6,7 +6,7 @@ import sidecarData from './_data/sidecar.json';
 import refusalData from './_data/refusals.json';
 import sdkData from './_data/sdks.json';
 import type { CliData, PolicyData, RefusalData, SdkData, SidecarData } from './_components/types';
-import { RefHero, slug } from './_components/RefParts';
+import { RefHero, releasedPackages, slug } from './_components/RefParts';
 import ReferenceSearch, { type IndexEntry } from './ReferenceSearch';
 import { REFUSAL_CODES } from './refusals/codes';
 
@@ -87,7 +87,7 @@ export default function ReferencePage() {
                         {released && (
                             <>
                                 {' '}
-                                Anything marked &quot;new in {released.next}&quot; is not in {released.version} yet.
+                                Anything marked &quot;new in {released.next}&quot; is not in {releasedPackages(released)}.
                             </>
                         )}{' '}
                         Search it all below, or open a section. New to Vouch Protocol? Start with the{' '}

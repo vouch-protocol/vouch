@@ -2,6 +2,12 @@
   "release": "4.4.1",
   "next": "4.5.0",
   "tag": "py-v4.4.1",
+  "packages": {
+    "python": "4.4.1",
+    "typescript": "5.4.1",
+    "dotnet": "4.4.0",
+    "swift": "4.4.0"
+  },
   "names": {
     "cli.commands": [
       "agent",
@@ -414,6 +420,7 @@
       "binding_names_another_agent",
       "binding_not_yet_valid",
       "binding_signature_invalid",
+      "challenge_window_not_elapsed",
       "credential already used",
       "credential did not verify",
       "credential does not match request",
@@ -471,6 +478,7 @@
       "intent.resource is missing or is not a non-empty string",
       "intent.resource is not the expected resource",
       "intent_execution_not_current",
+      "intent_mismatch",
       "intent_seal_expired",
       "intent_seal_future",
       "intent_seal_missing",
@@ -495,6 +503,7 @@
       "no live session",
       "no matching rule",
       "not valid JSON",
+      "not_execute_credential",
       "not_reasoned_action",
       "outside_grant",
       "replay store unavailable",
@@ -545,6 +554,7 @@
       "the SLH-DSA public key given is not a 32-byte key",
       "the SPIFFE binding did not verify",
       "the call's amount is not a finite number the guard can compare",
+      "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
       "the chain's starting point is not trusted: pass trusted roots",
       "the chain's starting point is not trusted: run `vouch trust <root DID>`",
       "the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)",
@@ -581,12 +591,14 @@
       "trust below threshold",
       "trust_domain_not_accepted",
       "unanchored_claim",
+      "unauthorized_executor",
       "unknown did",
       "untrusted issuer",
       "untrusted_principal",
       "validity window is longer than this server accepts",
       "validity window reaches outside the delegating grant's",
       "verifier_budget_exceeded",
+      "vetoed",
       "voucher_copies_differ",
       "voucher_expired",
       "voucher_malformed:<value>",
@@ -596,7 +608,16 @@
       "voucher_signature_invalid",
       "voucher_unverified:<value>"
     ],
-    "refusals.codes": [],
+    "refusals.codes": [
+      "delegation_chain_required",
+      "delegation_cycle",
+      "delegation_parent_mismatch",
+      "delegation_revoked",
+      "malformed_delegation",
+      "scope_exceeds_parent",
+      "untrusted_principal",
+      "verifier_budget_exceeded"
+    ],
     "sdks.types": [
       "dotnet|Vouch",
       "dotnet|VouchAgent",
