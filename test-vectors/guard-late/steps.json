@@ -65,8 +65,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -92,7 +92,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -145,7 +145,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "issuer_revoked",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -199,7 +199,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "revocation_unavailable:LookupError",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable [revocation_unavailable:LookupError]",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [revocation_unavailable:LookupError]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -316,8 +316,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -370,7 +370,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -454,7 +454,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "issuer_revoked",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -539,7 +539,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "revocation_unavailable:LookupError",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable [revocation_unavailable:LookupError]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [revocation_unavailable:LookupError]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -605,7 +605,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -662,8 +662,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -689,7 +689,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -727,7 +727,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -830,8 +830,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:web:agent.example",
         "iss": "did:web:agent.example",
@@ -857,7 +857,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:web:agent.example",
@@ -943,8 +943,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -971,7 +971,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1025,7 +1025,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1080,7 +1080,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "LookupError",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare) [LookupError]",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare) [LookupError]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1120,7 +1120,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -1217,7 +1217,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "grant_epoch_stale:grant=2,current=3",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1286,7 +1286,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "issuer_revoked",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1326,7 +1326,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  credential does not match request (the card does not match its credential: it was changed after signing, or the credential was signed for another card)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential does not match request (the card does not match its credential: it was changed after signing, or the credential was signed for another card)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1477,8 +1477,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1520,7 +1520,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

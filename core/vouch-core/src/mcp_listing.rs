@@ -895,7 +895,10 @@ fn call_amount(
         None => value.as_f64().is_some_and(|f| f > MAX_AMOUNT as f64),
     };
     if over {
-        return Err(format!("amount must be at most {MAX_AMOUNT}, not {}", said()));
+        return Err(format!(
+            "amount must be at most {MAX_AMOUNT}, not {}",
+            said()
+        ));
     }
     Ok(Some(value.clone()))
 }
@@ -1002,7 +1005,10 @@ fn template_shown(why: String, template: &str) -> String {
         };
         why = why.replace(
             &format!("holds '{end}', which ends that field"),
-            &format!("holds {}, which ends that field", published(&end.to_string())),
+            &format!(
+                "holds {}, which ends that field",
+                published(&end.to_string())
+            ),
         );
     }
     why

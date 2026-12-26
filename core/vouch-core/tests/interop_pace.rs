@@ -7,6 +7,8 @@
 //! refuse. Where the core refuses and Python answers, the case must be one
 //! the file marks as a stricter reading.
 
+#![cfg(feature = "std")]
+
 use std::collections::HashMap;
 
 use serde_json::{json, Value};

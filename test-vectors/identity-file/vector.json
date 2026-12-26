@@ -4039,7 +4039,7 @@
    "expect": {
     "problem": {
      "kind": "other",
-     "text": "the keystore file for DID:WEB:PYTHON.EXAMPLE names a different identity"
+     "text": "the keystore file for a DID with unusual characters (not shown) names a different identity"
     }
    }
   },
@@ -4053,7 +4053,7 @@
    "expect": {
     "problem": {
      "kind": "other",
-     "text": "the keystore file for did:web:python.example/ names a different identity"
+     "text": "the keystore file for a DID with unusual characters (not shown) names a different identity"
     }
    }
   },

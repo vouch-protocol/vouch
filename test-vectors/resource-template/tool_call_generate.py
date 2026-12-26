@@ -78,10 +78,14 @@ def read_call(case: Dict[str, Any]) -> Dict[str, Any]:
                 mcp._schema_defaults(schema),
             )
         )
+    from vouch._template import WIDE_FIELD
+
     call = given["call"]
     if call.resource_error is not None and not call.resource_error.startswith("TemplateError"):
         return {"refused": True}
-    if call.resource_error is not None and "range every language reads" in call.resource_error:
+    # A whole number outside the 64-bit range: the strict readers of the
+    # other languages refuse the whole call before any template is filled.
+    if call.resource_error is not None and WIDE_FIELD in call.resource_error:
         return {"refused": True}
     out: Dict[str, Any] = {"action": call.action}
     out["resource"] = call.resource if call.resource_error is None else None
@@ -95,6 +99,7 @@ def read_call(case: Dict[str, Any]) -> Dict[str, Any]:
     if call.session_voucher is not None:
         out["sessionVoucher"] = call.session_voucher
     out["logResource"] = call.log_resource
+    out["logArgs"] = call.log_args
     credential = given["credential"]
     if credential is not None and not isinstance(credential, str):
         credential = json.dumps(credential, ensure_ascii=False, separators=(",", ":"))
@@ -115,9 +120,9 @@ TOO_LARGE_TO_JS = (
 IN_RANGE_TO_JS = (
     "JavaScript reads -2**63 - 1 as -2**63, which is inside the range, so it cannot refuse it."
 )
-DECIMAL_TO_JS = (
-    "JavaScript reads 10**30 as the same double as the decimal 1e30, which every language allows, "
-    "so it cannot refuse it."
+EXPONENT_TO_JS = (
+    "JavaScript reads 1e21 as the whole number 10**21, which is outside the 64-bit range, so it "
+    "refuses it. The other languages read a decimal."
 )
 
 
@@ -170,7 +175,7 @@ def questions() -> List[Any]:
         (
             "numbers in one form",
             params({"a": 1.0, "b": 1e21, "c": 0.000001, "d": -0.0, "e": 100, "f": 1.5e-9}),
-            {},
+            {"languages": NOT_TYPESCRIPT, "why": EXPONENT_TO_JS},
         ),
         ("text with letters of many scripts", params({"é": "ü €", "😀": '\n\t"\\/'}), {}),
         ("lists and objects inside", params({"a": [1, {"z": [], "b": {}}], "c": None}), {}),
@@ -274,7 +279,7 @@ def questions() -> List[Any]:
         (
             "a whole number that is too large, inside a list",
             params({"n": [{"m": 10**30}]}),
-            {"languages": NOT_TYPESCRIPT, "why": DECIMAL_TO_JS},
+            {},
         ),
         (
             "a whole number that is too large, inside a list, below 1e21",

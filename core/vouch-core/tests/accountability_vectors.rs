@@ -9,6 +9,8 @@
 //! difference fails the test, and so does a listed case that no longer
 //! differs, so the list stays true.
 
+#![cfg(feature = "std")]
+
 use std::collections::BTreeSet;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

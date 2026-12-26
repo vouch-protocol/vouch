@@ -360,8 +360,10 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
 
     let mut call = Map::new();
     call.insert("action".into(), json!(name));
+    // What the log shows the call acts on: a resource the template made,
+    // when it is short plain text. The digest of the arguments follows it.
     let digest = args_digest(&sent);
-    let mut shown = digest.clone();
+    let mut shown: Option<String> = None;
     let made = match text("resource")? {
         _ if tool.takes_credential && own.is_some() && argument.is_some() => {
             Err(OWN_CREDENTIAL.to_string())
@@ -380,7 +382,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
             let made = tool.resource(template, &arguments, &sent);
             if let Ok(resource) = &made {
                 if resource.chars().count() <= 128 && resource.chars().all(is_printable) {
-                    shown = format!("{resource} {digest}");
+                    shown = Some(resource.clone());
                 }
             }
             made.map_err(|why| format!("{TEMPLATE_ERROR}: {why}"))
@@ -394,6 +396,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
         }
     };
     call.insert("logResource".into(), json!(shown));
+    call.insert("logArgs".into(), json!(digest));
     if let Some(name) = text("amount")? {
         let spends = arguments
             .get(name)
@@ -594,7 +597,8 @@ mod tests {
         assert_eq!(out["call"]["resource"], "{\"limit\":5,\"path\":\"q3\"}");
         assert!(out["call"].get("resourceAsSent").is_none());
         assert!(out["call"].get("amount").is_none());
-        let shown = out["call"]["logResource"].as_str().unwrap();
+        assert!(out["call"]["logResource"].is_null());
+        let shown = out["call"]["logArgs"].as_str().unwrap();
         assert!(shown.starts_with("args=sha256:") && !shown.contains("q3"));
     }
 

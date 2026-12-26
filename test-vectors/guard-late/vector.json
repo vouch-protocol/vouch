@@ -106,7 +106,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -164,7 +164,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "revocation_unavailable:LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable [revocation_unavailable:LookupError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [revocation_unavailable:LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -301,7 +301,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -375,7 +375,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "revocation_unavailable:LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable [revocation_unavailable:LookupError]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [revocation_unavailable:LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -450,7 +450,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -616,7 +616,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -705,7 +705,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -794,7 +794,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "revocation_unavailable:LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable [revocation_unavailable:LookupError]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [revocation_unavailable:LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -882,7 +882,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -936,7 +936,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -972,7 +972,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  letters/1  resource outside scope",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:8326b11873258e11  resource outside scope",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1150,7 +1150,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE ID from the mTLS peer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1238,7 +1238,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE ID from the mTLS peer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1326,7 +1326,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1414,7 +1414,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1502,7 +1502,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1590,7 +1590,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1678,7 +1678,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1766,7 +1766,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1822,7 +1822,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE binding for this issuer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1910,7 +1910,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE binding for this issuer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2120,7 +2120,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2299,7 +2299,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2478,7 +2478,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2719,7 +2719,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2870,7 +2870,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer trust domain is not accepted)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer trust domain is not accepted)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2936,7 +2936,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer trust domain is not accepted)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer trust domain is not accepted)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3129,7 +3129,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE binding for this issuer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3369,7 +3369,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:web:agent.example",
@@ -3482,7 +3482,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:web:agent.example",
@@ -3810,7 +3810,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE binding for this issuer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3897,7 +3897,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3984,7 +3984,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4072,7 +4072,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4159,7 +4159,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4216,7 +4216,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4549,7 +4549,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer trust domain is not accepted)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer trust domain is not accepted)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -4854,7 +4854,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:web:pq.example",
@@ -5007,7 +5007,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5058,7 +5058,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5155,7 +5155,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE ID from the mTLS peer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5354,7 +5354,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5785,7 +5785,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5844,7 +5844,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5902,7 +5902,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5961,7 +5961,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare) [LookupError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare) [LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6021,7 +6021,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6080,7 +6080,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6139,7 +6139,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6200,7 +6200,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6338,7 +6338,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6410,7 +6410,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6447,7 +6447,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no matching rule",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no matching rule",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6498,7 +6498,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6535,7 +6535,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6593,7 +6593,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_stale:grant=2,current=3",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6706,7 +6706,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6766,7 +6766,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6826,7 +6826,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -6920,7 +6920,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7010,7 +7010,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7065,7 +7065,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7122,7 +7122,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "issuer_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  credential revoked [issuer_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential revoked [issuer_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7212,7 +7212,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  untrusted issuer (no SPIFFE ID from the mTLS peer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -7260,7 +7260,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  operate  a2a:agent-card  credential does not match request (the card does not match its credential: it was changed after signing, or the credential was signed for another card)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential does not match request (the card does not match its credential: it was changed after signing, or the credential was signed for another card)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

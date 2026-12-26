@@ -50,8 +50,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -77,7 +77,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -147,8 +147,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -174,7 +174,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -244,8 +244,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -271,7 +271,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -348,7 +348,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   -  read  reports/q3  no credential",
+       "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no credential",
        "code": null,
        "passport": null
       },
@@ -373,7 +373,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+       "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
        "code": null,
        "passport": null
       },
@@ -462,8 +462,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:web:agent.example",
         "iss": "did:web:agent.example",
@@ -489,7 +489,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:web:agent.example",
@@ -542,7 +542,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -567,7 +567,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -592,7 +592,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (did:web:agent.example)",
+       "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
        "code": null,
        "passport": null
       },
@@ -669,8 +669,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
         "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
@@ -696,7 +696,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
@@ -786,8 +786,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
         "iss": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
@@ -813,7 +813,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example",
@@ -869,7 +869,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -912,7 +912,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+       "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
        "code": null,
        "passport": null
       },
@@ -1067,8 +1067,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:web:agent.example",
         "iss": "did:web:agent.example",
@@ -1108,7 +1108,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:web:agent.example",
@@ -1175,8 +1175,8 @@
        "ruleId": null,
        "tier": null,
        "note": "a proof whose key is not known",
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known]",
-       "code": null,
+       "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known] code=link_signature_invalid",
+       "code": "link_signature_invalid",
        "passport": null
       },
       "seen": {}
@@ -1232,8 +1232,8 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
-       "code": null,
+       "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) code=link_signature_invalid",
+       "code": "link_signature_invalid",
        "passport": null
       },
       "seen": {}
@@ -1333,8 +1333,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1360,7 +1360,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1442,7 +1442,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
        "code": null,
        "passport": null
       },
@@ -1482,7 +1482,7 @@
        "ruleId": null,
        "tier": null,
        "note": "the status list could not be fetched",
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list could not be fetched]",
        "code": null,
        "passport": null
       },
@@ -1586,8 +1586,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1613,7 +1613,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1809,8 +1809,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1836,7 +1836,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -1971,7 +1971,7 @@
        "ruleId": null,
        "tier": null,
        "note": "the status list could not be fetched",
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list could not be fetched]",
        "code": null,
        "passport": null
       },
@@ -2154,8 +2154,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
         "iss": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -2181,7 +2181,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
@@ -2458,8 +2458,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2499,7 +2499,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2626,7 +2626,7 @@
        "ruleId": null,
        "tier": null,
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
        "code": null,
        "passport": null
       },
@@ -2701,8 +2701,8 @@
        "ruleId": null,
        "tier": "sensitive",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2728,7 +2728,7 @@
        "ruleId": null,
        "tier": "sensitive",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2781,7 +2781,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "LookupError",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [LookupError]",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [LookupError]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2869,8 +2869,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -2896,7 +2896,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3000,8 +3000,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
         "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3042,7 +3042,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3114,7 +3114,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "grant_epoch_stale:grant=2,current=3",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3183,7 +3183,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "epoch_source_failed:LookupError",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [epoch_source_failed:LookupError]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [epoch_source_failed:LookupError]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3256,7 +3256,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "authority_epoch_unknown",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3330,7 +3330,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "grant_epoch_stale:grant=3,current=4",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3401,7 +3401,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": "grant_epoch_stale:grant=3,current=4",
-       "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+       "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
        "code": null,
        "passport": {
         "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3791,8 +3791,8 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  credential already used",
-       "code": null,
+       "log": "DENY   sha256:6eb973e4adf21fb3  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+       "code": "nonce_replay",
        "passport": {
         "sub": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
         "iss": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
@@ -3847,7 +3847,7 @@
        "ruleId": null,
        "tier": "routine",
        "note": null,
-       "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  credential did not verify (replay store unavailable)",
+       "log": "DENY   sha256:6eb973e4adf21fb3  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)",
        "code": null,
        "passport": {
         "sub": "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2",
@@ -3964,19 +3964,19 @@
   },
   {
    "name": "mark, with no decision for the first use",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6\",\"expiresAt\":1796119620.0},\"seen\":{},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"7136e0e04935f99ef73d58a4850d8e2149d4f6cd87de74c245dca26ffa7d4ec6\",\"expiresAt\":1796119620.0},\"seen\":{},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used\",\"code\":\"nonce_replay\",\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with no key",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"expiresAt\":1},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used\",\"code\":\"nonce_replay\",\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with no time",
-   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":{\"key\":\"a\"},\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used\",\"code\":\"nonce_replay\",\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "mark, with nothing to mark",
-   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
+   "reply": "{\"next\":\"mark\",\"replay\":null,\"seen\":{},\"ifFirst\":{\"allowed\":true,\"reason\":null,\"detail\":null,\"help\":null,\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":\"read-reports\",\"tier\":\"routine\",\"note\":null,\"log\":\"ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifUsed\":{\"allowed\":false,\"reason\":\"credential already used\",\"detail\":null,\"help\":\"This credential was already accepted once, and each credential works only once. Sign a new one for this call, and check whether the earlier call already ran before you repeat it.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used\",\"code\":\"nonce_replay\",\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}},\"ifFailed\":{\"allowed\":false,\"reason\":\"credential did not verify\",\"detail\":\"replay store unavailable\",\"help\":\"This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.\",\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"ruleId\":null,\"tier\":\"routine\",\"note\":null,\"log\":\"DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable)\",\"code\":null,\"passport\":{\"sub\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"iss\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"reputationScore\":null,\"delegationChain\":[],\"parentGrantDigest\":null}}}"
   },
   {
    "name": "fetch, with nothing to fetch",

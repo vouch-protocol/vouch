@@ -217,6 +217,19 @@ export interface CheckSignedPhysicalActionOptions {
  * @param action The action the robot wants to take.
  * @param keys The key of the credential's issuer: a `{did: key}` map, a
  *   resolver, or the bare key of a did:key issuer.
+ *
+ * @example
+ * ```ts
+ * import { checkSignedPhysicalAction } from '@vouch-protocol-official/sdk';
+ *
+ * // scope is the signed scope credential, and ownerKey is its issuer's key.
+ * const answer = checkSignedPhysicalAction(
+ *   scope,
+ *   { forceN: 40, speedMps: 0.5, nearHumans: true, zone: 'bay-2' },
+ *   { [scope.issuer as string]: ownerKey },
+ * );
+ * if (!answer.ok) console.log(answer.reasons);
+ * ```
  */
 export function checkSignedPhysicalAction(
   credential: Record<string, unknown>,

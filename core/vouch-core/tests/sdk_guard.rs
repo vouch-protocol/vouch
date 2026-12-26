@@ -238,7 +238,7 @@ fn except_holds_for_everyone() {
 }
 
 #[test]
-fn a_resource_not_written_plain_says_why_in_the_note_only() {
+fn a_resource_not_in_a_strict_form_says_so_in_the_note_only() {
     let boss = agent();
     let options = RuleOptions {
         except: &["customers/7"],
@@ -254,8 +254,9 @@ fn a_resource_not_written_plain_says_why_in_the_note_only() {
     let credential = boss.sign("read_customer", "crm", resource).unwrap();
     let decision = gate.check(&credential, &Call::new("read_customer", resource));
     let note = decision.note.clone().unwrap_or_default();
-    assert!(note.contains("not written plain"), "{note}");
-    assert!(note.contains("\"local:\""), "{note}");
+    assert!(note.contains("not in a strict form"), "{note}");
+    assert!(note.ends_with(vouch_core::rules::STRICT_FORM), "{note}");
+    assert!(!note.contains("local"), "{note}");
     assert!(decision
         .detail
         .is_none_or(|detail| !detail.contains("local")));

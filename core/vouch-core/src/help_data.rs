@@ -700,6 +700,8 @@ mod data {
         ("the chain's starting point is not trusted: run `vouch trust <root DID>`", "untrusted_principal"),
         ("the chain's starting point is not trusted: run `vouch trust <root DID>` (it is not one of the trusted roots)", "untrusted_principal"),
         ("the chain's starting point is not trusted: pass trusted roots", "untrusted_principal"),
+        ("the chain's starting point is not trusted: name it in trustedRoot", "untrusted_principal"),
+        ("the chain's starting point is not trusted: it is not one of the DIDs in trustedRoot", "untrusted_principal"),
         ("the chain's starting point is not trusted", "untrusted_principal"),
         ("verifier_budget_exceeded", "verifier_budget_exceeded"),
         ("delegation_chain_required", "delegation_chain_required"),

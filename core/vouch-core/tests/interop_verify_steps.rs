@@ -4,6 +4,8 @@
 //! secrets. With `VOUCH_VERIFY_CASES` set to a file of cases the Python
 //! reference answered, no case is valid here that Python refused.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use vouch_core::identity::rules_json;
@@ -631,7 +633,8 @@ fn a_list_asked_for_again_must_be_fetched_just_now() {
 
 #[test]
 fn a_document_that_cannot_be_read_refuses() {
-    let case = shared_case("post-quantum: its document publishes ML-DSA-44, its credential has none");
+    let case =
+        shared_case("post-quantum: its document publishes ML-DSA-44, its credential has none");
     let did = "did:web:agent.example";
     let text = case["answers"]["documents"][did].to_string();
     let open = &text[..text.len() - 1];

@@ -104,13 +104,15 @@ pub fn tool_listing_json(request: &Value) -> Result<Value> {
             tool.insert("description".into(), json!(text.trim_matches(py_space)));
         }
     }
-    let mut meta = Map::from_iter([(INTENT_META_KEY.to_string(), to_sign(resource, amount))]);
-    match tool.get("_meta") {
-        None | Some(Value::Null) => {}
-        // What the owner wrote there stays.
-        Some(Value::Object(own)) => meta.extend(own.clone()),
+    // What the owner wrote there stays, but for an intent of its own: the
+    // guard checks the call, so its word is the one a client reads.
+    let mut meta = match tool.get("_meta") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(own)) => own.clone(),
         Some(_) => return Err(bad("the _meta of a tool must be an object")),
-    }
+    };
+    meta.shift_remove(INTENT_META_KEY);
+    meta.insert(INTENT_META_KEY.to_string(), to_sign(resource, amount));
     tool.insert("_meta".into(), Value::Object(meta));
     Ok(json!({
         "tool": tool,

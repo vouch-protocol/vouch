@@ -4,6 +4,8 @@
 //! every language calls (`rules_json`); a few check the Rust functions
 //! behind it directly.
 
+#![cfg(feature = "std")]
+
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde_json::{json, Value};

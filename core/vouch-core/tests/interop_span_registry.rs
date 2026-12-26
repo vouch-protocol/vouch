@@ -630,7 +630,7 @@ fn a_guard_span_says_what_was_decided() {
         json!({
             "name": "vouch.guard",
             "attributes": {
-                "vouch.operation": "guard", "vouch.intent.action": "read",
+                "vouch.operation": "guard", "vouch.intent.action": "<action>",
                 "vouch.guard.transport": "mcp", "vouch.guard.tier": "high",
                 "vouch.decision": "refuse", "vouch.refusal.reason": "credential not readable",
                 "vouch.refusal.detail": "not valid JSON",
@@ -829,8 +829,8 @@ fn a_reason_is_shown_in_fixed_words() {
     }
 }
 
-/// Everyone may see what an accepted agent did. A refused caller may be a
-/// stranger who calls a tool by the name of a DID.
+/// Everyone may see what an accepted agent did. A refused caller chose the
+/// action, and may have written a DID or anything else there.
 #[test]
 fn an_action_is_a_name_or_a_stand_in() {
     let shown = |allowed: bool, action: &Value| {
@@ -848,9 +848,8 @@ fn an_action_is_a_name_or_a_stand_in() {
         " ",
         &longest,
     ] {
-        for allowed in [true, false] {
-            assert_eq!(shown(allowed, &json!(name)), json!(name));
-        }
+        assert_eq!(shown(true, &json!(name)), json!(name));
+        assert_eq!(shown(false, &json!(name)), json!("<action>"));
     }
     for text in [
         "",

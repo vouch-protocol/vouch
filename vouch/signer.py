@@ -184,7 +184,7 @@ class Signer:
     def from_backend(
         cls,
         did: str,
-        public_key: str,
+        public_key: Union[str, bytes],
         sign: Callable[[bytes], bytes],
         default_expiry_seconds: int = 300,
     ) -> "Signer":
@@ -199,8 +199,9 @@ class Signer:
 
         Args:
           did: the agent's DID.
-          public_key: the agent's public key as a JWK JSON string or a Multikey
-            (z-prefixed) string.
+          public_key: the agent's Ed25519 public key: a JWK (JSON text), a
+            Multikey (z-prefixed) or the 32 raw bytes. A JWK that holds the
+            private key is refused.
           sign: callable that signs the 64-byte signing input and returns the
             64-byte Ed25519 signature.
           default_expiry_seconds: token validity period (default 5 minutes).
@@ -1092,32 +1093,52 @@ def _parent_proof_binding_value(parent_credential: dict) -> str:
     return ""
 
 
-def _normalize_public_key(public_key: str) -> tuple:
-    """Accept a JWK JSON string or a Multikey (z...) string and return
-    (jwk_json_str, multikey_str) for both export formats."""
-    from jwcrypto.common import base64url_decode
+def _normalize_public_key(public_key: Union[str, bytes]) -> tuple:
+    """Read an Ed25519 public key given as a JWK (JSON text), a Multikey
+    (``z...``) or the 32 raw bytes, with the strict checks every verifier
+    makes, and give back (jwk_json_str, multikey_str). The key itself is
+    never put in an error.
 
-    if public_key.startswith("z"):
-        alg, raw = multikey.decode(public_key)
-        if alg != "Ed25519":
-            raise ValueError(f"Expected an Ed25519 public key, got {alg}")
-        key = jwk.JWK.from_json(
-            json.dumps(
-                {
-                    "kty": "OKP",
-                    "crv": "Ed25519",
-                    "x": _b64url_nopad(raw),
-                }
-            )
-        )
-        return key.export_public(), public_key
+    Raises:
+      ValueError: it is none of those, it is another kind of key, a JWK that
+        holds a private key, or a point signatures cannot be checked with.
+    """
+    from vouch.crypto.ed25519_check import check_public_key
+    from vouch.keys import _strict_b64url
 
-    # Otherwise treat it as a JWK JSON string.
-    key = jwk.JWK.from_json(public_key)
-    if key.get("kty") != "OKP" or key.get("crv") != "Ed25519":
-        raise ValueError("Public key JWK must be an Ed25519 key (OKP, crv=Ed25519)")
-    raw = base64url_decode(key.get("x"))
-    return key.export_public(), multikey.encode_ed25519_public(raw)
+    what = "public_key is an Ed25519 public key: a JWK, a Multikey or the 32 raw bytes"
+    if isinstance(public_key, (bytes, bytearray)):
+        raw = bytes(public_key)
+    elif isinstance(public_key, str) and public_key.startswith("z"):
+        try:
+            kind, raw = multikey.decode(public_key)
+        except ValueError:
+            raise ValueError(what) from None
+        if kind != "Ed25519":
+            raise ValueError(what)
+    elif isinstance(public_key, str):
+        try:
+            data = json.loads(public_key)
+        except (ValueError, RecursionError):
+            raise ValueError(what) from None
+        if not (
+            isinstance(data, dict)
+            and data.get("kty") == "OKP"
+            and data.get("crv") == "Ed25519"
+            and isinstance(data.get("x"), str)
+        ):
+            raise ValueError(what)
+        if "d" in data:
+            raise ValueError("public_key holds a private key: give the public key alone")
+        try:
+            raw = _strict_b64url(data["x"])
+        except ValueError:
+            raise ValueError(what) from None
+    else:
+        raise ValueError(what)
+    check_public_key(raw)
+    public_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "x": _b64url_nopad(raw)})
+    return jwk.JWK.from_json(public_jwk).export_public(), multikey.encode_ed25519_public(raw)
 
 
 def _b64url_nopad(raw: bytes) -> str:

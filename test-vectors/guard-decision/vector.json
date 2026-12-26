@@ -62,10 +62,12 @@
   "a delegating grant is not valid yet",
   "validity window reaches outside the delegating grant's",
   "validity window is longer than this server accepts",
+  "a grant in the chain lasts longer than this server accepts",
   "replay store unavailable",
   "a delegation grant is not a call credential",
   "arguments cannot be canonicalized",
   "an argument does not fit the resource template",
+  "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
   "intent.resource does not match these arguments",
   "the policy has no target, the name callers sign for",
   "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
@@ -319,8 +321,8 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential already used",
-    "code": null,
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential already used",
+    "code": "nonce_replay",
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -371,7 +373,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "ConnectionError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (replay store unavailable) [ConnectionError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (replay store unavailable) [ConnectionError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -526,7 +528,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  no credential",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no credential",
     "code": null,
     "passport": null
    },
@@ -561,7 +563,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  no credential",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no credential",
     "code": null,
     "passport": null
    },
@@ -596,7 +598,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -631,7 +633,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -666,7 +668,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -701,7 +703,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -736,7 +738,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -771,7 +773,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -806,7 +808,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential must be a JSON object)",
     "code": null,
     "passport": null
    },
@@ -841,7 +843,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential must be a JSON object)",
     "code": null,
     "passport": null
    },
@@ -876,7 +878,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential must be a JSON object)",
     "code": null,
     "passport": null
    },
@@ -911,7 +913,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential must be a JSON object)",
     "code": null,
     "passport": null
    },
@@ -946,7 +948,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential must be a JSON object)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential must be a JSON object)",
     "code": null,
     "passport": null
    },
@@ -981,7 +983,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (nested too deeply)",
     "code": null,
     "passport": null
    },
@@ -1016,7 +1018,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (nested too deeply)",
     "code": null,
     "passport": null
    },
@@ -1051,7 +1053,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (nested too deeply)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (nested too deeply)",
     "code": null,
     "passport": null
    },
@@ -1086,7 +1088,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1121,7 +1123,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1156,7 +1158,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1191,7 +1193,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential too large)",
     "code": null,
     "passport": null
    },
@@ -1226,7 +1228,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential too large)",
     "code": null,
     "passport": null
    },
@@ -1261,7 +1263,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential too large)",
     "code": null,
     "passport": null
    },
@@ -1297,7 +1299,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential not readable (credential too large)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential not readable (credential too large)",
     "code": null,
     "passport": null
    },
@@ -1332,7 +1334,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1367,7 +1369,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1402,7 +1404,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1437,7 +1439,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1472,7 +1474,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1507,7 +1509,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1542,7 +1544,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  credential did not verify (no issuer)",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (no issuer)",
     "code": null,
     "passport": null
    },
@@ -1629,7 +1631,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1664,8 +1666,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP, with no grant from a trusted root)",
-    "code": null,
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (with no grant from a trusted root) code=delegation_chain_required",
+    "code": "delegation_chain_required",
     "passport": null
    },
    "replay": null,
@@ -1699,7 +1701,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP, with no grant from a trusted root)",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (with no grant from a trusted root)",
     "code": null,
     "passport": null
    },
@@ -1734,7 +1736,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1769,7 +1771,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1804,7 +1806,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   <unprintable>  read  reports/q3  untrusted issuer (did:web:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...)",
+    "log": "DENY   sha256:5ef9dede2917451e  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1839,7 +1841,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1874,7 +1876,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   agent  read  reports/q3  untrusted issuer (agent)",
+    "log": "DENY   sha256:d4f0bc5a29de06b5  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1909,7 +1911,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:café.example  read  reports/q3  untrusted issuer (did:web:café.example)",
+    "log": "DENY   sha256:578688143c0a877f  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1944,7 +1946,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:😀.example  read  reports/q3  untrusted issuer (did:web:😀.example)",
+    "log": "DENY   sha256:6e6bd86229c26c2f  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -1979,7 +1981,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  read  reports/q3  untrusted issuer",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -2066,7 +2068,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -2101,7 +2103,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -2137,7 +2139,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  untrusted issuer (did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP)",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -2172,7 +2174,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'write', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2207,7 +2209,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2242,7 +2244,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2277,7 +2279,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 5, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2312,7 +2314,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is True, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2347,7 +2349,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is False, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2382,7 +2384,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is [\"read\"], called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2417,7 +2419,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'Read', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2452,7 +2454,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is \"it's\", called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2487,7 +2489,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'it\\'s \"read\"', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2522,7 +2524,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'a\\\\b', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2557,7 +2559,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'read\\nALLOW', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2592,7 +2594,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'a\\tb', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2627,7 +2629,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is {\"b\":1,\"a\":2}, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2662,7 +2664,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé..., called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2697,7 +2699,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is '😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀..., called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2732,7 +2734,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'a\\xa0b\\u200bc', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2767,7 +2769,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 1.0, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2802,7 +2804,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 1e-07, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2837,7 +2839,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 1e+21, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2872,7 +2874,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 9007199254740993, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2907,7 +2909,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2942,7 +2944,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..., called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -2977,7 +2979,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -3012,7 +3014,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -3047,7 +3049,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is 'mail', this server is 'files')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.target differs)",
     "code": null,
     "passport": null
    },
@@ -3082,7 +3084,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is None, this server is 'files')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.target differs)",
     "code": null,
     "passport": null
    },
@@ -3118,7 +3120,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.target is 'files', this server is 'mail')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.target differs)",
     "code": null,
     "passport": null
    },
@@ -3207,7 +3209,7 @@
     "ruleId": null,
     "tier": null,
     "note": "rules before verification: no matching rule",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [rules before verification: no matching rule]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [rules before verification: no matching rule]",
     "code": null,
     "passport": null
    },
@@ -3242,7 +3244,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the policy has no target, the name callers sign for)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the policy has no target, the name callers sign for)",
     "code": null,
     "passport": null
    },
@@ -3277,7 +3279,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -3312,7 +3314,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -3347,7 +3349,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -3382,7 +3384,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -3417,7 +3419,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (a delegation grant is not a call credential)",
     "code": null,
     "passport": null
    },
@@ -3452,7 +3454,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (a delegation grant is not a call credential)",
     "code": null,
     "passport": null
    },
@@ -3704,7 +3706,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -3740,7 +3742,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -3776,7 +3778,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -3812,7 +3814,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -3902,7 +3904,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -3938,7 +3940,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -4037,7 +4039,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (an argument does not fit the resource template: {path} is a list) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  -  credential does not match request (an argument does not fit the resource template: {path} is a list) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -4083,7 +4085,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -4129,7 +4131,53 @@
     "ruleId": null,
     "tier": null,
     "note": "CanonicalizationError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  -  credential does not match request (arguments cannot be canonicalized) [CanonicalizationError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  -  credential does not match request (arguments cannot be canonicalized) [CanonicalizationError]",
+    "code": null,
+    "passport": null
+   },
+   "replay": null,
+   "seen": {},
+   "asked": {}
+  },
+  {
+   "name": "resource: a resource function gave a name with a *",
+   "step": 3,
+   "languages": [
+    "python",
+    "typescript",
+    "rust",
+    "cpp",
+    "dotnet",
+    "java",
+    "swift"
+   ],
+   "why": "The Go guard takes the finished resource, so nothing there can fail to fit.",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
+   "call": {
+    "action": "read",
+    "resource": null,
+    "resourceError": "TemplateError: the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": false,
+    "reason": "credential does not match request",
+    "detail": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+    "help": "The credential was signed for a different call: its action, target or resource is not this call's. Sign a new credential for exactly this call.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": "TemplateError",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  -  credential does not match request (the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -4301,7 +4349,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3/all  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:7d51c170ca9331a8  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -4348,7 +4396,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  -  credential does not match request (an argument does not fit the resource template) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -4384,7 +4432,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (a delegation grant is not a call credential)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (a delegation grant is not a call credential)",
     "code": null,
     "passport": null
    },
@@ -4420,7 +4468,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is 'write', called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -4456,7 +4504,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.target is 'mail', this server is 'files')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:205d72ff52d5beea  credential does not match request (intent.target differs)",
     "code": null,
     "passport": null
    },
@@ -4493,7 +4541,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:205d72ff52d5beea  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -4529,7 +4577,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q4  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:205d72ff52d5beea  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -4616,7 +4664,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -4651,7 +4699,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -4737,7 +4785,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -4772,7 +4820,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -4807,7 +4855,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -4842,7 +4890,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -4877,7 +4925,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -4912,7 +4960,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -4947,8 +4995,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (delegation chain required)",
-    "code": null,
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (delegation chain required)",
+    "code": "delegation_chain_required",
     "passport": null
    },
    "replay": null,
@@ -5034,8 +5082,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential did not verify (delegation chain required)",
-    "code": null,
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (delegation chain required)",
+    "code": "delegation_chain_required",
     "passport": null
    },
    "replay": null,
@@ -5070,7 +5118,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -5106,7 +5154,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window is longer than this server accepts)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window is longer than this server accepts)",
     "code": null,
     "passport": null
    },
@@ -5141,7 +5189,7 @@
     "ruleId": null,
     "tier": null,
     "note": "host not in fetchHosts",
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
     "code": null,
     "passport": null
    },
@@ -5330,7 +5378,7 @@
     "ruleId": null,
     "tier": null,
     "note": "host not in fetchHosts",
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
     "code": null,
     "passport": null
    },
@@ -5365,7 +5413,7 @@
     "ruleId": null,
     "tier": null,
     "note": "host not in fetchHosts",
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [host not in fetchHosts]",
     "code": null,
     "passport": null
    },
@@ -5452,7 +5500,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  unknown did",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  unknown did",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5501,7 +5549,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  write  reports/q3  no matching rule",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:10fd874b68dad080  sha256:6c222e49cb7eaa38  no matching rule",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5550,7 +5598,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  resource outside scope",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:ce0ce92ac1f42796  resource outside scope",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5599,7 +5647,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/../../plans  invalid resource",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:2df2f3cff32ab63c  invalid resource",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5648,7 +5696,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/../plans  resource outside scope",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:efd778f47467780d  resource outside scope",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5697,7 +5745,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  /  invalid resource",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:8a5edab282632443  invalid resource",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5746,7 +5794,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  resource outside scope",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  resource outside scope",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -5796,7 +5844,7 @@
     "ruleId": null,
     "tier": null,
     "note": "rules before verification: resource outside scope",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  credential did not verify (signature, issuer binding, or validity window failed) [rules before verification: resource outside scope]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:ce0ce92ac1f42796  credential did not verify (signature, issuer binding, or validity window failed) [rules before verification: resource outside scope]",
     "code": null,
     "passport": null
    },
@@ -5831,7 +5879,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -5866,7 +5914,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -5901,7 +5949,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -5936,7 +5984,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -5971,7 +6019,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6006,7 +6054,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6041,7 +6089,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6076,7 +6124,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6111,7 +6159,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6146,7 +6194,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6181,7 +6229,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential does not match request (intent.action is None, called 'read')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -6216,7 +6264,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6251,7 +6299,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6286,7 +6334,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6425,7 +6473,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6460,7 +6508,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6495,7 +6543,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6611,7 +6659,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6671,7 +6719,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6729,7 +6777,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6789,7 +6837,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6832,7 +6880,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6869,7 +6917,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -6904,7 +6952,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7003,7 +7051,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7080,7 +7128,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7157,7 +7205,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:agent.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7196,7 +7244,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  untrusted issuer (did:web:agent.example)",
+    "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -7433,7 +7481,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7481,7 +7529,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7527,7 +7575,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7573,7 +7621,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7621,7 +7669,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7669,7 +7717,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7712,7 +7760,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7758,7 +7806,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7804,7 +7852,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -7850,7 +7898,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example  read  reports/q3  untrusted issuer (did:webvh:QmSMk6A9mxDeMtPZGrv9og4WQzqwJgLpbqzfy5taZ3tdCB:history.example)",
+    "log": "DENY   sha256:60b04555b2d61537  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -8070,6 +8118,135 @@
    "asked": {}
   },
   {
+   "name": "grants: a grant lasts longer than the policy's maxGrantLifetime",
+   "step": 6,
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"credential\":{\"maxGrantLifetime\":\"1m\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000061\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FR\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000035\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FRATTCJcK6s9v7owYobttc1nkyf\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5vcGUeMr5zChC7rEQ65AG9itAAv1fUfWC3fe3qKYpjkaPum7vvB98A3xGmNMwuks8E5hdFCWJSxNfQnahpHBWuba\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": false,
+    "reason": "credential did not verify",
+    "detail": "a grant in the chain lasts longer than this server accepts",
+    "help": "The credential failed a check, so the call was refused. Sign a fresh credential for this call with your current key, and send it unchanged.",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": null,
+    "note": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (a grant in the chain lasts longer than this server accepts)",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000061",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [
+      {
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "intent": {
+        "action": "read",
+        "target": "files",
+        "resource": "reports",
+        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+       },
+       "validFrom": "2026-12-01T10:00:00Z",
+       "validUntil": "2026-12-01T11:00:00Z",
+       "parentProofValue": "z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FR"
+      }
+     ],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": null,
+   "seen": {},
+   "asked": {}
+  },
+  {
+   "name": "grants: a grant that lasts exactly the policy's maxGrantLifetime",
+   "step": 10,
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"credential\":{\"maxGrantLifetime\":\"1h\"}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000061\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"delegationChain\":[{\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"subject\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"},\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"parentProofValue\":\"z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FR\",\"parentCredential\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000035\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T11:00:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports\",\"delegatee\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FRATTCJcK6s9v7owYobttc1nkyf\"}}}]},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z5vcGUeMr5zChC7rEQ65AG9itAAv1fUfWC3fe3qKYpjkaPum7vvB98A3xGmNMwuks8E5hdFCWJSxNfQnahpHBWuba\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3"
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": true,
+    "reason": null,
+    "detail": null,
+    "help": null,
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": "read-reports",
+    "tier": "routine",
+    "note": null,
+    "log": "ALLOW  did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000061",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [
+      {
+       "issuer": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
+       "subject": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+       "intent": {
+        "action": "read",
+        "target": "files",
+        "resource": "reports",
+        "delegatee": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
+       },
+       "validFrom": "2026-12-01T10:00:00Z",
+       "validUntil": "2026-12-01T11:00:00Z",
+       "parentProofValue": "z4bd6Stw6a23G5SWLz4itgxPSdAt8wTzeQRgLQwE6ttAKBMVB8Mbyyw2YbTfY7FR"
+      }
+     ],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": {
+    "key": "61c555f943cbc792ad7ed243bfd0d32e6638feb734a9fc9cb4ce073f8bb18a8b",
+    "expiresAt": 1796119620.0
+   },
+   "seen": {},
+   "asked": {}
+  },
+  {
    "name": "grants: the chain starts with somebody who is no root",
    "step": 6,
    "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"roots\":[\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}]}",
@@ -8096,8 +8273,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (delegation chain is not trusted)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (delegation chain is not trusted)",
+    "code": "untrusted_principal",
     "passport": null
    },
    "replay": null,
@@ -8131,8 +8308,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) code=link_signature_invalid",
+    "code": "link_signature_invalid",
     "passport": null
    },
    "replay": null,
@@ -8166,7 +8343,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH, with no grant from a trusted root)",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (with no grant from a trusted root)",
     "code": null,
     "passport": null
    },
@@ -8201,8 +8378,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  write  reports/q3  credential did not verify (scope exceeds the delegating grant)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:10fd874b68dad080  sha256:6c222e49cb7eaa38  credential did not verify (scope exceeds the delegating grant)",
+    "code": "scope_exceeds_parent",
     "passport": null
    },
    "replay": null,
@@ -8236,8 +8413,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  plans/a  credential did not verify (scope exceeds the delegating grant)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:ce0ce92ac1f42796  credential did not verify (scope exceeds the delegating grant)",
+    "code": "scope_exceeds_parent",
     "passport": null
    },
    "replay": null,
@@ -8343,8 +8520,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (scope exceeds the delegating grant)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (scope exceeds the delegating grant)",
+    "code": "scope_exceeds_parent",
     "passport": null
    },
    "replay": null,
@@ -8378,8 +8555,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (a delegating grant has expired)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (a delegating grant has expired)",
+    "code": "outside_validity_window",
     "passport": null
    },
    "replay": null,
@@ -8413,8 +8590,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (a delegating grant is not valid yet)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (a delegating grant is not valid yet)",
+    "code": "outside_validity_window",
     "passport": null
    },
    "replay": null,
@@ -8448,8 +8625,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (validity window reaches outside the delegating grant's)",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (validity window reaches outside the delegating grant's)",
+    "code": "scope_exceeds_parent",
     "passport": null
    },
    "replay": null,
@@ -8483,8 +8660,8 @@
     "ruleId": null,
     "tier": null,
     "note": "replica_chain_too_long",
-    "log": "DENY   did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [replica_chain_too_long]",
-    "code": null,
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [replica_chain_too_long] code=malformed_delegation",
+    "code": "malformed_delegation",
     "passport": null
    },
    "replay": null,
@@ -8632,8 +8809,8 @@
     "ruleId": null,
     "tier": null,
     "note": "a proof whose key is not known",
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known]",
-    "code": null,
+    "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [a proof whose key is not known] code=link_signature_invalid",
+    "code": "link_signature_invalid",
     "passport": null
    },
    "replay": null,
@@ -8692,8 +8869,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:agent.example  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
-    "code": null,
+    "log": "DENY   sha256:74f123e4b3e26e33  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) code=link_signature_invalid",
+    "code": "link_signature_invalid",
     "passport": null
    },
    "replay": null,
@@ -8853,7 +9030,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
     "code": null,
     "passport": null
    },
@@ -8925,7 +9102,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential suspended",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential suspended",
     "code": null,
     "passport": null
    },
@@ -8968,7 +9145,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list could not be fetched",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list could not be fetched]",
     "code": null,
     "passport": null
    },
@@ -9040,7 +9217,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
     "code": null,
     "passport": null
    },
@@ -9112,7 +9289,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
     "code": null,
     "passport": null
    },
@@ -9184,7 +9361,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
     "code": null,
     "passport": null
    },
@@ -9256,7 +9433,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
     "code": null,
     "passport": null
    },
@@ -9327,7 +9504,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list has no validFrom, so its age is not known",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list has no validFrom, so its age is not known]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list has no validFrom, so its age is not known]",
     "code": null,
     "passport": null
    },
@@ -9399,7 +9576,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list is older than this tier accepts",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list is older than this tier accepts]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list is older than this tier accepts]",
     "code": null,
     "passport": null
    },
@@ -9436,7 +9613,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list could not be fetched",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list could not be fetched]",
     "code": null,
     "passport": null
    },
@@ -9523,7 +9700,7 @@
     "ruleId": null,
     "tier": null,
     "note": "a status list URL is https with no user name or password",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [a status list URL is https with no user name or password]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [a status list URL is https with no user name or password]",
     "code": null,
     "passport": null
    },
@@ -9558,7 +9735,7 @@
     "ruleId": null,
     "tier": null,
     "note": "a status list URL is https with no user name or password",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [a status list URL is https with no user name or password]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [a status list URL is https with no user name or password]",
     "code": null,
     "passport": null
    },
@@ -9593,7 +9770,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list host is not in network.fetchHosts",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list host is not in network.fetchHosts]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list host is not in network.fetchHosts]",
     "code": null,
     "passport": null
    },
@@ -9752,7 +9929,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list is older than this tier accepts",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list is older than this tier accepts]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list is older than this tier accepts]",
     "code": null,
     "passport": null
    },
@@ -9937,7 +10114,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
     "code": null,
     "passport": null
    },
@@ -10189,7 +10366,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
     "code": null,
     "passport": null
    },
@@ -10279,7 +10456,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list could not be fetched",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list could not be fetched]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list could not be fetched]",
     "code": null,
     "passport": null
    },
@@ -10398,7 +10575,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list is older than this tier accepts",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list is older than this tier accepts]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list is older than this tier accepts]",
     "code": null,
     "passport": null
    },
@@ -10653,7 +10830,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list does not fit this credential: it has expired, its signature is wrong, or it is another list",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable [the status list does not fit this credential: it has expired, its signature is wrong, or it is another list]",
     "code": null,
     "passport": null
    },
@@ -10968,8 +11145,8 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant revoked",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  grant revoked",
+    "code": "delegation_revoked",
     "passport": null
    },
    "replay": null,
@@ -11011,7 +11188,7 @@
     "ruleId": null,
     "tier": null,
     "note": "the status list could not be fetched",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant status unavailable [the status list could not be fetched]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  grant status unavailable [the status list could not be fetched]",
     "code": null,
     "passport": null
    },
@@ -11083,7 +11260,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant suspended",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  grant suspended",
     "code": null,
     "passport": null
    },
@@ -11186,7 +11363,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
     "code": null,
     "passport": null
    },
@@ -11514,7 +11691,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked (this server revoked the agent, or one above it) [revoked_list:sha256:01a39abc24a8ca74]",
     "code": null,
     "passport": null
    },
@@ -11549,7 +11726,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
-    "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH]",
+    "log": "DENY   sha256:6eb973e4adf21fb3  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked (this server revoked the agent, or one above it) [revoked_list:sha256:01a39abc24a8ca74]",
     "code": null,
     "passport": null
    },
@@ -11584,7 +11761,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked (this server revoked the agent, or one above it) [revoked_list:sha256:256caa6764a528a2]",
     "code": null,
     "passport": null
    },
@@ -11619,8 +11796,8 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:uEiDgB-nMzWr__zGD8mMIwfnZ9pZLZjTQZbO5nDjscPfMAA",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  grant revoked (this server revoked it) [revoked_list:uEiDgB-nMzWr__zGD8mMIwfnZ9pZLZjTQZbO5nDjscPfMAA]",
-    "code": null,
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  grant revoked (this server revoked it) [revoked_list:sha256:4e34ce2d4437449a]",
+    "code": "delegation_revoked",
     "passport": null
    },
    "replay": null,
@@ -11654,8 +11831,8 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:uEiDgB-nMzWr__zGD8mMIwfnZ9pZLZjTQZbO5nDjscPfMAA",
-    "log": "DENY   did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2  read  reports/q3  grant revoked (this server revoked it) [revoked_list:uEiDgB-nMzWr__zGD8mMIwfnZ9pZLZjTQZbO5nDjscPfMAA]",
-    "code": null,
+    "log": "DENY   sha256:6eb973e4adf21fb3  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  grant revoked (this server revoked it) [revoked_list:sha256:4e34ce2d4437449a]",
+    "code": "delegation_revoked",
     "passport": null
    },
    "replay": null,
@@ -11689,7 +11866,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:it is not valid JSON",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it is not valid JSON]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:sha256:e98d941658d34808]",
     "code": null,
     "passport": null
    },
@@ -11725,7 +11902,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:it is not valid JSON",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it is not valid JSON]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:sha256:e98d941658d34808]",
     "code": null,
     "passport": null
    },
@@ -11761,7 +11938,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:it holds an unknown member \"strict\"",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:it holds an unknown member \"strict\"]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  revocation status unavailable (this server's revoked list cannot be used) [revoked_list:sha256:a34d2b237660dce1]",
     "code": null,
     "passport": null
    },
@@ -11798,7 +11975,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -11867,7 +12044,7 @@
     "ruleId": null,
     "tier": null,
     "note": "revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked (this server revoked the agent, or one above it) [revoked_list:did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX]",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked (this server revoked the agent, or one above it) [revoked_list:sha256:256caa6764a528a2]",
     "code": null,
     "passport": null
    },
@@ -11966,7 +12143,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -12069,7 +12246,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -12112,7 +12289,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -12215,7 +12392,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:web:pq.example  read  https://api.example.com/v1/users  credential did not verify (signature, issuer binding, or validity window failed)",
+    "log": "DENY   did:web:pq.example  sha256:3316348dbadfb7b1  sha256:c1871b77cf6f5ef2  credential did not verify (signature, issuer binding, or validity window failed)",
     "code": null,
     "passport": null
    },
@@ -12310,7 +12487,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12549,7 +12726,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_subject_mismatch",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_subject_mismatch]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_subject_mismatch]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12626,7 +12803,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12703,7 +12880,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12780,7 +12957,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_expired",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_expired]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_expired]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12857,7 +13034,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12923,7 +13100,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12973,7 +13150,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_malformed:not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:not an object]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:7ea2f34019caa424]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13023,7 +13200,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_malformed:credential type must include SessionVoucher, got []",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:credential type must include SessionVoucher, got []]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:adaade1ee7c8698b]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13073,7 +13250,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_malformed:not an object or a list of copies",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_malformed:not an object or a list of copies]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_malformed:sha256:4d021be80b78285e]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13150,7 +13327,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "trust_below_threshold:0.0000<0.5",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  trust below threshold [trust_below_threshold:0.0000<0.5]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  trust below threshold [trust_below_threshold:sha256:638f0dcee0c4dc6a]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13307,7 +13484,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13384,7 +13561,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13676,7 +13853,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13789,7 +13966,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_quorum_not_met:1<2]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13896,7 +14073,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_copies_differ",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_copies_differ]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_copies_differ]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13973,7 +14150,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_unverified:no validator key supplied",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_unverified:no validator key supplied]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_unverified:sha256:7db440578a8eda34]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14074,7 +14251,7 @@
     "ruleId": null,
     "tier": "critical",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/x  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:263af2e798692e26  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14177,7 +14354,7 @@
     "ruleId": null,
     "tier": "critical",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14227,7 +14404,7 @@
     "ruleId": null,
     "tier": "low",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14364,7 +14541,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "authority_epoch_unknown:voucher=?,seen=?",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_unknown:voucher=?,seen=?]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:voucher=?,seen=?]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14511,7 +14688,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "authority_epoch_stale:seen=5,voucher=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_stale:seen=5,voucher=4]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:seen=5,voucher=4]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14583,7 +14760,7 @@
     "ruleId": null,
     "tier": "critical",
     "note": "live_cosign_required:tier=critical",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [live_cosign_required:tier=critical]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [live_cosign_required:sha256:e3db3fbf707ea682]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14732,7 +14909,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "authority_status_not_active:status=suspended",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_status_not_active:status=suspended]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_status_not_active:sha256:61302980b6e9677d]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14800,7 +14977,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [LookupError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14930,7 +15107,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "agent_equivocated",
-    "log": "DENY   did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF  read  reports/q3  authority not fresh [agent_equivocated]",
+    "log": "DENY   did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [agent_equivocated]",
     "code": null,
     "passport": {
      "sub": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
@@ -15037,7 +15214,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [intent_seal_missing:tier=0]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15087,7 +15264,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [intent_seal_missing:tier=0]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15137,7 +15314,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "intent_seal_expired:sealed_at=2026-12-01T09:59:00Z,max_age=60s",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_expired:sealed_at=2026-12-01T09:59:00Z,max_age=60s]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [intent_seal_expired:sha256:58660c03f87ff4aa]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15186,7 +15363,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "escrow_receipt_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_receipt_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [escrow_receipt_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15236,7 +15413,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "escrow_receipt_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_receipt_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [escrow_receipt_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15409,7 +15586,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "intent_seal_stale:sealed_at=2026-12-01T10:00:50Z,last_pulse=2026-12-01T10:00:53Z",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_stale:sealed_at=2026-12-01T10:00:50Z,last_pulse=2026-12-01T10:00:53Z]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [intent_seal_stale:sha256:4df503089f7e889d]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15532,7 +15709,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "LookupError",
-    "log": "DENY   -  read  reports/q3  credential did not verify (signature, issuer binding, or validity window failed) [LookupError]",
+    "log": "DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [LookupError]",
     "code": null,
     "passport": null
    },
@@ -15573,7 +15750,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "escrow_revoked",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [escrow_revoked]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [escrow_revoked]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15711,7 +15888,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_stale:grant=2,current=3",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15788,7 +15965,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_ahead:grant=4,current=3",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_ahead:grant=4,current=3]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_ahead:current=3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15857,7 +16034,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_missing]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15921,7 +16098,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_malformed",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_malformed]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_malformed]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -15992,7 +16169,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "authority_epoch_unknown",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16145,7 +16322,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "authority_epoch_unknown",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16304,7 +16481,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_stale:grant=3,current=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16377,7 +16554,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "epoch_source_failed:LookupError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [epoch_source_failed:LookupError]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [epoch_source_failed:LookupError]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16488,7 +16665,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "authority_epoch_unknown",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [authority_epoch_unknown]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16725,7 +16902,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "authority_epoch_stale:seen=9,voucher=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_stale:seen=9,voucher=4]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_stale:seen=9,voucher=4]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -16881,7 +17058,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "authority_epoch_unknown:voucher=4,seen=?",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh [authority_epoch_unknown:voucher=4,seen=?]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh [authority_epoch_unknown:voucher=4,seen=?]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17092,7 +17269,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_stale:grant=3,current=4",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=3,current=4]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17161,7 +17338,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17352,7 +17529,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE ID from the mTLS peer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE ID from the mTLS peer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17446,7 +17623,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID is malformed)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17540,7 +17717,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer trust domain is not accepted)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer trust domain is not accepted)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17634,7 +17811,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the mTLS peer SPIFFE ID does not match the binding)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17725,7 +17902,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (no SPIFFE binding for this issuer)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (no SPIFFE binding for this issuer)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -17816,7 +17993,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (the SPIFFE binding did not verify)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (the SPIFFE binding did not verify)",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18072,7 +18249,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  resource outside scope",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  resource outside scope",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18155,7 +18332,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  read  reports/q3  credential revoked",
+    "log": "DENY   did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential revoked",
     "code": null,
     "passport": null
    },
@@ -18196,7 +18373,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18257,7 +18434,7 @@
     "ruleId": null,
     "tier": "sensitive",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18308,7 +18485,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "intent_seal_missing:tier=0",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  intent not fresh [intent_seal_missing:tier=0]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  intent not fresh [intent_seal_missing:tier=0]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18383,7 +18560,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "grant_epoch_stale:grant=2,current=3",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  authority not fresh (a delegating grant is not under its delegate's current authority epoch) [grant_epoch_stale:grant=2,current=3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18452,7 +18629,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "voucher_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  no live session [voucher_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [voucher_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18503,7 +18680,7 @@
     "ruleId": null,
     "tier": "routine",
     "note": "build the guard with spiffe=SpiffeBindings(...)",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  read  reports/q3  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer (this server does not check which workspace a call comes from) [build the guard with spiffe=SpiffeBindings(...)]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

@@ -846,6 +846,8 @@ def add_logs(add: Any) -> None:
 
 
 def build_cases() -> List[Dict[str, Any]]:
+    from vouch.guard._resource import STAR_FROM_FUNCTION
+
     COUNT["ids"] = 0
     out = Cases()
     add, first = out.add, out.first
@@ -1104,6 +1106,7 @@ def build_cases() -> List[Dict[str, Any]]:
         ("why the template does not fit is told", "TemplateError: {path} is a list"),
         ("the template does not fit", "TemplateError"),
         ("the arguments have no one JSON form", "CanonicalizationError"),
+        ("a resource function gave a name with a *", f"TemplateError: {STAR_FROM_FUNCTION}"),
     ):
         add(
             f"resource: {name}",
@@ -1445,6 +1448,18 @@ def build_cases() -> List[Dict[str, Any]]:
     passed_on = sub_grant(agent, grant, intent(resource="reports", delegatee=helper.did))
     by_helper = acting(helper, [grant, passed_on])
     add("grants: a call under a grant that was passed on", 10, roots, by_helper)
+    add(
+        "grants: a grant lasts longer than the policy's maxGrantLifetime",
+        6,
+        policy({"roots": [company.did]}, credential={"maxGrantLifetime": "1m"}),
+        by_grant,
+    )
+    add(
+        "grants: a grant that lasts exactly the policy's maxGrantLifetime",
+        10,
+        policy({"roots": [company.did]}, credential={"maxGrantLifetime": "1h"}),
+        by_grant,
+    )
     self_made = credential(stranger, intent(resource="reports", delegatee=agent.did), seconds=3600)
     add(
         "grants: the chain starts with somebody who is no root",

@@ -31,6 +31,10 @@ const NOT_AN_OBJECT: &str = "arguments are not an object";
 const NAMED_TWICE: &str = "an argument is named twice";
 const TWO_READINGS: &str = "arguments can be read in two ways";
 const NOT_JSON: &str = "arguments are not JSON";
+/// JSON whose only fault is a whole number outside the 64-bit range: the
+/// guard's resource error for it, as for any other call.
+const WIDE_NUMBER: &str = "WholeNumber: an argument holds a whole number outside the 64-bit \
+                           range, which has no exact JSON reading: write it as text";
 
 /// `{"fn": "openaiCall", "toolCall": {...} | text, "resource":
 /// "reports/{path}" | null, "amount": "cost" | null}` to `{"call",
@@ -79,10 +83,7 @@ pub fn openai_call_json(request: &Value) -> Result<Value> {
             }))?;
             let (mut call, checked) = (answer["call"].take(), answer["arguments"].take());
             // The log shows the digest of the arguments alone.
-            let shown = call["logResource"]
-                .as_str()
-                .and_then(|t| t.rsplit(' ').next());
-            call["logResource"] = json!(shown);
+            call["logResource"] = Value::Null;
             // No resource could be made of them, so no function may run.
             let arguments = (!call["resource"].is_null()).then_some(checked);
             Ok(json!({ "call": call, "arguments": arguments }))
@@ -101,12 +102,20 @@ fn read_arguments(written: &Value) -> core::result::Result<Map<String, Value>, &
             Ok(Value::Object(arguments)) => Ok(arguments),
             Ok(_) => Err(NOT_AN_OBJECT),
             Err(_) if names_a_thing_twice(text) => Err(NAMED_TWICE),
+            Err(_) if is_wide_number_json(text) => Err(WIDE_NUMBER),
             Err(_) if some_reader_takes(text) => Err(TWO_READINGS),
             Err(_) if !text.trim().is_empty() => Err(NOT_JSON),
             Err(_) => Ok(as_text(text)),
         },
         other => Ok(as_text(&py_repr(Some(other)))),
     }
+}
+
+/// Whether `text` is a JSON object whose only fault is a whole number outside
+/// the 64-bit range. A reader keeps such a number only as the nearest double.
+fn is_wide_number_json(text: &str) -> bool {
+    crate::jcs::check_whole_numbers(text).is_err()
+        && serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object())
 }
 
 /// Whether a JSON reader that is less strict than ours takes `text`: one that

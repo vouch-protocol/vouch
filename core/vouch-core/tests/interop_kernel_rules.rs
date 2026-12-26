@@ -14,6 +14,8 @@
 //! `VOUCH_KEY_SCAN_CASES` (one per line: `text`, the planted `keys`, and
 //! Python's `findings` or its `error`).
 
+#![cfg(feature = "std")]
+
 use std::io::BufRead;
 
 use serde_json::{json, Value};

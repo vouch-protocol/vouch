@@ -5,6 +5,8 @@
 //! vector `test-vectors/deliberation/vector.json` is run case by case: the
 //! core must give the same reason for each.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

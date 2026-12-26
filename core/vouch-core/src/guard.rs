@@ -38,7 +38,7 @@ use crate::grant_chain::{
     is_replica_grant, py_repr, py_repr_float, py_repr_str, REASON_REPLICA_CHAIN_TOO_LONG,
     REPLICA_OF,
 };
-use crate::help::help_for;
+use crate::help::{code_for, help_for};
 use crate::nesting::text_too_deep;
 use crate::policy::{self, grant_too_long, ChainCheck, Policy, TierPolicy};
 use crate::py_printable::is_printable;
@@ -118,6 +118,13 @@ pub const DETAIL_STORE_UNAVAILABLE: &str = "replay store unavailable";
 pub const DETAIL_GRANT: &str = "a delegation grant is not a call credential";
 pub const DETAIL_NOT_CANONICAL: &str = "arguments cannot be canonicalized";
 pub const DETAIL_TEMPLATE: &str = "an argument does not fit the resource template";
+/// A resource function gave a name with a `*` in it, which a rule would read
+/// as a pattern for many names.
+pub const DETAIL_STAR_FROM_FUNCTION: &str = "the resource holds '*', which a rule reads as a \
+                                             pattern for many names: a resource function gives \
+                                             one name";
+/// The kind of a resource error for a whole number outside the 64-bit range.
+const WHOLE_NUMBER_KIND: &str = "WholeNumber";
 pub const DETAIL_RESOURCE: &str = "intent.resource does not match these arguments";
 pub const DETAIL_AMOUNT: &str = "intent.amount does not match the amount this call spends";
 pub const DETAIL_CALL_AMOUNT: &str =
@@ -195,6 +202,7 @@ pub const DETAILS: &[&str] = &[
     DETAIL_GRANT,
     DETAIL_NOT_CANONICAL,
     DETAIL_TEMPLATE,
+    DETAIL_STAR_FROM_FUNCTION,
     DETAIL_RESOURCE,
     DETAIL_NO_TARGET,
     DETAIL_OWN_CREDENTIAL,
@@ -219,6 +227,12 @@ struct Refusal {
     reason: &'static str,
     detail: Option<String>,
     note: Option<String>,
+    /// The exact code, when the check that refused knows more than the
+    /// reason and detail say. For this server and its log only.
+    code: Option<&'static str>,
+    /// The note names a rule of this server's own policy, so a log line shows
+    /// it as written.
+    owner_note: bool,
 }
 
 impl Refusal {
@@ -227,7 +241,14 @@ impl Refusal {
             reason,
             detail: None,
             note: None,
+            code: None,
+            owner_note: false,
         }
+    }
+
+    fn code(mut self, code: Option<&'static str>) -> Self {
+        self.code = code;
+        self
     }
 
     /// "credential did not verify", with no more said than that.
@@ -267,7 +288,17 @@ impl From<Halt> for Stop {
         match halt {
             Halt::Fetch(wanted) => Stop::Fetch(wanted),
             Halt::Host(note) => Refusal::failed(Some(note)).into(),
-            Halt::Refused(why) => verify_refusal(&why.reason).note(why.note).into(),
+            Halt::Refused(why) => {
+                // The verifier's exact code stays with the decision, for this
+                // server and its log. A running copy that passed its grant on
+                // has the code of that problem.
+                let code = code_for(&why.reason, None).or_else(|| {
+                    (why.note.as_deref() == Some(REASON_REPLICA_CHAIN_TOO_LONG))
+                        .then(|| code_for(REASON_REPLICA_CHAIN_TOO_LONG, None))
+                        .flatten()
+                });
+                verify_refusal(&why.reason).note(why.note).code(code).into()
+            }
         }
     }
 }
@@ -455,6 +486,9 @@ struct Call<'a> {
     session_voucher: Option<&'a Value>,
     peer_spiffe_id: Option<&'a str>,
     log_resource: Option<&'a str>,
+    /// The digest of the call's arguments (`args=sha256:...` or `args=-`),
+    /// from an adapter that has one. Both log lines show it.
+    log_args: Option<&'a str>,
     /// The call answers a question the tool asked.
     later_round: bool,
 }
@@ -475,6 +509,7 @@ impl<'a> Call<'a> {
                 "sessionVoucher",
                 "peerSpiffeId",
                 "logResource",
+                "logArgs",
                 "laterRound",
             ],
         )?;
@@ -499,6 +534,7 @@ impl<'a> Call<'a> {
             session_voucher: members.get("sessionVoucher").filter(|v| !v.is_null()),
             peer_spiffe_id: text("peerSpiffeId")?,
             log_resource: text("logResource")?,
+            log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
         })
     }
@@ -969,8 +1005,10 @@ struct Decision {
     note: Option<String>,
     rule_id: Option<String>,
     known: Known,
-    /// The action and what it acts on, as a log line shows them.
-    shown: String,
+    /// The exact code of a refusal, or None.
+    code: Option<&'static str>,
+    /// The line for the server's log.
+    log: String,
 }
 
 /// What the check has learnt so far. It goes into every decision.
@@ -994,40 +1032,14 @@ impl Decision {
             "reason": self.reason,
             "detail": self.detail,
             "help": help,
-            "code": null,
+            "code": self.code,
             "note": self.note,
             "issuer": self.known.issuer,
             "ruleId": self.rule_id,
             "tier": self.known.tier,
             "passport": self.known.passport,
-            "log": self.log_line(),
+            "log": self.log,
         })
-    }
-
-    /// One line for the server's log. A newline or a control code in what the
-    /// caller sent could forge a line, so such a text is not shown.
-    fn log_line(&self) -> String {
-        let mut line = format!(
-            "{}  {}  {}",
-            if self.allowed { "ALLOW" } else { "DENY " },
-            self.known
-                .issuer
-                .as_deref()
-                .map_or("-".into(), |d| loggable(d, 160)),
-            self.shown,
-        );
-        if let Some(reason) = self.reason {
-            line.push_str(&format!("  {reason}"));
-        }
-        // A note may say why a resource is not plain, so it may be longer.
-        let parts = [(" (", &self.detail, ")", 160), (" [", &self.note, "]", 400)];
-        for (open, text, close, limit) in parts {
-            if let Some(text) = text {
-                let text = loggable(&shortened(text, limit), limit);
-                line.push_str(&format!("{open}{text}{close}"));
-            }
-        }
-        line
     }
 }
 
@@ -1099,10 +1111,16 @@ impl<'a> Check<'a> {
             } else {
                 NO_GRANT
             };
+            // The code is the verifier's for a credential that needs a chain,
+            // only when this guard takes delegates and this one came with none.
+            let needs_chain = !p.trust.roots.is_empty()
+                && p.trust.delegates_accepted()
+                && !has_chain(&credential);
             return Err(Refusal {
                 detail: self.known.issuer.as_ref().map(|d| format!("{d}{grant}")),
                 ..Refusal::new(REASON_UNTRUSTED_ISSUER)
             }
+            .code(needs_chain.then_some(decision::REASON_CHAIN_REQUIRED))
             .into());
         }
 
@@ -1141,7 +1159,7 @@ impl<'a> Check<'a> {
         // 6. Verify, without using the credential up.
         let verified = match self.verify(text, claimed, &tier) {
             Err(Stop::Refuse(why)) if !rule.allow => {
-                let early = format!("rules before verification: {}", rule.reason);
+                let early = format!("{RULES_FIRST}{}", rule.reason);
                 return Err(why.note(Some(early)).into());
             }
             other => other?,
@@ -1201,7 +1219,8 @@ impl<'a> Check<'a> {
             note: None,
             rule_id: rule.rule_id,
             known: self.known.clone(),
-            shown: self.shown(),
+            code: None,
+            log: self.allowed_line(),
         };
         Ok((allowed, self.call.consume.then_some(verified.replay)))
     }
@@ -1212,6 +1231,10 @@ impl<'a> Check<'a> {
             // Neither of the two has a detail of its own.
             why = why.detail(DETAIL_NEW_ROUND);
         }
+        // The exact code, else the one the reason and detail have.
+        let sent = code_for(why.reason, why.detail.as_deref());
+        let code = why.code.or(sent);
+        let log = self.refused_line(&why, code, sent);
         Decision {
             allowed: false,
             reason: Some(why.reason),
@@ -1219,18 +1242,91 @@ impl<'a> Check<'a> {
             note: why.note,
             rule_id: None,
             known: self.known.clone(),
-            shown: self.shown(),
+            code,
+            log,
         }
     }
 
-    /// The action and what it acts on, for the log.
-    fn shown(&self) -> String {
-        let resource = match (self.call.log_resource, self.call.resource) {
-            (Some(text), _) => loggable(&shortened(text, 300), 300),
-            (None, Some(r)) if r.chars().count() <= 128 && r.chars().all(is_printable) => r.into(),
-            _ => "-".into(),
+    /// The log line of an allowed call: what the credential was verified
+    /// for. A newline in one of these would forge a line, so such a text is
+    /// not shown.
+    fn allowed_line(&self) -> String {
+        let (call, args) = (&self.call, self.call.log_args);
+        let shown = match (call.log_resource, args) {
+            (Some(text), _) => Some(text.to_string()),
+            (None, None) => Some(short_resource(call.resource).unwrap_or("-").to_string()),
+            (None, Some(_)) => None,
         };
-        format!("{}  {resource}", loggable(self.call.action, 160))
+        let mut parts: Vec<String> = shown
+            .map(|text| loggable(&shortened(&text, 300), 300))
+            .into_iter()
+            .collect();
+        parts.extend(args.map(|args| loggable(args, 160)));
+        let issuer = self.known.issuer.as_deref();
+        format!(
+            "ALLOW  {}  {}  {}",
+            issuer.map_or("-".into(), |d| loggable(d, 160)),
+            loggable(call.action, 160),
+            parts.join(" "),
+        )
+    }
+
+    /// The log line of a refused call. The claimed issuer, the action and
+    /// the resource are the caller's own words, so each is a short digest,
+    /// unless the issuer is one this policy names. The detail and the note
+    /// are shown only in fixed words.
+    fn refused_line(&self, why: &Refusal, code: Option<&str>, sent: Option<&str>) -> String {
+        let issuer = self.known.issuer.as_deref();
+        let issuer = match issuer.filter(|d| self.names(d)) {
+            Some(named) => loggable(named, 160),
+            None => log_digest(issuer),
+        };
+        let mut detail = loggable(why.reason, 160);
+        if let Some(shown) = refused_detail(why.reason, why.detail.as_deref()) {
+            detail.push_str(&format!(" ({shown})"));
+        }
+        if let Some(note) = &why.note {
+            let shown = match why.owner_note {
+                true => note.clone(),
+                false => refused_note(note),
+            };
+            detail.push_str(&format!(" [{}]", loggable(&shown, 400)));
+        }
+        if let Some(code) = code.filter(|code| Some(*code) != sent) {
+            // The reason and detail do not say this much on their own.
+            detail.push_str(&format!(" code={code}"));
+        }
+        format!(
+            "DENY   {issuer}  {}  {}  {detail}",
+            log_digest(Some(self.call.action)),
+            self.refused_resource(),
+        )
+    }
+
+    /// A refused line's resource: the digest of what the call acts on, and
+    /// the arguments' digest after it when the adapter gave one.
+    fn refused_resource(&self) -> String {
+        let shown = self.call.log_resource;
+        let Some(args) = self.call.log_args else {
+            return log_digest(shown.or(self.call.resource));
+        };
+        // An adapter's digest is shown as it is; anything else is digested.
+        let args = match is_args_digest(args) {
+            true => args.to_string(),
+            false => log_digest(Some(args)),
+        };
+        match shown {
+            None => args,
+            Some(shown) => format!("{} {args}", log_digest(Some(shown))),
+        }
+    }
+
+    /// Whether this policy names the DID: an issuer, a key or a root. Then it
+    /// is the owner's own text, and a log line shows it as written.
+    fn names(&self, did: &str) -> bool {
+        let trust = &self.policy.trust;
+        let listed = |dids: &[String]| dids.iter().any(|d| d == did);
+        listed(&trust.issuers) || trust.key(did).is_some() || listed(&trust.roots)
     }
 
     fn accepts(&self, issuer: &str, chained: bool) -> bool {
@@ -1259,10 +1355,17 @@ impl<'a> Check<'a> {
                     Some((kind, why)) => (kind, why),
                     None => (error.unwrap_or("None"), ""),
                 };
-                let detail = match (kind == TEMPLATE_ERROR, why) {
-                    (false, _) => DETAIL_NOT_CANONICAL.to_string(),
-                    (true, "") => DETAIL_TEMPLATE.to_string(),
-                    (true, why) => format!("{DETAIL_TEMPLATE}: {why}"),
+                let detail = match (kind, why) {
+                    (TEMPLATE_ERROR, why) if why == DETAIL_STAR_FROM_FUNCTION => {
+                        DETAIL_STAR_FROM_FUNCTION.to_string()
+                    }
+                    (TEMPLATE_ERROR, "") => DETAIL_TEMPLATE.to_string(),
+                    (TEMPLATE_ERROR, why) => format!("{DETAIL_TEMPLATE}: {why}"),
+                    // What to fix, in fixed text.
+                    (WHOLE_NUMBER_KIND, why) if !why.is_empty() => {
+                        format!("{DETAIL_NOT_CANONICAL}: {why}")
+                    }
+                    _ => DETAIL_NOT_CANONICAL.to_string(),
                 };
                 return Err(Refusal::new(REASON_MISMATCH)
                     .detail(detail)
@@ -1869,7 +1972,10 @@ fn rules_refusal(rule: &RuleDecision) -> Refusal {
         ),
         None => format!("an except in rule {id}"),
     });
-    Refusal::new(rule.reason).note(note)
+    Refusal {
+        owner_note: note.is_some(),
+        ..Refusal::new(rule.reason).note(note)
+    }
 }
 
 /// The fixed words for a failed verification. Nothing fetched is repeated.
@@ -2056,6 +2162,184 @@ fn loggable(text: &str, limit: usize) -> String {
         true => text.into(),
         false => "<unprintable>".into(),
     }
+}
+
+/// What an allowed log line shows a call acts on: the resource when it is
+/// printable text of at most 128 characters.
+fn short_resource(resource: Option<&str>) -> Option<&str> {
+    resource.filter(|r| r.chars().count() <= 128 && r.chars().all(is_printable))
+}
+
+/// Text a caller chose, as a refused log line shows it: `sha256:` and the
+/// first 16 hex digits of the SHA-256 of its UTF-8 bytes, or `-` when there
+/// is none. The same text always gives the same digest, so repeated tries can
+/// be matched up, and the text itself never reaches the log.
+pub(crate) fn log_digest(text: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    match text.filter(|t| !t.is_empty()) {
+        None => "-".into(),
+        Some(text) => {
+            let digest = Sha256::digest(text.as_bytes());
+            let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+            format!("sha256:{hex}")
+        }
+    }
+}
+
+/// `args=sha256:` and 16 hex digits, or `args=-`: an adapter's digest.
+fn is_args_digest(text: &str) -> bool {
+    match text.strip_prefix("args=") {
+        Some("-") => true,
+        Some(rest) => rest.strip_prefix("sha256:").is_some_and(|hex| {
+            hex.len() == 16
+                && hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }),
+        None => false,
+    }
+}
+
+/// The details an adapter adds to the guard's own: the agent card's.
+const ADDED_DETAILS: &[&str] = &[
+    crate::agent_card::DETAIL_CARD_CHANGED,
+    crate::agent_card::DETAIL_CARD_ADDRESS,
+    crate::agent_card::DETAIL_CARD_FOREIGN,
+];
+
+/// The SPIFFE details, which are fixed words too.
+const SPIFFE_DETAILS: &[&str] = &[
+    "no SPIFFE ID from the mTLS peer",
+    "the mTLS peer SPIFFE ID is malformed",
+    "the mTLS peer trust domain is not accepted",
+    "no SPIFFE binding for this issuer",
+    "the SPIFFE binding did not verify",
+    "the mTLS peer SPIFFE ID does not match the binding",
+];
+
+/// A refused line's detail in fixed words, or None. A detail built from the
+/// call or the credential (the claimed issuer, the claimed action or target)
+/// is never shown as written. Why the arguments do not fit a resource
+/// template is shown: it names only the owner's template and its fields.
+fn refused_detail(reason: &str, detail: Option<&str>) -> Option<String> {
+    let detail = detail.filter(|d| !d.is_empty())?;
+    if detail.starts_with(&format!("{DETAIL_TEMPLATE}: ")) {
+        return Some(loggable(&shortened(detail, 160), 160));
+    }
+    let fixed = [DETAILS, ADDED_DETAILS, SPIFFE_DETAILS, &[DETAIL_NEW_ROUND]];
+    if fixed.iter().any(|list| list.contains(&detail)) {
+        return Some(detail.into());
+    }
+    if reason == REASON_MISMATCH {
+        for name in ["intent.action", "intent.target"] {
+            if detail.starts_with(&format!("{name} is ")) {
+                return Some(format!("{name} differs"));
+            }
+        }
+    }
+    if reason == REASON_UNTRUSTED_ISSUER && detail.ends_with(NO_GRANT) {
+        return Some(NO_GRANT[2..].into());
+    }
+    None
+}
+
+/// The notes a refused line shows as written.
+const FIXED_NOTES: &[&str] = &[
+    "a post-quantum proof is missing",
+    "a proof whose key is not known",
+    "a status list URL is https with no user name or password",
+    "build the guard with spiffe=SpiffeBindings(...)",
+    "host not in fetchHosts",
+    "nothing fetches status lists here: give the guard a status_fetch function",
+    "the authority source gave no answer",
+    "the last seen epoch is not a whole number",
+    "the status list could not be fetched",
+    "the status list does not fit this credential: it has expired, its signature is wrong, or \
+     it is another list",
+    "the status list has no validFrom, so its age is not known",
+    "the status list host is not in network.fetchHosts",
+    "the status list is older than this tier accepts",
+];
+
+/// What a note starts with when the rules refused before the credential was
+/// verified.
+const RULES_FIRST: &str = "rules before verification: ";
+
+/// The reasons the rules give. A note may name one of these.
+const RULE_REASONS: &[&str] = &[
+    rules::REASON_UNKNOWN_DID,
+    rules::REASON_NO_MATCHING_RULE,
+    rules::REASON_RESOURCE_OUTSIDE_SCOPE,
+    rules::REASON_INVALID_RESOURCE,
+    rules::REASON_MALFORMED_RULES,
+];
+
+/// A code: a small letter, then up to 63 small letters, digits and `_`.
+fn is_code(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && text.len() <= 64
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// The name of an error type: a capital, then letters and digits, ending in
+/// `Error`, `Exception` or `Warning`, 48 characters before that at most.
+fn is_type_name(text: &str) -> bool {
+    let stem = ["Error", "Exception", "Warning"]
+        .iter()
+        .find_map(|end| text.strip_suffix(end));
+    stem.is_some_and(|stem| {
+        let mut chars = stem.chars();
+        chars.next().is_some_and(|c| c.is_ascii_uppercase())
+            && stem.len() <= 48
+            && chars.all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+/// A count: `name=digits`, such as `guard=3`.
+fn is_count(text: &str) -> bool {
+    text.split_once('=').is_some_and(|(name, n)| {
+        (1..=16).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_lowercase())
+            && (1..=20).contains(&n.len())
+            && n.bytes().all(|b| b.is_ascii_digit() || b == b'?')
+    })
+}
+
+/// A refused line's note in fixed words. A note is a code, an error's type
+/// name, a count, or one of the fixed sentences; any other part of it (which
+/// could hold an address, a DID or other text from the call) is a digest.
+fn refused_note(note: &str) -> String {
+    let fixed = FIXED_NOTES.contains(&note) || ADDED_DETAILS.contains(&note);
+    if fixed || is_code(note) || is_type_name(note) {
+        return note.into();
+    }
+    if note
+        .strip_prefix(RULES_FIRST)
+        .is_some_and(|rest| RULE_REASONS.contains(&rest))
+    {
+        return note.into();
+    }
+    if let Some((head, tail)) = note.split_once(':').filter(|(head, _)| is_code(head)) {
+        let parts: Vec<&str> = tail.split(',').collect();
+        if !parts.iter().all(|p| is_type_name(p) || is_count(p)) {
+            return format!("{head}:{}", log_digest(Some(tail)));
+        }
+        if head == "grant_epoch_ahead" {
+            // The grant's number is whatever its signer wrote: only the
+            // guard's own number is shown.
+            let kept: Vec<&str> = parts
+                .into_iter()
+                .filter(|p| !p.starts_with("grant="))
+                .collect();
+            return match kept.is_empty() {
+                true => head.into(),
+                false => format!("{head}:{}", kept.join(",")),
+            };
+        }
+        return note.into();
+    }
+    log_digest(Some(note))
 }
 
 /// A DID for a refusal, a log line or an outcome, or None when it is not a

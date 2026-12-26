@@ -5,6 +5,8 @@
 //! that is handed something that is not a record. The pinned values were made
 //! by the Python reference (`vouch.profiles.transport`).
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

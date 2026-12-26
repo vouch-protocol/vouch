@@ -3,6 +3,8 @@
 //! commits. Every test here tries to get a wrong yes: a changed text, the
 //! wrong key, a replayed answer, a bad request, a second signature.
 
+#![cfg(feature = "std")]
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value};

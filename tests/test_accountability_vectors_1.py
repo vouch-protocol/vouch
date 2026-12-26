@@ -446,6 +446,11 @@ def test_recorder_calls(tmp_path, monkeypatch):
         def utcnow(cls):
             return cls.moment
 
+        @classmethod
+        def now(cls, tz=None):
+            # The recorder reads the time in UTC; the moment is in UTC too.
+            return cls.moment if tz is None else cls.moment.replace(tzinfo=tz)
+
     monkeypatch.setattr(fr, "datetime", Clock)
     path = tmp_path / "recorder.log"
     recorder = fr.FlightRecorder(log_path=str(path))

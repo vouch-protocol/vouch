@@ -199,6 +199,11 @@ class _Clock(datetime):
     def utcnow(cls) -> datetime:  # type: ignore[override]
         return cls.moment
 
+    @classmethod
+    def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]
+        # The recorder reads the time in UTC; the moment is in UTC too.
+        return cls.moment if tz is None else cls.moment.replace(tzinfo=tz)
+
 
 def record_calls() -> List[Dict[str, Any]]:
     """Each call made on a recorder that writes a file, and the line it wrote."""

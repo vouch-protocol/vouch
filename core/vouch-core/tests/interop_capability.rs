@@ -6,6 +6,8 @@
 //! exactly, and answers from the host that do not make sense. None of them may
 //! end in a yes.
 
+#![cfg(feature = "std")]
+
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde_json::{json, Map, Value};

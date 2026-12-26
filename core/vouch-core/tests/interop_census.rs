@@ -10,6 +10,8 @@
 //!     cargo test --release --test interop_census -- --ignored
 //! ```
 
+#![cfg(feature = "std")]
+
 use serde_json::{json, Value};
 use vouch_core::limits::{rules_json, rules_json_text};
 

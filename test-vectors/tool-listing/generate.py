@@ -27,14 +27,18 @@ def setting(given: Any) -> Any:
 
 def listed(case: Dict[str, Any]) -> Dict[str, Any]:
     """The tool as the guarded server lists it."""
-    from vouch.guard.mcp import INTENT_META_KEY, _to_publish
+    from vouch.guard.mcp import _to_publish, _with_intent
 
     tool = copy.deepcopy(case["tool"])
     spec, note = _to_publish(setting(case["resource"]), setting(case["amount"]))
     if note and case["hint"]:
         tool["description"] = f"{tool.get('description') or ''}\n\n{note}".strip()
-    if spec:
-        tool["_meta"] = {INTENT_META_KEY: spec, **tool.get("_meta", {})}
+    # The guard's word is the one a client reads, whatever the tool's own says.
+    meta = _with_intent(tool.get("_meta"), spec)
+    if meta:
+        tool["_meta"] = meta
+    else:
+        tool.pop("_meta", None)
     return tool
 
 

@@ -81,25 +81,13 @@ const RUN: Record<string, (given: Obj) => Promise<void>> = {
 RUN.delegate = RUN.sign;
 
 /** Where this SDK puts a text on the span as it is, by case: exactly this attribute, with exactly this text. */
-const AS_IT_IS: Record<string, Record<string, string>> = {
-  'a credential id with a new line': { 'vouch.credential.id': 'urn:x:1\nALLOW' },
-  'a credential id of 161 letters': { 'vouch.credential.id': 'u'.repeat(161) },
-  'signed, with an id that cannot be shown': { 'vouch.credential.id': 'urn:x:1\nALLOW' },
-  'an id that cannot be shown': { 'vouch.credential.id': 'urn:x:\n' },
-  'a session id with a new line': { 'vouch.heartbeat.session_id': 's\nx' },
-};
+const AS_IT_IS: Record<string, Record<string, string>> = {};
 
 /** The fixed details that this SDK leaves off its spans. */
 const LEFT_OFF = [
-  'the policy has no target, the name callers sign for',
   "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the " +
     "tool's argument or give it another name",
-  'no SPIFFE ID from the mTLS peer',
-  'the mTLS peer SPIFFE ID is malformed',
-  'the mTLS peer trust domain is not accepted',
-  'no SPIFFE binding for this issuer',
-  'the SPIFFE binding did not verify',
-  'the mTLS peer SPIFFE ID does not match the binding',
+  'the card does not match its credential: it was changed after signing, or the credential was signed for another card',
 ];
 
 describe('the span of an operation', () => {

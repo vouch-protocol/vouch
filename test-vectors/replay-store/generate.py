@@ -219,10 +219,6 @@ CLOCK_WENT_BACK = [
         ],
     ),
 ]
-WAITING = {
-    "languages": ["rust", "cpp", "dotnet", "java", "swift"],
-    "why": "Python, TypeScript and Go wait for the branch fix/policy-path-and-store.",
-}
 
 
 def build() -> Dict[str, Any]:
@@ -244,15 +240,14 @@ def build() -> Dict[str, Any]:
     for name, entries, steps in CLOCK_WENT_BACK:
         case = {
             "name": name,
-            **WAITING,
             "entries": entries,
             "steps": [
                 {"key": key(who), "expiresAt": START + until, "now": START + now, "says": says}
                 for who, until, now, says in steps
             ],
         }
-        if answers(case) == [step["says"] for step in case["steps"]]:
-            raise AssertionError(f"{name}: Python gives these answers now, so take WAITING away")
+        if answers(case) != [step["says"] for step in case["steps"]]:
+            raise AssertionError(f"{name}: the store says {answers(case)}")
         cases.append(case)
     empty = {
         "name": "an empty key is no key",

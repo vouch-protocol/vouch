@@ -259,9 +259,9 @@ mod signed_record;
 pub mod signed_tool;
 pub mod slh;
 #[cfg(feature = "std")]
-pub mod span;
-#[cfg(feature = "std")]
 pub mod sonic;
+#[cfg(feature = "std")]
+pub mod span;
 #[cfg(feature = "std")]
 pub mod standing;
 pub mod status_list;

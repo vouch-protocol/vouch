@@ -12,6 +12,8 @@
 //! Set `VOUCH_BUDGET_CASES` to the path of another case file to run that one
 //! as well.
 
+#![cfg(feature = "std")]
+
 #[path = "budget/runner.rs"]
 mod runner;
 

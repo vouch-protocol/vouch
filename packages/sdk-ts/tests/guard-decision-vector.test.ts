@@ -219,13 +219,10 @@ const SOMETHING = '(something)';
  * members, with exactly these texts. The answer to the call is the vector's.
  */
 const OWN_WORDS: Record<string, Obj> = {
-  'issuer: not trusted, with an accent': {
-    log: 'DENY   <unprintable>  read  reports/q3  untrusted issuer (<unprintable>)',
-  },
   'issuer: not trusted, with a picture in it': {
     detail: null,
     issuer: null,
-    log: 'DENY   -  read  reports/q3  untrusted issuer',
+    log: 'DENY   -  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  untrusted issuer',
   },
   'call: an action with a tab in it': {
     detail: "intent.action is 'a\tb', called 'read'",
@@ -514,12 +511,14 @@ function readToolCall(given: Obj): Obj {
   const args = { ...defaults, ...asSent };
   const credential = [meta?.[CREDENTIAL_META_KEY], argument].find(there) ?? null;
   const call: Obj = { action: name, resource: null };
-  const digest = engine.argsDigest(asSent);
-  call.logResource = digest;
+  // As packages/vouch-mcp-ts does: the arguments' digest, and the resource
+  // when the tool gives one and it is short plain text.
+  call.logResource = null;
+  call.logArgs = engine.argsDigest(asSent);
   try {
     call.resource = callResource(args, given.resource ?? undefined);
     const plain = call.resource.length <= 128 && /^[\x20-\x7e]*$/.test(call.resource);
-    if (given.resource !== null && plain) call.logResource = `${call.resource} ${digest}`;
+    if (given.resource !== null && plain) call.logResource = call.resource;
     const text = given.resource === null ? callResource(asSent) : call.resource;
     if (text !== call.resource) call.resourceAsSent = text;
   } catch (error) {

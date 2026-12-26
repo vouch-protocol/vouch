@@ -7,6 +7,8 @@
 //! changed head, a bad proof step, a place outside the log, a log that shrank
 //! and two heads that disagree.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

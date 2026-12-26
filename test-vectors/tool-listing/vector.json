@@ -851,10 +851,10 @@
      }
     },
     "_meta": {
+     "example.com/team": "finance",
      "com.vouch-protocol/intent": {
       "resource": "reports/{path}"
-     },
-     "example.com/team": "finance"
+     }
     }
    },
    "defaults": {}
@@ -933,7 +933,7 @@
     },
     "_meta": {
      "com.vouch-protocol/intent": {
-      "resource": "mine/{path}"
+      "resource": "reports/{path}"
      }
     }
    },

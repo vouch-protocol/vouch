@@ -563,7 +563,8 @@ impl<'a> TextCheck<'a> {
     }
 
     /// The next line is one that no writer writes, such as one too long to
-    /// read. Nothing after it is checked.
+    /// read. Nothing after it is checked. Only the trail file reader meets one.
+    #[cfg(feature = "trail-file")]
     pub(crate) fn malformed_line(&mut self) {
         if self.malformed.is_none() {
             self.lines += 1;

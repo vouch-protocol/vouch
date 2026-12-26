@@ -413,14 +413,6 @@
   },
   {
    "name": "the clock jumps ahead and goes back, and a dropped key comes again",
-   "languages": [
-    "rust",
-    "cpp",
-    "dotnet",
-    "java",
-    "swift"
-   ],
-   "why": "Python, TypeScript and Go wait for the branch fix/policy-path-and-store.",
    "entries": 3,
    "steps": [
     {
@@ -475,14 +467,6 @@
   },
   {
    "name": "the clock jumps far ahead and goes back to the start",
-   "languages": [
-    "rust",
-    "cpp",
-    "dotnet",
-    "java",
-    "swift"
-   ],
-   "why": "Python, TypeScript and Go wait for the branch fix/policy-path-and-store.",
    "entries": 2,
    "steps": [
     {

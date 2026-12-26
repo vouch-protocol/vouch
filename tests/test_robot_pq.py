@@ -96,7 +96,7 @@ class TestPQSigning(unittest.TestCase):
         )
         with self.assertRaises(RoboticsError) as refused:
             sign_pq(classical, agent.signer)
-        self.assertIn("--add-post-quantum-key", str(refused.exception))
+        self.assertIn("agent.add_post_quantum_key()", str(refused.exception))
         self.assertIsNone(getattr(agent.signer, "_mldsa44_secret", None))
 
     def test_an_agent_whose_identity_holds_a_pq_key_signs_with_it(self):

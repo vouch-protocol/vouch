@@ -140,6 +140,18 @@ export const KEYS_NEEDED =
  * RoboticsError. The rules run in the core.
  *
  * @throws TypeError `opts.keys` is missing.
+ *
+ * @example
+ * ```ts
+ * import { checkRobotCredentialStatus } from '@vouch-protocol-official/sdk';
+ *
+ * // statusList is the list the credential's status entry points to, and
+ * // listIssuerKey is the public key of the list's issuer.
+ * const revoked = checkRobotCredentialStatus(credential, statusList, {
+ *   keys: { [statusList.issuer as string]: listIssuerKey },
+ * });
+ * if (revoked) throw new Error('this robot credential is revoked');
+ * ```
  */
 export function checkRobotCredentialStatus(
   credential: Record<string, unknown>,

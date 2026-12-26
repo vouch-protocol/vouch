@@ -153,6 +153,7 @@ def open_file(raw: bytes, did: str, passphrase: Optional[str]) -> Dict[str, Any]
     """What ``KeyManager.load_identity`` says of a saved file with these
     bytes, asked for ``did``: ``{"keys", "locked"}`` or ``{"problem"}``."""
     from vouch.keys import IdentityError, KeyManager
+    from vouch.verifier import shown_did
 
     with tempfile.TemporaryDirectory() as folder:
         km = KeyManager(folder)
@@ -165,7 +166,7 @@ def open_file(raw: bytes, did: str, passphrase: Optional[str]) -> Dict[str, Any]
             locked = km.is_locked(did)
         except IdentityError as e:
             kind = KINDS.get(type(e).__name__, "other")
-            if kind == "other" and str(e) != OTHER_DID.format(did=did):
+            if kind == "other" and str(e) != OTHER_DID.format(did=shown_did(did)):
                 raise AssertionError(f"an unexpected refusal: {e}") from None
             return {"problem": {"kind": kind, "text": str(e)}}
     return {"keys": keys_of(pair), "locked": locked}

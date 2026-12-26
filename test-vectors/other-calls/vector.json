@@ -202,7 +202,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:01a3d65c21395461  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:01a3d65c21395461  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -242,7 +242,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:2a17ccee6b49a3ea  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:2a17ccee6b49a3ea  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -281,7 +281,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  cancel_table  args=sha256:99a8fa9e4312f0bf  credential does not match request (intent.action is 'book_table', called 'cancel_table')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:d74fa332c1ed63b5  args=sha256:99a8fa9e4312f0bf  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -320,7 +320,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  book_table  args=sha256:99a8fa9e4312f0bf  no credential",
+    "log": "DENY   -  sha256:a4d0ae3525f5972c  args=sha256:99a8fa9e4312f0bf  no credential",
     "code": null,
     "passport": null
    },
@@ -360,8 +360,8 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:99a8fa9e4312f0bf  credential already used",
-    "code": null,
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:99a8fa9e4312f0bf  credential already used",
+    "code": "nonce_replay",
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -1203,7 +1203,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not JSON",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:a996321f1c931cbf]",
     "code": null,
     "passport": null
    },
@@ -1294,7 +1294,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not JSON",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:a996321f1c931cbf]",
     "code": null,
     "passport": null
    },
@@ -1385,7 +1385,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not JSON",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not JSON]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:a996321f1c931cbf]",
     "code": null,
     "passport": null
    },
@@ -1420,7 +1420,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not an object]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a698dabf645e7d3]",
     "code": null,
     "passport": null
    },
@@ -1455,7 +1455,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not an object]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a698dabf645e7d3]",
     "code": null,
     "passport": null
    },
@@ -1490,7 +1490,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not an object]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a698dabf645e7d3]",
     "code": null,
     "passport": null
    },
@@ -1525,7 +1525,7 @@
     "ruleId": null,
     "tier": null,
     "note": "arguments are not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [arguments are not an object]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a698dabf645e7d3]",
     "code": null,
     "passport": null
    },
@@ -1554,13 +1554,13 @@
    "expect": {
     "allowed": false,
     "reason": "credential does not match request",
-    "detail": "arguments cannot be canonicalized",
-    "help": "The call's arguments cannot be written as plain JSON, so they cannot be matched to a credential. Send only text, numbers, true or false, lists and objects.",
+    "detail": "arguments cannot be canonicalized: an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text",
+    "help": "The credential was signed for a different call: its action, target or resource is not this call's. Sign a new credential for exactly this call.",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": null,
-    "note": "ValueError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:683c3b5df88dac54  credential does not match request (arguments cannot be canonicalized) [ValueError]",
+    "note": "WholeNumber",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:683c3b5df88dac54  credential does not match request [sha256:de0cfea66ae6dcb6]",
     "code": null,
     "passport": null
    },
@@ -1595,7 +1595,7 @@
     "ruleId": null,
     "tier": null,
     "note": "ValueError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
     "code": null,
     "passport": null
    },
@@ -1630,7 +1630,7 @@
     "ruleId": null,
     "tier": null,
     "note": "ValueError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
     "code": null,
     "passport": null
    },
@@ -1665,7 +1665,7 @@
     "ruleId": null,
     "tier": null,
     "note": "ValueError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=-  credential does not match request (arguments cannot be canonicalized) [ValueError]",
     "code": null,
     "passport": null
    },
@@ -1700,7 +1700,7 @@
     "ruleId": null,
     "tier": null,
     "note": "UnicodeEncodeError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=-  credential does not match request (arguments cannot be canonicalized) [UnicodeEncodeError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=-  credential does not match request (arguments cannot be canonicalized) [UnicodeEncodeError]",
     "code": null,
     "passport": null
    },
@@ -1735,7 +1735,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -1770,7 +1770,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -1805,7 +1805,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -1840,7 +1840,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -1875,7 +1875,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -1971,7 +1971,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:45c136947617ef3f  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:45c136947617ef3f  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -2062,7 +2062,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:44136fa355b3678a  credential does not match request (an argument does not fit the resource template: the template 'tables/{id}' names {id}, which this call does not pass) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:44136fa355b3678a  credential does not match request (an argument does not fit the resource template: the template 'tables/{id}' names {id}, which this call does not pass) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -2096,7 +2096,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:185486091df0b98c  credential does not match request (an argument does not fit the resource template: the template 'tables/{id}' names {id}, which this call does not pass) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:185486091df0b98c  credential does not match request (an argument does not fit the resource template: the template 'tables/{id}' names {id}, which this call does not pass) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -2130,7 +2130,7 @@
     "ruleId": null,
     "tier": null,
     "note": "TemplateError",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:7e130ce6b7eede96  credential does not match request (an argument does not fit the resource template: {id} has a '.' or '..' part, so it may lead out of the rest of 'tables/{id}': write the path without it) [TemplateError]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:7e130ce6b7eede96  credential does not match request (an argument does not fit the resource template: {id} has a '.' or '..' part, so it may lead out of the rest of 'tables/{id}': write the path without it) [TemplateError]",
     "code": null,
     "passport": null
    },
@@ -2289,7 +2289,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:ed8a56888bb8e445  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:ed8a56888bb8e445  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -2330,7 +2330,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:624b11c3aafd3887  credential does not match request (intent.amount does not match the amount this call spends)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:624b11c3aafd3887  credential does not match request (intent.amount does not match the amount this call spends)",
     "code": null,
     "passport": null
    },
@@ -2370,7 +2370,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:f89de3344bfc0d1a  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:f89de3344bfc0d1a  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -2411,7 +2411,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:2afa1a6cc725302a  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:2afa1a6cc725302a  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -2452,7 +2452,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:83929094f6c38be4  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:83929094f6c38be4  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -2493,7 +2493,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:6ccbfefb0ad30dd9  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:6ccbfefb0ad30dd9  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -2534,7 +2534,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table  args=sha256:80afef0ba8e1484b  credential does not match request (the call's amount is not a finite number the guard can compare)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  args=sha256:80afef0ba8e1484b  credential does not match request (the call's amount is not a finite number the guard can compare)",
     "code": null,
     "passport": null
    },
@@ -2568,7 +2568,7 @@
     "ruleId": null,
     "tier": null,
     "note": "an argument is named twice",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  book_table    credential does not match request (arguments cannot be canonicalized) [an argument is named twice]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:a4d0ae3525f5972c  -  credential does not match request (arguments cannot be canonicalized) [sha256:5a54d4997f0a8652]",
     "code": null,
     "passport": null
    },
@@ -2826,7 +2826,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -2855,7 +2855,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -2889,7 +2889,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -2923,7 +2923,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -2957,7 +2957,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -2991,7 +2991,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -3078,7 +3078,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  no credential",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  no credential",
     "code": null,
     "passport": null
    },
@@ -3113,8 +3113,8 @@
     "ruleId": null,
     "tier": "routine",
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  hasura.request  graphql/orders  credential already used",
-    "code": null,
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential already used",
+    "code": "nonce_replay",
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
      "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -3164,7 +3164,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  hasura.request  graphql/orders  credential does not match request (intent.action is 'read', called 'hasura.request')",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential does not match request (intent.action differs)",
     "code": null,
     "passport": null
    },
@@ -3198,7 +3198,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  hasura.request  graphql/orders  credential does not match request (intent.resource does not match these arguments)",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential does not match request (intent.resource does not match these arguments)",
     "code": null,
     "passport": null
    },
@@ -3232,7 +3232,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  hasura.request  graphql/orders  untrusted issuer (did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH)",
+    "log": "DENY   sha256:01a39abc24a8ca74  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  untrusted issuer",
     "code": null,
     "passport": null
    },
@@ -3323,7 +3323,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -3361,7 +3361,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -3399,7 +3399,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -3437,7 +3437,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },
@@ -3475,7 +3475,7 @@
     "ruleId": null,
     "tier": null,
     "note": null,
-    "log": "DENY   -  hasura.request  graphql/orders  credential not readable (not valid JSON)",
+    "log": "DENY   -  sha256:72952167481b994f  sha256:7b7f6b2acbc2eca5  credential not readable (not valid JSON)",
     "code": null,
     "passport": null
    },

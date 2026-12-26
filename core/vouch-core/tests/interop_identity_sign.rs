@@ -6,6 +6,8 @@
 //! a file of cases the Python reference answered, every case must come out
 //! the same: what Python refuses is refused here too.
 
+#![cfg(feature = "std")]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use vouch_core::identity::rules_json;

@@ -283,6 +283,10 @@
    "shown": "validity window is longer than this server accepts"
   },
   {
+   "detail": "a grant in the chain lasts longer than this server accepts",
+   "shown": "a grant in the chain lasts longer than this server accepts"
+  },
+  {
    "detail": "replay store unavailable",
    "shown": "replay store unavailable"
   },
@@ -297,6 +301,10 @@
   {
    "detail": "an argument does not fit the resource template",
    "shown": "an argument does not fit the resource template"
+  },
+  {
+   "detail": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+   "shown": "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name"
   },
   {
    "detail": "intent.resource does not match these arguments",
@@ -376,7 +384,7 @@
   },
   {
    "detail": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
-   "shown": null
+   "shown": "the card does not match its credential: it was changed after signing, or the credential was signed for another card"
   },
   {
    "detail": "an argument does not fit the resource template: {path} has a '.' or '..' part",
@@ -738,8 +746,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -781,8 +789,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "http",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -824,8 +832,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "mcp",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -867,8 +875,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "openai",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -910,8 +918,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "hasura",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -953,8 +961,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "a2a",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -996,8 +1004,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.did": "did:web:agent.example",
      "vouch.credential.id": "urn:uuid:00000000-0000-4000-8000-000000000001"
@@ -1039,9 +1047,9 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
      "vouch.guard.tier": "sensitive",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1083,8 +1091,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1126,8 +1134,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1169,8 +1177,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1212,8 +1220,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example"
@@ -1254,8 +1262,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "<action>",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1297,8 +1305,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "<action>",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",
@@ -1337,8 +1345,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "no credential"
     },
@@ -1376,8 +1384,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "credential did not verify",
      "vouch.refusal.detail": "signature, issuer binding, or validity window failed"
@@ -1420,8 +1428,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "credential already used"
     },
@@ -1459,8 +1467,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "credential does not match request"
     },
@@ -1498,8 +1506,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "credential does not match request",
      "vouch.refusal.detail": "an argument does not fit the resource template"
@@ -1539,8 +1547,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "no live session"
     },
@@ -1579,9 +1587,9 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
      "vouch.guard.tier": "critical",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1619,8 +1627,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1661,8 +1669,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer",
      "vouch.refusal.issuer": "did:web:partner.example"
@@ -1705,8 +1713,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer",
      "vouch.refusal.issuer": "did:web:partner.example"
@@ -1748,8 +1756,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1790,8 +1798,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1832,8 +1840,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1872,8 +1880,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "<action>",
      "vouch.decision": "refuse",
      "vouch.refusal.reason": "untrusted issuer"
     },
@@ -1917,8 +1925,8 @@
     "name": "vouch.guard",
     "attributes": {
      "vouch.operation": "guard",
-     "vouch.intent.action": "read",
      "vouch.guard.transport": "function",
+     "vouch.intent.action": "read",
      "vouch.decision": "allow",
      "vouch.guard.rule_id": "read-reports",
      "vouch.did": "did:web:agent.example",

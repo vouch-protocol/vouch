@@ -7,8 +7,9 @@
 //! - Each text is plain printable text of at most 160 characters. Anything
 //!   else becomes a stand-in such as `<action>`.
 //! - A refused call says why in fixed words. Who sent it stays off the span,
-//!   unless the operator named that DID. A caller can also write a DID as the
-//!   name of the tool, so a refused action that holds one is `<action>`.
+//!   unless the operator named that DID. The caller chose the name of the
+//!   tool, and may have written a DID or anything else there, so a refused
+//!   action is `<action>`.
 //! - The resource, the arguments, the keys and the proofs are never read.
 //!
 //! The names are those in `docs/observability/opentelemetry.md`. The Python
@@ -98,10 +99,13 @@ const GUARD_DETAILS: &[&str] = &[
     "a delegating grant is not valid yet",
     "validity window reaches outside the delegating grant's",
     "validity window is longer than this server accepts",
+    "a grant in the chain lasts longer than this server accepts",
     "replay store unavailable",
     "a delegation grant is not a call credential",
     "arguments cannot be canonicalized",
     DETAIL_TEMPLATE,
+    "the resource holds '*', which a rule reads as a pattern for many names: a resource \
+     function gives one name",
     "intent.resource does not match these arguments",
     "the policy has no target, the name callers sign for",
     "the tool has a `credential` argument of its own, and the guard reads the caller's \
@@ -119,6 +123,9 @@ const GUARD_DETAILS: &[&str] = &[
     "no SPIFFE binding for this issuer",
     "the SPIFFE binding did not verify",
     "the mTLS peer SPIFFE ID does not match the binding",
+    crate::agent_card::DETAIL_CARD_CHANGED,
+    crate::agent_card::DETAIL_CARD_ADDRESS,
+    crate::agent_card::DETAIL_CARD_FOREIGN,
 ];
 
 /// `{"fn": "span", "kind": ...}` to `{"name", "attributes": {...}, "events":
@@ -171,7 +178,8 @@ fn guard_span(request: &Value) -> Result<Value> {
 
     let mut span = Span::new("guard");
     let mut action = plain(call.get("action"), ACTION_STAND_IN);
-    if !allowed && action.as_deref().is_some_and(names_a_did) {
+    if !allowed && action.is_some() {
+        // The caller chose it, and may have written a DID or anything else.
         action = Some(ACTION_STAND_IN.into());
     }
     span.set(ACTION, action);
@@ -381,20 +389,6 @@ fn plain(value: Option<&Value>, stand_in: &str) -> Option<String> {
 /// [`plain`], with nothing for an empty text.
 fn label(value: Option<&Value>, stand_in: &str) -> Option<String> {
     plain(value.filter(|v| v.as_str() != Some("")), stand_in)
-}
-
-/// Whether `did:method:` and something after it are anywhere in the text.
-fn names_a_did(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-    let mut rest = text.as_str();
-    while let Some((_, after)) = rest.split_once("did:") {
-        let method = after.bytes().take_while(u8::is_ascii_alphanumeric).count();
-        if method > 0 && after[method..].starts_with(':') && after.len() > method + 1 {
-            return true;
-        }
-        rest = after;
-    }
-    false
 }
 
 fn reason_of(decision: &Value) -> String {
