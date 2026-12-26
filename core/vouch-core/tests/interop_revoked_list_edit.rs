@@ -1,0 +1,287 @@
+//! A server's revoked list, changed by the core's writer, against the shared
+//! vector (test-vectors/revoked-list-edit): the same bytes Python's
+//! `vouch revoke` writes, and the same refusals. Then the Rust SDK's
+//! `Guard::revoke`, `unrevoke` and `revoked`.
+#![cfg(all(unix, feature = "revoked-file"))]
+
+use std::fs;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use serde_json::{json, Value};
+
+use vouch_core::revoked_file::rules_json;
+
+/// A new empty folder for one case.
+fn folder(name: &str) -> PathBuf {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!(
+        "vouch-revoked-edit-{}-{n}-{}",
+        std::process::id(),
+        name.replace(|c: char| !c.is_ascii_alphanumeric(), "-")
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+fn write(path: &Path, text: &str, mode: u32) {
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The case's folder, as test-vectors/revoked-list-edit/README.md says.
+fn set_up(case: &Value) -> (PathBuf, PathBuf) {
+    let dir = folder(case["name"].as_str().unwrap());
+    let policy = dir.join("vouch-policy.json");
+    write(&policy, case["policy"].as_str().unwrap(), 0o600);
+    let list = dir.join("vouch-revoked.json");
+    match case["listLink"].as_str() {
+        Some("nowhere") => symlink(dir.join("gone.json"), &list).unwrap(),
+        Some("file") => {
+            write(
+                &dir.join("real-list.json"),
+                case["list"].as_str().unwrap(),
+                0o600,
+            );
+            symlink("real-list.json", &list).unwrap();
+        }
+        _ => {
+            if let Some(text) = case["list"].as_str() {
+                let mode = case["listMode"].as_str().unwrap_or("0600");
+                write(&list, text, u32::from_str_radix(mode, 8).unwrap());
+            }
+        }
+    }
+    (policy, list)
+}
+
+fn vector() -> Value {
+    let path = format!(
+        "{}/../../test-vectors/revoked-list-edit/vector.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn the_core_writes_what_python_writes() {
+    let v = vector();
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.len() >= 15);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let (policy, list) = set_up(case);
+        let undo = case["undo"].as_bool().unwrap();
+        let answer = rules_json(&json!({
+            "fn": if undo { "unrevoke" } else { "revoke" },
+            "policy": policy.display().to_string(),
+            "what": case["what"],
+            "new": case["new"],
+            "now": v["now"],
+        }))
+        .unwrap();
+        let expect = &case["expect"];
+        match expect["error"].as_str() {
+            Some(kind) => {
+                let words = match kind {
+                    "gone" => "is not there",
+                    "link" => "leads nowhere",
+                    _ => "can be changed by other users",
+                };
+                let error = answer["error"].as_str().unwrap_or_default();
+                assert!(error.contains(words), "{name}: {answer}");
+            }
+            None => {
+                assert!(answer.get("error").is_none(), "{name}: {answer}");
+                assert_eq!(answer["changed"], expect["changed"], "{name}");
+                assert_eq!(answer["entry"], case["entry"], "{name}");
+            }
+        }
+        let after = fs::read_to_string(&list).ok();
+        assert_eq!(json!(after), expect["list"], "{name}");
+        assert_eq!(
+            json!(fs::read_to_string(&policy).unwrap()),
+            expect["policy"],
+            "{name}"
+        );
+        fs::remove_dir_all(policy.parent().unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn what_is_no_agent_or_grant_changes_nothing() {
+    let v = vector();
+    let case = &v["cases"][0];
+    for (what, words) in [
+        (json!(""), "not a DID or a domain name"),
+        (json!("did:key:zNotAKey"), "is not a whole did:key"),
+        (json!("did:FOO:x"), "cannot go on the revoked list"),
+        (json!("example.com"), "there is no file example.com"),
+        (json!(42), "give an agent's DID"),
+        (json!({"issuer": "did:key:a"}), "that grant holds no grant"),
+    ] {
+        let (policy, list) = set_up(case);
+        let before = fs::read_to_string(&list).unwrap();
+        let answer = rules_json(&json!({
+            "fn": "revoke", "policy": policy.display().to_string(), "what": what,
+        }))
+        .unwrap();
+        let error = answer["error"].as_str().unwrap_or_default();
+        assert!(error.contains(words), "{what}: {answer}");
+        assert_eq!(fs::read_to_string(&list).unwrap(), before);
+        fs::remove_dir_all(policy.parent().unwrap()).unwrap();
+    }
+    // A file that holds no grant.
+    let (policy, _) = set_up(case);
+    let notes = policy.with_file_name("notes.json");
+    fs::write(&notes, "{\"hello\": 1}").unwrap();
+    let answer = rules_json(&json!({
+        "fn": "revoke", "policy": policy.display().to_string(), "what": notes.display().to_string(),
+    }))
+    .unwrap();
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("notes.json holds no grant"),
+        "{answer}"
+    );
+    let answer = rules_json(&json!({"fn": "revoke", "what": "did:web:example.com"})).unwrap();
+    assert_eq!(
+        answer["error"],
+        json!(vouch_core::revoking::IN_MEMORY),
+        "a policy in memory"
+    );
+}
+
+#[test]
+fn two_writers_at_once_lose_no_entry() {
+    let v = vector();
+    let case = &v["cases"][1]; // an empty list the policy names
+    let (policy, list) = set_up(case);
+    let dids: Vec<String> = (0..12)
+        .map(|n| format!("did:web:agent{n}.example"))
+        .collect();
+    std::thread::scope(|scope| {
+        for did in &dids {
+            let policy = policy.display().to_string();
+            scope.spawn(move || {
+                let answer =
+                    rules_json(&json!({"fn": "revoke", "policy": policy, "what": did})).unwrap();
+                assert_eq!(answer["changed"], json!(true), "{answer}");
+            });
+        }
+    });
+    let text = fs::read_to_string(&list).unwrap();
+    for did in &dids {
+        assert!(text.contains(did.as_str()), "{did} is lost");
+    }
+    fs::remove_dir_all(policy.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_list_this_user_may_not_change() {
+    if unsafe { geteuid() } == 0 {
+        return; // root may write anywhere
+    }
+    let v = vector();
+    let case = &v["cases"][3]; // the agent is on the list
+    let (policy, list) = set_up(case);
+    let dir = policy.parent().unwrap().to_path_buf();
+    let before = fs::read_to_string(&list).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let answer = rules_json(&json!({
+        "fn": "unrevoke", "policy": policy.display().to_string(), "what": case["what"],
+    }))
+    .unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        answer["error"],
+        json!(format!(
+            "cannot change {}: Permission denied",
+            dir.display()
+        ))
+    );
+    assert_eq!(fs::read_to_string(&list).unwrap(), before);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+extern "C" {
+    fn geteuid() -> u32;
+}
+
+#[cfg(feature = "sdk")]
+mod sdk {
+    use super::*;
+    use vouch_core::sdk::{AgentIdentity, Call, Guard, Policy, Rules};
+
+    fn server(agent: &AgentIdentity) -> (Guard, PathBuf) {
+        let dir = folder("sdk");
+        let policy = dir.join("vouch-policy.json");
+        let text = json!({
+            "version": 1, "target": "crm", "trust": {"issuers": [agent.did()]},
+            "rules": [{"did": agent.did(), "allow": [{"action": "read", "resource": "customers/**"}]}],
+        });
+        write(&policy, &format!("{text:#}\n"), 0o600);
+        (
+            Guard::new(Policy::load_file(&policy).unwrap()).unwrap(),
+            policy,
+        )
+    }
+
+    #[test]
+    fn a_guard_stops_an_agent_from_its_next_call_and_lets_it_in_again() {
+        let agent = AgentIdentity::create().unwrap();
+        let (gate, policy) = server(&agent);
+        let call = Call::new("read", "customers/7");
+        let signed = || agent.sign("read", "crm", "customers/7").unwrap();
+        assert!(gate.check(&signed(), &call).allowed);
+        let done = gate.revoke(agent.did()).unwrap();
+        assert!(done.changed);
+        assert_eq!(done.stopped, agent.did());
+        assert_eq!(
+            done.undo.as_deref(),
+            Some(&*format!("guard.unrevoke(\"{}\")", agent.did()))
+        );
+        assert!(done
+            .message
+            .starts_with(&format!("Revoked: {}", agent.did())));
+        let refused = gate.check(&signed(), &call);
+        assert_eq!(refused.reason.as_deref(), Some("credential revoked"));
+        // A guard made afterwards, as in a second process, refuses too.
+        let other = Guard::new(Policy::load_file(&policy).unwrap()).unwrap();
+        assert!(!other.check(&signed(), &call).allowed);
+        assert_eq!(gate.revoked().unwrap().len(), 1);
+        assert!(gate.unrevoke(agent.did()).unwrap().changed);
+        assert!(gate.check(&signed(), &call).allowed);
+        assert!(!gate.unrevoke(agent.did()).unwrap().changed);
+        // A script with no guard.
+        let done = vouch_core::sdk::revoke(agent.did(), &policy).unwrap();
+        assert!(done
+            .undo
+            .unwrap()
+            .starts_with(&format!("unrevoke(\"{}\", ", agent.did())));
+        assert_eq!(vouch_core::sdk::revoked(&policy).unwrap().len(), 1);
+        assert!(
+            vouch_core::sdk::unrevoke(agent.did(), &policy)
+                .unwrap()
+                .changed
+        );
+        fs::remove_dir_all(policy.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_policy_written_in_code_has_no_list() {
+        let agent = AgentIdentity::create().unwrap();
+        let rules = Rules::new("crm")
+            .trusted_root(agent.did())
+            .allow("read", "customers/**");
+        let gate = Guard::new(rules.unwrap()).unwrap();
+        let refused = gate.revoke(agent.did()).unwrap_err();
+        assert_eq!(refused.to_string(), vouch_core::revoking::IN_MEMORY);
+        assert!(gate.unrevoke(agent.did()).is_err() && gate.revoked().is_err());
+    }
+}

@@ -648,6 +648,78 @@ class Guard:
             + (f", revoked={self._revoked_count}" if self._revoked_count else "")
         )
 
+    # -- the revoked list ----------------------------------------------------
+
+    def revoke(self, what: Any) -> Any:
+        """Stop an agent, or one grant, at this server, from its next call on
+        (new in 4.5.0). The terminal does the same: ``vouch revoke WHAT``.
+
+        ``what`` is the agent's DID (it stops the agent and everything under
+        it), or a grant: the object, or the path of its file (it stops that
+        grant and every grant made from it). The change goes to this
+        server's revoked list, the file next to its policy or the one
+        ``checks.revokedList`` names. Every guard reads it again for each
+        call, in every process.
+
+        Status-list slots, which the computer that gave a grant publishes,
+        stay with the terminal command ``vouch revoke`` on that computer.
+
+        Returns:
+          a :class:`vouch.policy.revoking.RevokeResult`: what was stopped,
+          the list, whether it changed, the call that undoes it, and what the
+          terminal says.
+
+        Raises:
+          PolicyError: the policy is in memory and names no list, or the list
+            cannot be read or changed. It is left as it was.
+        """
+        from vouch.policy import revoking
+
+        file, named = self._revoked_place()
+        return revoking.revoke(
+            what, policy=file, _named=named, _calls=revoking.calls_in_code("guard.")
+        )
+
+    def unrevoke(self, what: Any) -> Any:
+        """Let an agent or a grant in again at this server, from its next call
+        on (new in 4.5.0): what :meth:`revoke` was given, or the grant's
+        digest that :meth:`revoked` shows. The terminal does the same:
+        ``vouch revoke --undo WHAT``. Something that is not on the list is no
+        error: the result's ``changed`` is False.
+
+        Raises:
+          PolicyError: as :meth:`revoke`.
+        """
+        from vouch.policy import revoking
+
+        file, named = self._revoked_place()
+        return revoking.unrevoke(
+            what, policy=file, _named=named, _calls=revoking.calls_in_code("guard.")
+        )
+
+    def revoked(self) -> Tuple[Mapping[str, str], ...]:
+        """What this server has revoked, one entry for each agent (``did``)
+        or grant (``grant``), as ``vouch revoke`` lists it (new in 4.5.0).
+
+        Raises:
+          PolicyError: as :meth:`revoke`.
+        """
+        from vouch.policy import revoking
+
+        file, named = self._revoked_place()
+        return revoking.revoked(policy=file, _named=named)
+
+    def _revoked_place(self) -> Tuple[Optional[str], Optional[str]]:
+        """``(policy file, list)``: the policy's file, or the list a policy in
+        memory names."""
+        from vouch.policy.revoking import IN_MEMORY
+
+        policy = self._policy
+        file = policy.file or (None if policy.source.startswith("<") else policy.source)
+        if file is None and policy.checks.revoked_list is None:
+            raise PolicyError(IN_MEMORY)
+        return file, None if file is not None else policy.checks.revoked_list
+
     # -- the decision --------------------------------------------------------
 
     def check(self, credential: Any, call: Call) -> Decision:

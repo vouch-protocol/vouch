@@ -34,6 +34,7 @@ mod guard;
 mod identity;
 mod policy;
 mod replay;
+mod revoke;
 
 // Entry points that later work fills in. Each holds only its doc line now.
 pub mod audit_trail;
@@ -64,6 +65,7 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use revoke::{revoke, revoked, unrevoke, RevokeResult};
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

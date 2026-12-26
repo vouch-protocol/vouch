@@ -379,6 +379,31 @@ def change(
         )
 
 
+def change_list(named: str, entry: Dict[str, str], *, undo: bool = False) -> Revocation:
+    """:func:`change` for a list that a policy built in code names: there is
+    no policy file to read or change. ``named`` is from the working folder
+    when it is not a full path.
+
+    Raises:
+      PolicyError: the list does not load, is not there, or belongs to
+        another user. It is left as it was.
+      OSError: it could not be written. It is left as it was.
+    """
+    from vouch.policy._edit import one_at_a_time, replace_text
+
+    held = RevokedList(None, named)
+    with one_at_a_time(held.path):
+        before = held.entries()
+        after = [old for old in before if not _same(old, entry)]
+        changed = len(after) != len(before)
+        if not undo:
+            changed = not changed
+            after.append(entry)
+        if changed:
+            replace_text(held.path, _list_text(after))
+        return Revocation(held.path, changed, was=held.path)
+
+
 def list_file(to: str) -> str:
     """The list that somebody means by ``to``: a file, or the folder for it."""
     given = os.path.expanduser(to)
@@ -612,6 +637,7 @@ __all__ = [
     "RevokedList",
     "RevokedListGone",
     "change",
+    "change_list",
     "list_file",
     "refused_by",
     "still_there",

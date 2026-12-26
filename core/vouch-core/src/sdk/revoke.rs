@@ -1,0 +1,163 @@
+//! Stopping an agent, or one grant, at this server from code, and letting it
+//! in again (new in 4.5.0). The terminal does the same: `vouch revoke`.
+//!
+//! The change goes to the server's revoked list, the file next to its policy
+//! or the one `checks.revokedList` names, through the core's writer
+//! ([`crate::revoked_file`]): the same locks as `vouch revoke`, the new list
+//! in place in one step, and a list another user may change refused. Every
+//! guard reads the list again for each call, so a change counts from the
+//! next call on, in every process.
+//!
+//! ```no_run
+//! use vouch_core::sdk::{Guard, Policy};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let gate = Guard::new(Policy::load_file("vouch-policy.json")?)?;
+//! let done = gate.revoke("did:key:z6Mk...")?; // stop this agent
+//! println!("{}", done.message);
+//! gate.unrevoke("did:key:z6Mk...")?; // let it in again
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Status-list slots, which the computer that gave a grant publishes, stay
+//! with the terminal command `vouch revoke` on that computer. These calls
+//! change this server's list only.
+
+use std::path::Path;
+
+use serde_json::{json, Map, Value};
+
+use super::guard::Guard;
+use super::policy::PolicyError;
+
+/// What a call to revoke, or to let in again, came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokeResult {
+    /// The agent's DID, or the grant (`the grant from A to B`).
+    pub stopped: String,
+    /// The revoked list. None when nothing had to be done: a grant that
+    /// ended already.
+    pub path: Option<String>,
+    /// Whether the list now differs.
+    pub changed: bool,
+    /// The call that undoes this one. None when nothing was done.
+    pub undo: Option<String>,
+    /// What the terminal says.
+    pub message: String,
+    /// The list's entry for it.
+    pub entry: Map<String, Value>,
+}
+
+impl Guard {
+    /// Stop an agent, or one grant, at this server, from its next call on.
+    ///
+    /// `what` is the agent's DID (it stops the agent and everything under
+    /// it), or a grant: its JSON value, or the path of its file (it stops
+    /// that grant and every grant made from it).
+    ///
+    /// Errors when the policy was given in code and names no list, when
+    /// `what` names no agent or grant, or when the list cannot be read or
+    /// changed. The list is then as it was.
+    pub fn revoke(&self, what: impl Into<Value>) -> Result<RevokeResult, PolicyError> {
+        self.revoked_list_call("revoke", what.into())
+    }
+
+    /// Let an agent or a grant in again, from its next call on: what
+    /// [`Self::revoke`] was given, or the grant's digest that
+    /// [`Self::revoked`] shows. Something that is not on the list is no
+    /// error: `changed` is false.
+    pub fn unrevoke(&self, what: impl Into<Value>) -> Result<RevokeResult, PolicyError> {
+        self.revoked_list_call("unrevoke", what.into())
+    }
+
+    /// What this server has revoked: one entry for each agent (`did`) or
+    /// grant (`grant`), as `vouch revoke` lists it.
+    pub fn revoked(&self) -> Result<Vec<Map<String, Value>>, PolicyError> {
+        let (policy, list) = self.revoked_place();
+        entries(file_rule(
+            json!({"fn": "revoked", "policy": policy, "list": list}),
+        )?)
+    }
+
+    fn revoked_list_call(&self, name: &str, what: Value) -> Result<RevokeResult, PolicyError> {
+        let (policy, list) = self.revoked_place();
+        let request = json!({
+            "fn": name, "policy": policy, "list": list, "what": what,
+            "undoCall": "guard.unrevoke({})", "redoCall": "guard.revoke({})",
+        });
+        revocation(file_rule(request)?)
+    }
+
+    /// The policy's file, or the list a policy written in code names.
+    fn revoked_place(&self) -> (Option<String>, Option<String>) {
+        let file = self.policy_used().file().map(|f| f.display().to_string());
+        let list = match file {
+            Some(_) => None,
+            None => self.policy_used().revoked_list_name(),
+        };
+        (file, list)
+    }
+}
+
+/// [`Guard::revoke`] for a script with no guard: the server of the policy in
+/// `policy_file`.
+pub fn revoke(
+    what: impl Into<Value>,
+    policy_file: impl AsRef<Path>,
+) -> Result<RevokeResult, PolicyError> {
+    script_call("revoke", what.into(), policy_file.as_ref())
+}
+
+/// [`Guard::unrevoke`] for a script with no guard.
+pub fn unrevoke(
+    what: impl Into<Value>,
+    policy_file: impl AsRef<Path>,
+) -> Result<RevokeResult, PolicyError> {
+    script_call("unrevoke", what.into(), policy_file.as_ref())
+}
+
+/// [`Guard::revoked`] for a script with no guard.
+pub fn revoked(policy_file: impl AsRef<Path>) -> Result<Vec<Map<String, Value>>, PolicyError> {
+    let policy = policy_file.as_ref().display().to_string();
+    entries(file_rule(json!({"fn": "revoked", "policy": policy}))?)
+}
+
+fn script_call(name: &str, what: Value, policy_file: &Path) -> Result<RevokeResult, PolicyError> {
+    let policy = policy_file.display().to_string();
+    let more = format!(", {}", Value::String(policy.clone()));
+    let request = json!({
+        "fn": name, "policy": policy, "what": what,
+        "undoCall": format!("unrevoke({{}}{more})"), "redoCall": format!("revoke({{}}{more})"),
+    });
+    revocation(file_rule(request)?)
+}
+
+fn file_rule(request: Value) -> Result<Value, PolicyError> {
+    let answer =
+        crate::revoked_file::rules_json(&request).map_err(|e| PolicyError::new(e.to_string()))?;
+    match answer.get("error").and_then(Value::as_str) {
+        Some(problem) => Err(PolicyError::new(problem)),
+        None => Ok(answer),
+    }
+}
+
+fn revocation(answer: Value) -> Result<RevokeResult, PolicyError> {
+    let text = |name: &str| answer.get(name).and_then(Value::as_str).map(str::to_string);
+    Ok(RevokeResult {
+        stopped: text("stopped").unwrap_or_default(),
+        path: text("path"),
+        changed: answer["changed"].as_bool().unwrap_or(false),
+        undo: text("undo"),
+        message: text("message").unwrap_or_default(),
+        entry: answer["entry"].as_object().cloned().unwrap_or_default(),
+    })
+}
+
+fn entries(answer: Value) -> Result<Vec<Map<String, Value>>, PolicyError> {
+    let listed = answer["entries"].as_array().cloned().unwrap_or_default();
+    Ok(listed
+        .into_iter()
+        .filter_map(|e| e.as_object().cloned())
+        .collect())
+}

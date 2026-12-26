@@ -45,10 +45,13 @@ std = [
 # The Rust SDK (src/sdk): an identity, a guard, a policy file and a replay
 # store. Off by default. It reads files, so the language bindings never turn it
 # on.
-sdk = ["std", "trail-file"]
+sdk = ["std", "trail-file", "revoked-file"]
 # Writing an audit trail to a file (src/trail_file.rs). For native builds. The
 # browser build leaves it off.
 trail-file = ["std"]
+# Changing a server's revoked list on disk, as `vouch revoke` does
+# (src/revoked_file.rs). For native builds. The browser build leaves it off.
+revoked-file = ["std"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }

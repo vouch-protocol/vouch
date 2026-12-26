@@ -1,10 +1,6 @@
 //! `Policy` and `Rules`: from `vouch-policy.json`, or written in code.
 
 use std::collections::BTreeSet;
-use std::fs::{File, Metadata};
-use std::io::{ErrorKind, Read};
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
 use std::path::{absolute, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -13,10 +9,9 @@ use serde_json::{json, Value};
 use crate::authority_state::parse_json_no_duplicates;
 use crate::help::help_for_message;
 use crate::policy::{self as core, rules_json};
+use crate::revoked_file::shell_word;
 use crate::rules::RuleDecision;
 
-/// The largest policy file, and the largest revoked list.
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const POLICY_FILE: &str = "vouch-policy.json";
 const REVOKED_LIST: &str = "vouch-revoked.json";
 const NO_POLICY: &str = "no policy file: pass one in code, set VOUCH_POLICY, or put \
@@ -86,6 +81,16 @@ pub struct Policy {
 }
 
 impl Policy {
+    /// The whole path of the file it came from, when it came from one.
+    pub(super) fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    /// The list `checks.revokedList` names, when it names one.
+    pub(super) fn revoked_list_name(&self) -> Option<String> {
+        self.read.checks.revoked_list.clone()
+    }
+
     /// The policy file that `VOUCH_POLICY` names, else `vouch-policy.json` in
     /// the working directory. The environment variable `VOUCH_REPLAY_STORE`
     /// wins over the store the policy names.
@@ -405,123 +410,9 @@ impl TryFrom<Rules> for Policy {
 
 // -- files ------------------------------------------------------------------------
 
-/// Read a file that only its owner and root can change. `kind` names it in the
-/// errors. `None` when there is no such file.
+/// [`crate::revoked_file::read_own_file`], as a policy error.
 fn read_own_file(file: &Path, kind: &str) -> Result<Option<Vec<u8>>, PolicyError> {
-    let shown = file.display();
-    let unreadable = |why: &dyn std::fmt::Display| {
-        PolicyError::new(format!("{shown}: cannot read the {kind} ({why})"))
-    };
-    let not_a_file = || unreadable(&"not a regular file");
-    let failed = |e: std::io::Error| match e.kind() {
-        ErrorKind::NotFound => Ok(None),
-        why => Err(unreadable(&why)),
-    };
-    // Looked at first, because opening a pipe waits for whoever writes to it.
-    match std::fs::metadata(file) {
-        Ok(info) if !info.is_file() => return Err(not_a_file()),
-        Ok(_) => {}
-        Err(e) => return failed(e),
-    }
-    let opened = match File::open(file) {
-        Ok(opened) => opened,
-        Err(e) => return failed(e),
-    };
-    // What counts is the file that is open now.
-    let info = opened.metadata().map_err(|e| unreadable(&e.kind()))?;
-    if !info.is_file() {
-        return Err(not_a_file());
-    }
-    let changed_by = |who: String| {
-        PolicyError::new(format!(
-            "{shown}: {kind} can be changed by other users ({who})"
-        ))
-    };
-    if owned_by_another(&info) {
-        return Err(changed_by("it belongs to another user".into()));
-    }
-    if others_can_write(&info) {
-        let name = shell_word(&shown.to_string());
-        return Err(changed_by(format!("to fix it, run: chmod go-w {name}")));
-    }
-    let mut bytes = Vec::new();
-    opened
-        .take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| unreadable(&e.kind()))?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(PolicyError::new(format!(
-            "{shown}: {kind} is larger than 1 MiB"
-        )));
-    }
-    Ok(Some(bytes))
-}
-
-/// A name as a shell reads it.
-fn shell_word(name: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
-    match name.chars().all(plain) {
-        true => name.into(),
-        false => format!("'{}'", name.replace('\'', r#"'"'"'"#)),
-    }
-}
-
-/// Whether a file belongs to a user other than this one and root.
-#[cfg(unix)]
-fn owned_by_another(info: &Metadata) -> bool {
-    extern "C" {
-        fn geteuid() -> u32;
-    }
-    // SAFETY: it takes nothing, touches no memory and never fails.
-    let me = unsafe { geteuid() };
-    info.uid() != 0 && info.uid() != me
-}
-
-/// Whether a user other than the file's owner and root may write to it.
-#[cfg(unix)]
-fn others_can_write(info: &Metadata) -> bool {
-    let names = |file| std::fs::read_to_string(file).unwrap_or_default();
-    let by_group = |uid, gid| !own_group(uid, gid, &names("/etc/passwd"), &names("/etc/group"));
-    info.mode() & 0o002 != 0 || info.mode() & 0o020 != 0 && by_group(info.uid(), info.gid())
-}
-
-/// The mode of a file does not hold the access rules here.
-#[cfg(not(unix))]
-fn owned_by_another(_info: &Metadata) -> bool {
-    false
-}
-
-#[cfg(not(unix))]
-fn others_can_write(_info: &Metadata) -> bool {
-    false
-}
-
-/// Whether a group is this user's own: their main group, with nobody else in
-/// it. When the two lists do not say, it is not.
-#[cfg(unix)]
-fn own_group(uid: u32, gid: u32, passwd: &str, group: &str) -> bool {
-    let users: Vec<(&str, u32)> = passwd
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split(':');
-            let (name, _, id, main) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-            (main.parse() == Ok(gid)).then_some((name, id.parse().ok()?))
-        })
-        .collect();
-    let Some((owner, _)) = users.iter().find(|(_, id)| *id == uid) else {
-        return false;
-    };
-    let mut lists = group
-        .lines()
-        .map(|line| line.split(':').collect::<Vec<_>>())
-        .filter(|parts| parts.len() >= 4 && parts[2].parse() == Ok(gid))
-        .peekable();
-    users.iter().all(|(_, id)| *id == uid)
-        && lists.peek().is_some()
-        && lists.all(|parts| {
-            let mut members = parts[3].split(',').map(str::trim);
-            members.all(|member| member.is_empty() || member == *owner)
-        })
+    crate::revoked_file::read_own_file(file, kind).map_err(PolicyError::new)
 }
 
 // -- the revoked list -------------------------------------------------------------
@@ -613,6 +504,13 @@ impl RevokedList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::revoked_file::{own_group, owned_by_another};
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+
+    /// The largest policy file, and the largest revoked list.
+    const MAX_FILE_BYTES: u64 = 1024 * 1024;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     struct Folder(PathBuf);

@@ -23,6 +23,11 @@ const ENTRIES: &[(&str, CRule, UniffiRule)] = &[
     ),
     ("trail file", c::vouch_trail_file, uniffi_side::trail_file),
     (
+        "revoked list file",
+        c::vouch_revoked_list_file,
+        uniffi_side::revoked_list_file,
+    ),
+    (
         "heartbeat",
         c::vouch_heartbeat_rules,
         uniffi_side::heartbeat_rules,

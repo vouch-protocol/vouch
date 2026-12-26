@@ -426,6 +426,11 @@ impl Guard {
         }
     }
 
+    /// The policy this guard decides with.
+    pub(super) fn policy_used(&self) -> &Policy {
+        &self.policy
+    }
+
     /// Remember the versions of did:webvh logs that the core accepted.
     fn keep_seen(&self, step: &Value) -> Result<(), &'static str> {
         const UNREADABLE: &str = "the core did not say which versions it saw";

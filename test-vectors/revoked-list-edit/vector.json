@@ -1,0 +1,328 @@
+{
+  "description": "Generate the revoked-list-edit vector (test-vectors/revoked-list-edit/vector.json):\nhow a server's revoked list file changes when an agent or a grant is put on it\nor taken off, the same bytes in every SDK.\n\n``vouch revoke`` (Python's ``vouch.policy._revoked.change``) writes these files,\nand so do ``Guard.revoke`` and ``Guard.unrevoke`` in every SDK, through the\nRust core (``vouch_revoked_list_file``) or, in Node, through the core's\n``revokedEntry`` and ``revokedChange`` rules.\n\nEach case sets up one folder:\n\n- ``policy``: the text of ``vouch-policy.json``, written with mode 0600;\n- ``list``: the text of the list (``vouch-revoked.json``), or null for none;\n- ``listMode``: the list's mode, when it is not 0600;\n- ``listLink``: ``\"nowhere\"`` for a list that is a link to a file that is not\n  there, or ``\"file\"`` for a link to ``real-list.json`` in the same folder,\n  which holds ``list``.\n\nThen it asks for ``what`` (a DID or a grant) to be revoked, or taken off with\n``undo``, at the time ``now``. ``new`` makes a list the policy names and that is\nnot there. ``entry`` is what Python puts on the list for ``what``.\n\n``expect`` is what follows: ``changed``; ``list``, the list's text afterwards\n(read through a link), or null when there is none; ``policy``, the policy's\ntext afterwards; and ``error``, null or the kind of refusal: ``gone`` (the list\nthe policy names is not there), ``link`` (a link that leads nowhere) or\n``others`` (other users may change the list). A refusal changes no file.\n\nA list owned by another user is refused like ``others``; only root could set\none up, so it is not a case here.",
+  "version": "1.0",
+  "now": "2026-12-26T10:00:00Z",
+  "cases": [
+    {
+      "name": "add a DID",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"},\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "add a grant",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "what": {
+        "issuer": "did:web:company.example",
+        "validFrom": "2026-12-26T09:00:00Z",
+        "validUntil": "2027-01-25T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:company.example",
+          "intent": {
+            "action": "read",
+            "resource": "reports/**",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+          }
+        }
+      },
+      "entry": {
+        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+        "issuer": "did:web:company.example",
+        "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "until": "2027-01-25T09:00:00Z",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "add a DID written with its key's fragment",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": []\n}\n",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK#key-1",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "undo",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"},\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "undo": true,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "undo a grant by its digest",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"},\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "what": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+      "entry": {
+        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw"
+      },
+      "undo": true,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "already there",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "undo of what is not on the list",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "undo": true,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "list missing with new",
+      "list": null,
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "new": true,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "list missing",
+      "list": null,
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": null,
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "gone"
+      }
+    },
+    {
+      "name": "a policy with no list yet",
+      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+      "list": null,
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}, \"checks\": {\"revokedList\": \"vouch-revoked.json\"}}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "a policy with checks and no list yet",
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\n    \"chain\": \"optional\"\n  }\n}\n",
+      "list": null,
+      "what": {
+        "issuer": "did:web:company.example",
+        "validFrom": "2026-12-26T09:00:00Z",
+        "validUntil": "2027-01-25T09:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:company.example",
+          "intent": {
+            "action": "read",
+            "resource": "reports/**",
+            "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG"
+          }
+        }
+      },
+      "entry": {
+        "grant": "uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw",
+        "issuer": "did:web:company.example",
+        "delegatee": "did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG",
+        "until": "2027-01-25T09:00:00Z",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"grant\": \"uEiABpVLCiwMOIzlmNIkluCAAwaboVANqsbt3t3oSWsFzDw\", \"issuer\": \"did:web:company.example\", \"delegatee\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"until\": \"2027-01-25T09:00:00Z\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\n    \"chain\": \"optional\",\n    \"revokedList\": \"vouch-revoked.json\"\n  }\n}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "undo at a policy with no list yet",
+      "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+      "list": null,
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "undo": true,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": null,
+        "policy": "{\"version\": 1, \"trust\": {\"allowAnyIssuer\": true}}\n",
+        "error": null
+      }
+    },
+    {
+      "name": "a list that others may change",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "listMode": "0666",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "others"
+      }
+    },
+    {
+      "name": "a link that leads nowhere",
+      "list": null,
+      "listLink": "nowhere",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": false,
+        "list": null,
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "link"
+      }
+    },
+    {
+      "name": "a link that leads nowhere with new",
+      "list": null,
+      "listLink": "nowhere",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "new": true,
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "expect": {
+        "changed": false,
+        "list": null,
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": "link"
+      }
+    },
+    {
+      "name": "a link to a list in the same folder",
+      "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n",
+      "listLink": "file",
+      "what": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+      "entry": {
+        "did": "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "at": "2026-12-26T10:00:00Z"
+      },
+      "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+      "undo": false,
+      "new": false,
+      "expect": {
+        "changed": true,
+        "list": "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"did:key:z6MkjchhfUsD6mmvni8mCdXHw216Xrm9bQe2mBH1P5RDjVJG\", \"at\": \"2026-12-20T08:00:00Z\"},\n    {\"did\": \"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\", \"at\": \"2026-12-26T10:00:00Z\"}\n  ]\n}\n",
+        "policy": "{\n  \"version\": 1,\n  \"trust\": {\"allowAnyIssuer\": true},\n  \"checks\": {\"revokedList\": \"vouch-revoked.json\"}\n}\n",
+        "error": null
+      }
+    }
+  ]
+}
