@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 219,
+  "mayBeMissing": 195,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -210,19 +210,21 @@
       "what": "Sign every call an agent's tools make, inside its framework.",
       "names": {
         "python": "vouch.autosign.sign_tools",
-        "typescript": {"missing": "planned", "today": "signAiSdkTools"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "signTools",
+        "go": "signer.SignTools",
+        "rust": "sdk::sign_tools",
+        "cpp": "vouch::sign_tools",
+        "dotnet": "VouchTools.SignTools",
+        "java": "VouchTools.signTools",
+        "swift": "VouchTools.signTools(_:_:options:)"
       },
       "also": [
         "aiSdkRefusalText", "AiSdkSigningRefused", "current_credential", "signed",
         "signMastraTools", "vouch.autosign.*", "vouch.integrations.*",
         "vouch.integrations.adk.RiskPolicy", "vouch.integrations.adk.RiskPolicy.evaluate",
-        "vouch.integrations.adk.RiskPolicy.record_high_risk_call"
+        "vouch.integrations.adk.RiskPolicy.record_high_risk_call", "signAiSdkTools",
+        "SigningRefused", "VouchTools", "VouchTools.SignToolsOptions.*", "SigningRefused.Help",
+        "SignedTool", "SignedTool.run", "SignToolsOptions", "VouchTools.SignToolsOptions"
       ]
     },
     {
@@ -230,16 +232,18 @@
       "what": "Sign and send one MCP tool call, from what the server publishes for that tool.",
       "names": {
         "python": "vouch.agent.AgentIdentity.call",
-        "typescript": {"missing": "planned"},
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
-        "cpp": {"missing": "planned"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "typescript": "AgentIdentity.call",
+        "go": "signer.AgentIdentity.Call",
+        "rust": "sdk::AgentIdentity::call",
+        "cpp": "vouch::AgentIdentity::call",
+        "dotnet": "VouchAgent.CallAsync",
+        "java": "AgentIdentity.call",
+        "swift": "AgentIdentity.call(_:_:arguments:target:parentCredential:)"
       },
       "also": [
-        "AgentIdentity.call", "vouch.exceptions.CallNotSent", "CallNotSent", "callMcpTool"
+        "AgentIdentity.call", "vouch.exceptions.CallNotSent", "CallNotSent", "callMcpTool",
+        "McpSession", "McpSession.answerInput", "CallNotSent.Help", "AgentIdentity.call_with",
+        "McpSession.new", "AgentIdentity.CallAsync"
       ]
     },
     {
@@ -360,16 +364,22 @@
       "names": {
         "python": "vouch.net.ssrf.fetch_json",
         "typescript": "safeFetchJson",
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
+        "go": "signer.SafeFetchJSON",
+        "rust": "sdk::safe_fetch_json",
         "cpp": {"cannot": "The C++ standard library has no HTTP or TLS client, and this SDK adds no dependency. You pass in what you fetched."},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "dotnet": "VouchFetch.SafeFetchJsonAsync",
+        "java": "VouchFetch.safeFetchJson",
+        "swift": "VouchFetch.safeFetchJson(_:network:)"
       },
       "also": [
         "resolve_did", "safeFetchBytes", "vouch.net.*", "DIDWebDocumentURL",
-        "WithDIDDocumentFetcher", "WithGuardDIDDocumentFetcher", "WithGuardDIDLogFetcher"
+        "WithDIDDocumentFetcher", "WithGuardDIDDocumentFetcher", "WithGuardDIDLogFetcher",
+        "VouchFetch", "VouchFetch.VouchNetwork", "VouchFetch.VouchNetwork.*",
+        "VouchFetch.SafeFetchDidDocumentAsync", "VouchFetch.SafeFetchDidLogAsync",
+        "VouchFetch.safeFetchDidDocument", "VouchFetch.safeFetchDidLog", "VouchNetwork",
+        "SafeFetchDIDDocument", "SafeFetchDIDLog", "safe_fetch_did_document",
+        "safe_fetch_did_log", "Network", "Network.connect", "Network.new", "Network.resolve",
+        "Network.tls", "SafeFetchJSON"
       ]
     },
     {
@@ -1423,17 +1433,20 @@
       "names": {
         "python": "vouch.servers.sidecar.client.SidecarClient",
         "typescript": "SidecarClient",
-        "go": {"missing": "planned"},
-        "rust": {"missing": "planned"},
+        "go": "signer.SidecarClient",
+        "rust": "sdk::SidecarClient",
         "cpp": {"cannot": "The C++ standard library has no HTTP client, and this SDK adds no dependency. Call the sidecar with your own client."},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "dotnet": "SidecarClient",
+        "java": "SidecarClient",
+        "swift": "SidecarClient"
       },
       "also": [
         "resolveSidecarToken", "SidecarClient.did", "SidecarClient.health",
         "SidecarClient.publicKeys", "SidecarClient.sign", "SidecarClient.signContent",
-        "vouch.servers.sidecar.client.*"
+        "vouch.servers.sidecar.client.*", "SidecarClient.*", "SidecarClient.SignOptions.*",
+        "NewSidecarClient", "SidecarClient.network", "SidecarClient.new",
+        "SidecarClient.sign_with", "SidecarClient.timeout_seconds", "SidecarClient.token",
+        "SidecarClient.url"
       ]
     },
     {

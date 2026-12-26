@@ -39,6 +39,8 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **Call guarded tools from every SDK.** TypeScript, Go, Rust, C++, .NET, Java and Swift can now sign and send an MCP tool call, and sign your own functions before they run. Go, Rust, .NET, Java and Swift also get the safe web fetch and the sidecar client. For https, Rust and Swift need a TLS function from you.
+
 - **Open the identity `vouch init` saved, from Go, Rust, C++, .NET, Java and Swift.** One call, such as `AgentIdentity.load()`, finds the same identity Python finds. It follows `VOUCH_KEY`, `VOUCH_DID` and `VOUCH_KEY_PASSPHRASE`, and asks you to choose when several are saved. These SDKs do not read a key kept in the OS keyring.
 - **A new identity can sign post-quantum at once in those languages too,** as in Python. `create()` makes an ML-DSA-44 key with the Ed25519 key, and `save` keeps both.
 - **More of `AgentIdentity` in those languages.** Save an identity, sign with a key held in a key service, state what an action spends, give another agent a permission, check a credential against the root you trust, and check only the shape of a credential.

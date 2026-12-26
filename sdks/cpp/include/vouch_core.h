@@ -2375,7 +2375,7 @@ char *vouch_trail_file(const char *request_json, char **err_out);
  * - verifying: "verifyStep", asked again until its "next" is "done";
  * - calls: "readListing", "toolCall", "functionCall";
  * - fetching: "fetchUrl", "addresses", "httpAnswer", "fetched",
- * "sidecarRequest".
+ * "sidecarRequest", "nearbyAddresses".
  *
  * It reads no file, clock or network. The request and the answer may hold
  * keys: the library wipes its copies, and vouch_string_free wipes the
@@ -2387,7 +2387,7 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
 /**
  * The saved identity on this machine (vouch_core::identity_store), one JSON
  * request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
- * "passphrase"?, "keyDir"?}) and "grant" ({"did"}). Each takes "env", a map
+ * "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
  * of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
  * VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
  *

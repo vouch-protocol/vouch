@@ -182,13 +182,19 @@ impl SidecarClient {
             body.insert("validSeconds".into(), seconds.into());
         }
         if let Some(parent) = options.parent_credential {
-            body.insert("parentCredential".into(), read(parent, "parent_credential")?);
+            body.insert(
+                "parentCredential".into(),
+                read(parent, "parent_credential")?,
+            );
         }
         if let Some(score) = options.reputation_score {
             body.insert("reputationScore".into(), score.into());
         }
         if let Some(status) = options.credential_status {
-            body.insert("credentialStatus".into(), read(status, "credential_status")?);
+            body.insert(
+                "credentialStatus".into(),
+                read(status, "credential_status")?,
+            );
         }
         let path = if options.post_quantum {
             "/sign/hybrid"
@@ -280,7 +286,10 @@ impl SidecarClient {
             .open(&found, port, host, tls, deadline)
             .map_err(unreachable)?;
         match exchange(stream, &bytes, "sidecar", deadline).map_err(unreachable)? {
-            Answer::Got(text) => Ok(text),
+            Answer::Got(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(_) => Ok(text),
+                Err(_) => Err(unreachable("the answer cannot be read as JSON".into())),
+            },
             Answer::Refused { why, status: None } => Err(unreachable(why)),
             Answer::Refused {
                 why,
@@ -307,9 +316,8 @@ impl SidecarClient {
 
 /// The token the sidecar saved, when the file is this user's own.
 fn saved_token() -> Result<Option<Zeroizing<String>>, String> {
-    let mut answer =
-        identity_store::rules_json_text(json!({"fn": "sidecarToken"}).to_string())
-            .map_err(|e| e.to_string())?;
+    let mut answer = identity_store::rules_json_text(json!({"fn": "sidecarToken"}).to_string())
+        .map_err(|e| e.to_string())?;
     if let Some(why) = answer["refusal"].as_str() {
         return Err(why.to_string());
     }

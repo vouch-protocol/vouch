@@ -642,7 +642,7 @@ struct McpSession;
 struct CallOptions;
 namespace detail {
 struct CallAccess;
-}
+}  // namespace detail
 
 // An identity bundled with its signer.
 class Agent {

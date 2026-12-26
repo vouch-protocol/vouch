@@ -208,6 +208,8 @@ Where each one lives in code:
 
 \`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. The new name needs Vouch Protocol 4.5.0 or newer in Python, and 5.5.0 or newer of the TypeScript SDK.
 
+To call a tool on a guarded MCP server, use \`agent.call\` in Python and TypeScript, \`Call\` in Go, \`call\` in Rust, C++, Java and Swift, and \`CallAsync\` in .NET. To sign your own functions, use \`sign_tools\` (\`signTools\` or \`SignTools\`). Rust and Swift need a TLS function from you for https.
+
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
 Some extras need a newer Python than the core package:

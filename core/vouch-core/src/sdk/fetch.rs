@@ -11,7 +11,7 @@
 //! ```no_run
 //! use vouch_core::sdk::fetch::{safe_fetch_json, Network};
 //!
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # fn main() -> Result<(), vouch_core::sdk::BoxError> {
 //! let network = Network::new().tls(|_tcp, _host| Err("your TLS client goes here".into()));
 //! let list = safe_fetch_json("https://example.com/status/1", &network)?;
 //! # Ok(())

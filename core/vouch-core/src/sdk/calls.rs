@@ -191,7 +191,9 @@ impl AgentIdentity {
         options: &CallOptions,
     ) -> Result<String, CallError> {
         let given = crate::authority_state::parse_json_no_duplicates(arguments).map_err(|e| {
-            not_sent(format!("{tool} was not sent: an argument has no JSON form ({e})"))
+            not_sent(format!(
+                "{tool} was not sent: an argument has no JSON form ({e})"
+            ))
         })?;
         let (parent, under, _) = grant(self, options.parent_credential)
             .map_err(|why| not_sent(format!("{tool} was not sent: {why}")))?;
@@ -257,8 +259,8 @@ impl AgentIdentity {
                 .as_object()
                 .is_some_and(|asked| !asked.is_empty())
             {
-                let answered = answer_input(&said["inputRequests"].to_string())
-                    .map_err(CallError::Failed)?;
+                let answered =
+                    answer_input(&said["inputRequests"].to_string()).map_err(CallError::Failed)?;
                 responses = Some(answered).filter(|a| a.trim() != "{}");
             }
             state = said["requestState"].as_str().map(String::from);
@@ -272,8 +274,11 @@ fn read_listing(session: &mut McpSession, tool: &str) -> Result<(), CallError> {
     let mut cursor: Option<String> = None;
     loop {
         let page = (session.list_tools)(cursor.as_deref()).map_err(CallError::Failed)?;
-        let page: Value = serde_json::from_str(&page)
-            .map_err(|e| not_sent(format!("{tool} was not sent: the tool list is not JSON ({e})")))?;
+        let page: Value = serde_json::from_str(&page).map_err(|e| {
+            not_sent(format!(
+                "{tool} was not sent: the tool list is not JSON ({e})"
+            ))
+        })?;
         let next = page
             .get("nextCursor")
             .or_else(|| page.get("next_cursor"))

@@ -144,12 +144,8 @@ extension VouchAgent {
                         parentCredential: parentCredential, postQuantum: false)
     }
 
-    /// Call `tool` on a guarded MCP server: sign exactly what the server
-    /// publishes for it, then send it. `arguments` is a JSON object. Returns the
-    /// result of tools/call; a refusal by the server comes back the same way.
-    /// A call that is not sent throws ``CallNotSent``.
-    public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
-                     target: String? = nil, parentCredential: String? = nil) throws -> String {
+    func callOnSession(_ session: McpSession, _ tool: String, arguments: String,
+                       target: String?, parentCredential: String?) throws -> String {
         let notSent = "\(tool) was not sent: "
         if tool.isEmpty { throw CallNotSent(message: "call() takes the tool's name as text, such as \"read_customer\"") }
         guard let sentArguments = readObject(arguments) else {
