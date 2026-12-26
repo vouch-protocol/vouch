@@ -4,7 +4,7 @@ import CodeBlock from '@/components/CodeBlock';
 import { ATI_SUMMARY, ATI_AGENTS } from './ati-data';
 import AtiLeaderboard from './AtiLeaderboard';
 import GradeChecker from './GradeChecker';
-import ShareButtons from './ShareButtons';
+import ShareButtons from '@/components/ShareButtons';
 
 const ACCOUNTABILITY = [
     { h: 'Who authorized it', p: 'A delegation chain shows who gave the agent its authority, on whose behalf, and within what limits, all verifiable.' },
@@ -86,6 +86,7 @@ export default function AgentTrustIndexPage() {
                 </p>
                 <div className="mb-16">
                     <ShareButtons
+                        title="The Agent Trust Index"
                         text={`AI agents now act on our behalf, yet ${ATI_SUMMARY.pctCannot}% of them cannot prove who they are or who authorized them. As they start touching money and real data, this is the AI trust gap to watch:`}
                         url="https://vouch-protocol.org/the-trust-gap/"
                         image="/assets/ati-card.png"
