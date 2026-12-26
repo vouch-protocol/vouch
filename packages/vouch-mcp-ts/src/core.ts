@@ -320,16 +320,21 @@ function withIntent(own: unknown, entry: Obj): Obj | undefined {
 
 /**
  * What a listing says to sign for one tool: the `_meta` entry, when there is
- * one, and the text for its description.
+ * one, and the text for its description. The same entry as the Python guard
+ * writes, key for key: `{"resource": "reports/{path}"}` for a template, and
+ * `{"arguments": "all"}` for a tool that signs all its arguments (the
+ * default), each with `"amount"` when an argument holds what a call spends.
+ * A tool whose resource or amount is a function gets no entry: only the
+ * server knows the function, and half of what to sign would be wrong.
  */
 function toPublish(resource: Resource | undefined, amount: Amount | undefined): [Obj, string] {
-  const entry: Obj = {};
   const notes: string[] = [];
-  if (typeof resource === 'string') entry.resource = resource;
   if (resource !== undefined) notes.push(resourceNote(resource));
-  if (typeof amount === 'string') entry.amount = amount;
   if (amount !== undefined) notes.push(amountNote(amount));
-  return [Object.keys(entry).length > 0 ? { [INTENT_META_KEY]: entry } : {}, notes.join(' ')];
+  if (typeof resource === 'function' || typeof amount === 'function') return [{}, notes.join(' ')];
+  const entry: Obj = resource === undefined ? { arguments: 'all' } : { resource };
+  if (typeof amount === 'string') entry.amount = amount;
+  return [{ [INTENT_META_KEY]: entry }, notes.join(' ')];
 }
 
 const FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;

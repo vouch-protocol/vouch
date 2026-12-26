@@ -700,6 +700,23 @@ pub extern "C" fn vouch_replay_key(
     })
 }
 
+/// The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+/// *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+/// usable Ed25519 public key (not on the curve, spelled two ways, or of small
+/// order). The same rule every core check uses to read a did:key.
+#[no_mangle]
+pub extern "C" fn vouch_ed25519_from_did_key(
+    did: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let did = cstr_in(did)?;
+        vouch_core::keys::did_key_to_ed25519(&did)
+            .map(|raw| b64(&raw))
+            .map_err(|e| e.to_string())
+    })
+}
+
 /// The digest of a signed grant (a JSON object, proof included), the value a
 /// sub-grant carries in credentialSubject.parentGrantDigest: "u" +
 /// base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact
@@ -6703,6 +6720,31 @@ mod wave4_abi_tests {
         ] {
             assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn ed25519_from_did_key_reads_only_usable_keys() {
+        let raw = vouch_core::keys::Ed25519KeyPair::from_seed(&[7u8; 32]).public_key();
+        let did = vouch_core::keys::ed25519_to_did_key(&raw).unwrap();
+        assert_eq!(
+            one(vouch_ed25519_from_did_key, &did).unwrap(),
+            STANDARD.encode(&raw)
+        );
+        for bad in [
+            // Small-order points: all zero, and 01 00..00.
+            "did:key:z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP",
+            "did:key:z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj",
+            "did:web:example.com",
+            "did:key:",
+            "did:key:zNOTBASE58!",
+            "did:key:z6Mk",
+            "",
+        ] {
+            assert!(one(vouch_ed25519_from_did_key, bad).is_err(), "{bad}");
+        }
+        let mut err: *mut c_char = ptr::null_mut();
+        assert!(vouch_ed25519_from_did_key(ptr::null(), &mut err).is_null());
+        vouch_string_free(err);
     }
 }
 

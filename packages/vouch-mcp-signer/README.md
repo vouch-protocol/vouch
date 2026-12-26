@@ -65,7 +65,14 @@ the `fix` in its answer is that command, ready to run. Then start the server aga
 
 A refusal also says what to do next, in one or two plain sentences: a JSON
 refusal ends with a `help` key, and a refusal in words (`REJECTED: ...`,
-`DENY ...`) ends with one more line, `What to do: ...`.
+`DENY ...`) ends with one more line, `What to do: ...`. When a chain of grants
+is the problem, a JSON refusal also has a `code`, one fixed word to match on.
+
+Two policy settings limit what this server signs. A rule's `except` keeps part
+of what it allows closed, such as `"except": ["reports/private/**"]`.
+`credential.maxGrantLifetime`, such as `"30d"`, caps how long a grant may last:
+a longer one is refused, and when you ask `delegate` for no length, the grant
+ends at the limit.
 
 `vouch policy check` prints every problem in a file. What a file looks like:
 

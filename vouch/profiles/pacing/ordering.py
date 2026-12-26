@@ -204,7 +204,9 @@ class TrustedLog:
         if not isinstance(proof, list) or not all(isinstance(step, str) for step in proof):
             return False
         try:
-            failure = transparency.check_consistency(tree_head, self.head, proof)
+            failure = transparency.check_consistency(
+                tree_head, self.head, proof, log_public_key=self.public_key
+            )
         except (transparency.TransparencyError, ValueError, TypeError, KeyError):
             return False
         return failure is None

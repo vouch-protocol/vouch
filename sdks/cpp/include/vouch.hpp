@@ -1,12 +1,14 @@
 // Vouch Protocol C++ ergonomic layer (header-only).
 //
-// Mirrors the Agent helper in the Python and TypeScript SDKs over the C ABI in
+// Mirrors the AgentIdentity helper (also called Agent) in the Python and
+// TypeScript SDKs over the C ABI in
 // vouch_core.h: one object that holds an identity and signs and verifies, so
 // callers do not build credential JSON or pass seeds and public keys by hand.
 // The credential body is built in-language, the same way the other SDKs build
 // it, and the crypto goes through the core. The wire format is unchanged.
+// vouch::AgentIdentity and vouch::Agent are the same class; Agent keeps working.
 //
-//   vouch::Agent agent = vouch::Agent::create("agent.example");
+//   vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
 //   std::string signed_cred = agent.sign("read", "did:web:files", "https://files/x");
 //   bool ok = agent.verify(signed_cred);
 
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <functional>
 #include <limits>
@@ -237,8 +240,46 @@ inline std::string json_member_string(const std::string& json, const std::string
   return out;
 }
 
+// True when the text is a 32-byte key in base64 or base64url: 43 letters of
+// those alphabets, and at most one "=" after them. The last letter holds only
+// the key's last 4 bits, so it is one of the 16 letters whose 2 low bits are
+// zero. Each key then has one text, as the Python reference reads it.
+inline bool is_key_text(const std::string& b64) {
+  std::string x = b64;
+  if (!x.empty() && x.back() == '=') x.pop_back();
+  if (x.size() != 43) return false;
+  for (char ch : x) {
+    bool letter = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+    if (!letter && ch != '+' && ch != '/' && ch != '-' && ch != '_') return false;
+  }
+  return std::strchr("AEIMQUYcgkosw048", x.back()) != nullptr;
+}
+
+// True when the core reads the text as one JSON object with no key named
+// twice. The grant digest is the core's strictest reader, and only that read
+// is wanted here, so the digest itself is dropped.
+inline bool is_one_json_object(const std::string& text) {
+  if (text.find('\0') != std::string::npos) return false;
+  try {
+    char* err = nullptr;
+    take(vouch_grant_digest(cstr(text), &err), err);
+    return true;
+  } catch (const VouchError&) {
+    return false;
+  }
+}
+
+// True when a status list can go into a verify request: it is one JSON object
+// (is_one_json_object), and it still reads where it will sit in the request,
+// two levels down, so a page too deep for the request is left out.
+inline bool is_readable_list(const std::string& text) {
+  return is_one_json_object(text) && is_one_json_object("{\"a\":{\"b\":" + text + "}}");
+}
+
 // The JWK for an Ed25519 public key given as base64, for a core request.
+// Throws VouchError for text that is not such a key.
 inline std::string jwk_for_public_b64(const std::string& b64) {
+  if (!is_key_text(b64)) throw VouchError("the public key is not a 32-byte key in base64");
   std::string x = b64;
   for (char& ch : x) {
     if (ch == '+') ch = '-';
@@ -407,6 +448,9 @@ class ReplayMemory {
     return true;
   }
 
+  // True when nothing is held.
+  bool empty() const { return seen_.empty(); }
+
  private:
   std::map<std::string, double> seen_;
   // The latest end of any entry that is no longer held.
@@ -463,6 +507,86 @@ class Credential {
   std::string json_;
 };
 
+// What Agent::verify answers: good or not, and why not.
+struct VerifyOutcome {
+  VerifyOutcome(bool is_valid, std::string why) : valid(is_valid), reason(std::move(why)) {}
+  bool valid;
+  std::string reason;  // Empty when valid.
+};
+
+// Who looks up whether a credential was cancelled. An issuer cancels one in its
+// status list, a signed file on its website, and the credential names that
+// file. Agent::verify does not fetch it, so it refuses such a credential
+// ("status_unavailable") unless the call says one of these.
+class StatusCheck {
+ public:
+  // Here are the lists: the URL in credentialStatus.statusListCredential, to the
+  // text you fetched there. verify checks each one and reads it.
+  static StatusCheck lists(std::map<std::string, std::string> status_lists) {
+    StatusCheck check;
+    check.lists_ = std::move(status_lists);
+    return check;
+  }
+  // Your own code checks the status. verify does not look at it.
+  static StatusCheck by_caller() {
+    StatusCheck check;
+    check.by_caller_ = true;
+    return check;
+  }
+
+ private:
+  friend class Agent;
+  StatusCheck() = default;
+  std::map<std::string, std::string> lists_;
+  bool by_caller_ = false;
+};
+
+namespace detail {
+
+// Read the core's answer to a verify request, and mark a credential for one use
+// as used. Only a whole answer is a yes: a part that is missing, or is not what
+// the core sends, is a refusal. `seen` holds each used credential's replay key
+// and the time to keep it until (epoch seconds).
+inline VerifyOutcome accept_answer(const std::string& answer, ReplayMemory& seen, std::mutex& mutex) {
+  const VerifyOutcome refused(false, "credential did not verify");
+  std::string key, single;
+  double keep_until = 0;
+  if (!is_one_json_object(answer)) return refused;
+  try {
+    char* err = nullptr;
+    const std::string whole = take(vouch_canonicalize(cstr(answer), &err), err);
+    if (json_member(whole, "valid") != "true") {
+      const std::string reason = json_member_string(whole, "reason");
+      return reason.empty() ? refused : VerifyOutcome(false, reason);
+    }
+    const std::string replay = json_member(whole, "replay");
+    key = json_member_string(replay, "key");
+    single = json_member(replay, "singleUse");
+    const std::string until = json_member(replay, "expiresAt");
+    if (until.empty() || (until[0] != '-' && (until[0] < '0' || until[0] > '9'))) return refused;
+    std::istringstream number(until);
+    number.imbue(std::locale::classic());
+    if (!(number >> keep_until) || !std::isfinite(keep_until)) return refused;
+  } catch (const VouchError&) {
+    return refused;
+  }
+  if (key.empty() || (single != "true" && single != "false")) return refused;
+  std::lock_guard<std::mutex> lock(mutex);
+  // Read once more here: a credential that ended while it was being checked
+  // is refused.
+  const double now = mark_clock()();
+  if (keep_until < now) return refused;
+  if (single != "true") return {true, ""};
+  // The core keeps a key until validUntil plus the largest skew any verifier
+  // may allow (120 s); this agent allows 30 s.
+  constexpr double largest_skew = 120, skew = 30;
+  if (keep_until - largest_skew + skew < now) return refused;
+  if (!seen.remember(key, keep_until, now)) return {false, "this credential was already used"};
+  return {true, ""};
+}
+
+}  // namespace detail
+
 // An identity bundled with its signer.
 class Agent {
  public:
@@ -476,9 +600,27 @@ class Agent {
     return Agent(did, seed, pub, default_expiry_seconds);
   }
 
+  // Bring back a saved identity. The public key must be the seed's, and a
+  // did:key must be that key's own, or this throws VouchError. Any other DID
+  // is not compared with the key.
   static Agent load(const std::string& did, const std::string& seed_b64,
                     const std::string& public_b64) {
-    return Agent(did, seed_b64, public_b64, 300);
+    Agent agent(did, seed_b64, public_b64, 300);
+    bool own = false;
+    try {
+      // An identity can check what it signs. The core refuses a did:key that is
+      // another key's, and a public key that is not the seed's. Some DIDs the
+      // core does not take as a trusted name (a did:web on an IP address, say):
+      // for those the one-key check shows the public key is the seed's.
+      if (detail::is_key_text(public_b64)) {
+        const std::string signed_check = agent.sign("check", "self", "self");
+        own = agent.verify(signed_check, StatusCheck::by_caller()).valid ||
+              (did.rfind("did:key:", 0) != 0 && verify_with(signed_check, public_b64));
+      }
+    } catch (const VouchError&) {
+    }
+    if (!own) throw VouchError("the DID, the seed and the public key do not belong together");
+    return agent;
   }
 
   const std::string& did() const { return did_; }
@@ -507,17 +649,31 @@ class Agent {
   // Trust another issuer: its DID and its Ed25519 public key (base64). Only
   // this agent's own DID and the issuers named here are accepted; a did:key
   // is accepted only once it is named here with its key.
+  // Throws VouchError when the DID is empty or the key is not a 32-byte key
+  // in base64.
   void trust(const std::string& did, const std::string& public_b64) {
+    if (did.empty() || !detail::is_key_text(public_b64)) {
+      throw VouchError("trust needs a DID and its Ed25519 public key in base64");
+    }
     std::lock_guard<std::mutex> lock(*mutex_);
     (*trusted_)[did] = public_b64;
   }
 
   // Verify a credential with the core's decision (the same rules as every
-  // other SDK): the issuer must be this agent or one it trusts, under the
-  // pinned key; the proof, the issuer binding and the validity window must
-  // hold; and a short-lived credential is accepted once (a second check of
-  // the same credential is refused).
+  // other SDK). True only when all of this holds: the issuer is this agent or
+  // one it trusts, under the pinned key; the proof, the issuer binding, the
+  // validity window and any delegation chain hold; a short-lived credential is
+  // shown for the first time; and the credential names no status list. For one
+  // that does, pass a StatusCheck. It does not compare the credential with the
+  // call you are about to run: read its action, target and resource for that.
   bool verify(const std::string& credential_json) const {
+    return verify(credential_json, StatusCheck::lists({})).valid;
+  }
+
+  // The same, with the status lists you fetched (StatusCheck::lists) or with the
+  // status left to your own code (StatusCheck::by_caller), and with the reason
+  // of a refusal.
+  VerifyOutcome verify(const std::string& credential_json, const StatusCheck& status) const {
     std::string keys;
     {
       std::lock_guard<std::mutex> lock(*mutex_);
@@ -532,36 +688,31 @@ class Agent {
       }
       keys += "}";
     }
+    std::string lists;
+    for (const auto& entry : status.lists_) {
+      // A list that cannot be read is left out, and for it the core says
+      // status_unavailable.
+      if (!detail::is_readable_list(entry.second)) continue;
+      lists += (lists.empty() ? "\"" : ",\"") + detail::json_escape(entry.first) + "\":" + entry.second;
+    }
     std::string now = detail::iso_now();
     std::string request = "{\"credential\":\"" + detail::json_escape(credential_json) + "\",\"now\":\"" + now +
                           "\",\"clockSkewSeconds\":30,\"trustedKeys\":" + keys +
-                          ",\"requireTrustedIssuer\":true,\"checkStatus\":false}";
+                          ",\"requireTrustedIssuer\":true,\"statusLists\":{" + lists +
+                          "},\"checkStatus\":" + (status.by_caller_ ? "false" : "true") + "}";
     char* err = nullptr;
-    std::string decision;
+    std::string answer;
     try {
-      decision = detail::take(vouch_verify_decision(detail::cstr(request), &err), err);
-    } catch (const VouchError&) {
-      return false;
+      answer = detail::take(vouch_verify_decision(detail::cstr(request), &err), err);
+    } catch (const VouchError& e) {
+      return {false, e.what()};
     }
-    if (detail::json_member(decision, "valid") != "true") return false;
-    std::string replay = detail::json_member(decision, "replay");
-    if (replay.empty() || replay == "null") return true;
-    if (detail::json_member(replay, "singleUse") != "true") return true;
-    std::string key = detail::json_member_string(replay, "key");
-    double expires = detail::json_number(detail::json_member(replay, "expiresAt"));
-    std::lock_guard<std::mutex> lock(*mutex_);
-    // Read once more here: a credential that ended while it was being checked
-    // is refused. The core keeps a key until validUntil plus the largest skew
-    // any verifier may allow (120 s); this agent allows 30 s.
-    double now_s = detail::mark_clock()();
-    constexpr double largest_skew = 120, skew = 30;
-    if (expires - largest_skew + skew < now_s) return false;
-    return seen_->remember(key, expires, now_s);
+    return detail::accept_answer(answer, *seen_, *mutex_);
   }
 
   // Check a credential's signature and validity window under one key, with
-  // no issuer check and no replay memory. Prefer verify(), which pins the
-  // issuer.
+  // no issuer check, no replay memory and no look at a status list. Prefer
+  // verify(), which pins the issuer.
   static bool verify_with(const std::string& credential_json, const std::string& public_b64) {
     char* err = nullptr;
     std::string result = detail::take(
@@ -597,6 +748,11 @@ class Agent {
   std::shared_ptr<std::mutex> mutex_ = std::make_shared<std::mutex>();
 };
 
+// Another name for Agent, and the clearer one: it holds an identity and signs
+// with it. It is the same class (a type alias), so code that uses vouch::Agent
+// keeps working unchanged.
+using AgentIdentity = Agent;
+
 // The digest of a signed grant (a JSON object, proof included): "u" +
 // base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A sub-grant carries its
 // direct parent grant's digest in credentialSubject.parentGrantDigest; digests
@@ -615,6 +771,11 @@ inline std::string slhdsa128_generate() {
   char* err = nullptr;
   return detail::take(vouch_slhdsa128_generate("{}", &err), err);
 }
+
+// Make an SLH-DSA key pair (SLH-DSA-SHA2-128s): the same call as
+// slhdsa128_generate, under the name every Vouch Protocol SDK shares. It is
+// named like generate_mldsa44.
+inline std::string generate_slhdsa128() { return slhdsa128_generate(); }
 
 // {"secretKey"} (base64, 64 bytes) to {"publicKey", "publicKeyMultibase"}. A
 // secret key that does not hold its own public key throws VouchError.
@@ -929,7 +1090,19 @@ inline void check_json_no_duplicates(const std::string& text) {
   detail::json_call(vouch_check_json_no_duplicates, text);
 }
 
-// An eddsa-jcs-2022 proof for a credential (the proof object, JSON).
+// Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished
+// credential, and return the credential with that proof on it. A proof that
+// was already there is replaced. seed_b64 is the 32-byte Ed25519 seed. Every
+// Vouch Protocol SDK that has this call names it attachProof.
+inline std::string attach_proof(const std::string& credential_json, const std::string& seed_b64,
+                                const std::string& verification_method, const std::string& created) {
+  char* err = nullptr;
+  return detail::take(vouch_sign(detail::cstr(credential_json), detail::cstr(seed_b64),
+                                 detail::cstr(verification_method), detail::cstr(created), &err),
+                      err);
+}
+
+// One Ed25519 proof (eddsa-jcs-2022) for a credential (the proof object, JSON).
 inline std::string build_proof(const std::string& credential_json, const std::string& seed_b64,
                                const std::string& verification_method, const std::string& created) {
   char* err = nullptr;
@@ -975,9 +1148,10 @@ inline std::string verify_with_root_keys(const std::string& credential_json, con
                       err);
 }
 
-// The verifier for every proof shape. An empty mldsa44_public_b64 or
-// slhdsa128_public_b64 means none; a key given makes that suite's proof
-// required.
+// The earlier, positional form of verify_with_keys(credential_json, options).
+// It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519
+// with ML-DSA-44, SLH-DSA, or both. An empty mldsa44_public_b64 or
+// slhdsa128_public_b64 means none; a key given makes that signature required.
 inline std::string verify_with_keys(const std::string& credential_json, const std::string& ed25519_public_b64,
                                     const std::string& mldsa44_public_b64, const std::string& now_iso,
                                     int64_t clock_skew_seconds, const std::string& trusted_roots_json,
@@ -989,6 +1163,111 @@ inline std::string verify_with_keys(const std::string& credential_json, const st
                              slhdsa128_public_b64.empty() ? nullptr : detail::cstr(slhdsa128_public_b64), detail::cstr(now_iso),
                              clock_skew_seconds, detail::cstr(trusted_roots_json), require_post_quantum ? 1 : 0, &err),
       err);
+}
+
+// Who you trust to start a chain of grants: one DID, a list of DIDs, or a map
+// from each DID to its Ed25519 public key (base64). A string, a vector of
+// strings or a map turns into one on its own, so
+//   options.trusted_root = "did:web:yourcompany.com";
+// works as written. An empty list trusts nobody, and so does a TrustedRoot
+// that was never set.
+class TrustedRoot {
+ public:
+  TrustedRoot() = default;
+  TrustedRoot(const char* did) {
+    if (did != nullptr) dids_.emplace_back(did);
+  }
+  TrustedRoot(const std::string& did) : dids_{did} {}
+  TrustedRoot(const std::vector<std::string>& dids) : dids_(dids) {}
+  TrustedRoot(const std::map<std::string, std::string>& keys_by_did) : keys_(keys_by_did), has_keys_(true) {}
+
+  // True when the roots came with their keys.
+  bool has_keys() const noexcept { return has_keys_; }
+  // The root DIDs as a JSON array, when they came without keys.
+  std::string dids_json() const {
+    std::string out = "[";
+    for (size_t i = 0; i < dids_.size(); i++) {
+      if (i > 0) out.push_back(',');
+      out += "\"" + detail::json_escape(dids_[i]) + "\"";
+    }
+    out.push_back(']');
+    return out;
+  }
+  // The root DIDs with their keys as a JSON object.
+  std::string keys_json() const {
+    std::string out = "{";
+    for (const auto& entry : keys_) {
+      if (out.size() > 1) out.push_back(',');
+      out += "\"" + detail::json_escape(entry.first) + "\":\"" + detail::json_escape(entry.second) + "\"";
+    }
+    out.push_back('}');
+    return out;
+  }
+
+ private:
+  std::vector<std::string> dids_;
+  std::map<std::string, std::string> keys_;
+  bool has_keys_ = false;
+};
+
+// The options of verify_with_keys(credential_json, options). The .NET, Java
+// and Swift SDKs use the same option names.
+struct VerifyOptions {
+  // The issuer's Ed25519 public key, base64. Required.
+  std::string public_key_b64;
+  // The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44
+  // signature required. Empty: none.
+  std::string mldsa44_public_key_b64;
+  // The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it
+  // makes the SLH-DSA signature required. Empty: none.
+  std::string slhdsa128_public_key_b64;
+  // The time to check at, as protocol time text such as
+  // "2026-12-01T10:01:00Z". Empty: the current time.
+  std::string now;
+  // How far two clocks may differ, in seconds, from 0 to 120.
+  int64_t clock_skew_seconds = 30;
+  // Who may start a chain of grants. Not set: nobody, so a credential with a
+  // chain is refused.
+  TrustedRoot trusted_root;
+  // Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential
+  // and on every grant.
+  bool require_post_quantum = false;
+};
+
+// Verify a credential with the keys you hold, with named options. This is the
+// form every Vouch Protocol SDK shares. It checks the signatures, the dates
+// and the chain of grants: {proofValid, timeValid, chainValid, valid,
+// chainReason}. The Ed25519 signature is always needed. Every other signature
+// on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from
+// the options, and giving one of those keys makes that signature required.
+// trusted_root says who may start a chain of grants; with none, a credential
+// that carries a chain is refused. A map of keys cannot be used together with
+// a post-quantum key or require_post_quantum: for that, use
+// verify_credential_request with "grantKeys". Status is not checked here (see
+// check_credential_status) and used credentials are not remembered (see
+// replay_key). The positional verify_with_keys, verify_with_roots and
+// verify_with_root_keys are the earlier forms of this call and give the same
+// answer. Throws VouchError when the public key is missing, or a map of keys
+// is given together with a post-quantum option.
+inline std::string verify_with_keys(const std::string& credential_json, const VerifyOptions& options) {
+  if (options.public_key_b64.empty()) {
+    throw VouchError("public_key_b64 is required: give the issuer's Ed25519 public key");
+  }
+  const std::string now = options.now.empty() ? detail::iso_now() : options.now;
+  if (options.trusted_root.has_keys()) {
+    if (!options.mldsa44_public_key_b64.empty() || !options.slhdsa128_public_key_b64.empty() ||
+        options.require_post_quantum) {
+      throw VouchError(
+          "a trusted root given as a map of keys cannot be used with mldsa44_public_key_b64, "
+          "slhdsa128_public_key_b64 or require_post_quantum: use verify_credential_request, with the roots in "
+          "trustedRoots and their keys in grantKeys");
+    }
+    return verify_with_root_keys(credential_json, options.public_key_b64, now, options.clock_skew_seconds,
+                                 options.trusted_root.keys_json());
+  }
+  return verify_with_keys(credential_json, options.public_key_b64, options.mldsa44_public_key_b64, now,
+                          options.clock_skew_seconds, options.trusted_root.dids_json(),
+                          options.require_post_quantum, options.slhdsa128_public_key_b64);
 }
 
 // A credential's BitstringStatusList entry against the lists fetched
@@ -1045,13 +1324,14 @@ inline bool verify_chain_time_bound(const std::string& chain_json, const std::st
 }
 
 // A fleet chain (credential texts as a JSON array, root first), with the
-// fleet's roots ({DID: base64 key}) and options: {"ok", "reason", "leaf",
-// "rootDid"}.
+// trusted root (who may issue the first credential, as {DID: base64 Ed25519
+// key}; an empty object trusts nobody) and options: {"ok", "reason", "leaf",
+// "rootDid"}. Each credential is checked with one signature (Ed25519).
 inline std::string verify_delegated_chain(const std::string& credentials_json,
-                                          const std::string& trusted_roots_json,
+                                          const std::string& trusted_root_json,
                                           const std::string& options_json) {
   char* err = nullptr;
-  return detail::take(vouch_verify_delegated_chain(detail::cstr(credentials_json), detail::cstr(trusted_roots_json),
+  return detail::take(vouch_verify_delegated_chain(detail::cstr(credentials_json), detail::cstr(trusted_root_json),
                                                    detail::cstr(options_json), &err),
                       err);
 }

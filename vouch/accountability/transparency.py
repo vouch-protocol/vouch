@@ -34,11 +34,12 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch._corecall import exact_canonical_text
 from vouch.accountability._owner import (
+    KEY_REQUIRED,
     issuer_of,
     names_party,
     proof_problem,
-    proof_without_key,
     type_list,
+    unkeyed_problem,
 )
 from vouch.crypto import data_integrity
 from vouch._limits import is_whole
@@ -55,6 +56,9 @@ REASON_STH_MISMATCH = "sth_mismatch"
 REASON_INCLUSION_FAILED = "inclusion_failed"
 REASON_CONSISTENCY_FAILED = "consistency_failed"
 REASON_TREE_SHRANK = "tree_shrank"
+# Everything else holds, but the log is not a did:key and no log_public_key was
+# given, so nothing checked the signature on the tree head. Pass the log's key.
+REASON_LOG_KEY_REQUIRED = "log_public_key_required"
 
 
 class TransparencyError(Exception):
@@ -398,13 +402,23 @@ def verify_tree_head(
     return True, subject
 
 
-def _checked_head(sth: Any, log_public_key: Any) -> Optional[Dict[str, Any]]:
-    """The subject of a tree head that may be used, else None (see
-    :func:`check_inclusion` for a head with no key given)."""
+def _checked_head(sth: Any, log_public_key: Any) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """The subject of a tree head, and why it may not be used yet: None when
+    it may, :data:`REASON_INVALID_STH`, or :data:`REASON_LOG_KEY_REQUIRED`
+    when no key was given and the log is not a did:key (the head is well
+    formed, but its signature is unchecked)."""
     if log_public_key is not None:
-        return verify_tree_head(sth, log_public_key)[1]
+        subject = verify_tree_head(sth, log_public_key)[1]
+        return subject, None if subject is not None else REASON_INVALID_STH
     subject = _head_subject(sth)
-    return subject if subject is not None and proof_without_key(sth, issuer_of(sth)) else None
+    if subject is None:
+        return None, REASON_INVALID_STH
+    problem = unkeyed_problem(sth, issuer_of(sth))
+    if problem is None:
+        return subject, None
+    if problem == KEY_REQUIRED:
+        return subject, REASON_LOG_KEY_REQUIRED
+    return None, REASON_INVALID_STH
 
 
 def check_inclusion(
@@ -421,12 +435,13 @@ def check_inclusion(
     an exception.
 
     Always pass ``log_public_key``, the log's key as you know it. It says that
-    this log signed the head. Without it the head must still be a Signed Tree
-    Head with a proof by its issuer, and the proof of a did:key issuer is
-    checked with the key its DID holds, but for any other issuer an answer of
-    None says only that the entry fits the head you were shown.
+    this log signed the head. Without it, the proof of a did:key log is checked
+    with the key its DID holds. For any other log nothing can check the
+    signature, so the answer is never None: it is
+    :data:`REASON_LOG_KEY_REQUIRED` (``log_public_key_required``) when
+    everything else holds, and the reason that fails when something else does.
     """
-    subject = _checked_head(sth, log_public_key)
+    subject, unchecked = _checked_head(sth, log_public_key)
     if subject is None:
         return REASON_INVALID_STH
     if not isinstance(proof, (list, tuple)):
@@ -445,7 +460,7 @@ def check_inclusion(
         return REASON_INCLUSION_FAILED
     if not verify_inclusion(leaf, index, subject["treeSize"], steps, root):
         return REASON_INCLUSION_FAILED
-    return None
+    return unchecked
 
 
 def check_consistency(
@@ -461,12 +476,13 @@ def check_consistency(
     reason; a malformed head or proof is a reason, never an exception.
 
     Always pass ``log_public_key``, the log's key as you know it, so both heads
-    are checked to be this log's. See :func:`check_inclusion` for what a check
-    without it says. The two heads must name one issuer and one ``logId``,
-    else the answer is ``sth_mismatch``: one key may sign heads for several
-    logs.
+    are checked to be this log's. Without it the answer for a log that is not a
+    did:key is never None: see :func:`check_inclusion`. The two heads must name
+    one issuer and one ``logId``, else the answer is ``sth_mismatch``: one key
+    may sign heads for several logs.
     """
-    old, new = _checked_head(old_sth, log_public_key), _checked_head(new_sth, log_public_key)
+    old, old_unchecked = _checked_head(old_sth, log_public_key)
+    new, new_unchecked = _checked_head(new_sth, log_public_key)
     if old is None or new is None:
         return REASON_INVALID_STH
     if issuer_of(old_sth) != issuer_of(new_sth) or old.get("logId") != new.get("logId"):
@@ -482,7 +498,7 @@ def check_consistency(
         return REASON_CONSISTENCY_FAILED
     if not verify_consistency(old["treeSize"], new["treeSize"], steps, *roots):
         return REASON_CONSISTENCY_FAILED
-    return None
+    return old_unchecked or new_unchecked
 
 
 __all__ = [

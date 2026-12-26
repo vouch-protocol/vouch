@@ -10,12 +10,15 @@ all the arguments.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+import asyncio
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
 
 import pytest
 
-from vouch import Agent
+from vouch import Agent, AgentIdentity
 from vouch._template import TemplateError, field_text, fill_template
+from vouch.exceptions import CallNotSent
 from vouch.guard import Guard
 from vouch.guard._resource import call_resource
 from vouch.guard.function import require
@@ -23,6 +26,7 @@ from vouch.keys import generate_identity
 from vouch.policy import Policy
 from vouch.replay import MemoryNonceTracker
 
+INTENT = "com.vouch-protocol/intent"
 WIDE = [2**64, 2**64 + 1, -(2**63) - 1, 10**400]
 WIDE_IDS = ["2**64", "2**64+1", "-2**63-1", "10**400"]
 FINE = [0, 1, -1, 2**63, 2**64 - 1, -(2**63), True, False]
@@ -137,3 +141,52 @@ def test_sign_each_call_signs_no_call_with_one(spec, value):
         '{"id":-9223372036854775808}',
         "customers/-9223372036854775808",
     )
+
+
+# -- the client: call() -----------------------------------------------------------
+
+
+class Stand:
+    """A stand-in MCP session that lists ``tools`` and notes each call."""
+
+    def __init__(self, tools: List[Dict[str, Any]]) -> None:
+        self.tools = tools
+        self.sent: List[Any] = []
+
+    async def list_tools(self, cursor: Optional[str] = None, *, params: Any = None) -> Any:
+        return SimpleNamespace(tools=self.tools, nextCursor=None)
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: Optional[Dict[str, Any]] = None,
+        read_timeout_seconds: Any = None,
+        progress_callback: Any = None,
+        *,
+        meta: Optional[Dict[str, Any]] = None,
+    ) -> Any:
+        self.sent.append((name, arguments, meta))
+        return "sent"
+
+
+def listed(said: Dict[str, Any]) -> Dict[str, Any]:
+    schema = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    return {"name": "read", "inputSchema": schema, "_meta": {INTENT: said}}
+
+
+@pytest.mark.parametrize("said", [{"arguments": "all"}, {"resource": "customers/{id}"}])
+@pytest.mark.parametrize("value", WIDE, ids=WIDE_IDS)
+def test_call_refuses_to_sign_one(said, value):
+    agent_id = AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
+    stand = Stand([listed(said)])
+    with pytest.raises(CallNotSent, match="outside the (64-bit )?range"):
+        asyncio.run(agent_id.call(stand, "read", id=value, target="crm"))
+    assert stand.sent == []
+
+
+@pytest.mark.parametrize("said", [{"arguments": "all"}, {"resource": "customers/{id}"}])
+def test_call_signs_the_largest_number_inside_the_range(said):
+    agent_id = AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
+    stand = Stand([listed(said)])
+    asyncio.run(agent_id.call(stand, "read", id=2**64 - 1, target="crm"))
+    assert len(stand.sent) == 1

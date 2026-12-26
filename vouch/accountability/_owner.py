@@ -8,7 +8,8 @@ record only when the proof says so too. This is the rule
 
 A did:key party holds its one key, so no other key signs for it. For any other
 party, which key may sign for it is the caller's to know: check each record
-with the key of the party it names.
+with the key of the party it names. With no key for such a party the answer is
+``key_required``, never a yes: a signature nobody checked proves nothing.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ def signs_for(party: Any, key: Any) -> bool:
     """True when ``key`` may sign for ``party``. A did:key holds its one key,
     so no other key signs for it. The key of any other DID is the caller's to
     know."""
-    if not isinstance(party, str) or not party.startswith("did:key:"):
+    if not holds_own_key(party):
         return isinstance(party, str)
     held = _resolved(party)
     return held is not None and raw_public_key(held) == raw_public_key(key)
@@ -93,19 +94,24 @@ def proof_holds(record: Dict[str, Any], key: Any) -> bool:
         return False
 
 
-def proof_without_key(record: Dict[str, Any], party: Any) -> bool:
-    """What can be said of a proof by ``party`` when the caller gives no key.
-    A did:key holds its key, so the proof is checked with it. For any other
-    DID the record and its proof must only be well formed: nothing here can
-    check who signed it."""
-    if isinstance(party, str) and party.startswith("did:key:"):
-        held = _resolved(party)
-        return held is not None and proof_holds(record, held)
+KEY_REQUIRED = "key_required"
+
+
+def holds_own_key(party: Any) -> bool:
+    """True when ``party`` is a did:key, which holds its one key."""
+    return isinstance(party, str) and party.startswith("did:key:")
+
+
+def _well_formed(record: Dict[str, Any]) -> bool:
+    """True when the record's proof has the form of an eddsa-jcs-2022 proof
+    made for this record. Says nothing of who signed it."""
     proof = record.get("proof") if isinstance(record, dict) else None
     if (
         not isinstance(proof, dict)
         or proof.get("type") != "DataIntegrityProof"
         or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
+        or not isinstance(proof.get("created"), str)
+        or not isinstance(proof.get("verificationMethod"), str)
     ):
         return False
     unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
@@ -118,13 +124,19 @@ def proof_without_key(record: Dict[str, Any], party: Any) -> bool:
 
 
 def unkeyed_problem(record: Dict[str, Any], party: Any) -> Optional[str]:
-    """:func:`proof_problem` when the caller gives no key: the same reasons,
-    with the proof checked as :func:`proof_without_key` says."""
+    """:func:`proof_problem` when the caller gives no key. A did:key holds its
+    key, so the proof is checked with it. For any other party nothing here can
+    check the signature, so the answer is never None: ``key_required`` when the
+    proof is well formed (pass the party's key to check it), else one of the
+    reasons of :func:`proof_problem`."""
     if not isinstance(record.get("proof"), dict):
         return "proof_malformed"
     if not names_party(record, party):
         return "not_by_party"
-    return None if proof_without_key(record, party) else "proof_invalid"
+    if holds_own_key(party):
+        held = _resolved(party)
+        return None if held is not None and proof_holds(record, held) else "proof_invalid"
+    return KEY_REQUIRED if _well_formed(record) else "proof_invalid"
 
 
 def _resolved(did: str) -> Any:

@@ -25,6 +25,9 @@ public struct VouchAgent {
     // Issuers this agent trusts and the credentials it has accepted, shared by
     // copies of this value.
     private let state = VerifierState()
+    // Set when the keys given to load do not belong together. Nothing is then
+    // signed or verified.
+    private var refusal: CoreError?
 
     /// The clock the replay mark reads, for tests in this module.
     var markClock: () -> Double {
@@ -33,7 +36,12 @@ public struct VouchAgent {
     }
 
     /// The raw seed, for same-module ergonomic layers (e.g. ``VouchFleet``).
-    var seedData: Data { seed }
+    var seedData: Data {
+        get throws {
+            if let refusal = refusal { throw refusal }
+            return seed
+        }
+    }
 
     private init(did: String, seed: Data, publicKey: Data, defaultExpirySeconds: Int64) {
         self.did = did
@@ -61,8 +69,26 @@ public struct VouchAgent {
     }
 
     /// Rehydrate an agent from stored key material (no new identity is minted).
+    /// The public key must be the seed's, and a did:key must be that key's own.
+    /// If they are not, every ``sign(action:target:resource:validSeconds:)`` and
+    /// ``verify(_:)`` of this agent throws. Any other DID is not compared with
+    /// the key.
     public static func load(did: String, seed: Data, publicKey: Data) -> VouchAgent {
-        VouchAgent(did: did, seed: seed, publicKey: publicKey, defaultExpirySeconds: 300)
+        var agent = VouchAgent(did: did, seed: seed, publicKey: publicKey, defaultExpirySeconds: 300)
+        // An identity can check what it signs. The core refuses a did:key that is
+        // another key's, and a public key that is not the seed's. Some DIDs the
+        // core does not take as a trusted name (a did:web on an IP address, say):
+        // for those the one-key check shows the public key is the seed's.
+        let signed = try? agent.sign(action: "check", target: "self", resource: "self")
+        let own = signed.map { credential in
+            (try? agent.verify(credential, status: .byCaller))?.valid == true
+                || (!did.hasPrefix("did:key:")
+                    && (try? VouchAgent.verifyWith(credential, publicKey: publicKey)) == true)
+        }
+        if own != true {
+            agent.refusal = .Core(message: "the DID, the seed and the public key do not belong together")
+        }
+        return agent
     }
 
     /// Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.
@@ -81,55 +107,127 @@ public struct VouchAgent {
             validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
         return try Vouch.sign(
-            unsigned, seed: seed, verificationMethod: VouchAgent.signerMethod(did), created: validFrom
+            unsigned, seed: seedData, verificationMethod: VouchAgent.signerMethod(did), created: validFrom
         )
     }
 
     /// Trust another issuer: its DID and its Ed25519 public key. Only this
     /// agent's own DID and the issuers named here are accepted; a did:key is
     /// accepted only once it is named here with its key.
+    ///
+    /// The DID must not be empty and the key must be 32 bytes. If they are not,
+    /// nothing is trusted and every later ``verify(_:status:)`` of this agent
+    /// throws.
     public func trust(did issuerDid: String, publicKey issuerKey: Data) {
         state.lock.lock()
         defer { state.lock.unlock() }
+        guard !issuerDid.isEmpty, issuerKey.count == 32 else {
+            state.refusal = .Core(message: "trust needs a DID and its 32-byte Ed25519 public key")
+            return
+        }
         state.trusted[issuerDid] = issuerKey
     }
 
     /// Verify a credential with the core's decision, the same rules as every
-    /// other SDK: the issuer must be this agent or one it trusts (``trust(did:publicKey:)``),
-    /// under the pinned key; the proof, the issuer binding and the validity
-    /// window must hold; and a short-lived credential is accepted once.
+    /// other SDK. True only when all of this holds: the issuer is this agent or
+    /// one it trusts (``trust(did:publicKey:)``), under the pinned key; the proof,
+    /// the issuer binding, the validity window and any delegation chain hold; a
+    /// short-lived credential is shown for the first time; and the credential
+    /// names no status list. For one that does, use ``verify(_:status:)``. It does
+    /// not compare the credential with the call you are about to run: read its
+    /// action, target and resource for that.
     public func verify(_ credentialJson: String) throws -> Bool {
+        try verify(credentialJson, status: .lists([:])).valid
+    }
+
+    /// The same, with the status lists you fetched (``StatusCheck/lists(_:)``) or
+    /// with the status left to your own code (``StatusCheck/byCaller``), and with
+    /// the reason of a refusal.
+    public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome {
+        if let refusal = refusal { throw refusal }
         state.lock.lock()
-        defer { state.lock.unlock() }
+        let trusted = state.trusted
+        let trustRefusal = state.refusal
+        state.lock.unlock()
+        if let trustRefusal = trustRefusal { throw trustRefusal }
         var keys: [String: String] = [did: VouchAgent.jwkText(publicKey)]
-        for (issuerDid, key) in state.trusted where issuerDid != did {
+        for (issuerDid, key) in trusted where issuerDid != did {
             keys[issuerDid] = VouchAgent.jwkText(key)
         }
-        let request: [String: Any] = [
+        var checkStatus = false
+        var lists: [String] = []
+        if let given = status.statusLists {
+            checkStatus = true
+            // A list that cannot be read is left out, and for it the core says
+            // status_unavailable.
+            for (url, list) in given where VouchAgent.isReadableList(list) {
+                lists.append("\(try VouchAgent.jsonText([url]).dropFirst().dropLast()):\(list)")
+            }
+        }
+        let request = try VouchAgent.jsonText([
             "credential": credentialJson,
             "now": VouchAgent.iso(Date()),
             "clockSkewSeconds": 30,
             "trustedKeys": keys,
             "requireTrustedIssuer": true,
-            "checkStatus": false,
-        ]
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
-        guard let answer = try? Vouch.verifyDecision(text),
-              let decision = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any],
-              decision["valid"] as? Bool == true
-        else { return false }
-        guard let replay = decision["replay"] as? [String: Any],
-              replay["singleUse"] as? Bool == true,
-              let key = replay["key"] as? String,
-              let expires = (replay["expiresAt"] as? NSNumber)?.doubleValue
-        else { return true }
+            "checkStatus": checkStatus,
+        ] as [String: Any])
+        do {
+            return accept(try Vouch.verifyDecision(
+                "\(request.dropLast()),\"statusLists\":{\(lists.joined(separator: ","))}}"))
+        } catch {
+            if case CoreError.Core(let message) = error { return .refused(message) }
+            return .refused()
+        }
+    }
+
+    /// Read the core's answer to a verify request, and mark a credential for one
+    /// use as used. Only a whole answer is a yes: a part that is missing, or is
+    /// not what the core sends, is a refusal.
+    func accept(_ answer: String) -> VerifyOutcome {
+        guard VouchAgent.isOneJsonObject(answer),
+              let decision = try? JSONDecoder().decode(CoreAnswer.self, from: Data(answer.utf8))
+        else {
+            return .refused()
+        }
+        guard decision.valid else { return .refused(decision.reason) }
+        guard let replay = decision.replay, !replay.key.isEmpty, replay.expiresAt.isFinite else {
+            return .refused()
+        }
+        state.lock.lock()
+        defer { state.lock.unlock() }
         // Read once more here: a credential that ended while it was being
-        // checked is refused. The core keeps a key until validUntil plus the
-        // largest skew any verifier may allow (120 s); this agent allows 30 s.
+        // checked is refused.
         let now = state.markClock()
+        if replay.expiresAt < now { return .refused() }
+        guard replay.singleUse else { return .good }
+        // The core keeps a key until validUntil plus the largest skew any
+        // verifier may allow (120 s); this agent allows 30 s.
         let largestSkew = 120.0, skew = 30.0
-        if expires - largestSkew + skew < now { return false }
-        return state.seen.remember(key, expires: expires, now: now)
+        if replay.expiresAt - largestSkew + skew < now { return .refused() }
+        if !state.seen.remember(replay.key, expires: replay.expiresAt, now: now) {
+            return .refused("this credential was already used")
+        }
+        return .good
+    }
+
+    /// True when the core reads the text as one JSON object with no key named
+    /// twice. The grant digest is the core's strictest reader, and only that
+    /// read is wanted here, so the digest itself is dropped.
+    static func isOneJsonObject(_ text: String) -> Bool {
+        !text.contains("\0") && (try? Vouch.grantDigest(text)) != nil
+    }
+
+    /// True when a status list can go into a verify request: it is one JSON
+    /// object (``isOneJsonObject(_:)``), and it still reads where it will sit in
+    /// the request, two levels down, so a page too deep for the request is left
+    /// out.
+    static func isReadableList(_ text: String) -> Bool {
+        isOneJsonObject(text) && isOneJsonObject("{\"a\":{\"b\":\(text)}}")
+    }
+
+    static func jsonText(_ value: Any) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
     }
 
     // An Ed25519 key as JWK text, the form trustedKeys takes.
@@ -141,7 +239,9 @@ public struct VouchAgent {
         return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"\(x)\"}"
     }
 
-    /// Verify a credential against an explicit public key.
+    /// Check a credential's signature and validity window under one key, with no
+    /// issuer check, no replay memory and no look at a status list. Prefer
+    /// ``verify(_:)``, which pins the issuer.
     public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool {
         let result = try Vouch.verify(
             credentialJson, publicKey: publicKey, now: iso(Date()), clockSkewSeconds: 30
@@ -180,6 +280,13 @@ public struct VouchAgent {
         return f.string(from: date)
     }
 }
+
+/// Another name for ``VouchAgent``, and the clearer one: it holds an identity
+/// and signs with it. It is the same type (a type alias), so it works everywhere
+/// a `VouchAgent` is taken, such as ``VouchFleet``, and code that uses
+/// `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift,
+/// .NET and Java SDKs all use this name.
+public typealias AgentIdentity = VouchAgent
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
@@ -287,11 +394,26 @@ public enum VouchAgentError: Error {
     case invalidIntent(String)
 }
 
+/// The parts of the core's answer that decide. Decoding fails when one has the
+/// wrong type.
+private struct CoreAnswer: Decodable {
+    struct Replay: Decodable {
+        let key: String
+        let expiresAt: Double
+        let singleUse: Bool
+    }
+    let valid: Bool
+    let reason: String?
+    let replay: Replay?
+}
+
 /// The verifier state a ``VouchAgent`` keeps: trusted issuers and accepted
 /// credentials (replay key to keep-until, epoch seconds).
 final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]
+    // Set when trust was given a DID or a key it cannot take.
+    var refusal: CoreError?
     var seen = ReplayMemory()
     // The clock the replay mark reads, in seconds since the epoch. Tests set
     // another one.

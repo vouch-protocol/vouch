@@ -2,9 +2,10 @@
  * Vouch Protocol Signer (TypeScript).
  *
  * Issues Verifiable Credentials with W3C Data Integrity proofs
- * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(). The post-quantum
- * profile (a proof set of eddsa-jcs-2022 and mldsa44-jcs-2024) is available
- * via Signer.signHybrid().
+ * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(): one signature,
+ * Ed25519. The post-quantum profile is available via
+ * Signer.signPostQuantum() (earlier name: signHybrid). It makes a proof set:
+ * Ed25519 with ML-DSA-44, SLH-DSA, or both.
  *
  * The credential is built by the Rust core (`./core`), the same code as every
  * other Vouch Protocol SDK: the intent checks, the lifetime, signing under a
@@ -353,18 +354,20 @@ export class Signer {
 
   /**
    * Attach a post-quantum proof SET to a pre-built credential: an
-   * `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof (and an
-   * `slhdsa128-jcs-2024` proof when this signer holds an SLH-DSA key), each
-   * standing on its own. The post-quantum counterpart to `attachProof`, for
-   * custom credential types the caller assembles by hand. Any existing proof
-   * is replaced. Lazily generates the ML-DSA-44 keypair. `suites` chooses
-   * the post-quantum proofs by name, as `postQuantumSuites` does for
-   * signHybrid.
+   * `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof
+   * (ML-DSA-44), and an `slhdsa128-jcs-2024` proof (SLH-DSA) when this
+   * signer holds an SLH-DSA key, each standing on its own. The post-quantum
+   * counterpart to `attachProof`, for custom credential types the caller
+   * assembles by hand. Any existing proof is replaced. Lazily generates the
+   * ML-DSA-44 keypair. `suites` chooses the post-quantum proofs by name, as
+   * `postQuantumSuites` does for signPostQuantum.
    *
    * The verification methods default to the signer's Ed25519 method and the
    * parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
    * to a different subject, for example a robot credential whose issuer is not
    * the signer's DID.
+   *
+   * {@link Signer.attachProofSet} is the shared name of this call.
    */
   async attachProofHybrid(
     credential: Record<string, unknown>,
@@ -399,6 +402,23 @@ export class Signer {
   }
 
   /**
+   * Add post-quantum signatures to a finished credential. The shared name of
+   * {@link Signer.attachProofHybrid}, the same in every Vouch Protocol SDK:
+   * it takes the same options and gives the same credential.
+   *
+   * The credential gets a proof set, one proof for each signature: Ed25519
+   * and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA key.
+   * `suites` picks the post-quantum ones by name, so it can ask for Ed25519
+   * with SLH-DSA alone. Any proof already there is replaced.
+   */
+  async attachProofSet(
+    credential: Record<string, unknown>,
+    opts?: Parameters<Signer['attachProofHybrid']>[1]
+  ): Promise<Record<string, unknown>> {
+    return this.attachProofHybrid(credential, opts);
+  }
+
+  /**
    * Get the public key in JWK format (for DID Documents).
    */
   async getPublicKeyJwk(): Promise<string> {
@@ -415,6 +435,10 @@ export class Signer {
 
   /**
    * Issue a Verifiable Credential with a Data Integrity proof.
+   *
+   * The credential carries one signature, Ed25519, even when this signer
+   * also holds ML-DSA-44 and SLH-DSA keys. For those signatures too, use
+   * {@link Signer.signPostQuantum}.
    *
    * Implements the v1.0 issuance path per Specification §5 and §7.1.
    * Returns a credential dict that can be JSON-serialized and transmitted
@@ -534,14 +558,15 @@ export class Signer {
   /**
    * Issue a Vouch Credential under the post-quantum profile
    * (Specification §13.2). The credential carries a `proof` SET: one
-   * `eddsa-jcs-2022` proof and one `mldsa44-jcs-2024` proof, each computed
-   * over the same unsecured document with its own proof configuration.
+   * `eddsa-jcs-2022` proof (Ed25519) and one `mldsa44-jcs-2024` proof
+   * (ML-DSA-44), each computed over the same unsecured document with its own
+   * proof configuration.
    * Verification REQUIRES every proof to validate, and a verifier that
    * understands only one of the cryptosuites can still check that proof.
    *
    * A signer that holds an SLH-DSA-SHA2-128s key adds an
-   * `slhdsa128-jcs-2024` proof as a third member; `opts.postQuantumSuites`
-   * chooses the post-quantum proofs by name instead.
+   * `slhdsa128-jcs-2024` proof (SLH-DSA) as a third member;
+   * `opts.postQuantumSuites` chooses the post-quantum proofs by name instead.
    *
    * A signer built on its own with no ML-DSA-44 key makes one on the first
    * call, which lasts as long as the signer: hand it to whoever verifies
@@ -551,9 +576,26 @@ export class Signer {
    * Note: this profile produces credentials roughly 2.5 KB larger than
    * the eddsa-jcs-2022 default. Callers using this profile SHOULD
    * transmit credentials in the HTTP request body.
+   *
+   * {@link Signer.signPostQuantum} is the shared name of this call.
    */
   async signHybrid(opts: SignOptions): Promise<VouchCredential> {
     return this.observed(opts, () => this.signHybridCore(opts));
+  }
+
+  /**
+   * Sign an intent with post-quantum signatures too. The shared name of
+   * {@link Signer.signHybrid}, the same in every Vouch Protocol SDK: it takes
+   * the same options and gives the same credential.
+   *
+   * The credential carries a proof set, one proof for each signature:
+   * Ed25519 and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA
+   * key. `opts.postQuantumSuites` picks the post-quantum ones by name, so it
+   * can ask for Ed25519 with SLH-DSA alone. A verifier needs every proof in
+   * the set to check out.
+   */
+  async signPostQuantum(opts: SignOptions): Promise<VouchCredential> {
+    return this.signHybrid(opts);
   }
 
   private async signHybridCore(opts: SignOptions): Promise<VouchCredential> {

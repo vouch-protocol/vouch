@@ -20,6 +20,7 @@ Two entry points over the same native core:
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
@@ -43,12 +44,60 @@ The host native library is bundled under `src/main/resources/<jna-platform>/`
 import com.vouchprotocol.core.Vouch;
 
 String kp = Vouch.generateEd25519();           // JSON {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
+String signed = Vouch.attachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");
 boolean ok = Vouch.verifyProof(signed, publicB64);
 String result = Vouch.verify(signed, publicB64, nowIso, 30);  // JSON {proofValid, timeValid, valid}
 ```
 
 Binary values are base64 strings; credentials and proofs are JSON strings.
+
+## Check a credential with your agent
+
+```java
+VouchAgent agent = VouchAgent.create("agent.example");
+agent.trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+
+if (agent.verify(credentialJson)) {
+    VouchCredentials.Credential asked = new VouchCredentials.Credential(credentialJson);
+    // Now check asked.action(), asked.target() and asked.resource() against the call.
+}
+```
+
+`verify` says yes only when all of this is true:
+
+- The issuer is this agent, or one you named with `trust`. A did:key counts only once you have named it.
+- The signature is good, and that issuer's key made it.
+- The credential has started and has not ended (30 seconds of slack).
+- If it comes with grants, they start at an issuer you trust and every step allows the next.
+- You see it for the first time. A credential that lasts more than 12 hours can be shown again.
+- It names no status list, or you handed the list over and the credential is not cancelled in it.
+
+`verify` does not do these things:
+
+- **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
+- **It fetches nothing.** It does not look up a DID document or a status list.
+- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.verifyDecision` checks those.
+- **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
+
+`VouchAgent.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+
+### Cancelled credentials
+
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+
+```java
+// You fetched the list. The URL is in credentialStatus.statusListCredential.
+VerifyOutcome outcome = agent.verify(credentialJson, StatusCheck.lists(Map.of(url, listText)));
+
+// Or your own code checks the status.
+VerifyOutcome outcome = agent.verify(credentialJson, StatusCheck.byCaller());
+
+if (!outcome.valid()) System.out.println(outcome.reason());
+```
+
+Fetch a list over https, and only from the website of an issuer you trust. `verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+
+`VouchAgent.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchAgentException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Use (Kotlin / UniFFI)
 
@@ -59,6 +108,27 @@ val kp = generateEd25519()
 val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:00:00Z")
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
+
+## Names shared with the other SDKs
+
+The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+
+- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names. The positional `verifyWithKeys`, `verifyWithRoots` and `verifyWithRootKeys` are the earlier forms.
+- `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
+- `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
+- `Vouch.attachProof` adds one signature (Ed25519) to a finished credential. `Vouch.sign` is its earlier name.
+- `Vouch.generateSlhdsa128` makes an SLH-DSA key pair. `Vouch.slhdsa128Generate` is its earlier name.
+
+```java
+String answer = Vouch.verifyWithKeys(credentialJson,
+    new VerifyOptions().publicKeyB64(publicB64).trustedRoot("did:web:yourcompany.com"));
+```
+
+There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+
+## Text rules
+
+A call that sends text holding a zero character, or half of a character pair, stops with a clear error. Text goes to the core as UTF-8 on every computer. A credential or answer is read as JSON only: a key named twice in one object is refused.
 
 ## Help for errors
 

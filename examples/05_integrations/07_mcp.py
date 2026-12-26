@@ -79,7 +79,7 @@ print("PART 3: MCP WITH Vouch Protocol")
 print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
-mcp_server = vouch.Agent(persist=False)
+mcp_server = vouch.AgentIdentity(persist=False)
 print(f"\n   MCP Server Identity: {mcp_server.did[:50]}...")
 
 
@@ -120,7 +120,7 @@ print("=" * 60)
 
 # A rogue process tries to send a tool call. It does not have the MCP server's
 # private key, so it signs with its own.
-rogue = vouch.Agent(persist=False)
+rogue = vouch.AgentIdentity(persist=False)
 rogue_credential = sign_call(rogue, rogue_call)
 print("\n   Rogue process sends: execute_command('cat ~/.ssh/id_rsa')")
 
@@ -148,7 +148,7 @@ print("=" * 60)
 
 # The agent that is allowed to call your tools. A did:key identity verifies
 # offline; a did:web identity resolves over the network with no extra config.
-trusted_agent = vouch.Agent(persist=False)
+trusted_agent = vouch.AgentIdentity(persist=False)
 
 # Guard a tool with one decorator. The guard reads a policy: who may call
 # (trust), this service's name (target) and what each caller may do (rules).
@@ -184,7 +184,7 @@ def signed_for(agent, command):
 good = signed_for(trusted_agent, "pytest tests/ -v")
 print(f"\n   Trusted, signed call -> {guarded_execute('pytest tests/ -v', credential=good)}")
 
-rogue_agent = vouch.Agent(persist=False)
+rogue_agent = vouch.AgentIdentity(persist=False)
 rogue = signed_for(rogue_agent, "cat ~/.ssh/id_rsa")
 try:
     guarded_execute("cat ~/.ssh/id_rsa", credential=rogue)

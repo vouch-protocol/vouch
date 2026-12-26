@@ -13,6 +13,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - `VouchAgent.Verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.Trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`.
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`Call` / `CallLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
   The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
@@ -39,7 +40,7 @@ var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
 var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
 var did  = kp.RootElement.GetProperty("did_key").GetString()!;
 
-var signed = Vouch.Sign(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
+var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
 bool ok = Vouch.VerifyProof(signed, pub);
 var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid, valid}
 ```
@@ -47,11 +48,85 @@ var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid,
 Binary values are base64 strings; credentials and proofs are JSON strings.
 Methods throw `VouchException` on error.
 
+## Names shared with the other SDKs
+
+The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+
+- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names. The positional `VerifyWithKeys`, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms.
+- `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
+- `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
+- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential. `Vouch.Sign` is its earlier name.
+- `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair. `Vouch.Slhdsa128Generate` is its earlier name.
+
+```csharp
+string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
+{
+    PublicKeyB64 = pub,
+    TrustedRoot = "did:web:yourcompany.com",
+});
+```
+
+There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
+
+## Text rules
+
+A call that sends text holding a zero character, or half of a character pair, stops with a clear error.
+
 ## Help for errors
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.
 
 When a chain of grants is refused, or a credential was already used, there is also a `Code`: one fixed word, such as `scope_exceeds_parent`, spelled the same in every language, so your program can match on it. You find it on `VouchException` and on the result of `VouchFleet.VerifyDelegatedChain`, and `Vouch.CodeFor(reason)` looks it up. It is `null` when there is none.
+
+## Check a credential with your agent
+
+```csharp
+var agent = VouchAgent.Create("agent.example");
+agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
+
+if (agent.Verify(credentialJson))
+{
+    var asked = new VouchCredentials.Credential(credentialJson);
+    // Now check asked.Action, asked.Target and asked.Resource against the call.
+}
+```
+
+`Verify` says yes only when all of this is true:
+
+- The issuer is this agent, or one you named with `Trust`. A did:key counts only once you have named it.
+- The signature is good, and that issuer's key made it.
+- The credential has started and has not ended (30 seconds of slack).
+- If it comes with grants, they start at an issuer you trust and every step allows the next.
+- You see it for the first time. A credential that lasts more than 12 hours can be shown again.
+- It names no status list, or you handed the list over and the credential is not cancelled in it.
+
+`Verify` does not do these things:
+
+- **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
+- **It fetches nothing.** It does not look up a DID document or a status list.
+- **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.VerifyDecision` checks those.
+- **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
+
+`VouchAgent.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+
+### Cancelled credentials
+
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+
+```csharp
+// You fetched the list. The URL is in credentialStatus.statusListCredential.
+VerifyOutcome outcome = agent.Verify(credentialJson,
+    StatusCheck.Lists(new Dictionary<string, string> { [url] = listText }));
+
+// Or your own code checks the status.
+VerifyOutcome outcome = agent.Verify(credentialJson, StatusCheck.ByCaller);
+
+if (!outcome.Valid) Console.WriteLine(outcome.Reason);
+```
+
+Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+
+`VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Interop
 

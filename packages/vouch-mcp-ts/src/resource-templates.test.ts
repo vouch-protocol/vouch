@@ -102,7 +102,7 @@ it('tells agents what to sign, in the description and in _meta', async () => {
   expect((await (await client(quiet)).listTools()).tools[0].description).toBe('Reads.');
 });
 
-it('says in _meta what to sign, as the Python guard does', async () => {
+it('says in _meta what to sign for every guarded tool, as the Python guard does', async () => {
   const s = server({ roots: ['did:web:yourcompany.com'] });
   const body = async () => said('ok');
   const inputSchema = { to: z.string(), amount: z.number() };
@@ -118,17 +118,17 @@ it('says in _meta what to sign, as the Python guard does', async () => {
     tools.map((t) => [t.name, (t._meta as Args | undefined)?.['com.vouch-protocol/intent']]),
   );
   expect(intent).toEqual({
-    all_args: undefined,
-    all_args_spend: { amount: 'amount' },
+    all_args: { arguments: 'all' },
+    all_args_spend: { arguments: 'all', amount: 'amount' },
     template: { resource: 'pay/{to}', amount: 'amount' },
-    // A function is known only to the server, so it is not listed.
+    // A function is known only to the server: half of what to sign would be wrong.
     resource_fn: undefined,
-    amount_fn: { resource: 'pay/{to}' },
+    amount_fn: undefined,
     all_args_amount_fn: undefined,
     open: undefined,
   });
   // The same text, key for key, as the Python guard writes.
-  expect(JSON.stringify(intent.template)).toBe('{"resource":"pay/{to}","amount":"amount"}');
+  expect(JSON.stringify(intent.all_args_spend)).toBe('{"arguments":"all","amount":"amount"}');
 });
 
 it('refuses a template that could not work', () => {
@@ -216,7 +216,8 @@ it("says what the guard signs for, whatever the tool's own _meta says", async ()
   const tools = (await (await client(s)).listTools()).tools;
   expect(tools.map((t) => t._meta)).toEqual([
     { 'com.vouch-protocol/intent': { resource: 'cal/{id}' }, mine: 1 },
-    { mine: 1 },
+    // A tool that signs all of its arguments says so.
+    { 'com.vouch-protocol/intent': { arguments: 'all' }, mine: 1 },
     // A function is known only to the server: no intent is said for it.
     { mine: 1 },
   ]);
@@ -423,8 +424,8 @@ describe('guardServer', () => {
       'Reads.\n\nSign each call with resource = "reports/{path}", filled from its arguments, defaults included.',
     );
     expect(tools[0]._meta).toEqual({ 'com.vouch-protocol/intent': { resource: 'reports/{path}' } });
-    // A tool with no template signs all its arguments: nothing to list.
-    expect(tools[1]._meta).toBeUndefined();
+    // A tool with no template signs all its arguments, and says so.
+    expect(tools[1]._meta).toEqual({ 'com.vouch-protocol/intent': { arguments: 'all' } });
     expect(tools[1].description).toBeUndefined();
     // The owner hears about the other tool, once, with a line that works.
     expect(advised()).toHaveLength(1);

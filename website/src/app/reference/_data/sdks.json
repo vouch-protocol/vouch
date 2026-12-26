@@ -10,6 +10,130 @@
       "source": "sdks/dotnet/VouchCore",
       "types": [
         {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
+          "members": [
+            {
+              "signature": "public static new AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
+              "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
+            },
+            {
+              "signature": "public static new AgentIdentity Load(string did, string seedB64, string publicB64)",
+              "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
+        },
+        {
+          "name": "StatusCheck",
+          "kind": "class",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent.Verify(string)` does not fetch it, so it refuses such a credential (status_unavailable) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static StatusCheck Lists(IReadOnlyDictionary<string, string> statusLists)",
+              "summary": "Here are the lists: the URL in credentialStatus.statusListCredential, to the text you fetched there. Verify checks each one and reads it."
+            },
+            {
+              "signature": "public static StatusCheck ByCaller",
+              "summary": "Your own code checks the status. Verify does not look at it."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "class",
+          "summary": "What Verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public bool Valid",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public string? Reason",
+              "summary": "Why it was refused, such as status_unavailable or revoked. Null when it is good."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+        },
+        {
+          "name": "VerifyOptions",
+          "kind": "class",
+          "summary": "The options of `Vouch.VerifyWithKeys(string, VerifyOptions)`. The C++, Java and Swift SDKs use the same option names.",
+          "members": [
+            {
+              "signature": "public string? PublicKeyB64",
+              "summary": "The issuer's Ed25519 public key, base64. Required."
+            },
+            {
+              "signature": "public string? Mldsa44PublicKeyB64",
+              "summary": "The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44 signature required. Default: none."
+            },
+            {
+              "signature": "public string? Slhdsa128PublicKeyB64",
+              "summary": "The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it makes the SLH-DSA signature required. Default: none."
+            },
+            {
+              "signature": "public string? Now",
+              "summary": "The time to check at, as protocol time text such as 2026-12-01T10:01:00Z. Default: the current time."
+            },
+            {
+              "signature": "public long ClockSkewSeconds",
+              "summary": "How far two clocks may differ, in seconds, from 0 to 120. Default: 30."
+            },
+            {
+              "signature": "public TrustedRoot? TrustedRoot",
+              "summary": "Who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. Default: nobody, so a credential with a chain is refused."
+            },
+            {
+              "signature": "public bool RequirePostQuantum",
+              "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+        },
+        {
+          "name": "VerifyDelegatedChainOptions",
+          "kind": "class",
+          "summary": "The options of `VouchFleet.VerifyDelegatedChain(IReadOnlyList{string}, VerifyDelegatedChainOptions)`.",
+          "members": [
+            {
+              "signature": "public TrustedRoot? TrustedRoot",
+              "summary": "Who may issue the first credential: a map from each root DID to its Ed25519 public key (base64), or one did:key DID, or a list of did:key DIDs. A did:key carries its own key. Any other DID needs its key in the map, because a fleet root is always a key you hold. Default: nobody, so nothing passes."
+            },
+            {
+              "signature": "public VouchFleet.RevocationCheck? Revoked",
+              "summary": "Your own lookup of revoked device DIDs and credential ids. Default: none."
+            },
+            {
+              "signature": "public long ClockSkewSeconds",
+              "summary": "How far two clocks may differ, in seconds, from 0 to 120. Default: 30."
+            },
+            {
+              "signature": "public string? RequireAction",
+              "summary": "The action the last credential must name. Default: any."
+            },
+            {
+              "signature": "public string? RequireTarget",
+              "summary": "The target the last credential must name. Default: any."
+            },
+            {
+              "signature": "public string? RequireResource",
+              "summary": "The resource the last credential must name. Default: any."
+            },
+            {
+              "signature": "public bool CheckStatus",
+              "summary": "Check the status of each credential that carries one. Default: true."
+            },
+            {
+              "signature": "public string? StatusListsJson",
+              "summary": "The status lists you fetched: a JSON object from each list URL to its list. Default: none."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+        },
+        {
           "name": "VouchException",
           "kind": "class",
           "summary": "Thrown when the Vouch Protocol core reports an error.",
@@ -55,8 +179,12 @@
               "summary": "Generate an Ed25519 key pair as JSON {seed_b64, public_b64, multikey, did_key}."
             },
             {
+              "signature": "public static string AttachProof(string credentialJson, string seedB64, string verificationMethod, string created)",
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `Sign` is the earlier name for the same call."
+            },
+            {
               "signature": "public static string Sign(string credentialJson, string seedB64, string verificationMethod, string created)",
-              "summary": "Sign a credential (eddsa-jcs-2022), returning the credential with a proof attached."
+              "summary": "Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. `AttachProof` is the same call under the name every SDK shares."
             },
             {
               "signature": "public static string BuildProof(string credentialJson, string seedB64, string verificationMethod, string created)",
@@ -127,8 +255,12 @@
               "summary": "Every identifier the fleet revocation check asks about (each credential's issuer and id, then each delegatee)."
             },
             {
+              "signature": "public static string VerifyWithKeys(string credentialJson, VerifyOptions options)",
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: for that, use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional VerifyWithKeys, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms of this call and give the same answer."
+            },
+            {
               "signature": "public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = \"[]\", bool requirePostQuantum = false, long clockSkewSeconds = 30, string? slhdsaPublicB64 = null)",
-              "summary": "Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both). Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key (slhdsaPublicB64) for the proofs the set carries; a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum proof of every grant. Status and replay are the caller's."
+              "summary": "The earlier, positional form of `VerifyWithKeys(string, VerifyOptions)`. It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both. Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key (slhdsaPublicB64) for the proofs the set carries; a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum proof of every grant. Status and replay are the caller's."
             },
             {
               "signature": "public static string VerifyWithRoots(string credentialJson, string publicB64, string nowIso, string rootsJson, long clockSkewSeconds = 30)",
@@ -147,8 +279,12 @@
               "summary": "Verify a proof set with the issuer's keys (base64): the Ed25519 proof and every post-quantum proof in it (ML-DSA-44, SLH-DSA-SHA2-128s) must verify. Pass null for a post-quantum key that is not known: a proof of that suite then fails the set."
             },
             {
+              "signature": "public static string GenerateSlhdsa128()",
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `GenerateEd25519` and `GenerateMldsa44`. `Slhdsa128Generate` is the earlier name for the same call."
+            },
+            {
               "signature": "public static string Slhdsa128Generate()",
-              "summary": "Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url)."
+              "summary": "Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). `GenerateSlhdsa128` is the same call under the name every SDK shares."
             },
             {
               "signature": "public static string Slhdsa128PublicKey(string secretKeyB64)",
@@ -280,7 +416,7 @@
         {
           "name": "VouchAgent",
           "kind": "class",
-          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and the crypto goes through the core. The wire format is unchanged.",
+          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and the crypto goes through the core. The wire format is unchanged.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
           "members": [
             {
               "signature": "public static VouchAgent Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)",
@@ -288,7 +424,7 @@
             },
             {
               "signature": "public static VouchAgent Load(string did, string seedB64, string publicB64)",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own, or this throws a `VouchException`. Any other DID is not compared with the key."
             },
             {
               "signature": "public string Did",
@@ -304,15 +440,19 @@
             },
             {
               "signature": "public void Trust(string did, string publicB64)",
-              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
+              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key. Throws ArgumentException when the DID is empty or the key is not a 32-byte key in base64."
             },
             {
               "signature": "public bool Verify(string credentialJson)",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`Trust`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`Trust`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, pass a `StatusCheck`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public VerifyOutcome Verify(string credentialJson, StatusCheck status)",
+              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static bool VerifyWith(string credentialJson, string publicB64)",
-              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check and no replay memory. Prefer `Verify`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `Verify`, which pins the issuer."
             },
             {
               "signature": "public static string? PublicKeyForIssuer(string? issuer)",
@@ -373,6 +513,10 @@
             {
               "signature": "public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, IReadOnlyDictionary<string, string> trustedRoots, RevocationCheck? revoked, long clockSkewSeconds, string? requireAction, string? requireTarget, string? requireResource, bool checkStatus, string? statusListsJson = null)",
               "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with the status check spelled out. A credential (or an embedded grant) that carries credentialStatus is checked against statusListsJson, a JSON object of statusListCredential URL to the list fetched from it; with no lists it is refused, as the reference refuses it offline. checkStatus false skips the status check."
+            },
+            {
+              "signature": "public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)",
+              "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with named options. `VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential, under the name every Vouch Protocol SDK shares. A map from DID to key is used exactly as the positional trustedRoots is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519)."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchFleet.cs"
@@ -1202,7 +1346,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 286,
+      "memberCount": 312,
       "undocumented": 15
     },
     {
@@ -1214,6 +1358,102 @@
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
       "types": [
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "The clearer name for `VouchAgent`: it holds an identity and signs with it. It is a VouchAgent and adds nothing, so it works everywhere a VouchAgent is taken (such as `VouchFleet`), and code that uses VouchAgent keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
+          "members": [
+            {
+              "signature": "public static AgentIdentity create(String domain)",
+              "summary": "Mint a fresh identity. With a domain it is did:web, without one (null) did:key."
+            },
+            {
+              "signature": "public static AgentIdentity create(String domain, int defaultExpirySeconds)",
+              "summary": "Mint a fresh identity whose credentials last the given number of seconds by default."
+            },
+            {
+              "signature": "public static AgentIdentity load(String did, String seedB64, String publicB64)",
+              "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java"
+        },
+        {
+          "name": "StatusCheck",
+          "kind": "class",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent#verify(String)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static StatusCheck lists(Map<String, String> statusLists)",
+              "summary": "Here are the lists: the URL in credentialStatus.statusListCredential, to the text you fetched there. verify checks each one and reads it."
+            },
+            {
+              "signature": "public static StatusCheck byCaller()",
+              "summary": "Your own code checks the status. verify does not look at it."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java"
+        },
+        {
+          "name": "VerifyOptions",
+          "kind": "class",
+          "summary": "The options of `Vouch#verifyWithKeys(String, VerifyOptions)`. The C++, .NET and Swift SDKs use the same option names. Each setter returns this object, so the options read as one line:",
+          "members": [
+            {
+              "signature": "public VerifyOptions publicKeyB64(String publicKeyB64)",
+              "summary": "The issuer's Ed25519 public key, base64. Required."
+            },
+            {
+              "signature": "public VerifyOptions mldsa44PublicKeyB64(String mldsa44PublicKeyB64)",
+              "summary": "The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44 signature required. Default: none."
+            },
+            {
+              "signature": "public VerifyOptions slhdsa128PublicKeyB64(String slhdsa128PublicKeyB64)",
+              "summary": "The issuer's SLH-DSA public key (SLH-DSA-SHA2-128s), base64. Giving it makes the SLH-DSA signature required. Default: none."
+            },
+            {
+              "signature": "public VerifyOptions now(String now)",
+              "summary": "The time to check at, as protocol time text such as `2026-12-01T10:01:00Z`. Default: the current time."
+            },
+            {
+              "signature": "public VerifyOptions clockSkewSeconds(long clockSkewSeconds)",
+              "summary": "How far two clocks may differ, in seconds, from 0 to 120. Default: 30."
+            },
+            {
+              "signature": "public VerifyOptions trustedRoot(String did)",
+              "summary": "Who may start a chain of grants: one DID. Default: nobody, so a credential with a chain is refused. Each call to a `trustedRoot` setter replaces what an earlier one set."
+            },
+            {
+              "signature": "public VerifyOptions trustedRoot(Collection<String> dids)",
+              "summary": "Who may start a chain of grants: a list of DIDs. An empty list trusts nobody."
+            },
+            {
+              "signature": "public VerifyOptions trustedRoot(Map<String, String> keysByDid)",
+              "summary": "Who may start a chain of grants: a map from each DID to its Ed25519 public key (base64). An empty map trusts nobody."
+            },
+            {
+              "signature": "public VerifyOptions requirePostQuantum(boolean requirePostQuantum)",
+              "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "class",
+          "summary": "What verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public boolean valid()",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public String reason()",
+              "summary": "Why it was refused, such as `status_unavailable` or `revoked`."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java"
+        },
         {
           "name": "Vouch",
           "kind": "class",
@@ -1244,8 +1484,12 @@
               "summary": "Generate an Ed25519 key pair as JSON {seed_b64, public_b64, multikey, did_key}."
             },
             {
+              "signature": "public static String attachProof(String credentialJson, String seedB64, String verificationMethod, String created)",
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `#sign` is the earlier name for the same call."
+            },
+            {
               "signature": "public static String sign(String credentialJson, String seedB64, String verificationMethod, String created)",
-              "summary": "Sign a credential (eddsa-jcs-2022), returning the credential with a proof attached."
+              "summary": "Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. `#attachProof` is the same call under the name every SDK shares."
             },
             {
               "signature": "public static String buildProof(String credentialJson, String seedB64, String verificationMethod, String created)",
@@ -1308,16 +1552,20 @@
               "summary": "The binding rule for credentials presented one by one, root first (a fleet chain): \"null\" when the chain is bound, else JSON {index, code, reason} for the first credential that breaks it. Credential 0 is a root grant (no parentGrantDigest, no non-empty delegationChain); a later credential with a digest carries the digest of the credential before it, and one with a non-empty delegationChain ends it with a link whose grant is the credential before it. A text that is not a JSON object, or a binding field of the wrong shape, is malformed_delegation. Run it before any credential is verified."
             },
             {
-              "signature": "public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoots, String optionsJson)",
-              "summary": "The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {\"nowIso\", \"clockSkewSeconds\", \"revoked\", \"requireAction\", \"requireTarget\", \"requireResource\", \"checkStatus\", \"statusLists\"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. `VouchFleet#verifyDelegatedChain` is the idiomatic entry point."
+              "signature": "public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoot, String optionsJson)",
+              "summary": "The fleet verifier (credentials presented one by one, root first): trustedRoot says who may issue the first credential, as a map from each root DID to its base64 Ed25519 key, and optionsJson is {\"nowIso\", \"clockSkewSeconds\", \"revoked\", \"requireAction\", \"requireTarget\", \"requireResource\", \"checkStatus\", \"statusLists\"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. `VouchFleet#verifyDelegatedChain` is the idiomatic entry point."
             },
             {
               "signature": "public static java.util.List<String> fleetRevocationCandidates(java.util.List<String> credentials)",
               "summary": "Every identifier the fleet revocation check asks about (each credential's issuer and id, then each delegatee)."
             },
             {
+              "signature": "public static String verifyWithKeys(String credentialJson, VerifyOptions options)",
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional `verifyWithKeys`, `#verifyWithRoots` and `#verifyWithRootKeys` are the earlier forms of this call and give the same answer.\n\nof keys is given together with a post-quantum option"
+            },
+            {
               "signature": "public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum)",
-              "summary": "Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, or null, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's."
+              "summary": "The earlier, positional form of `#verifyWithKeys(String, VerifyOptions)`, without an SLH-DSA key. It verifies one Ed25519 signature (eddsa-jcs-2022) or two signatures (Ed25519 and ML-DSA-44): pass the ML-DSA-44 key, or null, and a supplied key means that signature is required. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum signature of every grant. Status and replay are the caller's."
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String slhdsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum)",
@@ -1340,8 +1588,12 @@
               "summary": "Verify a proof set with the issuer's keys (base64): the Ed25519 proof and every post-quantum proof in it (ML-DSA-44, SLH-DSA-SHA2-128s) must verify. Pass null for a post-quantum key that is not known: a proof of that suite then fails the set."
             },
             {
+              "signature": "public static String generateSlhdsa128()",
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `#generateEd25519` and `#generateMldsa44`. `#slhdsa128Generate` is the earlier name for the same call."
+            },
+            {
               "signature": "public static String slhdsa128Generate()",
-              "summary": "Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url)."
+              "summary": "Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). `#generateSlhdsa128` is the same call under the name every SDK shares."
             },
             {
               "signature": "public static String slhdsa128PublicKey(String requestJson)",
@@ -1473,7 +1725,7 @@
         {
           "name": "VouchAgent",
           "kind": "class",
-          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential it produces is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics over the existing core calls in `Vouch`.\n\nWith a domain the identity is `did:web:<domain>`; without one it is a self-certifying `did:key`. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and signed through the core.",
+          "summary": "Ergonomic developer-experience layer over `Vouch`.\n\nMirrors the Agent helper in the Python and TypeScript SDKs: one object that holds an identity and signs and verifies, so callers do not build credential JSON or pass seeds and public keys around by hand. The credential it produces is the same wire format every Vouch Protocol SDK uses; this class only adds ergonomics over the existing core calls in `Vouch`.\n\nWith a domain the identity is `did:web:<domain>`; without one it is a self-certifying `did:key`. The credential body is built in-language, the same way the Python, TypeScript, and Go SDKs build it, and signed through the core.\n\n`AgentIdentity` is the clearer name for this class. It is a VouchAgent, so it works everywhere a VouchAgent is taken.",
           "members": [
             {
               "signature": "public static VouchAgent create(String domain)",
@@ -1485,35 +1737,39 @@
             },
             {
               "signature": "public static VouchAgent load(String did, String seedB64, String publicB64)",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own, or this throws a `VouchAgentException`. Any other DID is not compared with the key."
             },
             {
-              "signature": "public String did()",
+              "signature": "public final String did()",
               "summary": ""
             },
             {
-              "signature": "public String publicKeyB64()",
+              "signature": "public final String publicKeyB64()",
               "summary": ""
             },
             {
-              "signature": "public String sign(String action, String target, String resource)",
+              "signature": "public final String sign(String action, String target, String resource)",
               "summary": "Sign an intent as a Vouch Protocol credential, returning the signed credential JSON."
             },
             {
-              "signature": "public String sign(String action, String target, String resource, int validSeconds)",
+              "signature": "public final String sign(String action, String target, String resource, int validSeconds)",
               "summary": ""
             },
             {
-              "signature": "public synchronized void trust(String issuerDid, String issuerPublicB64)",
-              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
+              "signature": "public final synchronized void trust(String issuerDid, String issuerPublicB64)",
+              "summary": "Trust another issuer: its DID and its Ed25519 public key (base64). Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key. Throws IllegalArgumentException when the DID is empty or the key is not a 32-byte key in base64."
             },
             {
-              "signature": "public synchronized boolean verify(String credentialJson)",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`#trust`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "signature": "public final boolean verify(String credentialJson)",
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`#trust`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, pass a `StatusCheck`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status)",
+              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64)",
-              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check and no replay memory. Prefer `#verify`, which pins the issuer."
+              "summary": "Check a credential's signature and validity window under one key (base64), with no issuer check, no replay memory and no look at a status list. Prefer `#verify`, which pins the issuer."
             },
             {
               "signature": "public static String publicKeyForIssuer(String issuer)",
@@ -1584,15 +1840,15 @@
               "summary": "The outcome of verifying a delegated device chain."
             },
             {
-              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots)",
-              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at one of trustedRoots), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. trustedRoots maps an accepted root issuer DID to its base64 public key; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. revoked is asked about every issuer, credential id and delegatee in the chain. Replay protection is the caller's: mark the returned leaf in your replay store."
+              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot)",
+              "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its parentGrantDigest, or by the last link of the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at a DID in trustedRoot), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. trustedRoot says who may issue the first credential, under the name every Vouch Protocol SDK shares. It maps an accepted root issuer DID to its base64 public key; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. An empty map trusts nobody. Each credential is checked with one signature (Ed25519). revoked is asked about every issuer, credential id and delegatee in the chain. Replay protection is the caller's: mark the returned leaf in your replay store."
             },
             {
-              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource)",
+              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource)",
               "summary": ""
             },
             {
-              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource, boolean checkStatus, String statusListsJson)",
+              "signature": "public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot, RevocationCheck revoked, long clockSkewSeconds, String requireAction, String requireTarget, String requireResource, boolean checkStatus, String statusListsJson)",
               "summary": "`#verifyDelegatedChain(List, Map, RevocationCheck, long, String, String, String)` with the status check spelled out. A credential (or an embedded grant) that carries credentialStatus is checked against statusListsJson, a JSON object of statusListCredential URL to the list fetched from it; with no lists (null) it is refused, as the reference refuses it offline. checkStatus false skips the status check."
             },
             {
@@ -2447,7 +2703,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 298,
+      "memberCount": 318,
       "undocumented": 16
     },
     {
@@ -2459,6 +2715,77 @@
       "registry": "https://github.com/vouch-protocol/vouch-swift",
       "source": "sdks/swift",
       "types": [
+        {
+          "name": "StatusCheck",
+          "kind": "struct",
+          "summary": "Who looks up whether a credential was cancelled. An issuer cancels one in its status list, a signed file on its website, and the credential names that file. `VouchAgent/verify(_:)` does not fetch it, so it refuses such a credential (`status_unavailable`) unless the call says one of these.",
+          "members": [
+            {
+              "signature": "public static func lists(_ statusLists: [String: String]) -> StatusCheck",
+              "summary": "Here are the lists: the URL in `credentialStatus.statusListCredential`, to the text you fetched there. verify checks each one and reads it."
+            },
+            {
+              "signature": "public static let byCaller = StatusCheck(statusLists: nil)",
+              "summary": "Your own code checks the status. verify does not look at it."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+        },
+        {
+          "name": "VerifyOutcome",
+          "kind": "struct",
+          "summary": "What verify answers: good or not, and why not.",
+          "members": [
+            {
+              "signature": "public let valid: Bool",
+              "summary": "True when the credential is good."
+            },
+            {
+              "signature": "public let reason: String?",
+              "summary": "Why it was refused, such as `status_unavailable` or `revoked`. Nil when it is good."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+        },
+        {
+          "name": "TrustedRoot",
+          "kind": "struct",
+          "summary": "Who you trust to start a chain of grants: one DID, a list of DIDs, or a map from each DID to its Ed25519 public key. It reads all three as literals, so `trustedRoot: \"did:web:yourcompany.com\"`, `trustedRoot: [\"did:web:a.example\"]` and `trustedRoot: [root.did: root.publicKey]` work as written. For a value you already hold, use `TrustedRoot(did)`, `TrustedRoot(dids)` or `TrustedRoot(keysByDid)`. An empty list trusts nobody.",
+          "members": [
+            {
+              "signature": "public init(_ did: String)",
+              "summary": "One root DID."
+            },
+            {
+              "signature": "public init(_ dids: [String])",
+              "summary": "A list of root DIDs. An empty list trusts nobody."
+            },
+            {
+              "signature": "public init(_ keysByDid: [String: Data])",
+              "summary": "A map from each root DID to its Ed25519 public key. An empty map trusts nobody."
+            },
+            {
+              "signature": "public init(stringLiteral value: String)",
+              "summary": ""
+            },
+            {
+              "signature": "public init(arrayLiteral elements: String...)",
+              "summary": ""
+            },
+            {
+              "signature": "public init(dictionaryLiteral elements: (String, Data)...)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+        },
+        {
+          "name": "VouchError",
+          "kind": "typealias",
+          "summary": "The error the core throws for any refusal. `VouchError` is the name the C++ SDK uses too. `CoreError` is the earlier name for the same type, so `catch let error as CoreError` keeps working.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+        },
         {
           "name": "Vouch",
           "kind": "enum",
@@ -2501,8 +2828,12 @@
               "summary": ""
             },
             {
+              "signature": "public static func attachProof(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential JSON with that `proof` on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it `attachProof`. `sign(_:seed:verificationMethod:created:)` is the earlier name for the same call."
+            },
+            {
               "signature": "public static func sign(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
-              "summary": "Sign a credential, returning the credential JSON with a `proof` attached."
+              "summary": "Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential JSON with a `proof` attached. `attachProof` is the same call under the name every SDK shares."
             },
             {
               "signature": "public static func verifyProof(_ credentialJson: String, publicKey: Data) throws -> Bool",
@@ -2513,12 +2844,20 @@
               "summary": "Verify the proof, the validity window and the delegation chain. `clockSkewSeconds` tolerates drift (0 to 120). A credential that carries a delegation chain needs `trustedRoots`: the root DIDs the chain must start from, for example `[\"did:web:yourcompany.com\"]`; with none given such a credential is refused. credentialStatus is not checked here (call `checkCredentialStatus`), and replay protection is the caller's (see `replayKey`)."
             },
             {
+              "signature": "public static func verify(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot) throws -> VerifyResult",
+              "summary": "`verify` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. A list gives the same answer as `trustedRoots:` does, and a map the same answer as `verifyWithRootKeys`. An empty list trusts nobody. This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`."
+            },
+            {
               "signature": "public static func verifyWithRootKeys(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, rootKeys: [String: Data]) throws -> VerifyResult",
               "summary": "`verify` with roots the way a fleet verifier checks each presented credential: `rootKeys` is the fleet's trusted roots, root DID to its Ed25519 public key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Every key here also makes its DID a trusted root: for grant issuers that are not trusted roots, use `verifyCredentialRequest` (`grantKeys`)."
             },
             {
+              "signature": "public static func verifyWithKeys(_ credentialJson: String, publicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String? = nil, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, requirePostQuantum: Bool = false) throws -> VerifyResult",
+              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`). The form with `ed25519PublicKey:` and `trustedRoots:` is the earlier one and gives the same answer."
+            },
+            {
               "signature": "public static func verifyWithKeys(_ credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String, clockSkewSeconds: Int64 = 30, trustedRoots: [String] = [], requirePostQuantum: Bool = false) throws -> VerifyResult",
-              "summary": "Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both). Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key for the proofs the set carries: a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. `requirePostQuantum` also requires a post-quantum proof of every grant. Status and replay are the caller's."
+              "summary": "The earlier form of `verifyWithKeys(_:publicKey:...)`. It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both. Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key for the proofs the set carries: a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. `requirePostQuantum` also requires a post-quantum proof of every grant. Status and replay are the caller's."
             },
             {
               "signature": "public static func replayKey(issuer: String, proofValue: String) throws -> String",
@@ -2698,7 +3037,7 @@
             },
             {
               "signature": "public static func load(did: String, seed: Data, publicKey: Data) -> VouchAgent",
-              "summary": "Rehydrate an agent from stored key material (no new identity is minted)."
+              "summary": "Rehydrate an agent from stored key material (no new identity is minted). The public key must be the seed's, and a did:key must be that key's own. If they are not, every `sign(action:target:resource:validSeconds:)` and `verify(_:)` of this agent throws. Any other DID is not compared with the key."
             },
             {
               "signature": "public func sign(action: String, target: String, resource: String, validSeconds: Int64? = nil) throws -> String",
@@ -2706,15 +3045,19 @@
             },
             {
               "signature": "public func trust(did issuerDid: String, publicKey issuerKey: Data)",
-              "summary": "Trust another issuer: its DID and its Ed25519 public key. Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key."
+              "summary": "Trust another issuer: its DID and its Ed25519 public key. Only this agent's own DID and the issuers named here are accepted; a did:key is accepted only once it is named here with its key.\n\nThe DID must not be empty and the key must be 32 bytes. If they are not, nothing is trusted and every later `verify(_:status:)` of this agent throws."
             },
             {
               "signature": "public func verify(_ credentialJson: String) throws -> Bool",
-              "summary": "Verify a credential with the core's decision, the same rules as every other SDK: the issuer must be this agent or one it trusts (`trust(did:publicKey:)`), under the pinned key; the proof, the issuer binding and the validity window must hold; and a short-lived credential is accepted once."
+              "summary": "Verify a credential with the core's decision, the same rules as every other SDK. True only when all of this holds: the issuer is this agent or one it trusts (`trust(did:publicKey:)`), under the pinned key; the proof, the issuer binding, the validity window and any delegation chain hold; a short-lived credential is shown for the first time; and the credential names no status list. For one that does, use `verify(_:status:)`. It does not compare the credential with the call you are about to run: read its action, target and resource for that."
+            },
+            {
+              "signature": "public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome",
+              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal."
             },
             {
               "signature": "public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool",
-              "summary": "Verify a credential against an explicit public key."
+              "summary": "Check a credential's signature and validity window under one key, with no issuer check, no replay memory and no look at a status list. Prefer `verify(_:)`, which pins the issuer."
             },
             {
               "signature": "public static func publicKeyForIssuer(_ issuer: String?) -> Data?",
@@ -2725,6 +3068,13 @@
               "summary": "The verificationMethod an Ed25519 proof by `did` names: a did:key names its key the way the did:key method does, with the key value as the fragment (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`."
             }
           ],
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "typealias",
+          "summary": "Another name for `VouchAgent`, and the clearer one: it holds an identity and signs with it. It is the same type (a type alias), so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`, and code that uses `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
+          "members": [],
           "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
         },
         {
@@ -2774,6 +3124,10 @@
             {
               "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoots: [String: Data], revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil) -> ChainResult",
               "summary": "Verifies a delegation chain from a trusted root down to a leaf action. credentials is ordered root-first: [rootGrant, ...intermediateGrants, leafAction]. The check is the Rust core's, the same as the reference `vouch.fleet.verify_delegated_chain`, with its refusal texts: every credential is a JSON object; every credential is bound to the credential before it (by its `parentGrantDigest`, or by the last link of the `delegationChain` it embeds); every credential verifies (proof, window, and any embedded delegation chain, which must start at one of trustedRoots), and its status when it carries one; each step is authorized by the step before it (the child's issuer is the parent's delegatee); no step is broader than the effective capability above it on action, target, resource, rate or policy (omitted dimensions are inherited); validity windows nest; and the leaf meets requireAction / requireTarget / requireResource exactly. trustedRoots maps an accepted root issuer DID to its public key; the first credential's issuer MUST appear there, and its keys resolve later issuers before a did:key is decoded. revoked is asked about every issuer, credential id and delegatee in the chain. A credential (or an embedded grant) that carries `credentialStatus` is checked against statusListsJson (statusListCredential URL to the list fetched from it); with no lists it is refused, as the reference refuses it offline, and checkStatus false skips the status check. Replay protection is the caller's: mark the returned leaf in your replay store."
+            },
+            {
+              "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoot: TrustedRoot, revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil) -> ChainResult",
+              "summary": "`verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may issue the first credential. A map from DID to key is used exactly as `trustedRoots:` is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519)."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchFleet.swift"
@@ -3599,8 +3953,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 273,
-      "undocumented": 20
+      "memberCount": 288,
+      "undocumented": 23
     }
   ]
 }

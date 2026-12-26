@@ -102,8 +102,9 @@ server.registerTool(
 for `reports` covers this tool. Clients read the template in the tool's description,
 and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
 works too: it gets them as the client sent them, before the tool's own checks run.
-A client cannot read a function, so `_meta` names no resource for a tool with one.
-Without `resource`, a credential is for exactly one set of arguments.
+A client cannot read a function, so a tool with one says nothing in `_meta`.
+Without `resource`, a credential is for exactly one set of arguments, and the
+tool's `_meta` says so: `{"arguments": "all"}`.
 
 The signature covers what the template names and nothing else, so name every
 argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
@@ -186,6 +187,20 @@ first, so `reports/../etc/passwd` cannot slip through a `reports/**` rule.
 
 That normalisation is lexical and cannot see a symlink, so a server mapping a
 resource onto a real path must also confine that path itself.
+
+## Policy limits
+
+A rule can keep part of what it allows closed with `except`:
+
+```json
+{ "action": "read_file", "resource": "reports/**", "except": ["reports/private/**"] }
+```
+
+A call inside the `except` is refused as `resource outside scope`, whatever other
+rules allow. There a call must name a plain path or an https address.
+
+`credential.maxGrantLifetime`, such as `"30d"`, refuses a call when any grant in
+its chain lasts longer, or has no end date.
 
 ## Resource binding
 

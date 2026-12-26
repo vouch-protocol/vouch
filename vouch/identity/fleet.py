@@ -22,7 +22,7 @@ Two pieces:
       `parent_credential=grant` and hands on `vouch.grant_chain(grant, sub)`.
 
   result = verify_delegated_chain([grant, action_credential],
-                                  trusted_roots={root_did: root_public_key})
+                                  trusted_root={root_did: root_public_key})
       A verifier checks the whole chain back to a trusted root: every proof is
       valid, each step is authorized by the one before it, the scope only
       narrows, and the validity windows nest. This is the part that was missing:
@@ -32,10 +32,11 @@ Two pieces:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Union
 
 from vouch import timefmt
 from vouch._help import _KeepsCode, code_for, grant_code_for
+from vouch._names import one_of
 from vouch.delegation.attenuation import capability_view, inherit, non_expansion
 from vouch.delegation.grants import presented_chain_problem
 from vouch.signer import Signer
@@ -101,9 +102,56 @@ def enroll_device(
     )
 
 
-#: In ``trusted_roots`` of :func:`verify_delegated_chain`: this root is
+#: In ``trusted_root`` of :func:`verify_delegated_chain`: this root is
 #: trusted, and its key is read from its DID.
 KEY_FROM_DID = object()
+
+
+#: The refusal for a trusted root named by DID alone that is not an Ed25519
+#: did:key whose key reads back. The same text in every Vouch Protocol SDK.
+TRUSTED_ROOT_NEEDS_KEY = (
+    "a trusted root given without its key must be an Ed25519 did:key: "
+    "give its key too, a fleet root is always a key you hold"
+)
+
+
+def _roots_by_did(trusted_root: Any) -> Optional[Mapping[str, Any]]:
+    """The fleet's trusted roots as a map from DID to key.
+
+    A map is used as it is. One DID, or a list of DIDs, names roots without
+    their keys (a bare domain means its did:web). Each must be a did:key,
+    which carries its own key: the key is read from it here.
+
+    Returns:
+      The map, or None when a DID given alone is not an Ed25519 did:key
+      whose key reads back. Text that is not a DID or a domain name at all
+      gives None too, as it does in every SDK.
+
+    Raises:
+      TypeError: it is not text, a list of text or a map, or a map has a key
+        that is not text.
+    """
+    if isinstance(trusted_root, Mapping):
+        if not all(isinstance(did, str) for did in trusted_root):
+            raise TypeError("trusted_roots keys must be DIDs (strings)")
+        return trusted_root
+    from vouch.did.key import ed25519_public_from_did_key
+    from vouch.trusted_roots import TrustedRootError
+    from vouch.verifier import _normalize_trusted_roots
+
+    try:
+        dids = _normalize_trusted_roots(trusted_root)[1] or []
+    except TrustedRootError:
+        return None
+    roots: Dict[str, Any] = {}
+    for did in dids:
+        try:
+            ed25519_public_from_did_key(did)
+        except ValueError:
+            return None
+        # The part after "did:key:" is the key, as a Multikey.
+        roots[did] = did[len("did:key:") :]
+    return roots
 
 
 @dataclass(init=False)
@@ -161,6 +209,7 @@ def verify_delegated_chain(
     check_status: bool = True,
     replay_store: Optional[Any] = None,
     grants_only: bool = False,
+    trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -195,15 +244,31 @@ def verify_delegated_chain(
 
     A credential with neither binding is read as before.
 
+    Which signatures: each credential needs its Ed25519 signature. The keys
+    given here are Ed25519 keys. A credential that also carries an ML-DSA-44
+    or SLH-DSA signature is checked with the key its issuer's DID document
+    publishes.
+
     Each credential's issuer is read as the ``issuer`` string, the first
     entry of an issuer list, or an issuer object's string ``id``; anything
     else is ``"credential {i} has no issuer"``.
 
     Args:
       credentials: the presented chain, root grant first, leaf action last.
-      trusted_roots: a ``{did: public_key}`` map of accepted root issuers. The
-        root credential's issuer MUST appear here. Other links resolve their key
-        from this map, then ``did:key``/``did:web``.
+      trusted_root: who may issue the first credential. A ``{did: public_key}``
+        map names the accepted root issuers with their keys. One did:key DID,
+        or a list of them, names them without keys, because a did:key carries
+        its own key. Any other DID given without its key (a bare domain means
+        its did:web), a did:key whose key does not read back, or text that is
+        not a DID at all, is refused with ``TRUSTED_ROOT_NEEDS_KEY``: give
+        its key in the map. The root credential's
+        issuer MUST appear here. Other links resolve their key from a map
+        given here, then ``did:key``/``did:web``. Left out, or empty, nobody
+        is trusted and nothing passes. This is the name every Vouch Protocol
+        SDK uses.
+      trusted_roots: the earlier name of ``trusted_root``, for a
+        ``{did: public_key}`` map. It means the same and keeps working. Give
+        one of the two.
       allow_did_resolution: allow network ``did:web`` resolution for non-root
         links (``did:key`` always resolves offline).
       revoked: revocation oracle. Either a collection of revoked identifiers
@@ -226,7 +291,21 @@ def verify_delegated_chain(
 
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
+
+    Raises:
+      TypeError: ``trusted_root`` and ``trusted_roots`` are both given, or
+        ``trusted_root`` is not text, a list of text or a map (a set is a
+        list), or a map under it has a key that is not text.
     """
+    one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
+    if trusted_root is not None:
+        # A did:key carries its own key, which is read from it and pinned.
+        # Any other root named without its key is refused: a fleet root is
+        # always a key the caller holds.
+        roots = _roots_by_did(trusted_root)
+        if roots is None:
+            return FleetResult(ok=False, reason=TRUSTED_ROOT_NEEDS_KEY)
+        trusted_roots = dict(roots)
     return _verify_delegated_chain(
         credentials,
         trusted_roots,

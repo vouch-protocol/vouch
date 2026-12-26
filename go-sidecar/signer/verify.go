@@ -149,8 +149,10 @@ const ReasonUnpinnedDidKey = "the issuer is a did:key that was not pinned or lis
 
 // WithoutPinnedDidKey accepts a did:key issuer the caller has not pinned
 // (WithPublicKey, WithKeyResolver, WithTrustedRootKeys) or listed
-// (WithTrustedRoots). Only for a host that decides issuer trust itself, as
-// the guard does.
+// (WithTrustedRoot). Only for a host that decides issuer trust itself, as
+// the guard does. It changes who may be the issuer and nothing about the
+// signatures: the Ed25519 signature is still checked, and so are the
+// ML-DSA-44 and SLH-DSA signatures a credential carries.
 func WithoutPinnedDidKey() VerifyOption {
 	return func(c *verifyConfig) { c.noDidKeyPin = true }
 }
@@ -222,6 +224,25 @@ type verifyConfig struct {
 	// used still counts (statusEnds), for a caller with more steps to run.
 	listEnds map[string]time.Time
 	err      error
+	// Which spelling named the trusted root in this call.
+	usedWithTrustedRoot  bool
+	usedWithTrustedRoots bool
+}
+
+// errTrustedRootTwice is what VerifyWith returns when the trusted root is
+// named with both spellings in one call.
+var errTrustedRootTwice = errors.New("name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both")
+
+// nameRoots records the DIDs a chain may start from. A call that used both
+// spellings is refused, whatever else its options say.
+func (c *verifyConfig) nameRoots(dids []string) {
+	c.rootsNamed = true
+	for _, d := range dids {
+		c.addRoot(d)
+	}
+	if c.usedWithTrustedRoot && c.usedWithTrustedRoots {
+		c.err = errTrustedRootTwice
+	}
 }
 
 // webvhRecordInUse returns the did:webvh version record this verification
@@ -292,17 +313,46 @@ func WithClockSkew(seconds int64) VerifyOption {
 	return func(c *verifyConfig) { c.skew = seconds }
 }
 
-// WithTrustedRoots names the DIDs a delegation chain may start from. A bare
-// domain is short for its did:web ("yourcompany.com" is
+// WithTrustedRoot names who a delegation chain may start from: one DID, or
+// several. This is the name every Vouch Protocol SDK uses (trustedRoot,
+// trusted_root).
+//
+//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
+//
+// A bare domain is short for its did:web ("yourcompany.com" is
+// "did:web:yourcompany.com"). A credential that carries a chain is refused
+// when no trusted root is named. WithTrustedRoot() with no DID trusts nobody.
+// A root that is neither a DID nor a domain name makes VerifyWith return an
+// error.
+//
+// Use it more than once and the DIDs add up. It works together with
+// WithTrustedRootKeys. WithTrustedRoots is the same option under its first
+// name: pick one of the two in a call. A call that uses both returns an
+// error.
+//
+// It names who may start a chain and nothing else. It gives no key, and it
+// does not change which signatures a credential needs (Ed25519 always;
+// ML-DSA-44 and SLH-DSA as the other options ask).
+func WithTrustedRoot(dids ...string) VerifyOption {
+	return func(c *verifyConfig) {
+		c.usedWithTrustedRoot = true
+		c.nameRoots(dids)
+	}
+}
+
+// WithTrustedRoots is WithTrustedRoot under its first name. It does the same
+// thing and keeps working. It names the DIDs a delegation chain may start
+// from. A bare domain is short for its did:web ("yourcompany.com" is
 // "did:web:yourcompany.com"). A credential that carries a chain is refused
 // without trusted roots; a root that is neither a DID nor a domain name makes
-// VerifyWith return an error.
+// VerifyWith return an error. A call that uses both WithTrustedRoot and
+// WithTrustedRoots returns an error. Like WithTrustedRoot, it gives no key
+// and does not change which signatures a credential needs (Ed25519 always;
+// ML-DSA-44 and SLH-DSA as the other options ask).
 func WithTrustedRoots(dids ...string) VerifyOption {
 	return func(c *verifyConfig) {
-		c.rootsNamed = true
-		for _, d := range dids {
-			c.addRoot(d)
-		}
+		c.usedWithTrustedRoots = true
+		c.nameRoots(dids)
 	}
 }
 
@@ -642,7 +692,13 @@ func WithGrantRole() VerifyOption {
 // The simplest call verifies a did:key credential whose chain starts at a
 // trusted root:
 //
-//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoots("did:web:yourcompany.com"))
+//	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
+//
+// Signatures: the Ed25519 signature is always needed. A credential that also
+// carries an ML-DSA-44 or an SLH-DSA signature needs the key for it
+// (WithMLDSA44PublicKey, WithSLHDSA128PublicKey, a key resolver, or the
+// issuer's DID document), and every signature it carries must check out.
+// Giving one of those keys makes that signature required.
 //
 // Replay protection is on by default: VerifyWith remembers every short-lived
 // credential (valid 12 hours or less) it accepts until it expires
@@ -686,11 +742,14 @@ func VerifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *C
 // Pass the credential's ML-DSA-44 public key as the trailing optional
 // argument to check a post-quantum credential; without it, a credential
 // carrying an ML-DSA-44 proof returns ErrMissingMLDSA44Key rather than
-// passing on the Ed25519 proof alone.
+// passing on the Ed25519 proof alone. So this entry point checks the Ed25519
+// signature, and the ML-DSA-44 signature with that key. It takes no SLH-DSA
+// key: for a credential that carries an SLH-DSA signature, use VerifyWith
+// with WithSLHDSA128PublicKey.
 //
 // A credential that carries a delegation chain needs trusted roots, which
 // this entry point cannot take: it returns ErrChainRootsRequired. Use
-// VerifyWith with WithTrustedRoots. This entry point keeps no replay store.
+// VerifyWith with WithTrustedRoot. This entry point keeps no replay store.
 func VerifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -733,8 +792,11 @@ func verifyCredential(
 //
 // A did:key encodes one key, so a post-quantum credential's ML-DSA-44 key can
 // never be resolved from the issuer. Pass it as the trailing optional argument.
+// So Verify checks the Ed25519 signature, and the ML-DSA-44 signature with
+// that key. It takes no SLH-DSA key: for a credential that carries an SLH-DSA
+// signature, use VerifyWith with WithSLHDSA128PublicKey.
 // A credential that carries a delegation chain needs trusted roots: use
-// VerifyWith with WithTrustedRoots. Verify keeps no replay store; VerifyWith
+// VerifyWith with WithTrustedRoot. Verify keeps no replay store; VerifyWith
 // remembers accepted credentials by default, and is the entry point to use.
 func Verify(
 	credential map[string]any,

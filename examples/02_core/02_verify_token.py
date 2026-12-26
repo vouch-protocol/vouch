@@ -20,7 +20,7 @@ print("=" * 50)
 # =============================================================================
 
 # Create an identity (simulating a client) and have it sign a request.
-client = vouch.Agent(persist=False)
+client = vouch.AgentIdentity(persist=False)
 
 credential = client.sign(
     action="POST",
@@ -36,7 +36,7 @@ print("Received credential from:")
 print(f"   {credential['issuer']}")
 
 # A did:key issuer carries its own public key, but anyone can make one, so a
-# verifier names the did:key issuers it trusts: here in trusted_roots (or pass
+# verifier names the did:key issuers it trusts: here in trusted_root (or pass
 # the issuer's key, below). An issuer nobody named is refused.
 # verify returns an (is_valid, passport) pair. A credential is accepted once
 # per verifier (replay protection), so each check below uses a fresh credential
@@ -44,7 +44,7 @@ print(f"   {credential['issuer']}")
 unnamed = vouch.verify(credential, replay_store=False)
 print(f"\nWithout naming the issuer: valid {unnamed.valid} ({unnamed.reason})")
 
-is_valid, passport = vouch.verify(credential, trusted_roots=[client.did])
+is_valid, passport = vouch.verify(credential, trusted_root=[client.did])
 
 print("\nVerification Result:")
 print(f"   Valid: {is_valid}")
@@ -77,7 +77,7 @@ print("\nAccess Control Pattern:")
 
 def verify_and_authorize(credential: dict, allowed_dids: list) -> dict:
     """Verify a credential from an agent on the allowlist."""
-    is_valid, passport = vouch.verify(credential, trusted_roots=allowed_dids)
+    is_valid, passport = vouch.verify(credential, trusted_root=allowed_dids)
 
     if not is_valid or not passport:
         return {"allowed": False, "error": "Invalid credential"}
@@ -97,7 +97,7 @@ auth_result = verify_and_authorize(fresh, allowed_dids)
 print(f"   Allowed: {auth_result['allowed']}")
 print(f"   Agent DID: {auth_result.get('agent_did', 'N/A')}")
 
-stranger = vouch.Agent(persist=False)
+stranger = vouch.AgentIdentity(persist=False)
 stranger_cred = stranger.sign(
     action="POST", target="account_456", resource="https://api.bank.example.com/transfer"
 )
@@ -123,11 +123,11 @@ tampered = copy.deepcopy(
     )
 )
 tampered["credentialSubject"]["intent"]["resource"] = "https://attacker.example.com/transfer"
-outcome = vouch.verify(tampered, trusted_roots=[client.did])
+outcome = vouch.verify(tampered, trusted_root=[client.did])
 print(f"   Tampered credential valid: {outcome[0]} (reason: {outcome.reason})")
 
 # Replay: the same credential a second time.
-outcome = vouch.verify(credential, trusted_roots=[client.did])
+outcome = vouch.verify(credential, trusted_root=[client.did])
 print(f"   Same credential again valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""

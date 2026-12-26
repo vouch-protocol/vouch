@@ -139,7 +139,7 @@ def split_identity(
 ) -> List[str]:
     """Split an identity into recovery shares, any `threshold` of which bring it back.
 
-    Accepts a :class:`~vouch.keys.KeyPair`, an Agent made with
+    Accepts a :class:`~vouch.keys.KeyPair`, an AgentIdentity made with
     ``allow_key_export=True``, or a private JWK string. The DID and the further
     keys, such as the ML-DSA-44 key in "#key-2", go into the shares too, so a
     recovered identity keeps the post-quantum key its DID document publishes.

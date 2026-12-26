@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,10 +15,13 @@ namespace VouchProtocol.Core;
 /// JSON or pass seeds and public keys around by hand. The credential body is
 /// built in-language, the same way the Python, TypeScript, and Go SDKs build it,
 /// and the crypto goes through the core. The wire format is unchanged.
+///
+/// <see cref="AgentIdentity"/> is the clearer name for this class. It is a
+/// VouchAgent, so it works everywhere a VouchAgent is taken.
 /// </summary>
-public sealed class VouchAgent
+public class VouchAgent
 {
-    private const int DefaultExpirySeconds = 300;
+    private protected const int DefaultExpirySeconds = 300;
 
     private readonly string _did;
     private readonly string _seedB64;
@@ -33,12 +37,35 @@ public sealed class VouchAgent
     // part of a second. Tests set another one.
     private Func<double> _markClock = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
-    private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
+    // Only AgentIdentity, in this assembly, derives from this class. Keys from
+    // outside are checked here, so no way of loading them can skip it.
+    private protected VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry, bool freshKeys = false)
     {
         _did = did;
         _seedB64 = seedB64;
         _publicB64 = publicB64;
         _defaultExpiry = defaultExpiry;
+        if (!freshKeys && !ChecksWhatItSigns())
+            throw new VouchException("the DID, the seed and the public key do not belong together");
+    }
+
+    // An identity can check what it signs. The core refuses a did:key that is
+    // another key's, and a public key that is not the seed's. Some DIDs the core
+    // does not take as a trusted name (a did:web on an IP address, say): for
+    // those the one-key check shows the public key is the seed's.
+    private bool ChecksWhatItSigns()
+    {
+        if (_did is null || _seedB64 is null || !IsKeyText(_publicB64)) return false;
+        try
+        {
+            string signed = Sign("check", "self", "self", DefaultExpirySeconds);
+            return Verify(signed, StatusCheck.ByCaller).Valid
+                || (!_did.StartsWith("did:key:", StringComparison.Ordinal) && VerifyWith(signed, _publicB64));
+        }
+        catch (VouchException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Mint a fresh identity. With a domain it is did:web, without one did:key.</summary>
@@ -51,10 +78,15 @@ public sealed class VouchAgent
         string did = !string.IsNullOrEmpty(domain)
             ? $"did:web:{domain}"
             : root.GetProperty("did_key").GetString()!;
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds);
+        return new VouchAgent(did, seed, pub, defaultExpirySeconds, freshKeys: true);
     }
 
-    /// <summary>Rehydrate an agent from stored key material (no new identity is minted).</summary>
+    /// <summary>
+    /// Rehydrate an agent from stored key material (no new identity is minted).
+    /// The public key must be the seed's, and a did:key must be that key's own, or
+    /// this throws a <see cref="VouchException"/>. Any other DID is not compared
+    /// with the key.
+    /// </summary>
     public static VouchAgent Load(string did, string seedB64, string publicB64)
         => new(did, seedB64, publicB64, DefaultExpirySeconds);
 
@@ -80,22 +112,34 @@ public sealed class VouchAgent
     /// <summary>
     /// Trust another issuer: its DID and its Ed25519 public key (base64). Only
     /// this agent's own DID and the issuers named here are accepted; a did:key is
-    /// accepted only once it is named here with its key.
+    /// accepted only once it is named here with its key. Throws ArgumentException
+    /// when the DID is empty or the key is not a 32-byte key in base64.
     /// </summary>
     public void Trust(string did, string publicB64)
     {
-        if (string.IsNullOrEmpty(did) || string.IsNullOrEmpty(publicB64))
-            throw new ArgumentException("Trust needs a DID and its public key");
+        if (string.IsNullOrEmpty(did) || !IsKeyText(publicB64))
+            throw new ArgumentException("Trust needs a DID and its Ed25519 public key in base64");
         lock (_lock) { _trusted[did] = publicB64; }
     }
 
     /// <summary>
     /// Verify a credential with the core's decision, the same rules as every other
-    /// SDK: the issuer must be this agent or one it trusts (<see cref="Trust"/>),
-    /// under the pinned key; the proof, the issuer binding and the validity window
-    /// must hold; and a short-lived credential is accepted once.
+    /// SDK. True only when all of this holds: the issuer is this agent or one it
+    /// trusts (<see cref="Trust"/>), under the pinned key; the proof, the issuer
+    /// binding, the validity window and any delegation chain hold; a short-lived
+    /// credential is shown for the first time; and the credential names no status
+    /// list. For one that does, pass a <see cref="StatusCheck"/>. It does not
+    /// compare the credential with the call you are about to run: read its action,
+    /// target and resource for that.
     /// </summary>
-    public bool Verify(string credentialJson)
+    public bool Verify(string credentialJson) => Verify(credentialJson, StatusCheck.NoLists).Valid;
+
+    /// <summary>
+    /// The same, with the status lists you fetched (<see cref="StatusCheck.Lists"/>)
+    /// or with the status left to your own code (<see cref="StatusCheck.ByCaller"/>),
+    /// and with the reason of a refusal.
+    /// </summary>
+    public VerifyOutcome Verify(string credentialJson, StatusCheck status)
     {
         var keys = new JsonObject();
         lock (_lock)
@@ -104,6 +148,8 @@ public sealed class VouchAgent
             foreach (var entry in _trusted)
                 if (entry.Key != _did) keys[entry.Key] = JwkText(entry.Value);
         }
+        // No StatusCheck at all is the same as one with no lists.
+        status ??= StatusCheck.NoLists;
         var request = new JsonObject
         {
             ["credential"] = credentialJson,
@@ -111,42 +157,117 @@ public sealed class VouchAgent
             ["clockSkewSeconds"] = 30,
             ["trustedKeys"] = keys,
             ["requireTrustedIssuer"] = true,
-            ["checkStatus"] = false,
+            ["checkStatus"] = status.StatusLists is not null,
         };
-        JsonDocument decision;
+        // The lists go in as the text the caller gave, the same way as in the
+        // other SDKs.
+        string text = request.ToJsonString();
+        text = text.Substring(0, text.Length - 1) + ",\"statusLists\":" + ReadableLists(status) + "}";
+        string answer;
         try
         {
-            decision = JsonDocument.Parse(Vouch.VerifyDecision(request.ToJsonString()));
+            answer = Vouch.VerifyDecision(text);
         }
-        catch (VouchException)
+        catch (VouchException e)
+        {
+            return VerifyOutcome.Refused(e.Message);
+        }
+        return Accept(answer);
+    }
+
+    // The statusLists object of a request, as JSON text. A list that cannot be
+    // read is left out, and for it the core says status_unavailable.
+    private static string ReadableLists(StatusCheck status)
+    {
+        var lists = new List<string>();
+        foreach (var entry in status.StatusLists ?? StatusCheck.NoLists.StatusLists!)
+        {
+            if (entry.Key is null || !IsReadableList(entry.Value)) continue;
+            lists.Add(JsonValue.Create(entry.Key)!.ToJsonString() + ":" + entry.Value);
+        }
+        return "{" + string.Join(",", lists) + "}";
+    }
+
+    // True when the core reads the text as one JSON object with no key named
+    // twice. The grant digest is the core's strictest reader, and only that read
+    // is wanted here, so the digest itself is dropped.
+    private static bool IsOneJsonObject(string? text)
+    {
+        if (text is null || text.Contains('\0')) return false;
+        try
+        {
+            Vouch.GrantDigest(text);
+            return true;
+        }
+        catch (Exception e) when (e is VouchException or ArgumentException)
         {
             return false;
         }
-        using (decision)
-        {
-            JsonElement root = decision.RootElement;
-            if (!root.TryGetProperty("valid", out JsonElement valid) || valid.ValueKind != JsonValueKind.True)
-                return false;
-            if (!root.TryGetProperty("replay", out JsonElement replay) || replay.ValueKind != JsonValueKind.Object)
-                return true;
-            if (!replay.TryGetProperty("singleUse", out JsonElement single) || single.ValueKind != JsonValueKind.True)
-                return true;
-            string key = replay.GetProperty("key").GetString() ?? "";
-            double expires = replay.GetProperty("expiresAt").GetDouble();
-            // Read once more here: a credential that ended while it was being
-            // checked is refused. The core keeps a key until validUntil plus the
-            // largest skew any verifier may allow (120 s); this agent allows 30 s.
-            double now = _markClock();
-            const double largestSkew = 120, skew = 30;
-            if (expires - largestSkew + skew < now) return false;
-            return _seen.Remember(key, expires, now);
-        }
     }
+
+    // True when a status list can go into a verify request: it is one JSON object
+    // (IsOneJsonObject), and it still reads where it will sit in the request, two
+    // levels down, so a page too deep for the request is left out.
+    private static bool IsReadableList(string? text)
+        => IsOneJsonObject(text) && IsOneJsonObject("{\"a\":{\"b\":" + text + "}}");
+
+    /// <summary>
+    /// Read the core's answer to a verify request, and mark a credential for one
+    /// use as used. Only a whole answer is a yes: a part that is missing, or is
+    /// not what the core sends, is a refusal.
+    /// </summary>
+    internal VerifyOutcome Accept(string answer)
+    {
+        string? key;
+        double keepUntil;
+        bool singleUse;
+        if (!IsOneJsonObject(answer)) return VerifyOutcome.Refused(null);
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(answer);
+            JsonElement root = document.RootElement;
+            if (Member(root, "valid").ValueKind != JsonValueKind.True)
+            {
+                JsonElement reason = Member(root, "reason");
+                return VerifyOutcome.Refused(reason.ValueKind == JsonValueKind.String ? reason.GetString() : null);
+            }
+            JsonElement replay = Member(root, "replay");
+            JsonElement single = Member(replay, "singleUse");
+            JsonElement until = Member(replay, "expiresAt");
+            key = Member(replay, "key") is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+            if (string.IsNullOrEmpty(key)
+                || single.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                || until.ValueKind != JsonValueKind.Number || !until.TryGetDouble(out keepUntil)
+                || !double.IsFinite(keepUntil))
+                return VerifyOutcome.Refused(null);
+            singleUse = single.GetBoolean();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or VouchException)
+        {
+            return VerifyOutcome.Refused(null);
+        }
+        // Read once more here: a credential that ended while it was being
+        // checked is refused.
+        double now = _markClock();
+        if (keepUntil < now) return VerifyOutcome.Refused(null);
+        if (!singleUse) return VerifyOutcome.Good;
+        // The core keeps a key until validUntil plus the largest skew any
+        // verifier may allow (120 s); this agent allows 30 s.
+        const double largestSkew = 120, skew = 30;
+        if (keepUntil - largestSkew + skew < now) return VerifyOutcome.Refused(null);
+        if (!_seen.Remember(key!, keepUntil, now))
+            return VerifyOutcome.Refused("this credential was already used");
+        return VerifyOutcome.Good;
+    }
+
+    // A member of a JSON object, or an element of kind Undefined when there is none.
+    private static JsonElement Member(JsonElement value, string name)
+        => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out JsonElement member) ? member : default;
 
     /// <summary>
     /// Check a credential's signature and validity window under one key (base64),
-    /// with no issuer check and no replay memory. Prefer <see cref="Verify"/>, which
-    /// pins the issuer.
+    /// with no issuer check, no replay memory and no look at a status list. Prefer
+    /// <see cref="Verify"/>, which pins the issuer.
     /// </summary>
     public static bool VerifyWith(string credentialJson, string publicB64)
     {
@@ -155,9 +276,27 @@ public sealed class VouchAgent
         return doc.RootElement.TryGetProperty("valid", out JsonElement valid) && valid.ValueKind == JsonValueKind.True;
     }
 
+    // True when the text is a 32-byte key in base64 or base64url: 43 letters of
+    // those alphabets, and at most one "=" after them. The last letter holds only
+    // the key's last 4 bits, so it is one of the 16 letters whose 2 low bits are
+    // zero. Each key then has one text, as the Python reference reads it.
+    internal static bool IsKeyText(string? b64)
+    {
+        if (b64 is null) return false;
+        string x = b64.EndsWith('=') ? b64.Substring(0, b64.Length - 1) : b64;
+        if (x.Length != 43) return false;
+        foreach (char ch in x)
+        {
+            bool letter = ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9');
+            if (!letter && ch is not ('+' or '/' or '-' or '_')) return false;
+        }
+        return "AEIMQUYcgkosw048".IndexOf(x[42]) >= 0;
+    }
+
     // An Ed25519 key (base64) as JWK text, the form trustedKeys takes.
     private static string JwkText(string publicB64)
     {
+        if (!IsKeyText(publicB64)) throw new VouchException("the public key is not a 32-byte key in base64");
         string x = publicB64.Replace('+', '-').Replace('/', '_').TrimEnd('=');
         return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + x + "\"}";
     }
@@ -198,6 +337,7 @@ public sealed class VouchAgent
         return did + "#key-1";
     }
 
+    // Always the same digits and separators, whatever the computer's culture.
     internal static string Iso(DateTimeOffset t)
         => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
 

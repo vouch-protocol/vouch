@@ -56,6 +56,8 @@ It prints the line that adds the server to Codex, the line for Claude Code, and 
 }
 ```
 
+Two more settings are worth knowing. An `except` list on a rule keeps part of what it allows closed, such as `{"action": "read", "resource": "reports/**", "except": ["reports/private/**"]}`. And `"credential": {"maxGrantLifetime": "30d"}` caps how long a grant may last. A refusal says why in its `reason`, and often what to do next in `help`.
+
 JSON needs nothing extra. A policy written as YAML (`vouch-policy.yaml`) also works once PyYAML is installed (`pip install "vouch-protocol[yaml]"`).
 
 ### Step 4: Add it to your assistant

@@ -895,7 +895,10 @@ def sign(
 
     Signing needs policy rules that allow the action. Without
     one every request is refused, and the refusal carries a "fix": what the
-    owner does to allow it. Show it to them.
+    owner does to allow it. Show it to them. A call that a rule's "except"
+    keeps closed is refused too. So is a call under a grant that lasts longer
+    than credential.maxGrantLifetime. A refusal can also carry a "code", one
+    fixed word to match on, and "help", what to do next.
 
     Returns:
         A compact JSON Vouch Credential to attach as a 'Vouch-Credential' header.
@@ -2416,6 +2419,8 @@ def check_action(
 
     Reads the policy's rules. Without a policy the rules
     holds no authority and everything is denied.
+
+    What a rule's "except" list covers is denied, whatever other rules allow.
 
     Args:
         action: The verb being gated, e.g. 'read_file'. Matched exactly.

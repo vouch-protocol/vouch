@@ -11,7 +11,10 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
   post_quantum=False, valid_seconds=None)`:
   sign one action before an authenticated call. The server checks the action
   against the rules in its policy file and refuses anything they do not
-  allow. A refusal carries a `fix`: the command the user runs to allow it. Pass
+  allow. A refusal carries a `fix`: the command the user runs to allow it. It
+  can also carry a `code` to match on and `help` on what to do next. The policy
+  can keep part of a rule closed (`except`) and cap how long a grant lasts
+  (`credential.maxGrantLifetime`). Pass
   the grant the user gave you as `parent`, and `amount` when it spends. With
   `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
   proof and an `mldsa44-jcs-2024` proof.

@@ -225,6 +225,10 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Type-check the AgentIdentity test: the two names are one type, and
+          # neither can call the private constructor. Vitest runs tests
+          # without checking types, so this is the step that would catch it.
+          npm run typecheck:tests
           # The tests take about two minutes. If they are still running after
           # twelve, the log names the test each process is in, and the step fails.
           ../../scripts/watch_tests.sh npm test

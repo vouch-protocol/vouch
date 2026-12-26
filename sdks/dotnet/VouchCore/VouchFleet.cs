@@ -154,6 +154,57 @@ public static class VouchFleet
     }
 
     /// <summary>
+    /// <see cref="VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)"/>
+    /// with named options. <see cref="VerifyDelegatedChainOptions.TrustedRoot"/>
+    /// says who may issue the first credential, under the name every Vouch
+    /// Protocol SDK shares. A map from DID to key is used exactly as the
+    /// positional <c>trustedRoots</c> is, and gives the same answer. One did:key
+    /// DID, or a list of them, also works, because a did:key carries its own
+    /// key. Any other DID given without its key, or a did:key whose key does not
+    /// read back, is refused, because a fleet root is always a key you hold:
+    /// give its key in the map. With no trusted root, or an
+    /// empty list, nobody is trusted and nothing passes. Each credential is
+    /// checked with one signature (Ed25519).
+    /// </summary>
+    public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)
+    {
+        if (options is null) throw new ArgumentNullException(nameof(options));
+        TrustedRoot root = options.TrustedRoot ?? default;
+        IReadOnlyDictionary<string, string> keys;
+        if (root.HasKeys)
+        {
+            keys = root.Keys;
+        }
+        else
+        {
+            // A did:key carries its own key. Nothing is fetched for any other DID.
+            // The core reads the key, under the rule every SDK shares: a key that
+            // is not a usable Ed25519 public key does not read back.
+            var found = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string did in root.Dids)
+            {
+                string key;
+                try
+                {
+                    key = Vouch.Ed25519FromDidKey(did);
+                }
+                catch (VouchException)
+                {
+                    return ChainResult.Fail(TrustedRootNeedsKey, null, null);
+                }
+                found[did] = key;
+            }
+            keys = found;
+        }
+        return VerifyDelegatedChain(credentials, keys, options.Revoked, options.ClockSkewSeconds,
+            options.RequireAction, options.RequireTarget, options.RequireResource,
+            options.CheckStatus, options.StatusListsJson);
+    }
+
+    internal const string TrustedRootNeedsKey =
+        "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold";
+
+    /// <summary>
     /// A small in-memory record of a root's enrolled and revoked devices. Pass
     /// <see cref="IsRevoked"/> straight to <see cref="VerifyDelegatedChain"/>,
     /// or back this with your own store (a database, a BitstringStatusList)

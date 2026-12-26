@@ -982,7 +982,8 @@ def test_the_guard_says_what_to_sign_whatever_the_tools_own_meta_says(held):
         pytest.skip("this SDK release does not keep _meta on a tool")
     assert metas == {
         "template": {INTENT: {"resource": "cal/{event}"}, "mine": 1},
-        "every": {"mine": 1},
+        # A tool that signs all of its arguments says so.
+        "every": {INTENT: {"arguments": "all"}, "mine": 1},
         # A function is known only to the server: no intent is said for it.
         "function": {"mine": 1},
     }
