@@ -16,7 +16,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Iterable, List
+from typing import Any, Dict, Iterable, List, Set
 
 REPO = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO / "website" / "src" / "app" / "reference" / "_data"
@@ -131,6 +131,99 @@ def write_or_check(path: Path, text: str, check: bool) -> bool:
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     return False
+
+
+#: What the last release had: written by released.py, read by the generators.
+RELEASED = REPO / "scripts" / "reference" / "released.json"
+
+
+def _member_key(lang: str, type_name: str, signature: str) -> str:
+    """How a wrapper member is matched across releases. Modifiers that do not
+    change how it is called (final, synchronized) are left out, and so are
+    Java parameter names, which a caller never writes."""
+    sig = re.sub(r"\b(final|synchronized)\s+", "", signature)
+    if lang == "jvm":
+        sig = re.sub(r"\s+\w+(?=\s*[,)])", "", sig)
+    return f"{lang}|{type_name}|{sig}"
+
+
+def released_names(section: str, document: Any) -> Dict[str, Set[str]]:
+    """The names one reference data file holds, keyed the way released.json
+    stores them. ``section`` is cli, policy, refusals or sdks."""
+    out: Dict[str, Set[str]] = {}
+    if section == "cli":
+        out["cli.commands"] = {c["path"] for c in document["commands"]}
+        out["cli.options"] = {
+            f"{c['path']}|{o['name']}" for c in document["commands"] for o in c["options"]
+        } | {f"|{o['name']}" for o in document.get("globalOptions", [])}
+    elif section == "policy":
+        out["policy.keys"] = {k["pointer"] for k in document["keys"]}
+    elif section == "refusals":
+        out["refusals.reasons"] = {r["reason"] for g in document["groups"] for r in g["reasons"]}
+        out["refusals.codes"] = {c["code"] for c in document.get("codes", [])}
+    elif section == "sdks":
+        out["sdks.types"] = {
+            f"{lang['id']}|{t['name']}" for lang in document["languages"] for t in lang["types"]
+        }
+        out["sdks.members"] = {
+            _member_key(lang["id"], t["name"], m["signature"])
+            for lang in document["languages"]
+            for t in lang["types"]
+            for m in t["members"]
+        }
+    return out
+
+
+def mark_new(section: str, document: Any) -> Any:
+    """Set ``"newIn": <next release>`` on every entry the last release did not
+    have, so the website can show "new in 4.5.0", and add ``"released"`` with
+    both numbers for the page text. Reads only released.json."""
+    if not RELEASED.exists():
+        return document
+    released = json.loads(RELEASED.read_text(encoding="utf-8"))
+    names = {key: set(values) for key, values in released["names"].items()}
+    new_in = released["next"]
+    # The pages say which release the marks compare against.
+    document["released"] = {"version": released["release"], "next": new_in}
+
+    def known(key: str, name: str) -> bool:
+        return name in names.get(key, set())
+
+    if section == "cli":
+        for c in document["commands"]:
+            if not known("cli.commands", c["path"]):
+                c["newIn"] = new_in
+                continue
+            for o in c["options"]:
+                if not known("cli.options", f"{c['path']}|{o['name']}"):
+                    o["newIn"] = new_in
+        for o in document.get("globalOptions", []):
+            if not known("cli.options", f"|{o['name']}"):
+                o["newIn"] = new_in
+    elif section == "policy":
+        for k in document["keys"]:
+            if not known("policy.keys", k["pointer"]):
+                k["newIn"] = new_in
+    elif section == "refusals":
+        for g in document["groups"]:
+            for r in g["reasons"]:
+                if not known("refusals.reasons", r["reason"]):
+                    r["newIn"] = new_in
+        for c in document["codes"]:
+            if not known("refusals.codes", c["code"]):
+                c["newIn"] = new_in
+    elif section == "sdks":
+        for lang in document["languages"]:
+            for t in lang["types"]:
+                if not known("sdks.types", f"{lang['id']}|{t['name']}"):
+                    t["newIn"] = new_in
+                    continue
+                for m in t["members"]:
+                    if not known(
+                        "sdks.members", _member_key(lang["id"], t["name"], m["signature"])
+                    ):
+                        m["newIn"] = new_in
+    return document
 
 
 def main_for(build, out_name: str) -> int:

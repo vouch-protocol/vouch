@@ -6,4 +6,4 @@ import data from '../_data/refusals.json';
  * `refusalCodes` in scripts/reference/help.json, through
  * scripts/reference/gen_refusals.py. Change them there.
  */
-export const REFUSAL_CODES: readonly { code: string; meaning: string }[] = data.codes;
+export const REFUSAL_CODES: readonly { code: string; meaning: string; newIn?: string }[] = data.codes;

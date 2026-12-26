@@ -19,31 +19,36 @@ const sdks = sdkData as unknown as SdkData;
 export const metadata: Metadata = {
     title: 'Developer reference',
     description:
-        'The complete Vouch Protocol developer reference: every policy key, command-line flag, sidecar route and refusal reason, and the Python, TypeScript, Go, Rust, .NET, JVM and Swift APIs.',
+        'The Vouch Protocol developer reference: every policy setting, command, sidecar route and refusal message, and the Python, TypeScript, Go, Rust, .NET, JVM and Swift APIs.',
 };
+
+/** The kind of an entry, with its "new in 4.5.0" mark when it has one. */
+function kindOf(kind: string, newIn?: string): string {
+    return newIn ? `${kind} · new in ${newIn}` : kind;
+}
 
 /** One searchable line per policy key, command, flag, route, code and reason. */
 function buildIndex(): IndexEntry[] {
     const out: IndexEntry[] = [];
     for (const k of policy.keys) {
-        out.push({ kind: 'Policy key', title: k.pointer, text: k.description, href: `/reference/policy/#key-${slug(k.pointer)}` });
+        out.push({ kind: kindOf('Policy key', k.newIn), title: k.pointer, text: k.description, href: `/reference/policy/#key-${slug(k.pointer)}` });
     }
     for (const c of cli.commands.filter((c) => !c.group)) {
         const href = `/reference/cli/#cmd-${slug(c.path)}`;
-        out.push({ kind: 'Command', title: `vouch ${c.path}`, text: c.summary, href });
+        out.push({ kind: kindOf('Command', c.newIn), title: `vouch ${c.path}`, text: c.summary, href });
         for (const o of c.options) {
-            out.push({ kind: 'Flag', title: `vouch ${c.path} ${o.name}`, text: o.help, href });
+            out.push({ kind: kindOf('Flag', o.newIn ?? c.newIn), title: `vouch ${c.path} ${o.name}`, text: o.help, href });
         }
     }
     for (const r of sidecar.routes) {
         out.push({ kind: 'Sidecar route', title: `${r.method} ${r.path}`, text: r.summary, href: `/reference/sidecar/#route-${slug(r.path)}` });
     }
     for (const c of REFUSAL_CODES) {
-        out.push({ kind: 'Refusal code', title: c.code, text: c.meaning, href: `/reference/refusals/#code-${slug(c.code)}` });
+        out.push({ kind: kindOf('Refusal code', c.newIn), title: c.code, text: c.meaning, href: `/reference/refusals/#code-${slug(c.code)}` });
     }
     for (const g of refusals.groups) {
         for (const r of g.reasons) {
-            out.push({ kind: 'Refusal', title: r.reason, text: r.meaning, href: `/reference/refusals/#reason-${slug(r.reason)}` });
+            out.push({ kind: kindOf('Refusal', r.newIn), title: r.reason, text: r.meaning, href: `/reference/refusals/#reason-${slug(r.reason)}` });
         }
     }
     return out;
@@ -54,18 +59,20 @@ export default function ReferencePage() {
     const flags = commands.reduce((n, c) => n + c.options.length, 0);
     const reasons = refusals.groups.reduce((n, g) => n + g.reasons.length, 0);
     const members = sdks.languages.reduce((n, l) => n + l.memberCount, 0);
+    // Every marked data file carries the same two numbers; the CLI's is used here.
+    const released = cli.released;
     const sections = [
-        { href: '/reference/policy/', title: 'Policy file', count: `${policy.keys.length} keys`, text: 'Every key of vouch-policy.json: type, default, allowed values, an example and the refusal when it is wrong.' },
-        { href: '/reference/cli/', title: 'Command line', count: `${commands.length} commands, ${flags} flags`, text: 'Every vouch command and flag, with usage, defaults and examples you can paste.' },
-        { href: '/reference/sidecar/', title: 'Sidecar HTTP API', count: `${sidecar.routes.length} routes`, text: 'The signing sidecar\'s routes, with a curl command for each and an OpenAPI 3.1 document.' },
-        { href: '/reference/refusals/', title: 'Refusal reasons', count: `${reasons} reasons`, text: 'Every fixed reason a guard, the rules or the verifier gives, what it means and how to fix it. Also the fixed codes a program can match on.' },
+        { href: '/reference/policy/', title: 'Policy file', count: `${policy.keys.length} settings`, text: 'Every setting in vouch-policy.json: what it does, its default, the values it takes, an example, and the message you get when a value is wrong.' },
+        { href: '/reference/cli/', title: 'Command line', count: `${commands.length} commands, ${flags} options`, text: 'Every vouch command, with its options, defaults and an example to copy.' },
+        { href: '/reference/sidecar/', title: 'Sidecar HTTP API', count: `${sidecar.routes.length} routes`, text: 'Each route of the signing sidecar, with a curl command to try it, and the same list as an OpenAPI 3.1 file.' },
+        { href: '/reference/refusals/', title: 'Refusal reasons', count: `${reasons} reasons`, text: 'Every message a guard, the policy rules or the verifier gives when it says no: what it means and how to fix it. Also the one-word codes a program can check for.' },
     ];
     const apis = [
-        { href: '/reference/python/', title: 'Python', text: 'pip install vouch-protocol: the vouch package and every public module.' },
-        { href: '/reference/typescript/', title: 'TypeScript', text: 'npm install @vouch-protocol-official/sdk: every export of the SDK.' },
-        { href: 'https://pkg.go.dev/github.com/vouch-protocol/vouch/go-sidecar', title: 'Go', text: 'The sidecar module\'s Go packages, on pkg.go.dev.' },
-        { href: 'https://docs.rs/vouch-core', title: 'Rust', text: 'The vouch-core crate every language calls, on docs.rs.' },
-        { href: '/reference/sdks/', title: '.NET, JVM, Swift', text: `The wrapper packages: ${members} public members with their doc comments.` },
+        { href: '/reference/python/', title: 'Python', text: 'For pip install vouch-protocol. Every public module of the vouch package.' },
+        { href: '/reference/typescript/', title: 'TypeScript', text: 'For npm install @vouch-protocol-official/sdk. Everything the SDK exports.' },
+        { href: 'https://pkg.go.dev/github.com/vouch-protocol/vouch/go-sidecar', title: 'Go', text: 'The Go packages of the sidecar, on pkg.go.dev.' },
+        { href: 'https://docs.rs/vouch-core', title: 'Rust', text: 'The vouch-core crate that every language calls, on docs.rs.' },
+        { href: '/reference/sdks/', title: '.NET, JVM, Swift', text: `The three packages built on the same core: ${members} public methods and properties, each with its doc comment.` },
     ];
     return (
         <>
@@ -75,8 +82,15 @@ export default function ReferencePage() {
                 current="/reference/"
                 lede={
                     <>
-                        Everything here is generated from the code itself, so it matches the release you install. Search
-                        it all at once below, or open a section. New to Vouch Protocol? Start with the{' '}
+                        Every setting, command, route, function and refusal message, built from the code each time it
+                        changes. It shows the next release.
+                        {released && (
+                            <>
+                                {' '}
+                                Anything marked &quot;new in {released.next}&quot; is not in {released.version} yet.
+                            </>
+                        )}{' '}
+                        Search it all below, or open a section. New to Vouch Protocol? Start with the{' '}
                         <Link href="/help/" className="prose-link">guides</Link>, then come back here for the details.
                     </>
                 }

@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import CodeBlock from '@/components/CodeBlock';
 import RefShell, { matches, useInitialQuery } from '../_components/RefShell';
-import { Inline, slug } from '../_components/RefParts';
+import { Inline, NewBadge, slug } from '../_components/RefParts';
 import type { CliCommand, CliData, CliOption } from '../_components/types';
 
 function Options({ options }: { options: CliOption[] }) {
@@ -23,6 +23,11 @@ function Options({ options }: { options: CliOption[] }) {
                         <tr key={o.name} className="border-b border-rule-light align-top">
                             <td className="py-2 pr-4 whitespace-nowrap">
                                 <code>{o.name}</code>
+                                {o.newIn && (
+                                    <span className="block">
+                                        <NewBadge version={o.newIn} className="mt-1" />
+                                    </span>
+                                )}
                                 {o.required && <span className="block text-[0.7rem] font-mono uppercase text-burgundy">required</span>}
                                 {o.repeatable && <span className="block text-[0.7rem] font-mono uppercase text-ink-faint">repeatable</span>}
                             </td>
@@ -56,7 +61,10 @@ function Options({ options }: { options: CliOption[] }) {
 function Command({ command }: { command: CliCommand }) {
     return (
         <article id={`cmd-${slug(command.path)}`} className="mt-14 first:mt-0 scroll-mt-24">
-            <h3 className="font-mono text-[1.15rem] font-semibold text-ink">vouch {command.path}</h3>
+            <h3 className="font-mono text-[1.15rem] font-semibold text-ink">
+                vouch {command.path}
+                <NewBadge version={command.newIn} />
+            </h3>
             <p className="font-serif italic text-ink-soft mt-1 mb-3">
                 <Inline text={command.summary} />
             </p>

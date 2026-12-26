@@ -23,7 +23,8 @@
               "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs"
+          "file": "sdks/dotnet/VouchCore/AgentIdentity.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "StatusCheck",
@@ -39,7 +40,8 @@
               "summary": "Your own code checks the status. Verify does not look at it."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -55,7 +57,8 @@
               "summary": "Why it was refused, such as status_unavailable or revoked. Null when it is good."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/StatusCheck.cs"
+          "file": "sdks/dotnet/VouchCore/StatusCheck.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOptions",
@@ -91,7 +94,8 @@
               "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyDelegatedChainOptions",
@@ -131,7 +135,8 @@
               "summary": "The status lists you fetched: a JSON object from each list URL to its list. Default: none."
             }
           ],
-          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs"
+          "file": "sdks/dotnet/VouchCore/VerifyOptions.cs",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchException",
@@ -144,11 +149,13 @@
             },
             {
               "signature": "public string? Help",
-              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent."
+              "summary": "What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public string? Code",
-              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as scope_exceeds_parent, or null when there is none. It is spelled the same in every language."
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as scope_exceeds_parent, or null when there is none. It is spelled the same in every language.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Vouch.cs"
@@ -160,11 +167,13 @@
           "members": [
             {
               "signature": "public static string? HelpFor(string reason, string? detail = null)",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string? CodeFor(string reason, string? detail = null)",
-              "summary": "The fixed code for a refusal reason (and its detail), such as scope_exceeds_parent or nonce_replay: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as scope_exceeds_parent or nonce_replay: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Version()",
@@ -180,7 +189,8 @@
             },
             {
               "signature": "public static string AttachProof(string credentialJson, string seedB64, string verificationMethod, string created)",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `Sign` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `Sign` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Sign(string credentialJson, string seedB64, string verificationMethod, string created)",
@@ -256,7 +266,8 @@
             },
             {
               "signature": "public static string VerifyWithKeys(string credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: for that, use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional VerifyWithKeys, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms of this call and give the same answer."
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, Java and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `VerifyOptions.TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `VerifyOptions.RequirePostQuantum`: for that, use `VerifyCredentialRequest` with grantKeys. Status is not checked here (see `CheckCredentialStatus`) and used credentials are not remembered (see `ReplayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional VerifyWithKeys, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms of this call and give the same answer.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = \"[]\", bool requirePostQuantum = false, long clockSkewSeconds = 30, string? slhdsaPublicB64 = null)",
@@ -280,7 +291,8 @@
             },
             {
               "signature": "public static string GenerateSlhdsa128()",
-              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `GenerateEd25519` and `GenerateMldsa44`. `Slhdsa128Generate` is the earlier name for the same call."
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `GenerateEd25519` and `GenerateMldsa44`. `Slhdsa128Generate` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static string Slhdsa128Generate()",
@@ -448,7 +460,8 @@
             },
             {
               "signature": "public VerifyOutcome Verify(string credentialJson, StatusCheck status)",
-              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck.Lists`) or with the status left to your own code (`StatusCheck.ByCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static bool VerifyWith(string credentialJson, string publicB64)",
@@ -516,7 +529,8 @@
             },
             {
               "signature": "public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)",
-              "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with named options. `VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential, under the name every Vouch Protocol SDK shares. A map from DID to key is used exactly as the positional trustedRoots is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519)."
+              "summary": "`VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)` with named options. `VerifyDelegatedChainOptions.TrustedRoot` says who may issue the first credential, under the name every Vouch Protocol SDK shares. A map from DID to key is used exactly as the positional trustedRoots is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. With no trusted root, or an empty list, nobody is trusted and nothing passes. Each credential is checked with one signature (Ed25519).",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchFleet.cs"
@@ -1376,7 +1390,8 @@
               "summary": "Rehydrate an identity from stored key material (no new identity is minted)."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/AgentIdentity.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "StatusCheck",
@@ -1392,7 +1407,8 @@
               "summary": "Your own code checks the status. verify does not look at it."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/StatusCheck.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOptions",
@@ -1436,7 +1452,8 @@
               "summary": "Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOptions.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -1452,7 +1469,8 @@
               "summary": "Why it was refused, such as `status_unavailable` or `revoked`."
             }
           ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java"
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java",
+          "newIn": "4.5.0"
         },
         {
           "name": "Vouch",
@@ -1465,11 +1483,13 @@
             },
             {
               "signature": "public static String helpFor(String reason, String detail)",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none. Fixed text; it never repeats what the caller sent."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or null when the core has none. Fixed text; it never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String codeFor(String reason, String detail)",
-              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or null when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String version()",
@@ -1485,7 +1505,8 @@
             },
             {
               "signature": "public static String attachProof(String credentialJson, String seedB64, String verificationMethod, String created)",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `#sign` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. `#sign` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String sign(String credentialJson, String seedB64, String verificationMethod, String created)",
@@ -1561,7 +1582,8 @@
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, VerifyOptions options)",
-              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional `verifyWithKeys`, `#verifyWithRoots` and `#verifyWithRootKeys` are the earlier forms of this call and give the same answer.\n\nof keys is given together with a post-quantum option"
+              "summary": "Verify a credential with the keys you hold, with named options. This is the form every Vouch Protocol SDK shares: C++, .NET and Swift use the same option names. It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key from the options, and giving one of those keys makes that signature required. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `#verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `#checkCredentialStatus`) and used credentials are not remembered (see `#replayKey`). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. The positional `verifyWithKeys`, `#verifyWithRoots` and `#verifyWithRootKeys` are the earlier forms of this call and give the same answer.\n\nof keys is given together with a post-quantum option",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum)",
@@ -1589,7 +1611,8 @@
             },
             {
               "signature": "public static String generateSlhdsa128()",
-              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `#generateEd25519` and `#generateMldsa44`. `#slhdsa128Generate` is the earlier name for the same call."
+              "summary": "Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {\"publicKey\", \"secretKey\"} (base64: 32 and 64 bytes) and \"publicKeyMultibase\" (the Multikey: \"u\" plus base64url). It is named like `#generateEd25519` and `#generateMldsa44`. `#slhdsa128Generate` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static String slhdsa128Generate()",
@@ -1765,7 +1788,8 @@
             },
             {
               "signature": "public final synchronized VerifyOutcome verify(String credentialJson, StatusCheck status)",
-              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck#lists`) or with the status left to your own code (`StatusCheck#byCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static boolean verifyWith(String credentialJson, String publicB64)",
@@ -2729,7 +2753,8 @@
               "summary": "Your own code checks the status. verify does not look at it."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VerifyOutcome",
@@ -2745,7 +2770,8 @@
               "summary": "Why it was refused, such as `status_unavailable` or `revoked`. Nil when it is good."
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift"
+          "file": "sdks/swift/Sources/VouchCore/StatusCheck.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "TrustedRoot",
@@ -2777,14 +2803,16 @@
               "summary": ""
             }
           ],
-          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchError",
           "kind": "typealias",
           "summary": "The error the core throws for any refusal. `VouchError` is the name the C++ SDK uses too. `CoreError` is the earlier name for the same type, so `catch let error as CoreError` keeps working.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift"
+          "file": "sdks/swift/Sources/VouchCore/TrustedRoot.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "Vouch",
@@ -2797,11 +2825,13 @@
             },
             {
               "signature": "public static func help(forReason reason: String, detail: String? = nil) -> String?",
-              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or nil when the core has none. Fixed text from the core's table. It never repeats what the caller sent."
+              "summary": "Help for a refusal reason (and its detail): one or two plain sentences on what to do next, or nil when the core has none. Fixed text from the core's table. It never repeats what the caller sent.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func code(forReason reason: String, detail: String? = nil) -> String?",
-              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or nil when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run."
+              "summary": "The fixed code for a refusal reason (and its detail), such as `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in every language, or nil when the refusal has none. Use it to show, log or test a refusal. The check itself decides whether a call may run.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func canonicalize(_ json: String) throws -> String",
@@ -2829,7 +2859,8 @@
             },
             {
               "signature": "public static func attachProof(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
-              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential JSON with that `proof` on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it `attachProof`. `sign(_:seed:verificationMethod:created:)` is the earlier name for the same call."
+              "summary": "Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential JSON with that `proof` on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it `attachProof`. `sign(_:seed:verificationMethod:created:)` is the earlier name for the same call.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func sign(_ credentialJson: String, seed: Data, verificationMethod: String, created: String) throws -> String",
@@ -2845,7 +2876,8 @@
             },
             {
               "signature": "public static func verify(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot) throws -> VerifyResult",
-              "summary": "`verify` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. A list gives the same answer as `trustedRoots:` does, and a map the same answer as `verifyWithRootKeys`. An empty list trusts nobody. This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`."
+              "summary": "`verify` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. A list gives the same answer as `trustedRoots:` does, and a map the same answer as `verifyWithRootKeys`. An empty list trusts nobody. This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWithRootKeys(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, rootKeys: [String: Data]) throws -> VerifyResult",
@@ -2853,7 +2885,8 @@
             },
             {
               "signature": "public static func verifyWithKeys(_ credentialJson: String, publicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String? = nil, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, requirePostQuantum: Bool = false) throws -> VerifyResult",
-              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`). The form with `ed25519PublicKey:` and `trustedRoots:` is the earlier one and gives the same answer."
+              "summary": "Verify a credential with the keys you hold, with the option names every Vouch Protocol SDK shares (C++, .NET and Java write `publicKeyB64`, because they take base64 text). It checks the signatures, the dates and the chain of grants. The Ed25519 signature is always needed. Every other signature on the credential (ML-DSA-44, SLH-DSA) must check out too, with its key given here, and giving one of those keys makes that signature required. `now` is the current time when left out. `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, a credential that carries a chain is refused. A map of keys cannot be used together with a post-quantum key or `requirePostQuantum`: for that, use `verifyCredentialRequest` with `grantKeys`. Status is not checked here (see `checkCredentialStatus`) and used credentials are not remembered (see `replayKey`). The form with `ed25519PublicKey:` and `trustedRoots:` is the earlier one and gives the same answer.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWithKeys(_ credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data? = nil, slhdsa128PublicKey: Data? = nil, now: String, clockSkewSeconds: Int64 = 30, trustedRoots: [String] = [], requirePostQuantum: Bool = false) throws -> VerifyResult",
@@ -3009,11 +3042,13 @@
             },
             {
               "signature": "public var help: String?",
-              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged."
+              "summary": "What to do next, in one or two plain sentences, or nil when there is none. Fixed text from the core's table. The error and its message are unchanged.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public var code: String?",
-              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as `scope_exceeds_parent`, or nil when there is none. It is spelled the same in every language."
+              "summary": "One fixed word when a chain of grants was refused or a credential was already used, such as `scope_exceeds_parent`, or nil when there is none. It is spelled the same in every language.",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Vouch.swift"
@@ -3053,7 +3088,8 @@
             },
             {
               "signature": "public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome",
-              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal."
+              "summary": "The same, with the status lists you fetched (`StatusCheck/lists(_:)`) or with the status left to your own code (`StatusCheck/byCaller`), and with the reason of a refusal.",
+              "newIn": "4.5.0"
             },
             {
               "signature": "public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool",
@@ -3075,7 +3111,8 @@
           "kind": "typealias",
           "summary": "Another name for `VouchAgent`, and the clearer one: it holds an identity and signs with it. It is the same type (a type alias), so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`, and code that uses `VouchAgent` keeps working unchanged. The Python, TypeScript, C++, Swift, .NET and Java SDKs all use this name.",
           "members": [],
-          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
+          "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift",
+          "newIn": "4.5.0"
         },
         {
           "name": "VouchCredentials",
@@ -3127,7 +3164,8 @@
             },
             {
               "signature": "public static func verifyDelegatedChain(_ credentials: [String], trustedRoot: TrustedRoot, revoked: RevocationCheck? = nil, clockSkewSeconds: Int64 = defaultClockSkewSeconds, requireAction: String? = nil, requireTarget: String? = nil, requireResource: String? = nil, checkStatus: Bool = true, statusListsJson: String? = nil) -> ChainResult",
-              "summary": "`verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may issue the first credential. A map from DID to key is used exactly as `trustedRoots:` is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519)."
+              "summary": "`verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol SDK shares for who may issue the first credential. A map from DID to key is used exactly as `trustedRoots:` is, and gives the same answer. One did:key DID, or a list of them, also works, because a did:key carries its own key. Any other DID given without its key, or a did:key whose key does not read back, is refused, because a fleet root is always a key you hold: give its key in the map. An empty list trusts nobody, so nothing passes. Each credential is checked with one signature (Ed25519).",
+              "newIn": "4.5.0"
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchFleet.swift"
@@ -3956,5 +3994,9 @@
       "memberCount": 288,
       "undocumented": 23
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0"
+  }
 }

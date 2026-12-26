@@ -303,7 +303,8 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "a delegating grant is not valid yet",
@@ -463,7 +464,8 @@
           "code": null,
           "sources": [
             "vouch/guard/_engine.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "replay store unavailable",
@@ -513,7 +515,8 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
@@ -523,7 +526,8 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "an address in the card does not belong to the agent that signed it",
@@ -533,7 +537,8 @@
           "code": null,
           "sources": [
             "vouch/guard/a2a.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "no SPIFFE ID from the mTLS peer",
@@ -1850,7 +1855,8 @@
           "code": null,
           "sources": [
             "core/vouch-core/src/reasoning.rs"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "intent_seal_stale",
@@ -1968,7 +1974,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "intent_mismatch",
@@ -1978,7 +1985,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "unauthorized_executor",
@@ -1988,7 +1996,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "challenge_window_not_elapsed",
@@ -1998,7 +2007,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "vetoed",
@@ -2008,7 +2018,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "intent_not_checked",
@@ -2018,7 +2029,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "window_missing",
@@ -2028,7 +2040,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "closed_in_future",
@@ -2038,7 +2051,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "window_not_witnessed",
@@ -2048,7 +2062,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "veto_not_checked",
@@ -2058,7 +2073,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "class_below_minimum",
@@ -2068,7 +2084,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "intent_weakened",
@@ -2078,7 +2095,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         },
         {
           "reason": "other_intent_not_checked",
@@ -2088,7 +2106,8 @@
           "code": null,
           "sources": [
             "vouch/profiles/reasoning/deliberation.py"
-          ]
+          ],
+          "newIn": "4.5.0"
         }
       ]
     },
@@ -2380,51 +2399,67 @@
   "codes": [
     {
       "code": "link_signature_invalid",
-      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found."
+      "meaning": "A grant in the chain is not signed, its signature does not check out, or the key to check it was not found.",
+      "newIn": "4.5.0"
     },
     {
       "code": "delegation_parent_mismatch",
-      "meaning": "A grant does not point to the grant above it, or the grants above it were left out."
+      "meaning": "A grant does not point to the grant above it, or the grants above it were left out.",
+      "newIn": "4.5.0"
     },
     {
       "code": "subject_issuer_mismatch",
-      "meaning": "A grant was used, or passed on, by someone other than the one it was given to."
+      "meaning": "A grant was used, or passed on, by someone other than the one it was given to.",
+      "newIn": "4.5.0"
     },
     {
       "code": "delegation_cycle",
-      "meaning": "The chain comes back to someone who is already in it."
+      "meaning": "The chain comes back to someone who is already in it.",
+      "newIn": "4.5.0"
     },
     {
       "code": "untrusted_principal",
-      "meaning": "The chain does not start with someone the server trusts."
+      "meaning": "The chain does not start with someone the server trusts.",
+      "newIn": "4.5.0"
     },
     {
       "code": "scope_exceeds_parent",
-      "meaning": "A grant, or the call itself, asks for more than the grant above it gives."
+      "meaning": "A grant, or the call itself, asks for more than the grant above it gives.",
+      "newIn": "4.5.0"
     },
     {
       "code": "outside_validity_window",
-      "meaning": "A grant in the chain has expired, or is not valid yet."
+      "meaning": "A grant in the chain has expired, or is not valid yet.",
+      "newIn": "4.5.0"
     },
     {
       "code": "delegation_revoked",
-      "meaning": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked."
+      "meaning": "A grant in the chain was revoked. `verify_delegated_chain` also gives this when someone in the chain was revoked.",
+      "newIn": "4.5.0"
     },
     {
       "code": "verifier_budget_exceeded",
-      "meaning": "The chain passes a limit on its size, its number of steps or its total time."
+      "meaning": "The chain passes a limit on its size, its number of steps or its total time.",
+      "newIn": "4.5.0"
     },
     {
       "code": "malformed_delegation",
-      "meaning": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for."
+      "meaning": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for.",
+      "newIn": "4.5.0"
     },
     {
       "code": "delegation_chain_required",
-      "meaning": "The server needs a chain of grants, and the call came without one."
+      "meaning": "The server needs a chain of grants, and the call came without one.",
+      "newIn": "4.5.0"
     },
     {
       "code": "nonce_replay",
-      "meaning": "The credential was already accepted once, and each credential works only once."
+      "meaning": "The credential was already accepted once, and each credential works only once.",
+      "newIn": "4.5.0"
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0"
+  }
 }

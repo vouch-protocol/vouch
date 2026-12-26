@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Released } from './types';
 
 /** The reference's own sections, in the order the tabs show them. */
 export const REFERENCE_TABS: { href: string; label: string; external?: boolean }[] = [
@@ -52,6 +53,33 @@ export function RefHero({
                 </nav>
             </div>
         </section>
+    );
+}
+
+/**
+ * A small "new in 4.5.0" mark for an entry the last release did not have.
+ * The number comes from the generated data (scripts/reference/released.json).
+ */
+export function NewBadge({ version, className = 'ml-2' }: { version?: string; className?: string }) {
+    if (!version) return null;
+    return (
+        <span className={`inline-block align-middle ${className} px-1.5 py-px border border-burgundy text-burgundy font-mono font-normal uppercase text-[0.62rem] tracking-[0.12em] leading-normal whitespace-nowrap`}>
+            new in {version}
+        </span>
+    );
+}
+
+/**
+ * One sentence for a page lede: what the "new in" mark means. Shown only
+ * when the page has a marked entry.
+ */
+export function NewNote({ released, marked, not = `${released?.version ?? ''} yet` }: { released?: Released; marked: boolean; not?: string }) {
+    if (!released || !marked) return null;
+    return (
+        <>
+            {' '}
+            Anything marked &quot;new in {released.next}&quot; is not in {not}.
+        </>
     );
 }
 

@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import RefShell, { matches, useInitialQuery } from '../_components/RefShell';
-import { Inline, slug } from '../_components/RefParts';
+import { Inline, NewBadge, slug } from '../_components/RefParts';
 import type { RefusalData } from '../_components/types';
 import { REFUSAL_CODES } from './codes';
 
@@ -40,7 +40,10 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                     <dl className="space-y-3">
                         {codes.map((c) => (
                             <div key={c.code} id={`code-${slug(c.code)}`} className="scroll-mt-24">
-                                <dt className="font-mono text-[0.92rem] text-burgundy break-words">{c.code}</dt>
+                                <dt className="font-mono text-[0.92rem] text-burgundy break-words">
+                                    {c.code}
+                                    <NewBadge version={c.newIn} />
+                                </dt>
                                 <dd className="text-ink-soft leading-relaxed">
                                     <Inline text={c.meaning} />
                                 </dd>
@@ -55,7 +58,10 @@ export default function RefusalsClient({ data }: { data: RefusalData }) {
                     <p className="text-ink-soft leading-relaxed mb-8 max-w-prose">{g.description}</p>
                     {g.reasons.map((r) => (
                         <article key={r.reason} id={`reason-${slug(r.reason)}`} className="mt-8 first:mt-0 scroll-mt-24">
-                            <h3 className="font-mono text-[0.98rem] text-burgundy break-words">{r.reason}</h3>
+                            <h3 className="font-mono text-[0.98rem] text-burgundy break-words">
+                                {r.reason}
+                                <NewBadge version={r.newIn} />
+                            </h3>
                             <p className="text-ink-soft leading-relaxed mt-2">
                                 <Inline text={r.meaning} />
                             </p>

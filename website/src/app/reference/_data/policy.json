@@ -419,7 +419,8 @@
           "value": "999999999d",
           "message": "must be between 1m and 400d"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "credential.clockSkew",
@@ -1158,7 +1159,8 @@
           ],
           "message": "must be a non-empty string"
         }
-      ]
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "freshness",
@@ -2472,5 +2474,9 @@
         }
       ]
     }
-  ]
+  ],
+  "released": {
+    "version": "4.4.1",
+    "next": "4.5.0"
+  }
 }
