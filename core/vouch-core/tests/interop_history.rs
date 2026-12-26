@@ -52,10 +52,9 @@ fn history_matches_the_reference() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../test-vectors/agent-history"
     );
-    let vector: Value = serde_json::from_str(
-        &std::fs::read_to_string(format!("{folder}/vector.json")).unwrap(),
-    )
-    .unwrap();
+    let vector: Value =
+        serde_json::from_str(&std::fs::read_to_string(format!("{folder}/vector.json")).unwrap())
+            .unwrap();
     for case in vector["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let request = request(folder, &vector["did"], &case["args"]);

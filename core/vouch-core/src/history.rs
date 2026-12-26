@@ -14,7 +14,7 @@
 //! text; `trail_file` has a rule that reads them on native builds. The
 //! reference is `vouch/accountability/history.py`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
@@ -240,8 +240,8 @@ fn text_of<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
 /// Ed25519 keys by DID: those given, then a did:key's own. ML-DSA-44 keys
 /// only as given.
 struct Keys {
-    ed25519: HashMap<String, [u8; 32]>,
-    mldsa44: HashMap<String, Vec<u8>>,
+    ed25519: BTreeMap<String, [u8; 32]>,
+    mldsa44: BTreeMap<String, Vec<u8>>,
 }
 
 fn optional_map<'a>(
@@ -256,18 +256,21 @@ fn optional_map<'a>(
 }
 
 fn key_error(did: &str, what: &str) -> CoreError {
-    refused(format!("the key given for {} is not {what}", short_text(did, 80)))
+    refused(format!(
+        "the key given for {} is not {what}",
+        short_text(did, 80)
+    ))
 }
 
 impl Keys {
     fn read(request: &Map<String, Value>) -> Result<Keys> {
-        let mut ed25519 = HashMap::new();
+        let mut ed25519 = BTreeMap::new();
         for (did, key) in optional_map(request, "keys")?.into_iter().flatten() {
             let raw = audit_trail::public_key(key)
                 .ok_or_else(|| key_error(did, "an Ed25519 public key"))?;
             ed25519.insert(did.clone(), raw);
         }
-        let mut mldsa44 = HashMap::new();
+        let mut mldsa44 = BTreeMap::new();
         for (did, key) in optional_map(request, "mldsa44Keys")?.into_iter().flatten() {
             let raw = key
                 .as_str()
@@ -676,7 +679,7 @@ fn transparency_records(did: &str, at: &str, text: &str, trust: &Trust) -> Vec<R
 /// in grant chains, issued by or to `did`. `files` is (ref, text) of each.
 fn grant_records(did: &str, files: &[(&str, &str)], keys: &Keys) -> Vec<Record> {
     let mut out = Vec::new();
-    let mut seen: HashSet<Vec<u8>> = HashSet::new();
+    let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
     for (path, text) in files {
         for (place, grant) in nested_items(path, text) {
             let Some(grant) = grant else {
@@ -877,7 +880,7 @@ fn freeze_records(did: &str, body: &Value, line: &str, keys: &Keys) -> Vec<Recor
 fn lineage_records(did: &str, at: &str, text: &str, keys: &Keys) -> Vec<Record> {
     let mut out: Vec<Record> = Vec::new();
     // A session's opening is journalled twice; it is shown once.
-    let mut openings: HashMap<(String, Option<String>), usize> = HashMap::new();
+    let mut openings: BTreeMap<(String, Option<String>), usize> = BTreeMap::new();
     for (line, entry) in json_items(at, text) {
         let Some(entry) = entry.filter(Value::is_object) else {
             out.push(Record::bare(
@@ -1185,7 +1188,12 @@ pub(crate) fn history_json(request: &Value) -> Result<Value> {
     };
     let trust = trust(request)?;
     let sources = sources(request)?;
-    let of = |kind: &str| sources.iter().filter(|s| s.kind == kind).collect::<Vec<_>>();
+    let of = |kind: &str| {
+        sources
+            .iter()
+            .filter(|s| s.kind == kind)
+            .collect::<Vec<_>>()
+    };
 
     // In the reference's order: trails, recorders, logs, grants, each
     // validator folder's two files, then vouchers.
@@ -1207,9 +1215,7 @@ pub(crate) fn history_json(request: &Value) -> Result<Value> {
         records.extend(read_group(did, group, &trust)?);
     }
     // Stable, so records of one time keep the order they were read in.
-    records.sort_by(|a, b| {
-        (a.time.is_none(), &a.time).cmp(&(b.time.is_none(), &b.time))
-    });
+    records.sort_by(|a, b| (a.time.is_none(), &a.time).cmp(&(b.time.is_none(), &b.time)));
     let count = |status: &str| records.iter().filter(|r| r.status == status).count();
     Ok(json!({
         "did": did,
@@ -1236,7 +1242,7 @@ pub(crate) fn history_table_json(request: &Value) -> Result<Value> {
         lines.push("No records found for this DID in the sources given.".into());
         return Ok(json!({"table": lines.join("\n") + "\n"}));
     }
-    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut rows: Vec<[String; 5]> = Vec::new();
     for r in records {
         let get = |name: &str| text_of(r, name);

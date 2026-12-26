@@ -39,9 +39,7 @@ fn read_source(path: &str, trail: bool) -> io::Result<String> {
         file.lock_shared()?;
     }
     let mut bytes = Vec::new();
-    (&file)
-        .take(MAX_SOURCE_BYTES + 1)
-        .read_to_end(&mut bytes)?;
+    (&file).take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_SOURCE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
