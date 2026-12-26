@@ -221,8 +221,7 @@ func (s *Signer) DID() string {
 	return s.did
 }
 
-// noMLDSA44 is the refusal of a signer that holds no ML-DSA-44 key: an identity
-// saved or opened without one.
+// noMLDSA44 is the refusal of a signer that holds no ML-DSA-44 key.
 func (s *Signer) noMLDSA44() error {
 	return fmt.Errorf("vouch: this signer has no ML-DSA-44 key, so it cannot sign post-quantum. Add one to the "+
 		"saved identity with `vouch init --did %s --add-post-quantum-key`, which keeps your key, and load it again",

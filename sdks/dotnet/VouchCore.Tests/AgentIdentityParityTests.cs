@@ -20,6 +20,34 @@ public class AgentIdentityParityTests
 
     private static string Swapped(string text, string from, string to) => text.Replace(from, to, StringComparison.Ordinal);
 
+    // The identity signs post-quantum, and the proofs verify against its own keys.
+    private static void SignsPostQuantum(VouchAgent agent)
+    {
+        string credential = agent.Sign("read", "files", "a", new SignOptions { PostQuantum = true });
+        VerifyOutcome checkedIt = agent.VerifyWithOptions(credential, new AgentVerifyOptions { RequirePostQuantum = true });
+        Assert.True(checkedIt.Valid, checkedIt.Reason);
+    }
+
+    // A file the Python reference saved opens here and signs post-quantum.
+    private static void APythonFileOpens(string folder)
+    {
+        string root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "test-vectors"))) root = Path.GetDirectoryName(root.TrimEnd('/', '\\'))!;
+        var vector = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "test-vectors", "saved-identity", "vector.json")))!;
+        JsonNode? scenario = null;
+        foreach (JsonNode? one in (JsonArray)vector["scenarios"]!)
+            if (one!["name"]!.GetValue<string>() == "one saved identity, with its post-quantum key") scenario = one;
+        JsonNode file = scenario!["files"]![0]!;
+        string path = Path.Combine(folder, file["path"]!.GetValue<string>().Substring(".vouch/".Length));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, file["text"]!.GetValue<string>());
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Environment.SetEnvironmentVariable("VOUCH_DIR", folder);
+        AgentIdentity theirs = AgentIdentity.Load();
+        Assert.Equal(scenario["expect"]!["did"]!.GetValue<string>(), theirs.Did);
+        SignsPostQuantum(theirs);
+    }
+
     [Fact]
     public void TheSavedIdentityOpensAgain()
     {
@@ -46,10 +74,14 @@ public class AgentIdentityParityTests
             Assert.Equal(me.PublicKeyB64, again.PublicKeyB64);
             Assert.True(me.VerifyWithOptions(again.Sign("read", "files", "a"), new AgentVerifyOptions()).Valid);
             Assert.Equal(me.Did, VouchAgent.Load().Did);
+            SignsPostQuantum(me);
+            SignsPostQuantum(again);
             Assert.Throws<VouchException>(() => AgentIdentity.Load("did:web:other.example"));
             AgentIdentity.Create().Save("pass");
             Assert.Throws<VouchException>(() => AgentIdentity.Load());
             Assert.Equal(me.Did, AgentIdentity.Load(me.Did).Did);
+            Environment.SetEnvironmentVariable("VOUCH_KEY_PASSPHRASE", null);
+            APythonFileOpens(Path.Combine(folder, "python"));
         }
         finally
         {

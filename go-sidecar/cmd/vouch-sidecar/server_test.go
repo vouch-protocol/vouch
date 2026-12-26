@@ -27,7 +27,7 @@ func newTestSigner(t *testing.T) *signer.Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: testDID, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}

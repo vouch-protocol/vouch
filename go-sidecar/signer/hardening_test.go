@@ -296,7 +296,7 @@ func didKeySigner(t *testing.T) *Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ func TestVerifierKeepsFractionalSeconds(t *testing.T) {
 func hybridSigner(t *testing.T) *Signer {
 	t.Helper()
 	id, _ := GenerateIdentity("")
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

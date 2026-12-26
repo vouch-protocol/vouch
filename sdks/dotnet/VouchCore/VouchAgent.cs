@@ -127,14 +127,17 @@ public class VouchAgent
     /// <summary>Mint a fresh identity. With a domain it is did:web, without one did:key.</summary>
     public static VouchAgent Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)
     {
-        using JsonDocument kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-        JsonElement root = kp.RootElement;
-        string seed = root.GetProperty("seed_b64").GetString()!;
-        string pub = root.GetProperty("public_b64").GetString()!;
-        string did = !string.IsNullOrEmpty(domain)
-            ? $"did:web:{domain}"
-            : root.GetProperty("did_key").GetString()!;
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds, freshKeys: true);
+        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        var keys = (JsonObject)Rules(new JsonObject
+        {
+            ["fn"] = "create",
+            ["postQuantumSuites"] = new JsonArray("mldsa44-jcs-2024"),
+        })["keys"]!;
+        string did = !string.IsNullOrEmpty(domain) ? $"did:web:{domain}" : Text(keys, "did");
+        var agent = new VouchAgent(did, Text(keys, "ed25519Seed"), Text(keys, "ed25519PublicKey"),
+            defaultExpirySeconds, freshKeys: true);
+        agent._extra = PostQuantumKeys(keys);
+        return agent;
     }
 
     private const string Lib = "vouch_core_uniffi";
@@ -215,6 +218,8 @@ public class VouchAgent
             if (keys[name] is JsonNode value) extra[name] = value.DeepClone();
         return extra;
     }
+
+    private protected static JsonObject ExtraOf(VouchAgent agent) => agent._extra;
 
     private protected void Adopt(JsonObject extra, Func<byte[], byte[]>? backend)
     {

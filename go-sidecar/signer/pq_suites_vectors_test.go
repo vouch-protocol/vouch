@@ -377,7 +377,7 @@ func TestSLHDSA128KeyResolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := bytes.Repeat([]byte{9}, ed25519.SeedSize)
-	s, err := New(Config{DID: "did:web:slh-resolver.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
+	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: "did:web:slh-resolver.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := bytes.Repeat([]byte{7}, ed25519.SeedSize)
-	s, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
+	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +572,7 @@ func TestSignerWithAnSLHDSAKey(t *testing.T) {
 	}
 	otherPublic, _, _ := GenerateSLHDSA128KeyPair()
 	spliced := append(append([]byte{}, secret[:32]...), otherPublic...)
-	if _, err := New(Config{DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: spliced}); err == nil {
+	if _, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: "did:web:slh.example.com", Ed25519Seed: seed, SLHDSA128SecretKey: spliced}); err == nil {
 		t.Fatal("a spliced SLH-DSA secret key was accepted")
 	}
 }

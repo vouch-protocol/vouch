@@ -20,3 +20,10 @@ Each scenario lists the files of a new home folder (`files`), the environment
 `{"refusal"}`, the words of the error, or the identity that opens: its DID, its
 public key and whether a post-quantum key came with it. `{HOME}` stands for the
 home folder.
+
+## Files saved by the other SDKs
+
+`from-sdks/<language>/` holds one identity file saved by that SDK, with no
+passphrase. The generator adds a scenario for each, so Python shows that it
+opens the file and finds the post-quantum key. The keys in them are for tests
+only. To make one again, save a new identity from that SDK into the folder.

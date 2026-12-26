@@ -178,7 +178,7 @@ func TestTheLogAndTheSpanNameTheProofsMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	three, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seedOf(9), SLHDSA128SecretKey: slh})
+	three, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: testDID, Ed25519Seed: seedOf(9), SLHDSA128SecretKey: slh})
 	if err != nil {
 		t.Fatal(err)
 	}

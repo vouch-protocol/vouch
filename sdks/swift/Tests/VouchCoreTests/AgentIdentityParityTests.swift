@@ -5,6 +5,37 @@ import XCTest
 /// AgentIdentity: the saved identity, a key held elsewhere, spending, delegating
 /// and checking from a trusted root.
 final class AgentIdentityParityTests: XCTestCase {
+    // The identity signs post-quantum, and the proofs verify against its own keys.
+    private func signsPostQuantum(_ agent: AgentIdentity) throws {
+        let credential = try agent.sign(
+            action: "read", target: "files", resource: "a", options: SignOptions(postQuantum: true))
+        let outcome = try agent.verify(credential, options: AgentVerifyOptions(requirePostQuantum: true))
+        XCTAssertTrue(outcome.valid, outcome.reason ?? "")
+    }
+
+    // A file the Python reference saved opens here and signs post-quantum.
+    private func aPythonFileOpens(_ folder: URL) throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let data = try Data(contentsOf: root.appendingPathComponent("test-vectors/saved-identity/vector.json"))
+        let vector = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let scenarios = try XCTUnwrap(vector["scenarios"] as? [[String: Any]])
+        let scenario = try XCTUnwrap(scenarios.first {
+            $0["name"] as? String == "one saved identity, with its post-quantum key"
+        })
+        let file = try XCTUnwrap((scenario["files"] as? [[String: Any]])?.first)
+        let path = folder.appendingPathComponent(
+            String(try XCTUnwrap(file["path"] as? String).dropFirst(".vouch/".count)))
+        try FileManager.default.createDirectory(
+            at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try XCTUnwrap(file["text"] as? String).write(to: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+        setenv("VOUCH_DIR", folder.path, 1)
+        let theirs = try AgentIdentity.load()
+        XCTAssertEqual(theirs.did, (scenario["expect"] as? [String: Any])?["did"] as? String)
+        try signsPostQuantum(theirs)
+    }
+
     func testTheSavedIdentityOpensAgain() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("vouch-swift-\(UUID().uuidString)")
@@ -32,10 +63,14 @@ final class AgentIdentityParityTests: XCTestCase {
         XCTAssertEqual(again.publicKey, me.publicKey)
         let signed = try again.sign(action: "read", target: "files", resource: "a")
         XCTAssertTrue(try me.verify(signed, options: AgentVerifyOptions()).valid)
+        try signsPostQuantum(me)
+        try signsPostQuantum(again)
         XCTAssertThrowsError(try AgentIdentity.load(did: "did:web:other.example"))
         try AgentIdentity.create().save(passphrase: "pass")
         XCTAssertThrowsError(try AgentIdentity.load(did: nil))
         XCTAssertEqual(try AgentIdentity.load(did: me.did).did, me.did)
+        unsetenv("VOUCH_KEY_PASSPHRASE")
+        try aPythonFileOpens(folder.appendingPathComponent("python"))
     }
 
     func testAKeyHeldElsewhereSignsAndAWrongOneIsRefused() throws {

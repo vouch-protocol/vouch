@@ -122,6 +122,23 @@ fn a_status_list_that_was_not_given_refuses() {
     assert!(!me.verify_with("not json", &VerifyOptions::default()).valid);
 }
 
+/// The identity signs post-quantum, and the proofs verify against its own keys.
+fn signs_post_quantum(agent: &AgentIdentity) {
+    let options = SignOptions {
+        post_quantum: true,
+        ..SignOptions::default()
+    };
+    let credential = agent.sign_with("read", "files", "a", options).unwrap();
+    let checked = agent.verify_with(
+        &credential,
+        &VerifyOptions {
+            require_post_quantum: true,
+            ..VerifyOptions::default()
+        },
+    );
+    assert!(checked.valid, "{:?}", checked.reason);
+}
+
 #[test]
 fn a_saved_identity_opens_again() {
     let dir = std::env::temp_dir().join(format!("vouch-sdk-id-{}", std::process::id()));
@@ -142,6 +159,37 @@ fn a_saved_identity_opens_again() {
     assert_eq!(again.did(), me.did());
     assert_eq!(again.public_key(), me.public_key());
     assert!(AgentIdentity::load_saved(Some("did:web:other.example")).is_err());
+    signs_post_quantum(&me);
+    signs_post_quantum(&again);
+    // A file the Python reference saved opens here and signs post-quantum.
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/saved-identity/vector.json"
+    ))
+    .unwrap();
+    let file = vector["scenarios"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "one saved identity, with its post-quantum key")
+        .unwrap();
+    let python = dir.join("python");
+    let path = python.join(
+        file["files"][0]["path"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches(".vouch/"),
+    );
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, file["files"][0]["text"].as_str().unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::env::set_var("VOUCH_DIR", &python);
+    let theirs = AgentIdentity::load_saved(None).unwrap();
+    assert_eq!(theirs.did(), file["expect"]["did"].as_str().unwrap());
+    signs_post_quantum(&theirs);
     std::env::remove_var("VOUCH_DIR");
     std::env::remove_var("VOUCH_KEY_PASSPHRASE");
     std::fs::remove_dir_all(&dir).unwrap();

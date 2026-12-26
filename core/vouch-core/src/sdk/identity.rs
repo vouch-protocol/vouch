@@ -154,11 +154,14 @@ impl VerifyOutcome {
 }
 
 impl AgentIdentity {
-    /// A new identity with a fresh key. Its DID holds its public key (did:key),
+    /// A new identity with a fresh key, and an ML-DSA-44 key for post-quantum
+    /// signing. Its DID holds its public key (did:key),
     /// so nothing has to be published.
     pub fn create() -> Result<Self> {
-        let key = Ed25519KeyPair::generate()?;
-        Ok(Self::of(key.did_key(), key))
+        let made = identity::rules_json(
+            &json!({"fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]}),
+        )?;
+        Self::from_keys(&made["keys"])
     }
 
     /// A new identity with a fresh key for a domain, such as
@@ -168,7 +171,9 @@ impl AgentIdentity {
             return Err(refused("give the domain alone, such as agent.example.com"));
         }
         let did = did_web::normalize_root(domain)?;
-        Ok(Self::of(did, Ed25519KeyPair::generate()?))
+        let mut agent = Self::create()?;
+        agent.did = did;
+        Ok(agent)
     }
 
     /// The identity you saved: its DID and the 32 bytes of [`Self::seed`].

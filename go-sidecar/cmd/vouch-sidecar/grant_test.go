@@ -36,7 +36,7 @@ func signerFor(t *testing.T, did string) *signer.Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestChecksTheSignatureOfAGrant(t *testing.T) {
 	}
 
 	seed := bytes.Repeat([]byte{7}, ed25519.SeedSize)
-	named, err := signer.New(signer.Config{DID: "did:web:unused.example", Ed25519Seed: seed})
+	named, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: "did:web:unused.example", Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestChecksTheSignatureOfAGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	didKeyRoot, err := signer.New(signer.Config{DID: "did:key:" + key, Ed25519Seed: seed})
+	didKeyRoot, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: "did:key:" + key, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestAStarRuleNeedsAGrantFromARoot(t *testing.T) {
 	roots := `{"roots": ["` + rootDID + `"]}`
 	pinned := pin(map[string]*signer.Signer{rootDID: p.root, "did:web:stranger.example.com": stranger, midDID: p.mid})
 	read := intentFor("read", grantRS)
-	forger, err := signer.New(signer.Config{DID: rootDID, Ed25519Seed: bytes.Repeat([]byte{9}, ed25519.SeedSize)})
+	forger, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: rootDID, Ed25519Seed: bytes.Repeat([]byte{9}, ed25519.SeedSize)})
 	if err != nil {
 		t.Fatal(err)
 	}

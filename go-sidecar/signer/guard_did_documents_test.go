@@ -401,7 +401,7 @@ func newWebParty(t *testing.T, did string) webParty {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -653,7 +653,7 @@ func TestAGuardRefusesAVoucherSignedWithTheAgentsOwnKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sameKey, err := signer.New(signer.Config{DID: own, Ed25519Seed: agent.seed})
+	sameKey, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: own, Ed25519Seed: agent.seed})
 	if err != nil {
 		t.Fatal(err)
 	}

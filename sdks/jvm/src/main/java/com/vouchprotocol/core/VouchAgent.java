@@ -321,6 +321,10 @@ public class VouchAgent {
         return found;
     }
 
+    final Map<String, Object> heldKeys() {
+        return extra;
+    }
+
     final void adopt(Map<String, Object> postQuantum, Function<byte[], byte[]> signer) {
         this.extra = postQuantum;
         this.backend = signer;
@@ -571,13 +575,14 @@ public class VouchAgent {
     }
 
     public static VouchAgent create(String domain, int defaultExpirySeconds) {
-        String kp = Vouch.generateEd25519();
-        String seed = jsonString(kp, "seed_b64");
-        String pub = jsonString(kp, "public_b64");
-        String did = (domain != null && !domain.isEmpty())
-                ? "did:web:" + domain
-                : jsonString(kp, "did_key");
-        return new VouchAgent(did, seed, pub, defaultExpirySeconds, true);
+        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        Map<String, Object> keys = object(rules(request("fn", "create",
+                "postQuantumSuites", List.of("mldsa44-jcs-2024"))).get("keys"));
+        String did = (domain != null && !domain.isEmpty()) ? "did:web:" + domain : (String) keys.get("did");
+        VouchAgent agent = new VouchAgent(did, (String) keys.get("ed25519Seed"),
+                (String) keys.get("ed25519PublicKey"), defaultExpirySeconds, true);
+        agent.adopt(postQuantumKeys(keys), null);
+        return agent;
     }
 
     /**

@@ -59,17 +59,20 @@ public struct VouchAgent {
         domain: String? = nil,
         defaultExpirySeconds: Int64 = 300
     ) throws -> VouchAgent {
-        let kp = try Vouch.generateEd25519()
-        let did: String
-        if let domain = domain, !domain.isEmpty {
-            did = "did:web:\(domain)"
-        } else {
-            did = kp.didKey
-        }
-        return VouchAgent(
-            did: did, seed: kp.seed, publicKey: kp.publicKey,
-            defaultExpirySeconds: defaultExpirySeconds
-        )
+        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+        guard var keys = try rules(["fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]])["keys"]
+                as? [String: Any],
+              let didKey = keys["did"] as? String,
+              let seed = (keys["ed25519Seed"] as? String).flatMap({ Data(base64Encoded: $0) }),
+              let publicKey = (keys["ed25519PublicKey"] as? String).flatMap({ Data(base64Encoded: $0) })
+        else { throw CoreError.Core(message: "no identity was made") }
+        for name in ["did", "ed25519Seed", "ed25519PublicKey"] { keys[name] = nil }
+        var did = didKey
+        if let domain = domain, !domain.isEmpty { did = "did:web:\(domain)" }
+        var agent = VouchAgent(
+            did: did, seed: seed, publicKey: publicKey, defaultExpirySeconds: defaultExpirySeconds)
+        agent.extra = keys
+        return agent
     }
 
     /// Rehydrate an agent from stored key material (no new identity is minted).

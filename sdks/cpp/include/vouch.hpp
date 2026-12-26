@@ -643,13 +643,22 @@ class Agent {
 
  public:
   static Agent create(const std::string& domain = "", int64_t default_expiry_seconds = 300) {
-    char* err = nullptr;
-    std::string kp = detail::take(vouch_generate_ed25519(&err), err);
-    std::string seed = detail::json_string(kp, "seed_b64");
-    std::string pub = detail::json_string(kp, "public_b64");
-    std::string did = domain.empty() ? detail::json_string(kp, "did_key")
-                                     : ("did:web:" + domain);
-    return Agent(did, seed, pub, default_expiry_seconds);
+    // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
+    Json request = Json::object();
+    request.set("fn", Json::text("create"));
+    Json suites = Json::array();
+    suites.push(Json::text("mldsa44-jcs-2024"));
+    request.set("postQuantumSuites", std::move(suites));
+    const Json answer = rules(request);
+    const Json& keys = answer.at("keys");
+    const std::string did = domain.empty() ? keys.at("did").as_text() : ("did:web:" + domain);
+    Agent agent(did, keys.at("ed25519Seed").as_text(), keys.at("ed25519PublicKey").as_text(),
+                default_expiry_seconds);
+    Json extra = Json::object();
+    extra.set("mldsa44SecretKey", keys.at("mldsa44SecretKey"));
+    extra.set("mldsa44PublicKey", keys.at("mldsa44PublicKey"));
+    agent.extra_ = std::make_shared<Json>(std::move(extra));
+    return agent;
   }
 
   // The identity this computer saved, the one `vouch init` made: the key

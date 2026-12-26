@@ -65,7 +65,7 @@ func TestAWorkspaceBindingThatEndsDuringTheCheckIsRefused(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 300})
+			s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 300})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -34,7 +34,7 @@ func newParty(t *testing.T) party {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatalf("pinned key: %+v", d)
 	}
 	other := newParty(t)
-	impostor, err := signer.New(signer.Config{DID: did, Ed25519Seed: make([]byte, 32)})
+	impostor, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: make([]byte, 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:pq-agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}

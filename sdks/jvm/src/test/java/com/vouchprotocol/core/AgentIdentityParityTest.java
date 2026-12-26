@@ -27,6 +27,34 @@ class AgentIdentityParityTest {
         assertThrows(VouchAgent.VouchAgentException.class, call);
     }
 
+    // The identity signs post-quantum, and the proofs verify against its own keys.
+    private static void signsPostQuantum(VouchAgent agent) {
+        String credential = agent.sign("read", "files", "a", new VouchAgent.SignOptions().postQuantum(true));
+        assertTrue(agent.verifyWithOptions(credential,
+                new VouchAgent.AgentVerifyOptions().requirePostQuantum(true)).valid());
+    }
+
+    // A file the Python reference saved opens here and signs post-quantum.
+    private static void aPythonFileOpens(Path folder, Map<String, String> env) throws IOException {
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.isDirectory(root.resolve("test-vectors"))) root = root.getParent();
+        Map<String, Object> vector = JsonReader.object(
+                Files.readString(root.resolve("test-vectors/saved-identity/vector.json")));
+        Object scenario = null;
+        for (Object one : (java.util.List<?>) vector.get("scenarios")) {
+            if ("one saved identity, with its post-quantum key".equals(JsonReader.string(one, "name"))) scenario = one;
+        }
+        Object file = ((java.util.List<?>) JsonReader.member(scenario, "files")).get(0);
+        Path path = folder.resolve(JsonReader.string(file, "path").substring(".vouch/".length()));
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, JsonReader.string(file, "text"));
+        Files.setPosixFilePermissions(path, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        env.put("VOUCH_DIR", folder.toString());
+        AgentIdentity theirs = AgentIdentity.load();
+        assertEquals(JsonReader.string(JsonReader.member(scenario, "expect"), "did"), theirs.did());
+        signsPostQuantum(theirs);
+    }
+
     @Test
     void theSavedIdentityOpensAgain() throws IOException {
         Path folder = Files.createTempDirectory("vouch-jvm-");
@@ -48,10 +76,14 @@ class AgentIdentityParityTest {
             assertTrue(me.verifyWithOptions(again.sign("read", "files", "a"),
                     new VouchAgent.AgentVerifyOptions()).valid());
             assertEquals(me.did(), VouchAgent.load().did());
+            signsPostQuantum(me);
+            signsPostQuantum(again);
             refused(() -> AgentIdentity.load("did:web:other.example"));
             AgentIdentity.create((String) null).save("pass");
             refused(() -> AgentIdentity.load());
             assertEquals(me.did(), AgentIdentity.load(me.did()).did());
+            env.remove("VOUCH_KEY_PASSPHRASE");
+            aPythonFileOpens(folder.resolve("python"), env);
         } finally {
             VouchAgent.environmentSource = before;
             try (var files = Files.walk(folder)) {

@@ -232,13 +232,33 @@ def run(scenario: dict) -> dict:
             os.environ.update(before)
 
 
+def from_sdks() -> list:
+    """One scenario for each file in from-sdks/, saved by that SDK with no
+    passphrase. They are kept as written, so Python shows it opens them."""
+    return [
+        {
+            "name": f"a file saved by the {path.parent.name} SDK",
+            "files": [
+                {
+                    "path": f".vouch/keys/{path.name}",
+                    "text": path.read_text(encoding="utf-8"),
+                    "mode": 0o600,
+                }
+            ],
+            "env": {},
+            "did": None,
+        }
+        for path in sorted(VECTOR.parent.glob("from-sdks/*/*.json"))
+    ]
+
+
 def build() -> dict:
     bases = _bases()
     return {
         "description": "How AgentIdentity.load() finds, opens and refuses a saved identity.",
         "version": "1.0",
         "bases": bases,
-        "scenarios": [s | {"expect": run(s)} for s in scenarios(bases)],
+        "scenarios": [s | {"expect": run(s)} for s in scenarios(bases) + from_sdks()],
     }
 
 

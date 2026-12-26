@@ -18,7 +18,9 @@ public sealed class AgentIdentity : VouchAgent
     public static new AgentIdentity Create(string? domain = null, int defaultExpirySeconds = DefaultExpirySeconds)
     {
         VouchAgent fresh = VouchAgent.Create(domain, defaultExpirySeconds);
-        return new AgentIdentity(fresh.Did, fresh.SeedB64, fresh.PublicKeyB64, defaultExpirySeconds);
+        var agent = new AgentIdentity(fresh.Did, fresh.SeedB64, fresh.PublicKeyB64, defaultExpirySeconds, freshKeys: true);
+        agent.Adopt(ExtraOf(fresh), null);
+        return agent;
     }
 
     /// <summary>The identity this computer saved (see <see cref="VouchAgent.Load(string?)"/>).</summary>

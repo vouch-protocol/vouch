@@ -3,6 +3,7 @@ package signer
 import (
 	"crypto/ed25519"
 	"crypto/mlkem"
+	"crypto/rand"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
@@ -14,6 +15,16 @@ type TestSigner struct {
 
 // NewTestSigner creates a Signer and returns it wrapped for testing.
 func NewTestSigner(cfg Config) (*TestSigner, error) {
+	if cfg.MLDSAPrivateKey == nil {
+		_, key, err := mldsa65.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		cfg.MLDSAPrivateKey = key
+	}
+	if cfg.MLDSA44PrivateKey == nil {
+		cfg.MLDSA44PrivateKey = testMLDSA44()
+	}
 	s, err := New(cfg)
 	if err != nil {
 		return nil, err

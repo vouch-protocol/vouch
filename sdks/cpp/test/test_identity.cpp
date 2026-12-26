@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "vouch.hpp"
@@ -41,6 +43,37 @@ static std::string swapped(std::string text, const std::string& from, const std:
   return text;
 }
 
+// The identity signs post-quantum, and the proofs verify against its own keys.
+static void signs_post_quantum(const AgentIdentity& agent, const char* who) {
+  vouch::SignOptions pq;
+  pq.post_quantum = true;
+  vouch::AgentVerifyOptions need;
+  need.require_post_quantum = true;
+  check(agent.verify(agent.sign("read", "files", "a", pq), need).valid, who);
+}
+
+// A file the Python reference saved opens here and signs post-quantum.
+static void python_file(const std::string& folder) {
+  std::ifstream in("../../../test-vectors/saved-identity/vector.json");
+  std::stringstream text;
+  text << in.rdbuf();
+  const vouch::detail::Json vector = vouch::detail::Json::parse(text.str());
+  for (const auto& scenario : vector.at("scenarios").as_list()) {
+    if (scenario.at("name").as_text() != "one saved identity, with its post-quantum key") continue;
+    const auto& file = scenario.at("files").as_list().front();
+    const std::string path = folder + "/" + file.at("path").as_text().substr(7);
+    mkdir((folder + "/keys").c_str(), 0700);
+    std::ofstream(path) << file.at("text").as_text();
+    chmod(path.c_str(), 0600);
+    setenv("VOUCH_DIR", folder.c_str(), 1);
+    const AgentIdentity theirs = AgentIdentity::load();
+    check(theirs.did() == scenario.at("expect").at("did").as_text(), "Python's file opens");
+    signs_post_quantum(theirs, "and signs post-quantum");
+    return;
+  }
+  check(false, "the vector holds Python's file");
+}
+
 static void saved_identity() {
   char folder[] = "/tmp/vouch-cpp-XXXXXX";
   check(mkdtemp(folder) != nullptr, "a folder");
@@ -56,11 +89,17 @@ static void saved_identity() {
   const AgentIdentity again = AgentIdentity::load();
   check(again.did() == me.did() && again.public_key_b64() == me.public_key_b64(), "the same identity opens");
   check(me.verify(again.sign("read", "files", "a"), vouch::AgentVerifyOptions()).valid, "it signs as itself");
+  signs_post_quantum(me, "post-quantum straight after create");
+  signs_post_quantum(again, "post-quantum after save and load");
   check(throws([] { AgentIdentity::load("did:web:other.example"); }), "another DID is never opened");
   AgentIdentity::create().save("pass");
   check(throws([] { AgentIdentity::load(); }), "several, none chosen");
   check(AgentIdentity::load(me.did()).did() == me.did(), "the one chosen");
   unsetenv("VOUCH_KEY_PASSPHRASE");
+  char python[] = "/tmp/vouch-cpp-py-XXXXXX";
+  check(mkdtemp(python) != nullptr, "another folder");
+  python_file(python);
+  check(std::system((std::string("rm -rf ") + python).c_str()) == 0, "cleaned up");
   unsetenv("VOUCH_DIR");
   std::string rm = std::string("rm -rf ") + folder;
   check(std::system(rm.c_str()) == 0, "cleaned up");

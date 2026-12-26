@@ -66,7 +66,10 @@ public final class AgentIdentity extends VouchAgent {
      */
     public static AgentIdentity create(String domain, int defaultExpirySeconds) {
         VouchAgent fresh = VouchAgent.create(domain, defaultExpirySeconds);
-        return new AgentIdentity(fresh.did(), fresh.seedB64(), fresh.publicKeyB64(), defaultExpirySeconds);
+        AgentIdentity agent = new AgentIdentity(fresh.did(), fresh.seedB64(), fresh.publicKeyB64(),
+                defaultExpirySeconds, true);
+        agent.adopt(fresh.heldKeys(), null);
+        return agent;
     }
 
     /**
