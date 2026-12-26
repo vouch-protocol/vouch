@@ -32,6 +32,8 @@ Think of a company credit card. The company never hands out its master account. 
 
 ## Enroll a device
 
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
+
 ```python
 from vouch import AgentIdentity
 from vouch.identity.fleet import enroll_device

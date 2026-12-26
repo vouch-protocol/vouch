@@ -2,6 +2,7 @@
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
+# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain

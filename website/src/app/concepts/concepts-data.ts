@@ -396,7 +396,7 @@ Each verifier keeps its own short list, on its own machine:
 
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
-- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (earlier name \`trusted_roots=\`, which still works). Given no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. Given an empty list, it trusts no one.
+- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). Given no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. Given an empty list, it trusts no one.
 
 Nobody else can add to your list.
 
@@ -1693,8 +1693,8 @@ The catch is size: SLH-DSA adds about 10.5 KB to a credential.
 
 ## Turning it on
 
-- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\`.
-- **TypeScript:** \`signer.signPostQuantum(...)\`.
+- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`).
+- **TypeScript:** \`signer.signPostQuantum(...)\` (new in SDK 5.5.0; on 5.4.1 use \`signHybrid\`).
 - **A new setup:** \`vouch onboard --post-quantum\`.
 
 ## The attack

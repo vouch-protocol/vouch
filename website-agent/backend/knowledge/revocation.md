@@ -118,6 +118,8 @@ did:key identities, with nothing hosted.
 3. `verify_delegated_chain` then refuses every chain issued by, or delegated
    to, a revoked device.
 
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
+
 ```python
 from vouch import AgentIdentity
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain

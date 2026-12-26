@@ -2,7 +2,7 @@
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 44 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 44 names most programs need (`AgentIdentity` (new in 4.5.0; on 4.4.1 use `Agent`), `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -68,7 +68,7 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 For everyday use, `AgentIdentity` keeps the identity for you. `Agent` is the same class under its older name, so code that uses `Agent` keeps working:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
-- `AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
+- `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
 - Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
@@ -106,7 +106,7 @@ signed = signer.sign(
 
 ## Post-quantum issuance
 
-Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
+Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
 
 ```python
 keys_pq = generate_identity("agent.example.com", post_quantum=True)
@@ -166,9 +166,9 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_root=`, or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_root=` (new in 4.5.0; on 4.4.1 use `trusted_roots=`), or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
-  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))`. The earlier name, `RedisNonceTracker`, still works.
+  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`). The earlier name, `RedisNonceTracker`, still works.
   - Turn it off for one check with `replay_store=False`.
   - Single use covers credentials valid for 12 hours or less. A longer-lived one, such as a badge, is meant to be shown many times and isn't remembered (`max_replay_window=` moves that line).
 
@@ -202,7 +202,7 @@ By default, every guard keeps a credential to one hour, binds it to the exact ca
 
 To sign a list of tools in one line, use `vouch.sign_tools([...])`.
 
-To write the rules in Python, with no JSON, use `vouch.policy.Rules`:
+To write the rules in Python, with no JSON, use `vouch.policy.Rules` (new in 4.5.0; on 4.4.1 write a policy file):
 
 ```python
 from vouch.policy import Rules
@@ -416,6 +416,8 @@ You can put a spending cap in a grant, and every call under it must state its am
 - `vouch.delegate(..., max_spend=100)`, `agent.delegate(..., max_spend=100)` and `vouch delegate --max-spend 100` write a spend cap into the grant (`policy.maxSpend`).
 - The signing wrappers take `amount=`: the name of the argument that holds the amount, or a function of the arguments. It's signed as `intent.amount`. An argument the call leaves out counts with the function's own default. A decorator that fills in the amount from inside its body can't be seen, so let the call pass it.
 - Under a capped grant, a call that states no amount, or one over the cap, doesn't run.
+
+(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 tools = vouch.sign_tools([charge], signer=agent, parent_credential=grant,

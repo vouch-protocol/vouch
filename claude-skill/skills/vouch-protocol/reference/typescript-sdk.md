@@ -75,7 +75,7 @@ const signed = await signer.sign({
 ## Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. `signPostQuantum` gives the credential the usual Ed25519 proof and an
+computers. `signPostQuantum` (new in SDK 5.5.0; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
 ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
 earlier name, `signHybrid`, still works.
 
@@ -125,7 +125,7 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoot`: one DID, a list
+- A credential carrying a delegation chain needs `trustedRoot` (new in SDK 5.5.0; on 5.4.1 use `trustedRoots`): one DID, a list
   of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
   works; giving both is refused. A library verifier reads only what it's given.
 - It accepts each credential once.
@@ -244,6 +244,8 @@ const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 
 A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
+
+(`AgentIdentity` is new in SDK 5.5.0; on 5.4.1 use `Agent`)
 
 ```ts
 import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
