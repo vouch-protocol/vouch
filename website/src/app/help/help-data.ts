@@ -213,7 +213,7 @@ Where each one lives in code:
 
 \`import vouch\` loads none of them, so it stays small and fast. You can import the names most programs need straight from \`vouch\`: \`AgentIdentity\`, \`Signer\`, \`Verifier\`, \`sign\`, \`verify\`, \`sign_tools\`, \`delegate\`, \`grant_chain\`, \`Guard\`, \`Call\`, \`Decision\`, \`Policy\`, \`load_policy\`, \`StatusList\`, \`RevocationRegistry\`, \`HeartbeatSession\`, \`AuditTrail\` and a few more. Import anything else from its module, for example \`from vouch.crypto import jcs\`.
 
-\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. (\`AgentIdentity\` is new in 4.5.0; on 4.4.1 use \`Agent\`. In TypeScript it is new in SDK 5.5.0; on 5.4.1 use \`Agent\`.)
+\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. (\`AgentIdentity\` is new in 4.5.0; on 4.4.1 use \`Agent\`. In TypeScript it is new in the next release; on 5.4.1 use \`Agent\`.)
 
 The framework packages you used to install on their own are now extras of the same names. The MCP signer is \`pip install vouch-mcp-signer\`, which is the same as \`pip install "vouch-protocol[mcp-signer]"\`.
 
@@ -340,7 +340,7 @@ In the browser, keys are stored in IndexedDB, the browser's own database, in pla
 
 ## Trusted roots and session vouchers
 
-Trusted roots are the identities you trust directly. When you pass \`trustedRoot\` (new in SDK 5.5.0; on 5.4.1 use \`trustedRoots\`), a credential from anyone else needs a delegation chain that leads back to one of them. Without a chain, it's refused with \`delegation_chain_required\`. A host that applies its own chain rule can pass \`chainRequiredOutsideRoots: false\`.
+Trusted roots are the identities you trust directly. When you pass \`trustedRoot\` (new in the next release; on 5.4.1 use \`trustedRoots\`), a credential from anyone else needs a delegation chain that leads back to one of them. Without a chain, it's refused with \`delegation_chain_required\`. A host that applies its own chain rule can pass \`chainRequiredOutsideRoots: false\`.
 
 A SessionVoucher is a signed note from a heartbeat validator saying an agent's session is still live. To check one:
 
@@ -743,7 +743,7 @@ One place takes two names on purpose: the identity chain check (\`verify_identit
 
 "was" gives the earlier name, which still works.
 
-The new names in this table are new in 4.5.0 (TypeScript SDK 5.5.0). On 4.4.1 (SDK 5.4.1) use the name after "was". For \`vouch.CredentialPassport\`, import it from \`vouch.verifier\`.
+The new names in this table are new in 4.5.0 (TypeScript: the next release). On 4.4.1 (SDK 5.4.1) use the name after "was". For \`vouch.CredentialPassport\`, import it from \`vouch.verifier\`.
 
 | What it is | Python | TypeScript | Go | C++, .NET, Java, Swift |
 |---|---|---|---|---|
@@ -1938,7 +1938,7 @@ A verifier accepts a credential once, so checking the same credential a second t
 
 The same flow in TypeScript (save it as a \`.mts\` file):
 
-(\`trustedRoot\` is new in SDK 5.5.0; on 5.4.1 use \`trustedRoots\`)
+(\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
 
 \`\`\`typescript
 import { AgentIdentity, grantChain, verify } from '@vouch-protocol-official/sdk';
@@ -2093,7 +2093,7 @@ ok, passport = vouch.verify(action, trusted_root=["principal.example.com"])
 
 Or, at the command line, save it once with \`vouch trust principal.example.com\`. After that, \`vouch verify credential.json\` uses it. The command writes \`trust.roots\` in the policy in use and prints its path: the file \`VOUCH_POLICY\` names, then \`./vouch-policy.json\`, then your own \`~/.vouch/policy.json\`.
 
-In code, name the roots yourself with \`trusted_root=\` (TypeScript \`trustedRoot\`, Go \`WithTrustedRoot\`) (new in 4.5.0 and SDK 5.5.0; before that use \`trusted_roots=\`, \`trustedRoots\` and \`WithTrustedRoots\`). It takes one DID, a list of DIDs, or a map from DID to key. The earlier names, \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`, still work. Giving both names in one call is refused, and an empty list trusts nobody. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
+In code, name the roots yourself with \`trusted_root=\` (TypeScript \`trustedRoot\`, Go \`WithTrustedRoot\`) (new in 4.5.0, and in the next TypeScript release; before that use \`trusted_roots=\`, \`trustedRoots\` and \`WithTrustedRoots\`). It takes one DID, a list of DIDs, or a map from DID to key. The earlier names, \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`, still work. Giving both names in one call is refused, and an empty list trusts nobody. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
 
 A chained credential with no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root.
 
@@ -3340,7 +3340,7 @@ Where a framework has two entry points (a tool wrapper, and a middleware or hook
 
 For the Vercel AI SDK (version 5 and later), \`signAiSdkTools\` signs each tool before it runs:
 
-(\`AgentIdentity\` is new in SDK 5.5.0; on 5.4.1 use \`Agent\`)
+(\`AgentIdentity\` is new in the next release; on 5.4.1 use \`Agent\`)
 
 \`\`\`typescript
 import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';

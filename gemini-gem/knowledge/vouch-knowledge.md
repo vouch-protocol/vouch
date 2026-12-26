@@ -1088,7 +1088,7 @@ vouch verify credential.json
 Where the trusted roots come from:
 
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
-- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0 and SDK 5.5.0); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0, and in the next TypeScript release); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
@@ -3964,11 +3964,11 @@ build would fail.
 
 ### One name in every language
 
-Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript) (new in 4.5.0 and SDK 5.5.0; before that they are `trusted_roots` and `trustedRoots`), but it is the same word.
+Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots` and `trustedRoots`), but it is the same word.
 
 The earlier names keep working. They give the same answer as the new ones, for a good credential and for a bad one. Nothing about the credentials changes: the same bytes, the same checks, the same reasons. You can move to the new names whenever it suits you.
 
-The new names in the tables here are new in 4.5.0 (TypeScript SDK 5.5.0). On 4.4.1 (SDK 5.4.1) use the name after "was". For `vouch.CredentialPassport`, import it from `vouch.verifier`.
+The new names in the tables here are new in 4.5.0 (TypeScript: the next release). On 4.4.1 (SDK 5.4.1) use the name after "was". For `vouch.CredentialPassport`, import it from `vouch.verifier`.
 
 #### Three rules for every pair
 
@@ -9096,7 +9096,7 @@ verifier given no key source accepts a did:key issuer only once you name it.
 **Fix.** Any one of these:
 
 - pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
-  `WithTrustedRoot`) (new in 4.5.0 and SDK 5.5.0; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
+  `WithTrustedRoot`) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
 - pass its key
 - use a policy that names the issuer
 
@@ -13438,7 +13438,7 @@ const signed = await signer.sign({
 ### Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. `signPostQuantum` (new in SDK 5.5.0; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
+computers. `signPostQuantum` (new in the next release; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
 ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
 earlier name, `signHybrid`, still works.
 
@@ -13488,7 +13488,7 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoot` (new in SDK 5.5.0; on 5.4.1 use `trustedRoots`): one DID, a list
+- A credential carrying a delegation chain needs `trustedRoot` (new in the next release; on 5.4.1 use `trustedRoots`): one DID, a list
   of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
   works; giving both is refused. A library verifier reads only what it's given.
 - It accepts each credential once.
@@ -13608,7 +13608,7 @@ const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
 
-(`AgentIdentity` is new in SDK 5.5.0; on 5.4.1 use `Agent`)
+(`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`)
 
 ```ts
 import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';

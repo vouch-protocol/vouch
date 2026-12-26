@@ -676,7 +676,7 @@ verifier given no key source accepts a did:key issuer only once you name it.
 **Fix.** Any one of these:
 
 - pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
-  `WithTrustedRoot`) (new in 4.5.0 and SDK 5.5.0; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
+  `WithTrustedRoot`) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
 - pass its key
 - use a policy that names the issuer
 

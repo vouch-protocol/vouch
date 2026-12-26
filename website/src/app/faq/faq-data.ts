@@ -307,7 +307,7 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
       },
       {
         q: 'Is a thing called the same in every language?',
-        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go (new in 4.5.0 and SDK 5.5.0; before that they are \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`), and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
+        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go (new in 4.5.0, and in the next TypeScript release; before that they are \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`), and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
 
 The earlier names keep working and give the same answer. For example, \`trusted_roots\` and \`sign_hybrid\` still work in Python. Give one name or the other in a call, not both: a call with both is refused before anything is checked. An empty list of roots trusts nobody.
 

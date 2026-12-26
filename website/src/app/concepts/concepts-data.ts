@@ -1694,7 +1694,7 @@ The catch is size: SLH-DSA adds about 10.5 KB to a credential.
 ## Turning it on
 
 - **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`).
-- **TypeScript:** \`signer.signPostQuantum(...)\` (new in SDK 5.5.0; on 5.4.1 use \`signHybrid\`).
+- **TypeScript:** \`signer.signPostQuantum(...)\` (new in the next release; on 5.4.1 use \`signHybrid\`).
 - **A new setup:** \`vouch onboard --post-quantum\`.
 
 ## The attack
