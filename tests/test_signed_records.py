@@ -2308,3 +2308,87 @@ def test_the_windows_process_check(monkeypatch):
     assert at._windows_process_ended(1234) is False
     kernel(7, 0, 0)
     assert at._windows_process_ended(1234) is True
+
+
+def test_a_stale_lock_that_cannot_be_moved_waits_then_refuses(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    with open(path + ".lock", "w") as f:
+        f.write(f"{_ended_pid()}@{__import__('socket').gethostname()}")
+
+    def not_ours(src, dst):
+        raise PermissionError(errno.EPERM, "not ours to move")
+
+    monkeypatch.setattr(at.os, "rename", not_ours)
+    monkeypatch.setattr(at, "_LOCK_WAIT", 0.3)
+    started = time.monotonic()
+    with pytest.raises(TimeoutError, match=f"If no program is writing it, delete {path}.lock"):
+        at.AuditTrail(path).append("a")
+    assert time.monotonic() - started >= 0.25
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads every file")
+def test_a_lock_this_user_cannot_read_is_refused_at_once_naming_it(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    path = str(tmp_path / "audit.jsonl")
+    lock = path + ".lock"
+    with open(lock, "w") as f:
+        f.write("1@x")
+    os.chmod(lock, 0)
+    old = time.time() - 120
+    os.utime(lock, (old, old))
+    try:
+        with pytest.raises(TimeoutError) as error:
+            at.AuditTrail(path).append("a")
+        assert str(error.value) == (
+            f"the audit trail's lock file {lock} cannot be read, so another program may "
+            f"hold it. If no program is writing the trail, delete {lock}"
+        )
+        assert os.path.exists(lock)
+    finally:
+        os.chmod(lock, 0o600)
+
+
+def test_no_part_file_is_left_when_writing_it_fails(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    def no_space(fd, data):
+        raise OSError(errno.ENOSPC, "no space")
+
+    monkeypatch.setattr(at, "_write_all", no_space)
+    with pytest.raises(OSError, match="no space"):
+        at._make_lock(str(tmp_path / "audit.jsonl.lock"), "1@x")
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_lock_being_deleted_that_refuses_access_means_wait(tmp_path, monkeypatch):
+    from vouch.accountability import audit_trail as at
+
+    lock = str(tmp_path / "audit.jsonl.lock")
+    with open(lock, "w") as f:
+        f.write("1@x")
+
+    def denied(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "pending delete")
+
+    monkeypatch.setattr(at.os, "link", denied)
+    assert at._make_lock(lock, "2@x") is False
+    assert sorted(os.listdir(tmp_path)) == ["audit.jsonl.lock"]
+
+
+def test_leftover_part_files_of_its_own_are_cleared_once_a_minute_old(tmp_path):
+    from vouch.accountability import audit_trail as at
+
+    old = time.time() - 61
+    for name in (
+        "audit.jsonl.lock.new.1.aa",
+        "audit.jsonl.lock.stale.1.bb",
+        "audit.jsonl.lock.new.2.cc",
+    ):
+        (tmp_path / name).write_text("1@x")
+    for name in ("audit.jsonl.lock.new.1.aa", "audit.jsonl.lock.stale.1.bb"):
+        os.utime(tmp_path / name, (old, old))
+    at.AuditTrail(str(tmp_path / "audit.jsonl")).append("a")
+    assert sorted(os.listdir(tmp_path)) == ["audit.jsonl", "audit.jsonl.lock.new.2.cc"]

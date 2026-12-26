@@ -7,6 +7,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import * as path from 'node:path';
 
 /** A busy lock is tried again after this pause, for at most LOCK_WAIT_MS, as in Python. */
 const LOCK_PAUSE_MS = 20;
@@ -18,18 +19,53 @@ function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function lockText(lockPath: string): string | null {
+/**
+ * The file operations the lock uses. Tests put stand-ins here to make one
+ * fail; nothing else changes them.
+ */
+export const trailLockIo = {
+  link: fs.linkSync,
+  rename: fs.renameSync,
+  rm: fs.rmSync,
+  writeFile: fs.writeFileSync,
+};
+
+/**
+ * The lock's text, and whether it is there but cannot be read. A lock that
+ * is gone, or (on Windows) is being deleted, gives no text and false.
+ */
+function readLock(lockPath: string): { text: string | null; unreadable: boolean } {
   try {
-    return fs.readFileSync(lockPath, 'utf8');
-  } catch {
-    return null;
+    return { text: fs.readFileSync(lockPath, 'utf8'), unreadable: false };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return { text: null, unreadable: false };
+    if ((code === 'EPERM' || code === 'EACCES') && process.platform === 'win32') {
+      return { text: null, unreadable: false };
+    }
+    return { text: null, unreadable: true };
   }
 }
 
-/** A lock this old that holds no owner (empty, unreadable or garbled) is stale. */
+function lockText(lockPath: string): string | null {
+  return readLock(lockPath).text;
+}
+
+function exists(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A lock this old that holds no owner (empty or garbled) is stale. */
 const ORPHAN_AGE_MS = 60_000;
 /** How long a release keeps trying to delete the lock, as in Python and the core. */
 const RELEASE_WAIT_MS = 2_000;
+/** What link() fails with where a folder takes no hard links. */
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK', 'ENOSYS', 'EINVAL']);
 
 function olderThan(lockPath: string, ms: number): boolean {
   try {
@@ -40,20 +76,32 @@ function olderThan(lockPath: string, ms: number): boolean {
 }
 
 /**
+ * Whether a failure to make the lock means another writer holds it: it is
+ * there, or (on Windows) it is still there while being deleted.
+ */
+function busy(error: unknown, lockPath: string): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === 'EEXIST' || ((code === 'EPERM' || code === 'EACCES') && exists(lockPath));
+}
+
+/**
  * Makes the lock file holding `me`, only if there is none, and says whether
  * it did. The text goes to a file of its own first, which is then linked to
  * the lock's name: the link fails if a lock is there, and a lock is never
  * seen empty or half written. Where the folder takes no links, the lock is
  * made with 'wx' and written.
  */
-export function makeLock(lockPath: string, me: string, link: typeof fs.linkSync = fs.linkSync): boolean {
+export function makeLock(lockPath: string, me: string): boolean {
   const own = `${lockPath}.new.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
-  fs.writeFileSync(own, me, { flag: 'wx', mode: 0o600 });
   try {
-    link(own, lockPath);
+    trailLockIo.writeFile(own, me, { flag: 'wx', mode: 0o600 });
+    trailLockIo.link(own, lockPath);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    if (busy(error, lockPath)) return false;
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (!NO_LINKS.has(code) && code !== 'EACCES') throw error;
+    if (!exists(own)) throw error; // The part file itself could not be made.
   } finally {
     fs.rmSync(own, { force: true });
   }
@@ -61,7 +109,7 @@ export function makeLock(lockPath: string, me: string, link: typeof fs.linkSync 
   try {
     fd = fs.openSync(lockPath, 'wx', 0o600);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    if (busy(error, lockPath)) return false;
     throw error;
   }
   try {
@@ -77,12 +125,12 @@ export function makeLock(lockPath: string, me: string, link: typeof fs.linkSync 
  * while another writer reads the lock, so it is tried again for up to two
  * seconds; then a warning names the file to delete by hand.
  */
-export function releaseLock(lockPath: string, me: string, remove: typeof fs.rmSync = fs.rmSync): void {
+export function releaseLock(lockPath: string, me: string): void {
   if (lockText(lockPath) !== me) return;
   const until = Date.now() + RELEASE_WAIT_MS;
   for (;;) {
     try {
-      remove(lockPath, { force: true });
+      trailLockIo.rm(lockPath, { force: true });
       return;
     } catch (error) {
       if (Date.now() >= until) {
@@ -93,6 +141,33 @@ export function releaseLock(lockPath: string, me: string, remove: typeof fs.rmSy
         return;
       }
       pause(LOCK_PAUSE_MS);
+    }
+  }
+}
+
+/**
+ * Deletes this user's `<lock>.new.*` and `<lock>.stale.*` files left by a
+ * writer that stopped part way, once they are a minute old.
+ */
+function sweepLeftovers(lockPath: string): void {
+  const folder = path.dirname(lockPath);
+  const base = path.basename(lockPath);
+  let names: string[];
+  try {
+    names = fs.readdirSync(folder);
+  } catch {
+    return;
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  for (const name of names) {
+    if (!name.startsWith(`${base}.new.`) && !name.startsWith(`${base}.stale.`)) continue;
+    const file = path.join(folder, name);
+    try {
+      const st = fs.lstatSync(file);
+      if (!st.isFile() || (uid !== undefined && st.uid !== uid)) continue;
+      if (Date.now() - st.mtimeMs >= ORPHAN_AGE_MS) fs.rmSync(file, { force: true });
+    } catch {
+      // Gone already, or not ours.
     }
   }
 }
@@ -108,18 +183,25 @@ function processEnded(pid: number): boolean {
 
 /**
  * Clears the lock when it names a program on this computer that has ended,
- * and reports whether it did. The lock is first moved to a name of its own,
- * and removed only if the moved file still names that same program: if
- * another writer took the lock in between, its lock is put back. A lock of
- * another computer is refused at once, since this one cannot tell whether
- * that program still runs.
+ * and reports whether it did; false means wait. The lock is first moved to a
+ * name of its own, and removed only if the moved file still holds the same
+ * text: if another writer took the lock in between, its lock is put back. A
+ * lock of another computer, or one this user cannot read, is refused at once,
+ * since this one cannot tell whether that program still runs.
  */
 function clearStaleLock(lockPath: string): boolean {
-  const text = lockText(lockPath);
-  const owner = text === null ? null : LOCK_OWNER.exec(text);
+  const { text, unreadable } = readLock(lockPath);
+  if (text === null) {
+    if (!unreadable) return false;
+    throw new Error(
+      `the audit trail's lock file ${lockPath} cannot be read, so another program may hold it. ` +
+        `If no program is writing the trail, delete ${lockPath}`,
+    );
+  }
+  const owner = LOCK_OWNER.exec(text);
   if (owner === null) {
-    // Unreadable or holding no owner: a writer of a folder without links,
-    // part way through. Only one left that long is cleared.
+    // Holding no owner: a writer of a folder without links, part way
+    // through. Only one left that long is cleared.
     if (!olderThan(lockPath, ORPHAN_AGE_MS)) return false;
   } else if (owner[2].toLowerCase() !== os.hostname().toLowerCase()) {
     throw new Error(
@@ -130,15 +212,15 @@ function clearStaleLock(lockPath: string): boolean {
   if (owner !== null && !processEnded(Number(owner[1]))) return false;
   const moved = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
-    fs.renameSync(lockPath, moved);
+    trailLockIo.rename(lockPath, moved);
   } catch {
-    return true; // Somebody else moved it first: try again.
+    return false; // Gone already, or not ours to move (a shared folder): wait.
   }
   try {
     if (lockText(moved) === text) return true;
     // A live writer's lock was moved: put it back, unless a new one is there.
     try {
-      fs.linkSync(moved, lockPath);
+      trailLockIo.link(moved, lockPath);
     } catch {
       // Another writer holds the lock now; the trail's own checks still stop
       // two writers from breaking the chain.
@@ -160,6 +242,7 @@ export function takeTrailLock(trailPath: string, waitMs: number = LOCK_WAIT_MS):
   const lockPath = `${trailPath}.lock`;
   const me = `${process.pid}@${os.hostname()}`;
   const until = Date.now() + waitMs;
+  sweepLeftovers(lockPath);
   for (;;) {
     if (makeLock(lockPath, me)) {
       // Let go only of this writer's own lock.

@@ -1086,6 +1086,7 @@ impl LockFile {
     fn take(trail: &str) -> Result<Self> {
         let path = format!("{trail}.lock");
         let me = format!("{}@{}", std::process::id(), host_name());
+        sweep_leftovers(&path);
         let start = Instant::now();
         loop {
             match make_lock(&path, &me) {
@@ -1177,12 +1178,13 @@ fn make_lock(path: &str, me: &str) -> io::Result<bool> {
     let _ = std::fs::remove_file(&own);
     match linked {
         Ok(()) => return Ok(true),
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
-        Err(_) => {}
+        Err(e) if busy(&e, path) => return Ok(false),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied || no_links(&e) => {}
+        Err(e) => return Err(e),
     }
     let mut file = match create_lock_part(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) if busy(&e, path) => return Ok(false),
         Err(e) => return Err(e),
     };
     file.write_all(me.as_bytes())
@@ -1190,30 +1192,152 @@ fn make_lock(path: &str, me: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// The text of a lock file, or None when it cannot be read. On Windows the
-/// lock is opened so its owner can still delete it while it is read.
-fn lock_text(path: &str) -> Option<String> {
+/// Whether a failure to make the lock means another writer holds it: it is
+/// there, or (on Windows) it is still there while being deleted.
+fn busy(error: &io::Error, path: &str) -> bool {
+    error.kind() == ErrorKind::AlreadyExists
+        || (error.kind() == ErrorKind::PermissionDenied && std::fs::symlink_metadata(path).is_ok())
+}
+
+/// Whether `link` failed because the folder takes no hard links.
+fn no_links(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported
+            | ErrorKind::CrossesDevices
+            | ErrorKind::InvalidInput
+            | ErrorKind::TooManyLinks
+    ) || {
+        // EPERM, ENOTSUP/EOPNOTSUPP, ENOSYS on Linux and macOS.
+        #[cfg(unix)]
+        {
+            matches!(error.raw_os_error(), Some(1 | 38 | 45 | 78 | 95 | 102))
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+}
+
+/// Delete this user's `<lock>.new.*` and `<lock>.stale.*` files left by a
+/// writer that stopped part way, once they are a minute old.
+fn sweep_leftovers(path: &str) {
+    let lock = std::path::Path::new(path);
+    let folder = match lock.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    let Some(base) = lock.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let (new, stale) = (format!("{base}.new."), format!("{base}.stale."));
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !(name.starts_with(&new) || name.starts_with(&stale)) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if !meta.is_file() || !owned_by_me(&meta) {
+            continue;
+        }
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|e| e >= ORPHAN_AGE);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether this user owns the file (always yes where owners are not kept).
+fn owned_by_me(meta: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // SAFETY: geteuid takes nothing and cannot fail.
+        meta.uid() == unsafe { geteuid() }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        true
+    }
+}
+
+/// What reading a lock file found.
+enum LockRead {
+    /// Its text.
+    Text(String),
+    /// It is gone, or (on Windows) it is being deleted.
+    Gone,
+    /// It is there, but this user cannot read it, or it is not a file.
+    Unreadable,
+}
+
+/// Read a lock file. On Windows the lock is opened so its owner can still
+/// delete it while it is read.
+fn read_lock(path: &str) -> LockRead {
     #[cfg(windows)]
-    let file = {
+    let opened = {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
         const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        let file = OpenOptions::new()
+        match OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_ALL)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)
-            .ok()?;
-        if !file.metadata().ok()?.is_file() {
-            return None;
+        {
+            Ok(file) if file.metadata().is_ok_and(|m| m.is_file()) => Ok(file),
+            Ok(_) => return LockRead::Unreadable,
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => {
+                return LockRead::Gone
+            }
+            Err(_) => return LockRead::Unreadable,
         }
-        file
     };
     #[cfg(not(windows))]
-    let file = open_existing(path, false).ok()??;
+    let opened = {
+        // Not open_existing: a lock deleted and made again between its look
+        // and its open is a busy lock here, not a changed one.
+        let mut options = OpenOptions::new();
+        options.read(true);
+        no_follow(&mut options);
+        match options.open(path) {
+            Ok(file) if file.metadata().is_ok_and(|m| m.is_file()) => Ok(file),
+            Ok(_) => return LockRead::Unreadable,
+            Err(e) if e.kind() == ErrorKind::NotFound => return LockRead::Gone,
+            Err(_) => return LockRead::Unreadable,
+        }
+    };
+    let Ok::<File, ()>(file) = opened else {
+        return LockRead::Unreadable;
+    };
     let mut text = String::new();
-    file.take(LOCK_TEXT_MAX).read_to_string(&mut text).ok()?;
-    Some(text)
+    match file.take(LOCK_TEXT_MAX).read_to_string(&mut text) {
+        Ok(_) => LockRead::Text(text),
+        Err(_) => LockRead::Unreadable,
+    }
+}
+
+/// The text of a lock file, or None when it cannot be read.
+fn lock_text(path: &str) -> Option<String> {
+    match read_lock(path) {
+        LockRead::Text(text) => Some(text),
+        LockRead::Gone | LockRead::Unreadable => None,
+    }
 }
 
 /// Whether the file at `path` was last changed at least `age` ago.
@@ -1245,12 +1369,20 @@ fn lock_owner(text: &str) -> Option<(u32, &str)> {
 /// say whether it was cleared. The lock is moved to a name of its own first,
 /// and removed only if the moved file still holds the same text: a live
 /// writer's lock moved in between is put back, by a link that never replaces
-/// a lock that is there. A lock of another computer is refused at once. A
+/// a lock that is there. A lock of another computer, or one this user cannot
+/// read, is refused at once. Ok(false) means wait. A
 /// lock with no owner in it (a writer of a folder without links, part way
 /// through) is cleared only when it is a minute old.
 fn clear_stale_lock(path: &str) -> Result<bool> {
-    let text = lock_text(path);
-    match text.as_deref().and_then(lock_owner) {
+    let text = match read_lock(path) {
+        LockRead::Text(text) => text,
+        LockRead::Gone => return Ok(false),
+        LockRead::Unreadable => return refuse(format!(
+            "the audit trail's lock file {lock} cannot be read, so another program may hold it. If no program is writing the trail, delete {lock}",
+            lock = shown(path)
+        )),
+    };
+    match lock_owner(&text) {
         None if !older_than(path, ORPHAN_AGE) => return Ok(false),
         None => {}
         Some((pid, host)) if !host.eq_ignore_ascii_case(&host_name()) => {
@@ -1264,9 +1396,10 @@ fn clear_stale_lock(path: &str) -> Result<bool> {
     }
     let moved = own_name(path, "stale");
     if std::fs::rename(path, &moved).is_err() {
-        return Ok(true);
+        // Gone already, or not ours to move (a shared folder): wait.
+        return Ok(false);
     }
-    let same = lock_text(&moved) == text;
+    let same = lock_text(&moved).as_deref() == Some(text.as_str());
     if !same {
         // Another writer's live lock: put it back, unless a new one is there.
         let _ = std::fs::hard_link(&moved, path);

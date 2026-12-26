@@ -1442,3 +1442,70 @@ fn no_part_made_lock_file_is_left_behind() {
         .collect();
     assert_eq!(names, vec!["trail.jsonl".to_owned()], "{names:?}");
 }
+
+fn is_root() -> bool {
+    std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+        .unwrap_or(true)
+}
+
+#[test]
+fn a_lock_this_user_cannot_read_is_refused_at_once_naming_it() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_root() {
+        return;
+    }
+    let folder = Folder::new("lock-unreadable");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let lock = folder.join("trail.jsonl.lock");
+    fs::write(&lock, "1@x").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(120);
+    fs::File::options()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    fs::set_permissions(&lock, fs::Permissions::from_mode(0o000)).unwrap();
+    let said = refused_with(
+        append(&file, &entry(0)),
+        &["cannot be read, so another program may hold it"],
+    );
+    fs::set_permissions(&lock, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(said.contains("trail.jsonl.lock"), "{said}");
+    assert!(lock.exists());
+}
+
+#[test]
+fn leftover_part_files_of_its_own_are_cleared_once_a_minute_old() {
+    let folder = Folder::new("lock-leftovers");
+    let path = folder.join("trail.jsonl");
+    let file = file_of(&open(&path).unwrap());
+    let old = std::time::SystemTime::now() - Duration::from_secs(61);
+    for name in [
+        "trail.jsonl.lock.new.1.aa",
+        "trail.jsonl.lock.stale.1.bb",
+        "trail.jsonl.lock.new.2.cc",
+    ] {
+        fs::write(folder.join(name), "1@x").unwrap();
+    }
+    for name in ["trail.jsonl.lock.new.1.aa", "trail.jsonl.lock.stale.1.bb"] {
+        fs::File::options()
+            .write(true)
+            .open(folder.join(name))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    append(&file, &entry(0)).unwrap();
+    let mut names: Vec<String> = fs::read_dir(folder.join("."))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["trail.jsonl", "trail.jsonl.lock.new.2.cc"]);
+}

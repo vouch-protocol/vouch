@@ -294,6 +294,8 @@ left by another computer stops the writer at once and says which program holds
 it. Containers that share a computer name but not process numbers cannot tell
 whose lock it is, so give each trail one writer process, or keep its writers in
 one container.
+Node has no system file lock to fall back on, so two Node programs that write
+the same trail should share one writer process.
 
 ## One name in every SDK
 
