@@ -106,7 +106,7 @@ func TestIssuanceVectorThroughSign(t *testing.T) {
 		ran++
 		t.Run(c.Name, func(t *testing.T) {
 			timeNow = func() time.Time { return now }
-			s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: issuer, Ed25519Seed: seed})
+			s, err := New(Config{DID: issuer, Ed25519Seed: seed})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -509,7 +509,7 @@ func TestEdgeVectorMatchesPython(t *testing.T) {
 			if c.Fn == "build_robot_identity" {
 				did, _ = want["issuer"].(string)
 			}
-			s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: bytes.Repeat([]byte{byte(*c.Seed)}, 32)})
+			s, err := signer.New(signer.Config{DID: did, Ed25519Seed: bytes.Repeat([]byte{byte(*c.Seed)}, 32)})
 			if err != nil {
 				t.Fatalf("%s: signer: %v", c.Name, err)
 			}

@@ -27,7 +27,7 @@ func newTestSigner(t *testing.T) *signer.Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: testDID, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{DID: testDID, Ed25519Seed: seed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,10 +371,10 @@ func TestReadOnlyEndpoints(t *testing.T) {
 		t.Fatalf("pubkey (%s) is not the signer's key", algorithm)
 	}
 
-	// The DID document names the same key, as a Multikey.
+	// The DID document names the same key, and the post-quantum key of this run.
 	doc := decode(t, do(t, h, http.MethodGet, "/.well-known/did.json", ""))
 	methods, _ := doc["verificationMethod"].([]any)
-	if doc["id"] != testDID || len(methods) != 1 {
+	if doc["id"] != testDID || len(methods) != 2 {
 		t.Fatalf("did document = %v", doc)
 	}
 	method := methods[0].(map[string]any)
@@ -382,7 +382,7 @@ func TestReadOnlyEndpoints(t *testing.T) {
 		method["controller"] != testDID || method["publicKeyMultibase"] != multikey {
 		t.Fatalf("verification method = %v", method)
 	}
-	if assertion, _ := doc["assertionMethod"].([]any); len(assertion) != 1 || assertion[0] != testDID+"#key-1" {
+	if assertion, _ := doc["assertionMethod"].([]any); len(assertion) != 2 || assertion[0] != testDID+"#key-1" {
 		t.Fatalf("assertionMethod = %v", doc["assertionMethod"])
 	}
 

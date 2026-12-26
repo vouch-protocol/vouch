@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,11 +29,7 @@ func newTestSigner(t *testing.T, did string) *Signer {
 	if _, err := rand.Read(seed); err != nil {
 		t.Fatalf("seed generation: %v", err)
 	}
-	_, composite, err := mldsa65.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatalf("ML-DSA-65 keygen: %v", err)
-	}
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), MLDSAPrivateKey: composite,
+	s, err := New(Config{
 		DID:                  did,
 		Ed25519Seed:          seed,
 		DefaultExpirySeconds: 300,

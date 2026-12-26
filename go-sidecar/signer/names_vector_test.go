@@ -833,7 +833,7 @@ func slhSigner(t *testing.T, did string, seedByte byte) *Signer {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed, SLHDSA128SecretKey: secret, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

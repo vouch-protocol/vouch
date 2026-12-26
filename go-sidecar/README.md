@@ -99,7 +99,7 @@ With no key the sidecar does not start, and it never makes up a lasting one. A r
 | `GET /health` | Readiness, the DID, the key source, the validity settings, the last signature time |
 | `GET /did` | The DID and its verification method |
 | `GET /pubkey` | The public keys as Multikeys |
-| `GET /.well-known/did.json` | The DID document for the signing key |
+| `GET /.well-known/did.json` | The DID document, with every key the sidecar signs with |
 
 ```bash
 curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \

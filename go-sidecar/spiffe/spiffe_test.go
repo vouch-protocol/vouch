@@ -442,7 +442,7 @@ func guardTrusting(t *testing.T, trust map[string]any, options ...signer.GuardOp
 
 func callCredential(t *testing.T, a agent) map[string]any {
 	t.Helper()
-	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func TestAnExpiredBindingAndPresentedBindings(t *testing.T) {
 // refusal says so in the words the Python and TypeScript guards use.
 func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 	a := newAgent(t)
-	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: a.did, Ed25519Seed: a.key.Seed(), DefaultExpirySeconds: 60})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +566,7 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := agent{did: did, vm: did + "#key-1", key: key}
-	s, err := signer.New(signer.Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
 	"github.com/vouch-protocol/vouch/go-sidecar/policy"
@@ -363,15 +362,6 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 				"it has a key list but no post-quantum key, so it was altered. Restore it from a backup", id.did)
 		}
 		return nil, "", errors.New(noPQKeyFor(id.source, id.did, id.fileNamesIdentity))
-	}
-	if postQuantum == pqPerRun {
-		// An ephemeral identity lasts one run, and so does its post-quantum
-		// key. The sidecar serves it in its DID document.
-		_, made, err := mldsa44.GenerateKey(rand.Reader)
-		if err != nil {
-			return nil, "", fmt.Errorf("signer init failed: %w", err)
-		}
-		id.mldsa44 = made
 	}
 	s, err := signer.New(signer.Config{
 		DID:                  id.did,

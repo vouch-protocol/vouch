@@ -218,15 +218,19 @@ func TestPostQuantumKeyIsPublished(t *testing.T) {
 		t.Fatalf("published key is %q (%v)", algorithm, err)
 	}
 
-	methodsOf := func(hybrid bool) []any {
-		doc := decode(t, do(t, localHandler(t, s, serverConfig{hybrid: hybrid}), http.MethodGet, "/.well-known/did.json", ""))
+	methodsOf := func(config serverConfig) []any {
+		doc := decode(t, do(t, localHandler(t, s, config), http.MethodGet, "/.well-known/did.json", ""))
 		methods, _ := doc["verificationMethod"].([]any)
 		return methods
 	}
-	if got := methodsOf(false); len(got) != 1 {
-		t.Fatalf("classical DID document lists %d keys, want 1", len(got))
+	if got := methodsOf(serverConfig{postQuantum: pqNone}); len(got) != 1 {
+		t.Fatalf("a sidecar that cannot sign post-quantum lists %d keys, want 1", len(got))
 	}
-	got := methodsOf(true)
+	// /sign/hybrid signs with the post-quantum key in either mode, so both list it.
+	if got := methodsOf(serverConfig{hybrid: false, postQuantum: pqPerRun}); len(got) != 2 {
+		t.Fatalf("DID document lists %d keys, want 2", len(got))
+	}
+	got := methodsOf(serverConfig{hybrid: true})
 	if len(got) != 2 {
 		t.Fatalf("hybrid DID document lists %d keys, want 2", len(got))
 	}

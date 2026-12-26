@@ -92,6 +92,14 @@ func LoadAgentIdentity(cfg Config) (*AgentIdentity, error) {
 			return nil, errors.New("vouch: the did:key does not belong to this private key")
 		}
 	}
+	// New makes keys of its own for the ones it is not given. An identity signs
+	// with its own keys only, so those are dropped.
+	if cfg.MLDSAPrivateKey == nil {
+		s.mldsaPrivate, s.mldsaPublic = nil, nil
+	}
+	if cfg.MLDSA44PrivateKey == nil {
+		s.mldsa44Private, s.mldsa44Public = nil, nil
+	}
 	held := map[string]any{}
 	if cfg.MLDSA44PrivateKey != nil {
 		secret, err := cfg.MLDSA44PrivateKey.MarshalBinary()

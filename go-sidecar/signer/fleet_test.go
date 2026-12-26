@@ -17,11 +17,11 @@ func rootAndDeviceSigners(t *testing.T) (*Signer, *Signer, string, string) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity device: %v", err)
 	}
-	rootSigner, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300})
+	rootSigner, err := New(Config{DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatalf("New root: %v", err)
 	}
-	deviceSigner, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300})
+	deviceSigner, err := New(Config{DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatalf("New device: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestWrongDeviceIssuerRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity impostor: %v", err)
 	}
-	impostorSigner, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300})
+	impostorSigner, err := New(Config{DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatalf("New impostor: %v", err)
 	}

@@ -40,7 +40,7 @@ func TestVerifyCredentialWithExplicitKeyAndTimeWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity: %v", err)
 	}
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestVerifyResolvesDidKeyOffline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity: %v", err)
 	}
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestVerifyResolvesDidKeyOffline(t *testing.T) {
 func TestVerifyRejectsWrongKey(t *testing.T) {
 	a, _ := GenerateIdentity("a.example.com")
 	b, _ := GenerateIdentity("b.example.com")
-	sa, _ := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: a.DID, Ed25519Seed: a.Seed, DefaultExpirySeconds: 300})
+	sa, _ := New(Config{DID: a.DID, Ed25519Seed: a.Seed, DefaultExpirySeconds: 300})
 	cred, err := sa.Sign(SignOptions{Action: "read", Target: "t", Resource: "https://x/y"})
 	if err != nil {
 		t.Fatalf("Sign: %v", err)

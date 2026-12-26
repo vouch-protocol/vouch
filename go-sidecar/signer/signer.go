@@ -110,7 +110,8 @@ type Signer struct {
 	mldsaPrivate   *mldsa65.PrivateKey
 	mldsaPublic    *mldsa65.PublicKey
 
-	// ML-DSA-44 keypair for the hybrid Data Integrity profile, or nil.
+	// ML-DSA-44 keypair for the hybrid Data Integrity profile.
+	// Generated on demand if the caller did not supply one.
 	mldsa44Private *mldsa44.PrivateKey
 	mldsa44Public  *mldsa44.PublicKey
 
@@ -134,14 +135,13 @@ type Config struct {
 	// Ed25519Seed is the 32-byte seed for the classical signing key.
 	Ed25519Seed []byte
 
-	// MLDSAPrivateKey is the ML-DSA-65 private key, used by the legacy
-	// composite JWS path. Without it SignToken refuses.
+	// MLDSAPrivateKey is the ML-DSA-65 private key. If nil, a fresh
+	// keypair is generated. Used by the legacy composite JWS path.
 	MLDSAPrivateKey *mldsa65.PrivateKey
 
 	// MLDSA44PrivateKey is the ML-DSA-44 private key used by the hybrid
-	// Data Integrity profile (Specification §13.2). Without it the signer
-	// refuses to sign post-quantum: publish its public key in the DID document
-	// of the identity. Independent from MLDSAPrivateKey.
+	// Data Integrity profile (Specification §13.2). If nil, a fresh
+	// keypair is generated. Independent from MLDSAPrivateKey.
 	MLDSA44PrivateKey *mldsa44.PrivateKey
 
 	// SLHDSA128SecretKey is the identity's SLH-DSA-SHA2-128s secret key (64
@@ -166,17 +166,27 @@ func New(cfg Config) (*Signer, error) {
 	edPriv := ed25519.NewKeyFromSeed(cfg.Ed25519Seed)
 	edPub := edPriv.Public().(ed25519.PublicKey)
 
-	// No post-quantum key is made here. One made for this process alone is in
-	// no DID document, so nobody could check what it signed.
 	mlPriv := cfg.MLDSAPrivateKey
 	var mlPub *mldsa65.PublicKey
-	if mlPriv != nil {
+	if mlPriv == nil {
+		var err error
+		mlPub, mlPriv, err = mldsa65.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, fmt.Errorf("vouch: ML-DSA-65 keygen failed: %w", err)
+		}
+	} else {
 		mlPub = mlPriv.Public().(*mldsa65.PublicKey)
 	}
 
 	ml44Priv := cfg.MLDSA44PrivateKey
 	var ml44Pub *mldsa44.PublicKey
-	if ml44Priv != nil {
+	if ml44Priv == nil {
+		var err error
+		ml44Pub, ml44Priv, err = mldsa44.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, fmt.Errorf("vouch: ML-DSA-44 keygen failed: %w", err)
+		}
+	} else {
 		ml44Pub = ml44Priv.Public().(*mldsa44.PublicKey)
 	}
 
@@ -288,8 +298,8 @@ func (s *Signer) SignToken(req SignRequest) ([]byte, error) {
 		return nil, errors.New("vouch: the composite JWS Sign needs the raw key and is not available for a backend Signer")
 	}
 	if s.mldsaPrivate == nil {
-		return nil, errors.New("vouch: the composite JWS Sign needs an ML-DSA-65 key, and this signer holds none. " +
-			"Give it Config.MLDSAPrivateKey, or use Sign or SignPostQuantum")
+		return nil, errors.New("vouch: the composite JWS Sign needs an ML-DSA-65 key, and this identity holds none. " +
+			"Use Sign, or SignPostQuantum with a saved ML-DSA-44 key")
 	}
 	// 1. Build the composite JWS
 	jwsBytes, err := s.buildCompositeJWS(req)

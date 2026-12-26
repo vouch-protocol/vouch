@@ -122,7 +122,7 @@ func xlangSign(in map[string]any) xlangOutcome {
 		return xlangErr(err)
 	}
 	did, _ := in["did"].(string)
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
 	if err != nil {
 		return xlangOutcome{"refused": true, "error": err.Error()}
 	}

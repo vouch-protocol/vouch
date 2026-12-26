@@ -725,7 +725,7 @@ func TestVerifyWithDIDWebVHAssertionMethodOnly(t *testing.T) {
 
 	// The update key signs the log, never a credential, unless listed.
 	update := newWebvhTestKey(t, 1)
-	s, err := New(Config{MLDSA44PrivateKey: testMLDSA44(), DID: w.log.did, Ed25519Seed: update.priv.Seed()})
+	s, err := New(Config{DID: w.log.did, Ed25519Seed: update.priv.Seed()})
 	if err != nil {
 		t.Fatal(err)
 	}
