@@ -23,6 +23,11 @@ Bump the version in the relevant manifest (Cargo.toml, .csproj, build.gradle.kts
 package.json, pyproject.toml) before tagging. The npm and PyPI workflows skip
 versions that already exist, so re-running is safe.
 
+The TypeScript SDK also keeps its version in `packages/sdk-ts/src/version.ts`.
+Use `npm version <number>` in `packages/sdk-ts` and both files change
+together. If you edit package.json by hand, run
+`node scripts/write-version.mjs` there too, and commit both files.
+
 ## Picking a version number
 
 Every package uses three numbers, MAJOR.MINOR.PATCH, like 4.4.1. We move them slowly.

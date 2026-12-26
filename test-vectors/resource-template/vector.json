@@ -1,5 +1,5 @@
 {
-  "description": "What a resource template on a guarded tool gives for a call's arguments, shared by every Vouch Protocol implementation. Only {name} is a field: a letter or underscore, then letters, digits and underscores. A string goes in as it is, a number or a boolean as RFC 8785 JSON, and nothing filled in is read as a template again. A null text means the call is refused: an argument is missing or null, is a list or an object, names a place of its own after a '/' (an absolute path, a drive letter or a web address), has a '.' or '..' part, leaves an empty part before a '/', or holds the character that divides its field from the next one. A part ends at '/', '\\\\', '?', '#' or ';', or at the percent-encoded form of a slash; white space around it and control characters in it do not count, and '%2e' is a '.'. For each case compute text from template and arguments. Each entry of badTemplates is refused when a tool is registered with it.",
+  "description": "What a resource template on a guarded tool gives for a call's arguments, shared by every Vouch Protocol implementation. Only {name} is a field: a letter or underscore, then letters, digits and underscores. A string goes in as it is, a number or a boolean as RFC 8785 JSON, and nothing filled in is read as a template again. A null text means the call is refused: an argument is missing or null, is a list or an object, names a place of its own after a '/' (an absolute path, a drive letter or a web address), has a '.' or '..' part, leaves an empty part before a '/', or holds the character that divides its field from the next one. A part ends at '/', '\\\\', '?', '#' or ';', or at the percent-encoded form of a slash; white space around it and control characters in it do not count, and '%2e' is a '.'. A reader with one number type, such as JavaScript, reads 1e+21 as the whole number 1000000000000000000000, which is outside the 64-bit range and has no exact reading, so it refuses the call: plainNumberText, when present, is the text such a reader gives instead. For each case compute text from template and arguments. Each entry of badTemplates is refused when a tool is registered with it.",
   "version": "1.0",
   "cases": [
     {
@@ -114,7 +114,8 @@
       "arguments": {
         "path": 1e+21
       },
-      "text": "reports/1e+21"
+      "text": "reports/1e+21",
+      "plainNumberText": null
     },
     {
       "name": "true",
@@ -703,6 +704,39 @@
         "to": "9"
       },
       "text": "./r/1..9"
+    },
+    {
+      "name": "a star",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "wor*"
+      },
+      "text": null
+    },
+    {
+      "name": "two stars",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "**"
+      },
+      "text": null
+    },
+    {
+      "name": "a star alone",
+      "template": "calendar/{id}",
+      "arguments": {
+        "id": "*"
+      },
+      "text": null
+    },
+    {
+      "name": "a star in the middle of a later field",
+      "template": "calendar/{year}/{id}",
+      "arguments": {
+        "year": 2026,
+        "id": "a*b"
+      },
+      "text": null
     }
   ],
   "badTemplates": [

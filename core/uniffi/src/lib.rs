@@ -122,6 +122,26 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// The help for a refusal reason (and its detail), or None when the table has
+/// none. Fixed text: it never repeats what the caller sent.
+pub fn help_for(reason: String, detail: Option<String>) -> Option<String> {
+    vouch_core::help::help_for(&reason, detail.as_deref()).map(str::to_owned)
+}
+
+/// The help for an error a command or server prints, by its text and, when
+/// known, its exit code. Always returns help.
+pub fn help_for_message(text: String, exit_code: Option<i32>) -> String {
+    vouch_core::help::help_for_message(&text, exit_code).to_owned()
+}
+
+/// The fixed code of a refusal, by its reason (and its detail), such as
+/// `scope_exceeds_parent` or `nonce_replay`: one word, spelled the same in
+/// every language. None when the refusal has no code. It is for showing,
+/// logging and testing, never for deciding whether a call may run.
+pub fn code_for(reason: String, detail: Option<String>) -> Option<String> {
+    vouch_core::help::code_for(&reason, detail.as_deref()).map(str::to_owned)
+}
+
 pub fn canonicalize(json: String) -> Result<String, CoreError> {
     // JCS reads any JSON number (an integer past 64 bits as its nearest
     // double), so canonicalization keeps the plain reader.
@@ -558,13 +578,15 @@ pub struct FleetOptions {
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
-/// credential (on success, and when only the leaf policy failed).
+/// credential (on success, and when only the leaf policy failed), and `code`
+/// is the fixed code of a refusal that has one.
 pub struct FleetResult {
     pub ok: bool,
     pub reason: Option<String>,
     pub leaf_json: Option<String>,
     pub root_did: Option<String>,
     pub limit: Option<String>,
+    pub code: Option<String>,
 }
 
 /// The shared body of the fleet entry points: caller mistakes (a clock skew
@@ -650,6 +672,7 @@ pub fn verify_delegated_chain(
         leaf_json: r.leaf.map(|l| l.to_string()),
         root_did: r.root_did,
         limit: r.limit.map(String::from),
+        code: r.code.map(String::from),
     })
 }
 

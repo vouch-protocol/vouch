@@ -348,18 +348,27 @@ def _cpp_check_titles(text: str) -> List[str]:
     return titles
 
 
+def _swift_test_exists(text: str, name: str) -> bool:
+    """An XCTest ``func test...`` method named ``name``."""
+    if not name.startswith("test"):
+        return False
+    return (
+        re.search(r"\bfunc\s+" + re.escape(name) + r"\s*\(", _ts_without_comments(text)) is not None
+    )
+
+
 def test_exists(ref: str, root: Path = ROOT) -> bool:
     """``path.py::name`` or ``path.py::Class::method``, ``go/dir::TestName``,
     ``path.test.ts::title`` (the title of an ``it(`` or ``test(``),
     ``path.rs::fn_name`` (a ``#[test]`` function), ``path.java::method`` (a
     JUnit ``@Test`` method), ``path.cs::Method`` (an xUnit ``[Fact]`` or
-    ``[Theory]`` method) or ``path.cpp::title`` (the title of a C++
-    ``check(``)."""
+    ``[Theory]`` method), ``path.swift::testName`` (an XCTest method) or
+    ``path.cpp::title`` (the title of a C++ ``check(``)."""
     if "::" not in ref:
         return False
     path, name = ref.split("::", 1)
     target = root / path
-    if path.endswith((".py", ".ts", ".rs", ".java", ".cs", ".cpp")):
+    if path.endswith((".py", ".ts", ".rs", ".cs", ".java", ".swift", ".cpp")):
         if not target.is_file():
             return False
         text = target.read_text(encoding="utf-8")
@@ -373,6 +382,8 @@ def test_exists(ref: str, root: Path = ROOT) -> bool:
             return _cs_test_exists(text, name)
         if path.endswith(".cpp"):
             return name in _cpp_check_titles(text)
+        if path.endswith(".swift"):
+            return _swift_test_exists(text, name)
         return _rust_test_exists(text, name)
     if target.is_dir():
         for f in target.glob("*_test.go"):

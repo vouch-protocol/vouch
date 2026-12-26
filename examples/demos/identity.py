@@ -30,7 +30,7 @@ def check(label, device, resource, expect):
         assert not expect, e
         return print(f"{label}: refused (the device's signer will not sign outside its grant)")
     result = verify_delegated_chain(
-        [grant, action], trusted_roots={root.did: root.public_key_jwk}, revoked=registry.is_revoked
+        [grant, action], trusted_root={root.did: root.public_key_jwk}, revoked=registry.is_revoked
     )
     assert result.ok == expect, result.reason
     print(f"{label}: {'accepted' if result.ok else 'refused (' + str(result.reason) + ')'}")

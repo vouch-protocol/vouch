@@ -369,10 +369,10 @@ import vouch
 # Name the issuers you trust. A did:key is accepted once it is listed (or its
 # key is passed with public_key=); a did:web issuer's key is read from its DID
 # document.
-ok, passport = vouch.verify(credential, trusted_roots=["did:key:z6Mk..."])
+ok, passport = vouch.verify(credential, trusted_root=["did:key:z6Mk..."])
 ```
 
-To apply a policy file's trust settings to a plain verification, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid.
+To apply a policy file to a plain verification, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid. So does one whose action, target and resource the policy's rules don't allow. With a policy, check a delegation grant with `as_grant=True`.
 
 For anything that decides whether a call may run, use a guard (a check that sits in front of the call). Every receiving adapter on this page (functions, MCP servers, web routes, Hasura, OpenAI tool calls and A2A cards) sits on one engine, `Guard(policy).check(credential, Call(...))`, and reads one policy file, `vouch-policy.json`.
 
@@ -385,6 +385,7 @@ vouch policy check
 
 - `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
 - `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
+- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below).
 - `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
 - `vouch policy check [FILE]` loads the file and lists every problem with its place in the file. `--show` also prints the policy as it was read.
 
@@ -413,6 +414,8 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 ### What every guard does
 
+- Each call made under a grant is held to the policy's rules, one call at a time. A grant is never the credential for a call: to check one on its own with `vouch.verify`, pass `as_grant=True`.
+- A credential that ends while it is being checked is refused.
 - A credential may last one hour at most by default (`credential.maxLifetime`, never more than 12 hours).
 - The credential is bound to the exact call: the action, the target and the resource are always compared exactly.
 - Each accepted credential is remembered and works once. It's marked used only after every other check passed, so a refused call doesn't use it up.
@@ -421,7 +424,7 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - With `trust.roots` set, an issuer you didn't list is accepted when it holds a delegation chain from a root, within its grant (`acceptDelegates`). A credential with no chain is accepted only from a root itself.
 - A credential travels in the `Vouch-Credential` header, sent once (a SessionVoucher in `Vouch-Session-Voucher`). A request that sends two credentials is refused.
 - Blocking a DID is revocation: give the guard a revocation registry (`Guard(policy, revocation_registry=registry)`).
-- A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`.
+- A refusal carries one of a fixed list of strings (`vouch.guard.REASONS`), such as `no credential` (none was sent), `credential not readable` (one was sent, damaged), `untrusted issuer`, `credential did not verify`, `credential does not match request`, `credential already used`, `credential revoked`, `no live session`, `trust below threshold`, `authority not fresh`, `no matching rule` and `resource outside scope`. When a chain of grants is the problem, or a credential was already used, it also has a fixed `code`, such as `scope_exceeds_parent` or `nonce_replay`.
 - Over HTTP they map to 401 (caller not established), 403 (not allowed), 503 (guard couldn't answer) and 413 (too large).
 - How fresh a caller's authority must be is set in the policy's `freshness` section (tiers `routine`, `sensitive` and `critical`), with the trusted validators in `heartbeat.trustedValidators` and `heartbeat.quorum`.
 
@@ -429,11 +432,11 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 ```python
 import json
-from vouch import Agent, Guard, load_policy
+from vouch import AgentIdentity, Guard, load_policy
 from vouch.exceptions import Refused
 from vouch.guard import call_resource, current_passport, require
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
@@ -457,6 +460,8 @@ try:
 except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
 - The credential comes in the `credential` keyword.
@@ -490,10 +495,10 @@ The caller signs a credential for the exact request and sends it in a header. Th
 
 ```python
 import json
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.guard import http_resource
 
-caller = Agent(persist=False)      # in your deployment, the issuer is a separate service or agent
+caller = AgentIdentity(persist=False)      # in your deployment, the issuer is a separate service or agent
 body = b'{"amount": 10}'
 credential = caller.sign(
     action="charge",
@@ -545,13 +550,13 @@ grant = vouch.delegate(action="charge", target="api.payments.example.com",
 # Name the action, the target and what each call acts on. The resource sits
 # under the grant's resource and is filled from the call's own arguments.
 agent.tools = vouch.sign_tools(
-    [charge_invoice], parent=grant,
+    [charge_invoice], parent_credential=grant,
     action="charge", target="api.payments.example.com",
     resource="invoices/{invoice_id}",
 )
 ```
 
-`parent=` also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
+`parent_credential=` (earlier name `parent=`) also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
 
 ## Policy rules: action, target, resource
 
@@ -578,7 +583,56 @@ How a rule reads:
 - In a resource pattern, `*` matches exactly one path segment and `**` matches any number. So `reports/**` covers `reports/q3.txt` and `reports/2026/q3.txt`, but not `secrets/keys.txt`.
 - Resources are tidied up before matching. So a path like `reports/../etc/passwd` can't slip through a `reports/**` rule.
 
+Write a web address as `scheme://host/path`. These rules hold for it:
+
+- The path and the query (everything from the first `?` or `#`) are matched apart. So a `*` in the path never reaches into the query.
+- A rule with no query that ends in `*` or `**`, such as `GET https://api.example/items/*`, covers any query. Any other rule with no query covers no query.
+- To allow `GET https://api.example/items` with or without a query, write `GET https://api.example/items?**`.
+- In a query, `*` covers one value and stops at `/`, `&`, `;` and `#`. So `?q=*` allows `?q=cats` but not `?q=cats&page=2`.
+- A `**` at the end of a query covers the rest of it. So `?q=**` allows `?q=cats` and `?q=cats&page=2`.
+- A guarded POST, PUT or PATCH ends in `#sha256:...` for its body. Allow it with `POST https://api.example/items#*`.
+- A `/` at the end of the path counts. `/api` and `/api/` are two addresses, and `/api/**` covers both.
+- A web address with a `.` or `..` part, such as `https://api.example/a/../b`, is refused. `?v=1.2` is fine.
+- A path with `//` or an encoded slash (`%2F`) is refused, so no rule can allow it.
+- The host is a name or an `[IPv6]` address, with an optional `:port`.
+- `http`, `https`, `ws`, `wss`, `ftp` and `file` addresses have no user name. Other schemes may have one, as in `ssh://git@github.com/org/**`, or an empty host, as in `sqlite:///data/**`.
+
 Anything that doesn't match a rule is refused, and so is a policy file that doesn't load.
+
+### Keep part of it out
+
+An entry can leave part of what it allows out, with an `except` list. Say an agent may read the `reports` folder, but two files in it hold salaries and passwords:
+
+```json
+{
+  "action": "read_file",
+  "resource": "reports/**",
+  "except": ["reports/salaries.csv", "reports/passwords.txt"]
+}
+```
+
+The agent can read `reports/q3.txt` and `reports/2026/q3.txt`. It can't read either file in the list. The command line writes the same rule:
+
+```bash
+vouch policy init --root yourcompany.com --action read_file --resource reports --except reports/salaries.csv --except reports/passwords.txt
+```
+
+What an `except` does:
+
+- It wins over every allow for the same action and target. An `except` holds for the calls its own entry covers. For those calls, no other entry can open the files again: not one in the same block, not one in the `"*"` block, and not the rules of an agent you hand authority to. Written under your own DID, it holds for every agent that works under your grant.
+- It closes the files to one tool at a time. An `except` on a `read_file` entry does not stop `delete_file`. To keep the files closed to every tool, put the same `except` on each entry that reaches the folder. Don't add an entry whose action is `*` only to hold the `except`: that entry also lets every tool use the rest of its resource.
+- It covers everything under a name. So `reports/private` keeps the whole `private` folder closed, the same as `reports/private/**`.
+- It covers a name in either case. So `reports/SALARIES.csv` is refused too, and so is `file:///reports/salaries.csv`. Give an `except` for each name the server uses for a file, such as a link to it.
+- The call must be in a strict form. Where an `except` holds, a call must name a plain path such as `reports/q3.txt` or `/etc/hosts`, whose parts hold only letters, digits, `.`, `_` and `-`, or an https address with a host name, such as `https://api.example/items?page=2`. Anything else is refused there: a space, an escape such as `%70`, a wildcard, a quote, a shell sign such as `$HOME` or `~`, a letter outside plain ASCII such as the `é` in `résumé.pdf`, a port, or an IP address in a web address. A call that has no resource of its own and signs its arguments instead is refused too. This holds for every call the entry's action and target cover, also outside the folder. So with the rule above, every `read_file` call must name a plain path, and a tool that signs only its arguments needs a resource of its own, as in `resource="reports/{path}"`.
+- The refusal says nothing more. A refused call gets the usual `resource outside scope`, with no detail about the `except`. Only the server's log names the entry, and it says which forms are allowed when a call wasn't in one.
+- Signers keep to it too. The MCP signer and the sidecar won't sign a call it covers, even with `signing.allowAnyAction` on. They won't issue a grant that reaches into it either, such as a grant for all of `reports`. A guard still takes such a grant, like the one `vouch policy init` suggests next, and refuses only the calls into the two files.
+- It sits in a block a caller can match: a block for a DID such as `did:web:me.example`, or the `"*"` block. If it isn't, the policy doesn't load, and the error says what's wrong.
+
+In a web guard (the FastAPI guard and the TypeScript `checkRequest`), the client picks the host it sends. So there an `except` covers its path on every host. An `except` that names only a host, such as `169.254.169.254`, then refuses every request its entry covers. Put it on the entry for the tool that fetches web addresses, with its own action or target.
+
+The starter check files from `vouch onboard` look at the action alone, so they don't start on a policy with an `except`. Use a guard there.
+
+In code, pass the DIDs of the caller's grant chain, root first, as `chain` to `rules.check` (`CheckChain` in Go). Leave it out, and the `except` lists of every block hold. `rules.fence_hit(...)` (`fenceHit` in TypeScript, `FenceHit` and `FenceHitChain` in Go) names the entry whose `except` holds for a call, and `decision.not_plain` (`notPlain`, `NotPlain`) says when a call was refused for not being in a strict form. If your code builds a web address from the request's Host header, pass `any_host=True` (`{ anyHost: true }` in TypeScript), or use the guard, which does this for you.
 
 To check a rule on its own:
 
@@ -614,7 +668,7 @@ Install it with `pip install "vouch-protocol[mcp]"`.
 
 It works with both lines of the MCP Python SDK. mcp 2.x speaks the newest revision of MCP (2026-07-28) and needs Python 3.11 or newer. mcp 1.x, from 1.24 on, speaks the revisions before it. pip picks the line that fits your other packages, and your code is the same on both. Settings such as `host=`, `port=` and `stateless_http=True` still go to `FastMCP(...)`. To serve the app under a path on mcp 2.x, mount it there, such as `Mount("/tools", app=mcp.sse_app())`: it finds its own path.
 
-In the newest revision a call can come with no session, and a tool can ask the caller a question. The caller then sends the same call again with the answer. Each of those calls needs a credential of its own, used once, so one credential never covers two rounds. `vouch connect` signs each round. From your own code on mcp 2.x, call with `allow_input_required=True`, then send the answer with `input_responses=` and `request_state=` and a new credential. A later round that reuses a credential is refused, and the refusal says that each round of a call needs a new credential. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer. On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (`Annotated[..., Resolve(...)]`). The SDK does that after the call is checked. Everything else of yours runs after the check too: the tool's own checks on its arguments, the server's middleware and its extensions. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
+In the newest revision a call can come with no session, and a tool can ask the caller a question. The caller then sends the same call again with the answer. Each of those calls needs a credential of its own, used once, so one credential never covers two rounds. `vouch connect` signs each round, at most three for each call you start. Identical calls that the server gives the same request state share them. From your own code on mcp 2.x, call with `allow_input_required=True`, then send the answer with `input_responses=` and `request_state=` and a new credential. A later round that reuses a credential is refused, and the refusal says that each round of a call needs a new credential. A credential covers the call: the tool, the target and the arguments. So let the tool itself act on the answer. On mcp 2.x a parameter can be worked out for the tool, such as a question for the user (`Annotated[..., Resolve(...)]`). The SDK does that after the call is checked. Everything else of yours runs after the check too: the tool's own checks on its arguments, the server's middleware and its extensions. A credential covers what the client sent, so a worked-out value isn't part of it. Each server checks every call itself, so a gateway and the server it passes calls on to, in the same program, each check them with their own rules.
 
 ```python
 from vouch.guard.mcp import FastMCP     # replaces: from mcp.server import MCPServer
@@ -662,12 +716,14 @@ By default, a credential authorises one call with one set of arguments. It may b
 `resource=` says what a call acts on instead, as a path. The template `"reports/{path}"` is filled in from the call's arguments. That's what lets a grant for `reports` cover the tool, and a rule match whole folders:
 
 - Every name in `{}` must be an argument of the tool. That's checked when the tool is registered.
+- A tool that takes arguments needs a template that names one. Under one that names none, such as `"reports"`, the server still starts, its log names the tool and shows a template that works, and every call to that tool is refused. A tool that takes no arguments can use one. A guarded function (`require`, OpenAI's `check_tool_call`, `requireGuard` in TypeScript) keeps the same rule. For a method, `self` or `cls` doesn't count when it holds the object (or class) the method is called on. Any other value there counts.
+- A value fills in one name. One that holds `*` is refused, because a rule reads `*` as a pattern for many names. A `resource` function gives one name too, in the tool, function and HTTP route guards. A tool that signs all its arguments takes `*` in a value as it is, and so does `vouch.verify` with a policy.
 - The argument has to be text, a number, or true or false. A call where it's missing, null, a list or an object is refused.
 - What you wrote stays in charge. After `reports/`, a value can't be a place of its own such as `/etc/passwd` or `https://...`. A value can't have a `.` or `..` part, and can't hold the character that ends its field. So put the argument that may hold a `/` last: `files/{limit}/{path}`.
 - Put a character such as `/` between two fields, so that one text stands for one call.
 - The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
 - A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. A function gets the arguments as JSON values, the way a client sends them, also when your code calls the tool function itself. So for a tool `ship(order: Order)` it reads `args["order"]["id"]`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
-- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
+- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A guarded tool with no `resource=` shows `{"arguments": "all"}` there. A function can't be shown, so tell your clients what it returns.
 - When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
 
 For a tool that spends, the company writes the most one call may spend into the grant:
@@ -688,7 +744,19 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 ### How the client gets a credential
 
-The client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
+In Python, one line signs a call and sends it:
+
+```python
+result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
+```
+
+- `agent_id` is a `vouch.AgentIdentity`. `session` is an MCP `ClientSession`, or on mcp 2.x a `Client`.
+- It reads what the server publishes for the tool, in the tool's `_meta` under `com.vouch-protocol/intent`, and signs exactly that: the filled-in template, or every argument when the server says `{"arguments": "all"}`.
+- Each call, and on mcp 2.x each round of a call (up to three rounds for one call), gets a new credential that lasts 60 seconds.
+- `target=` is never read from the server. Under a grant it can be left out, and the grant's target is used. Pass the grant as `parent_credential=`, or set `VOUCH_GRANT`.
+- When the server says nothing clear about the tool, when the arguments don't fit, or when the grant doesn't cover the call, it raises `vouch.exceptions.CallNotSent` and sends nothing.
+
+By hand, the client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
 
 The credential's fields:
 
@@ -701,13 +769,13 @@ from vouch import sign_intent
 from vouch.guard import CREDENTIAL_META_KEY
 
 credential = sign_intent("read_file", target="files", resource="reports/q3.txt",
-                         parent=grant, valid_seconds=60)
+                         parent_credential=grant, valid_seconds=60)
 result = await session.call_tool(
     "read_file", {"path": "reports/q3.txt"}, meta={CREDENTIAL_META_KEY: credential}
 )
 ```
 
-`grant` is what `vouch delegate` wrote for this agent (`json.load(open("grant.json"))`). Leave `parent=` out when the server trusts your own DID.
+`grant` is what `vouch delegate` wrote for this agent (`json.load(open("grant.json"))`). Leave `parent_credential=` out when the server trusts your own DID.
 
 Sign a new credential for every call, because each one works once.
 
@@ -733,6 +801,7 @@ A server reads these settings from the policy file:
 | `checks.chain` | `"auto"` (the default) or `"required"`. |
 | `checks.revocation` | `false` skips status-list lookups. Default: on. |
 | `credential.maxLifetime` | Longest validity a credential may have. Default 1 hour, never more than 12. |
+| `credential.maxGrantLifetime` | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
 | `network.replayStore` | `"memory"`, or a `redis://...` address that shares the replay store between replicas. It's checked once at start, and the server refuses to start when it doesn't answer. If the store can't answer during a call, the call is refused with `replay store unavailable`. Needs the `redis` extra. |
 
 Each credential works once. That memory is per process unless you set `network.replayStore` (or `VOUCH_REPLAY_STORE`). So run several replicas with a shared store.
@@ -783,7 +852,7 @@ snippet = N8NHelper.get_code_node_snippet()
 token = N8NHelper.sign_workflow_item({"order_id": "A-1001"})
 ```
 
-Set `EXTERNAL_PYTHON_PACKAGES=vouch-protocol` plus `VOUCH_KEY` and `VOUCH_DID` in the n8n environment, so the Code Node can import and sign.
+Set `EXTERNAL_PYTHON_PACKAGES=vouch-protocol` plus `VOUCH_KEY` in the n8n environment, so the Code Node can import and sign. `VOUCH_DID` is optional: without it, the DID comes from the key.
 
 ## Hasura
 
@@ -879,6 +948,7 @@ How `verify` behaves:
 
 - It answers `UNTRUSTED ISSUER` for any issuer outside the policy's `trust.issuers`, `trust.keys` and `trust.roots` and the server's own DID, however valid the signature.
 - It takes `expected_action`, `expected_target` and `expected_resource`, so a credential for some other intent is refused.
+- A delegation grant is checked as a grant. The answer names its delegatee. With any `expected_*` argument a grant is rejected, because the delegatee signs its own credential for each call.
 - A credential verifies once per server.
 
 To run it over HTTP:
@@ -922,7 +992,7 @@ Each of these checks something specific. For each one, here's whom you trust and
 - **Model files** (`vouch.integrations.safetensors`, `vouch.integrations.mlflow`).
   - The credential is bound to a SHA-256 over the whole artifact. For safetensors, that's the whole file except the credential itself (header, tensor names, dtypes, shapes, offsets and the weights). For MLflow, it's the whole file tree.
   - Changing a weight, renaming a tensor or adding a file breaks verification.
-  - Verifying needs a key to trust: `expected_issuer=`, `public_key=` or `trusted_roots=`. With none of them, the model doesn't verify.
+  - Verifying needs a key to trust: `expected_issuer=`, `public_key=` or `trusted_root=`. With none of them, the model doesn't verify.
   - Files signed by the first versions (tensor bytes only) are refused, with a reason that asks you to sign them again.
 - **C2PA media** (C2PA is the standard for content credentials in images, video and audio).
   - A C2PA manifest counts as valid only when its own validation state is Valid or Trusted and it reports no failures.
@@ -1002,3 +1072,19 @@ A practical checklist:
 - The action is internal and trusted? Often skip Vouch Protocol and save the latency.
 
 The cost is small: single-digit milliseconds for signing, about 3 ms for the post-quantum profile. The audit trail is worth a lot.
+
+## Tool-call governor profile (Python)
+
+A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
+
+Example: the owner asks to email one report to Ana. The agent gets a grant to call `send_email` once, to that address. A call to another address is refused.
+
+Install it with `pip install "vouch-protocol[governor]"` and use `vouch.profiles.governor`. The full guide is `docs/integrations/tool-governor.md`. It is in the Python SDK only.
+
+## Signing a signed tool again
+
+Signing a signed function again changes the settings you give and keeps every other one. So a grant, a signer or a spending cap on a tool stays.
+
+## A LangGraph agent with an MCP server
+
+A full working example is in `examples/langgraph_mcp`.

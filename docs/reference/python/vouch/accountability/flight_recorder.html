@@ -35,6 +35,9 @@
                     <a class="variable" href="#logger">logger</a>
             </li>
             <li>
+                    <a class="variable" href="#MAX_KEPT_ENTRIES">MAX_KEPT_ENTRIES</a>
+            </li>
+            <li>
                     <a class="class" href="#EventType">EventType</a>
                             <ul class="memberlist">
                         <li>
@@ -165,6 +168,18 @@ Integrates with the existing Vouch auditor infrastructure.</p>
         
     </div>
     <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
+                <section id="MAX_KEPT_ENTRIES">
+                    <div class="attr variable">
+            <span class="name">MAX_KEPT_ENTRIES</span>        =
+<span class="default_value">10000</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_KEPT_ENTRIES"></a>
     
     
 
@@ -378,7 +393,7 @@ Integrates with the existing Vouch auditor infrastructure.</p>
     </div>
     <a class="headerlink" href="#LogEntry.to_json"></a>
     
-            <div class="docstring"><p>Convert to JSON string.</p>
+            <div class="docstring"><p>Convert to JSON string. A value with no JSON form is written as text.</p>
 </div>
 
 
@@ -395,6 +410,14 @@ Integrates with the existing Vouch auditor infrastructure.</p>
     <a class="headerlink" href="#FlightRecorder"></a>
     
             <div class="docstring"><p>Records all agent actions for audit and compliance.</p>
+
+<p>Each entry is in the file when the call returns. Pass <code>buffer_size</code> to
+write several at a time instead; entries still waiting are lost if the
+program ends before <code><a href="#FlightRecorder.flush">flush()</a></code> or <code><a href="#FlightRecorder.shutdown">shutdown()</a></code>. An entry that cannot
+be written (a full disk, say) is kept and written again with the next one,
+so it may appear twice. Up to 10,000 entries are kept this way
+(<code><a href="#MAX_KEPT_ENTRIES">MAX_KEPT_ENTRIES</a></code>). Past that, the oldest ones are dropped, and the
+count of dropped entries is logged as an error.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -413,7 +436,7 @@ Integrates with the existing Vouch auditor infrastructure.</p>
                             <div id="FlightRecorder.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">FlightRecorder</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_file_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10485760</span>,</span><span class="param">	<span class="n">buffer_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span></span>)</span>
+        <span class="name">FlightRecorder</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_file_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10485760</span>,</span><span class="param">	<span class="n">buffer_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span></span>)</span>
 
         
     </div>
@@ -426,7 +449,8 @@ Integrates with the existing Vouch auditor infrastructure.</p>
 <ul>
 <li><strong>log_path:</strong>  Path to the log file.</li>
 <li><strong>max_file_size:</strong>  Maximum size before rotation (bytes).</li>
-<li><strong>buffer_size:</strong>  Number of entries to buffer before flush.</li>
+<li><strong>buffer_size:</strong>  How many entries to write at a time. 1 writes each
+entry as it is logged. At most <code><a href="#MAX_KEPT_ENTRIES">MAX_KEPT_ENTRIES</a></code> wait.</li>
 </ul>
 </div>
 
@@ -532,7 +556,8 @@ Integrates with the existing Vouch auditor infrastructure.</p>
     </div>
     <a class="headerlink" href="#FlightRecorder.flush"></a>
     
-            <div class="docstring"><p>Flush buffer to disk.</p>
+            <div class="docstring"><p>Write the entries that wait to the file. On a failure they are kept
+for the next try, and the failure is logged.</p>
 </div>
 
 

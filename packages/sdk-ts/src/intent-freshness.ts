@@ -158,6 +158,13 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
     escrowPublicKey: escrow,
     ...(maxAge === undefined
       ? {}
-      : { requirement: { requireFreshSeal: tier >= INTENT_TIERS.high, maxAgeSeconds: maxAge } }),
+      : {
+          requirement: {
+            requireFreshSeal: tier >= INTENT_TIERS.high,
+            // A local setting, never signed. No seal is older than 2^53
+            // seconds, so a longer limit goes over as that and means the same.
+            maxAgeSeconds: Math.min(maxAge, Number.MAX_SAFE_INTEGER),
+          },
+        }),
   });
 }

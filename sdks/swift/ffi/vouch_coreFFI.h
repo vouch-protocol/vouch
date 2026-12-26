@@ -291,6 +291,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_check_credential_status(RustBuffer c
 RustBuffer uniffi_vouch_core_uniffi_fn_func_check_parent_grants(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CODE_FOR
+RustBuffer uniffi_vouch_core_uniffi_fn_func_code_for(RustBuffer reason, RustBuffer detail, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_DECODE_MULTIKEY
 RustBuffer uniffi_vouch_core_uniffi_fn_func_decode_multikey(RustBuffer multikey, RustCallStatus *_Nonnull out_status
@@ -357,6 +362,16 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(RustCallStatus *_
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GRANT_DIGEST
 RustBuffer uniffi_vouch_core_uniffi_fn_func_grant_digest(RustBuffer grant_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR
+RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for(RustBuffer reason, RustBuffer detail, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR_MESSAGE
+RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for_message(RustBuffer text, RustBuffer exit_code, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
@@ -1944,6 +1959,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_check_parent_grants(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CODE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CODE_FOR
+uint16_t uniffi_vouch_core_uniffi_checksum_func_code_for(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_DECODE_MULTIKEY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_DECODE_MULTIKEY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_decode_multikey(void
@@ -2019,6 +2040,18 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GRANT_DIGEST
 uint16_t uniffi_vouch_core_uniffi_checksum_func_grant_digest(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR
+uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HELP_FOR_MESSAGE
+uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for_message(void
     
 );
 #endif

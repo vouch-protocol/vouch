@@ -96,6 +96,9 @@ export interface RefusalReason {
     reason: string;
     meaning: string;
     fix: string;
+    help?: string | null;
+    /** The fixed code of this reason, when it has one (see refusals/codes.ts). */
+    code?: string | null;
     sources: string[];
 }
 

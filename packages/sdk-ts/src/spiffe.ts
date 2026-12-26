@@ -34,8 +34,16 @@ import { randomUUID } from 'crypto';
 import { buildProof, ed25519RawPublicKey, proofBoundToIssuer, verifyProof } from './data-integrity';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { canonicalize } from './jcs';
-import { fullPath, readRegularFile } from './readfile';
-import { formatProtocolTime, isProtocolTime, parseProtocolTime, windowState, checkClockSkew } from './timefmt';
+import { pathAsFound, pathAsWritten } from './paths';
+import { expandHome, readRegularFile } from './readfile';
+import {
+  formatProtocolTime,
+  isProtocolTime,
+  parseProtocolTime,
+  parseProtocolTimeNs,
+  windowState,
+  checkClockSkew,
+} from './timefmt';
 import { showableDid } from './verifier';
 
 export const BINDING_TYPE = 'VouchSpiffeBinding';
@@ -452,7 +460,7 @@ function bundleFile(domain: string, named: string): string[] {
   let text = named;
   if (!named.includes('-----BEGIN')) {
     try {
-      text = readRegularFile(fullPath(named), MAX_BUNDLE_BYTES).toString('latin1');
+      text = readRegularFile(pathAsFound(expandHome(named)), MAX_BUNDLE_BYTES).toString('latin1');
     } catch (error) {
       const why = (error as NodeJS.ErrnoException).code ?? (error as Error).message;
       throw new TypeError(`the bundle for ${domain} cannot be read (${why})`);
@@ -1109,7 +1117,7 @@ export class SpiffeBindings {
     this.skew = checkClockSkew(options.clockSkewSeconds ?? 30);
     this.max = options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS;
     if (typeof bindings === 'string') {
-      this.file = fullPath(bindings);
+      this.file = pathAsWritten(expandHome(bindings));
       const text = readBindings(this.file);
       const { held, wrong } = this.verified(bindingsIn(text), this.resolver && askedOnce(this.resolver));
       if (wrong.length > 0) throw wrong[0];
@@ -1177,7 +1185,7 @@ export class SpiffeBindings {
         if (!(error instanceof SpiffeError)) throw error;
         const issuer = (binding as Obj | null)?.issuer;
         const by = showableDid(issuer) ? `, by ${issuer}` : '';
-        wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${this.file}${by}`));
+        wrong.push(new SpiffeError(error.reason, `number ${i + 1} in ${pathAsFound(this.file ?? '')}${by}`));
       }
     });
     return { held, wrong };
@@ -1240,7 +1248,7 @@ export class SpiffeBindings {
     if (why !== this.told) {
       this.told = why;
       // eslint-disable-next-line no-console
-      console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${this.file})`);
+      console.error(`Vouch Protocol: the file of SPIFFE bindings cannot be used, so none in it counts: ${why} (${pathAsFound(this.file)})`);
     }
     return added;
   }
@@ -1264,24 +1272,42 @@ export class SpiffeBindings {
     peerSpiffeId: string | undefined | null,
     options: { now?: Date; presented?: unknown; postQuantum?: boolean; issuerKey?: string } = {},
   ): string | undefined {
-    if (!peerSpiffeId) return DETAIL_NO_PEER;
+    const { now } = options;
+    return this.refusalUntil(did, peerSpiffeId, { ...options, clock: () => now ?? new Date() }).detail;
+  }
+
+  /**
+   * @internal For the guard only. What `refusal` answers, and with a yes the
+   * last moment the binding that counted still counts (its validUntil plus
+   * the clock skew, in nanoseconds since the epoch). A binding counts only
+   * while its window holds after its key was looked up: `clock` is read
+   * again then.
+   */
+  refusalUntil(
+    did: string,
+    peerSpiffeId: string | undefined | null,
+    options: { clock: () => Date; presented?: unknown; postQuantum?: boolean; issuerKey?: string },
+  ): { detail?: string; until?: bigint } {
+    if (!peerSpiffeId) return { detail: DETAIL_NO_PEER };
     let peer: string;
     try {
       peer = idText(workloadId(peerSpiffeId));
     } catch {
-      return DETAIL_PEER_MALFORMED;
+      return { detail: DETAIL_PEER_MALFORMED };
     }
-    if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return DETAIL_TRUST_DOMAIN;
-    const moment = options.now ?? new Date();
+    if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return { detail: DETAIL_TRUST_DOMAIN };
+    const moment = options.clock();
     const key = this.resolver ? undefined : keyOf(options.issuerKey);
     const resolver = this.resolver && askedOnce(this.resolver, did);
     const kept = this.kept(did);
     const current = kept.filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok');
     const bound: string[] = [];
+    let matched: bigint | undefined;
     // The bindings that name this workspace come first: one of them is enough.
     for (const k of [...current.filter((c) => c.spiffeId === peer), ...current.filter((c) => c.spiffeId !== peer)]) {
       if (!this.signed(k, did, key, resolver, moment.getTime())) continue;
-      if (k.spiffeId === peer) return undefined;
+      if (!this.countsUntil(k.validUntil, options.clock())) continue;
+      if (k.spiffeId === peer) return { until: this.lastMoment(k.validUntil) };
       bound.push(k.spiffeId);
     }
     let stale = kept.length > 0 && bound.length === 0;
@@ -1296,15 +1322,35 @@ export class SpiffeBindings {
           clockSkewSeconds: this.skew,
           maxLifetimeSeconds: this.max,
         });
-        if (check.valid && check.did === did && check.spiffeId !== undefined) bound.push(check.spiffeId);
-        else stale = true;
+        if (
+          check.valid &&
+          check.did === did &&
+          check.spiffeId !== undefined &&
+          check.validUntil !== undefined &&
+          this.countsUntil(check.validUntil, options.clock())
+        ) {
+          bound.push(check.spiffeId);
+          if (check.spiffeId === peer) matched = this.lastMoment(check.validUntil);
+        } else {
+          stale = true;
+        }
       } else {
         stale = true;
       }
     }
-    if (bound.includes(peer)) return undefined;
-    if (bound.length > 0) return DETAIL_MISMATCH;
-    return stale ? DETAIL_BINDING_INVALID : DETAIL_NO_BINDING;
+    if (bound.includes(peer)) return { until: matched };
+    if (bound.length > 0) return { detail: DETAIL_MISMATCH };
+    return { detail: stale ? DETAIL_BINDING_INVALID : DETAIL_NO_BINDING };
+  }
+
+  /** Whether a binding that ends at `validUntil` still counts at `now`, with this check's clock skew. */
+  private countsUntil(validUntil: string, now: Date): boolean {
+    return windowState(now, undefined, validUntil, this.skew) !== 'expired';
+  }
+
+  /** The last moment (nanoseconds since the epoch) a binding that ends at `validUntil` still counts. */
+  private lastMoment(validUntil: string): bigint {
+    return parseProtocolTimeNs(validUntil) + BigInt(this.skew) * 1_000_000_000n;
   }
 }
 

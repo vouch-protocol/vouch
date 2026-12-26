@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent, Verifier, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
+import { Agent, Verifier, codeFor, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
 
 const VECTOR = path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json');
 const CASES: Array<{
@@ -18,9 +18,22 @@ const CASES: Array<{
   expected: string | null;
 }> = JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
 
+/** The cases whose last credential has a fault of its own, which the full verifier finds before it reads the chain. */
+const OWN_FAULT = ['expired_grant', 'null_action_on_leaf'];
+
+/** The code the full verifier gives: the one of the shared answer, whatever words it uses, or none for an own fault. */
+const fullCode = (c: { name: string; expected: string | null }) =>
+  OWN_FAULT.includes(c.name) ? undefined : codeFor(c.expected);
+
 describe('delegation-chain vector', () => {
   test('has the full case set', () => {
     expect(CASES.length).toBeGreaterThanOrEqual(16);
+  });
+
+  test('every refusal of a chain has a code', () => {
+    const refused = CASES.filter((c) => c.expected !== null);
+    expect(refused.length).toBeGreaterThan(10);
+    expect(refused.filter((c) => codeFor(c.expected) === undefined)).toEqual([]);
   });
 
   for (const c of CASES) {
@@ -40,6 +53,7 @@ describe('delegation-chain vector', () => {
         replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
+      expect(r.code, r.error).toBe(fullCode(c));
     });
 
     test(`auto key resolution agrees: ${c.name}`, async () => {
@@ -50,6 +64,7 @@ describe('delegation-chain vector', () => {
         replayStore: false,
       });
       expect(r.isValid).toBe(c.expected === null);
+      expect(r.code, r.error).toBe(fullCode(c));
     });
   }
 
@@ -77,6 +92,7 @@ describe('delegation-chain vector', () => {
       expect(
         await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoots: base.trustedRoots })
       ).toBe(g.expected);
+      expect(codeFor(g.expected)).toEqual(expect.any(String));
     });
   }
 

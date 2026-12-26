@@ -11,7 +11,7 @@ Run:  python examples/root_of_trust_demo.py
 from vouch.signer import Signer
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -38,7 +38,7 @@ def main() -> None:
     )
 
     # Acme issues agent #1007 an identity binding its key to real attributes.
-    identity = build_agent_identity(
+    identity = build_agent_identity_credential(
         acme,
         subject_did=agent.did,
         attributes={"owner": "Acme", "model": "gpt-x", "capabilityClass": "shopping"},

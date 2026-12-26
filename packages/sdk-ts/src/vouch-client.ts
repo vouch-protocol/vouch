@@ -29,8 +29,10 @@
  * is for the sidecar on this machine, so it is sent to this machine only.
  */
 
+import { codeFor, helpFor, type RefusalCode } from './help';
 import { throughForeignLink } from './link-owner';
 import { nodeBuiltin } from './node-builtin';
+import { oneOf } from './names';
 
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
@@ -58,10 +60,17 @@ export interface SidecarClientConfig {
    */
   token?: string | null;
   /**
-   * Milliseconds the whole call may take, the answer included (default
-   * 10000). A sidecar started with --consent waits for a person, so give it
-   * longer. Infinity means no time limit. A value that is not a number of 0
-   * or more is refused when the client is made.
+   * Seconds the whole call may take, the answer included (default 10). A
+   * sidecar started with --consent waits for a person, so give it longer.
+   * Infinity means no time limit. The same name and unit in every Vouch
+   * Protocol SDK.
+   */
+  timeoutSeconds?: number;
+  /**
+   * The earlier name of `timeoutSeconds`, in milliseconds (default 10000).
+   * It keeps working and keeps its unit. Infinity means no time limit. A
+   * value that is not a number of 0 or more is refused when the client is
+   * made. Give one of the two names, never both.
    */
   timeout?: number;
 }
@@ -73,7 +82,18 @@ export interface SidecarSignOptions {
   parentCredential?: Record<string, unknown> | Array<Record<string, unknown>>;
   reputationScore?: number;
   credentialStatus?: Record<string, unknown>;
-  /** Ask for the post-quantum proof set (/sign/hybrid). */
+  /**
+   * Ask for post-quantum signatures too (/sign/hybrid). The credential then
+   * carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
+   * sidecar's identity has that key. Left out, null or false: one
+   * signature, Ed25519. The same name in every Vouch Protocol SDK.
+   */
+  postQuantum?: boolean;
+  /**
+   * The earlier name of `postQuantum`. It keeps working and means the same.
+   * Give one of the two names. `hybrid: true` beside `postQuantum` is
+   * refused. `hybrid: false` counts as left out, as in Python.
+   */
   hybrid?: boolean;
 }
 
@@ -89,12 +109,20 @@ export interface ContentSignature {
 
 /** The sidecar refused a request (status is its HTTP status), or could not be reached (status 0). */
 export class SidecarError extends Error {
+  /** What to do next, in one or two plain sentences, when the help table has an entry for the refusal. */
+  declare readonly help?: string;
+  /** One fixed word for the reason, when the sidecar refused a chain of grants (see `REFUSAL_CODES`). */
+  declare readonly code?: RefusalCode;
   constructor(
     public readonly status: number,
     public readonly reason: string
   ) {
     super(status ? `sidecar answered ${status}: ${reason}` : reason);
     this.name = 'SidecarError';
+    const help = helpFor(this.message);
+    if (help !== undefined) this.help = help;
+    const code = codeFor(reason);
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -150,7 +178,10 @@ function savedSidecarToken(): string | undefined {
     const home = os.homedir();
     // An empty HOME is no folder: the current one is never taken for it.
     if (!home || !path.isAbsolute(home)) return undefined;
-    file = path.join(home, '.vouch', 'sidecar-token');
+    // Joined as text, the way inFolder in ./paths joins: path.join would take
+    // a ".." out before a link is followed. ./paths is not imported here, as
+    // this file loads no Node module until it runs (it also runs in browsers).
+    file = path.sep === '/' ? `${home}/.vouch/sidecar-token` : path.join(home, '.vouch', 'sidecar-token');
   } catch {
     return undefined; // no home folder, so no saved token
   }
@@ -380,7 +411,10 @@ export class SidecarClient {
   private readonly tokenIsSaved: boolean;
   private readonly timeout: number;
 
+  /** @throws TypeError `timeoutSeconds` and `timeout` are both given. */
   constructor(config: SidecarClientConfig = {}) {
+    const seconds = config.timeoutSeconds;
+    oneOf('timeoutSeconds', seconds, 'timeout', config.timeout);
     const envUrl = isNode() ? globalThis.process.env?.VOUCH_SIDECAR_URL : undefined;
     this.url = (config.url ?? envUrl ?? DEFAULT_SIDECAR_URL).replace(/\/+$/, '');
     // A token given here, also '', is the one used.
@@ -388,10 +422,20 @@ export class SidecarClient {
       config.token != null ? { token: config.token.trim() || undefined, fromFile: false } : findSidecarToken();
     this.token = found.token;
     this.tokenIsSaved = found.fromFile;
-    const timeout: unknown = config.timeout ?? 10000;
+    // Kept in milliseconds. The shared name counts in seconds.
+    const inSeconds = seconds !== undefined && seconds !== null;
+    const timeout: unknown = inSeconds
+      ? typeof seconds === 'number'
+        ? seconds * 1000
+        : seconds
+      : (config.timeout ?? 10000);
     if (typeof timeout !== 'number' || Number.isNaN(timeout) || timeout < 0) {
+      const shown: unknown = inSeconds ? seconds : timeout;
+      const text = typeof shown === 'string' ? JSON.stringify(shown) : String(shown);
       throw new RangeError(
-        `timeout is a number of milliseconds, or Infinity for no limit, not ${typeof timeout === 'string' ? JSON.stringify(timeout) : String(timeout)}`
+        inSeconds
+          ? `timeoutSeconds is a number of seconds, or Infinity for no limit, not ${text}`
+          : `timeout is a number of milliseconds, or Infinity for no limit, not ${text}`
       );
     }
     this.timeout = timeout;
@@ -403,6 +447,13 @@ export class SidecarClient {
    * A sidecar whose operator set `VOUCH_GRANT` signs under that grant, so leave
    * `parentCredential` out. When `intent` names a `delegatee` it then resolves
    * to the whole grant chain (a list), ready to hand on.
+   *
+   * The credential carries one signature, Ed25519. With `postQuantum: true`
+   * it carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
+   * sidecar's identity has that key.
+   *
+   * @throws TypeError `postQuantum` is given and `hybrid` is true (the
+   *   promise rejects).
    */
   async sign(
     intent: Record<string, unknown> & { delegatee: string },
@@ -413,12 +464,21 @@ export class SidecarClient {
     intent: Record<string, unknown>,
     options: SidecarSignOptions = {}
   ): Promise<Record<string, unknown> | Record<string, unknown>[]> {
+    // Read the same way as Python's sidecar client: `postQuantum: null`
+    // counts as left out, `hybrid: false` reads as left out, and any other
+    // value that reads as true asks for the post-quantum signatures.
+    const postQuantum = oneOf(
+      'postQuantum',
+      options.postQuantum ?? undefined,
+      'hybrid',
+      options.hybrid ? true : undefined
+    );
     const body: Record<string, unknown> = { intent };
     if (options.validSeconds !== undefined) body.validSeconds = options.validSeconds;
     if (options.parentCredential !== undefined) body.parentCredential = options.parentCredential;
     if (options.reputationScore !== undefined) body.reputationScore = options.reputationScore;
     if (options.credentialStatus !== undefined) body.credentialStatus = options.credentialStatus;
-    return this.call('POST', options.hybrid ? '/sign/hybrid' : '/sign', body);
+    return this.call('POST', postQuantum ? '/sign/hybrid' : '/sign', body);
   }
 
   /**

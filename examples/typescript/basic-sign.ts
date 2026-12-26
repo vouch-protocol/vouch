@@ -54,14 +54,16 @@ async function signUnderAGrant(sidecar: SidecarClient, grant: Record<string, unk
 }
 
 async function signWithPostQuantumProof(sidecar: SidecarClient) {
-    // Two separate proofs, Ed25519 and ML-DSA-44, over the same bytes.
+    // Separate proofs over the same bytes: Ed25519 and ML-DSA-44, and SLH-DSA
+    // too when the sidecar's identity holds that key. postQuantum was called
+    // hybrid before; that name still works.
     const credential = await sidecar.sign(
         {
             action: 'read_database',
             target: 'users_table',
             resource: 'https://api.example.org/v1/users',
         },
-        { hybrid: true },
+        { postQuantum: true },
     );
 
     console.log('Hybrid credential signed.');

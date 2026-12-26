@@ -1,24 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Link from 'next/link';
-import datedHeader from './dated-header.json';
+import datedVersions from './dated-versions.json';
 
 // The report header is read from the report itself at build time, so the
-// title, date, revision, editor and authors here never go stale.
+// title, date, revision and editor here never go stale.
 const REPORT_FILE = path.join(process.cwd(), '..', 'docs', 'specs', 'w3c-cg-report.md');
 
 const GITHUB = 'https://github.com/vouch-protocol/vouch/blob';
 export const LATEST_REPORT_URL = `${GITHUB}/main/docs/specs/w3c-cg-report.md`;
 export const SUMMARY_URL = `${GITHUB}/main/docs/specs/cg-report-executive-summary.md`;
-// The commit that published the 4 December 2026 text of the report.
-export const DATED_REPORT_URL = `${GITHUB}/843fcaab5aa8b0b755186acc43c0cec7a188f21b/docs/specs/w3c-cg-report.md`;
 
 export interface ReportHeader {
     title: string;
     status: string;
     revision: string;
     editor: string;
-    authors: string;
 }
 
 function labelled(head: string, name: string): string {
@@ -28,10 +25,6 @@ function labelled(head: string, name: string): string {
     }
     return match[1].trim();
 }
-
-// A dated version never changes, so its header is fixed here. These values are
-// the header of the report at the commit above.
-export const DATED_HEADER: ReportHeader = datedHeader;
 
 export function loadReportHeader(): ReportHeader {
     const head = fs.readFileSync(REPORT_FILE, 'utf8').slice(0, 4000);
@@ -45,8 +38,36 @@ export function loadReportHeader(): ReportHeader {
         status: status[1].trim(),
         revision: labelled(head, 'Specification revision'),
         editor: labelled(head, 'Editor'),
-        authors: labelled(head, 'Authors'),
     };
+}
+
+export interface DatedVersion {
+    /** The date in the address, such as 2026-12-04. */
+    date: string;
+    /** The same date in words, such as 4 December 2026. */
+    label: string;
+    /** Whether its text is tied to the commit that published it. */
+    fixed: boolean;
+    /** Where the text of this version is. */
+    readUrl: string;
+    header: ReportHeader;
+}
+
+// Every dated version, the newest first. dated-versions.json holds the SHA-256
+// of the text of each one. A published version has its commit and its header
+// there too, so its page always opens the same text. Until then the newest one
+// is the report itself, and a test compares the report with its SHA-256.
+export function loadDatedVersions(): DatedVersion[] {
+    return datedVersions.map(({ date, commit, header: published }) => {
+        const header = published ?? loadReportHeader();
+        return {
+            date,
+            label: header.status.replace('Community Group Report, ', ''),
+            fixed: commit !== undefined,
+            readUrl: commit ? `${GITHUB}/${commit}/docs/specs/w3c-cg-report.md` : LATEST_REPORT_URL,
+            header,
+        };
+    });
 }
 
 const LINK =
@@ -66,16 +87,16 @@ export interface ReportPageProps {
     intro: string;
     readUrl: string;
     readLabel?: string;
+    /** The header of the newest version when left out. */
     header?: ReportHeader;
 }
 
-export function ReportPage({ eyebrow, heading, intro, readUrl, readLabel = 'Read the full report', header = loadReportHeader() }: ReportPageProps) {
+export function ReportPage({ eyebrow, heading, intro, readUrl, readLabel = 'Read the full report', header = loadDatedVersions()[0].header }: ReportPageProps) {
     const facts: Array<[string, string]> = [
         [header.title, 'Report'],
         [header.status, 'Status'],
         [header.revision, 'Specification revision'],
         [header.editor, 'Editor'],
-        [header.authors, 'Authors'],
     ];
     return (
         <>
@@ -110,7 +131,7 @@ export function ReportPage({ eyebrow, heading, intro, readUrl, readLabel = 'Read
                         {readUrl === SUMMARY_URL ? (
                             <>
                                 The whole specification is in the{' '}
-                                <ExternalLink href={LATEST_REPORT_URL}>full report</ExternalLink>.
+                                <ExternalLink href={loadDatedVersions()[0].readUrl}>full report</ExternalLink>.
                             </>
                         ) : (
                             <>

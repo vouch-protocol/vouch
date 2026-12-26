@@ -2686,16 +2686,23 @@ def _line_of(function, text):
     return start + max(i for i, line in enumerate(lines) if text in line)
 
 
+def _look_line(where):
+    """The code and line number of ``where``, a line of a look: ``(name of
+    the function in autosign, text on the line)``."""
+    function = getattr(autosign, where[0])
+    return function.__code__, _line_of(function, where[1])
+
+
 def test_a_reset_that_lands_as_a_look_stores_its_answer_never_waits(keystore, signatures):
     """A reset from another thread, just as a look stores its answer, does not
     wait, and the next call signs. Before: the reset landed in the middle, and
     every call was refused for good, with an identity saved."""
     did = _init(keystore)
-    store = _line_of(autosign._answer, "token.keep(answer)")
+    code, store = _look_line(("_look", "token.keep(answer)"))
     resets = []
 
     def trace(frame, event, arg):
-        if frame.f_code is not autosign._answer.__code__:
+        if frame.f_code is not code:
             return None
         if event == "line" and frame.f_lineno == store and not resets:
             resets.append(threading.Thread(target=autosign.reset_default_signer))
@@ -2717,30 +2724,33 @@ def test_a_reset_that_lands_as_a_look_stores_its_answer_never_waits(keystore, si
     assert pay("b") == "paid b" and signatures[-1][0] == did
 
 
-#: Lines of a look, where a reset or a signal can land.
+#: Lines of a look, where a reset or a signal can land: the function in
+#: autosign, and the text on the line.
 _LOOK_LINES = [
-    "kept = _GENERATION.answer",
-    "inside = _LOOKING.get()",
-    "if kept is not None and not _look_again(kept):",
-    "elif inside is not None and inside.running",
-    "look, error, entered = _Look(), None, None",
-    "entered = _LOOKING.set(look)",
-    "token = _GENERATION",
-    "kept = token.answer",
-    "look.seen, look.problem =",
-    "found = _build_default_signer(look)",
-    "answer, error = (found",
-    "if token is _GENERATION:  # an answer a reset overtook",
-    "token.keep(answer)",
-    "logger.log(level, message, *args)",
-    "look.running = False",
-    "_LOOKING.reset(entered)",
-    "_USED.set((answer[1], answer[2]))",
-    "return answer",
+    ("_answer", "kept = _GENERATION.answer"),
+    ("_answer", "inside = _LOOKING.get()"),
+    ("_answer", "if kept is not None and not _look_again(kept):"),
+    ("_answer", "elif inside is not None and inside.running"),
+    ("_answer", "answer, error = contextvars.copy_context().run(_look)"),
+    ("_look", "look, error = _Look(), None"),
+    ("_look", "_LOOKING.set(look)"),
+    ("_look", "token = _GENERATION"),
+    ("_look", "kept = token.answer"),
+    ("_look", "look.seen, look.problem ="),
+    ("_look", "found = _build_default_signer(look)"),
+    ("_look", "answer, error = (found"),
+    ("_look", "if token is _GENERATION:  # an answer a reset overtook"),
+    ("_look", "token.keep(answer)"),
+    ("_look", "logger.log(level, message, *args)"),
+    ("_look", "look.running = False"),
+    ("_look", "return answer, error"),
+    ("_answer", "_USED.set((answer[1], answer[2]))"),
+    ("_answer", "return answer"),
 ]
+_LOOK_IDS = [text for _, text in _LOOK_LINES]
 
 
-@pytest.mark.parametrize("line", _LOOK_LINES)
+@pytest.mark.parametrize("line", _LOOK_LINES, ids=_LOOK_IDS)
 def test_a_reset_is_never_undone_by_the_look_it_lands_in(line, keystore, signatures):
     """The saved identity is replaced, and reset, just as a look stores what
     it found. The next call signs as the new identity. Before: a reset that
@@ -2749,11 +2759,11 @@ def test_a_reset_is_never_undone_by_the_look_it_lands_in(line, keystore, signatu
     old, new = generate_identity(), generate_identity()
     keystore.save_identity(old)
     autosign.reset_default_signer()
-    at = _line_of(autosign._answer, line)
+    code, at = _look_line(line)
     resets = []
 
     def trace(frame, event, arg):
-        if frame.f_code is not autosign._answer.__code__:
+        if frame.f_code is not code:
             return None
         if event == "line" and frame.f_lineno == at and not resets:
             os.remove(keystore._get_filename(old.did))
@@ -2960,7 +2970,7 @@ _SIGNALS = pytest.mark.skipif(
 
 @_SIGNALS
 @pytest.mark.parametrize("also_sign", [False, True], ids=["reset", "reset and sign"])
-@pytest.mark.parametrize("line", _LOOK_LINES)
+@pytest.mark.parametrize("line", _LOOK_LINES, ids=_LOOK_IDS)
 def test_a_signal_that_resets_in_a_look_is_never_lost(line, also_sign, monkeypatch):
     """A real signal lands on each line of a look, on the thread that looks.
     Its handler moves VOUCH_KEY to another key and resets, as a reload on
@@ -2971,7 +2981,7 @@ def test_a_signal_that_resets_in_a_look_is_never_lost(line, also_sign, monkeypat
     (old, new), (_, new_did) = _two_keys()
     monkeypatch.setenv("VOUCH_KEY", old)
     autosign.reset_default_signer()
-    at, fired, handled = _line_of(autosign._answer, line), [], []
+    (code, at), fired, handled = _look_line(line), [], []
 
     def on_signal(number, frame):
         os.environ["VOUCH_KEY"] = new
@@ -2982,7 +2992,7 @@ def test_a_signal_that_resets_in_a_look_is_never_lost(line, also_sign, monkeypat
             handled[-1] += (time.monotonic(),)
 
     def trace(frame, event, arg):
-        if frame.f_code is not autosign._answer.__code__:
+        if frame.f_code is not code:
             return None
         if event == "line" and frame.f_lineno == at and not fired:
             fired.append(True)
@@ -3169,6 +3179,41 @@ for name in ("c", "d"):
     said = pay(name)
     print(said, "%.3f" % (time.monotonic() - started), flush=True)
 """
+
+
+@_SIGNALS
+@pytest.mark.parametrize("line", _LOOK_LINES, ids=_LOOK_IDS)
+def test_ctrl_c_on_any_line_of_a_look_leaves_the_next_call_signing(line, monkeypatch):
+    """Ctrl-C lands on each line of a look, on the thread that looks. The
+    next call signs at once. Before: one that landed as the look ended left
+    this thread marked as looking, and every later call was refused."""
+    monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
+    autosign.reset_default_signer()
+    (code, at), fired = _look_line(line), []
+
+    def trace(frame, event, arg):
+        if frame.f_code is not code:
+            return None
+        if event == "line" and frame.f_lineno == at and not fired:
+            fired.append(True)
+            signal.raise_signal(signal.SIGUSR1)
+        return trace
+
+    with _on_signal(signal.SIGUSR1, signal.default_int_handler):
+        before = sys.gettrace()
+        sys.settrace(trace)
+        try:
+            autosign.resolve_signer()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            sys.settrace(before)
+    assert fired, "the trace never reached the line"
+    autosign.reset_default_signer()
+    for name in ("a", "b"):
+        started = time.monotonic()
+        assert vouch.signed(_payer([]))(name) == f"paid {name}"
+        assert time.monotonic() - started < 1
 
 
 @_SIGNALS

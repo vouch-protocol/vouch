@@ -49,6 +49,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		Revocation:              p.Revocation,
 		MaxLifetime:             p.MaxLifetime,
 		MaxPresentationLifetime: p.MaxPresentationLifetime,
+		MaxGrantLifetime:        p.MaxGrantLifetime,
 		ClockSkew:               signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:      p.RequirePostQuantum,
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
@@ -67,7 +68,15 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 			d := rules.Check(did, action, target, resource)
 			return d.Allow, d.Reason, d.RuleID, d.Tier
 		},
-		Source: p.Source,
+		ChainRules: func(did string, chain []string, action, target, resource string) (bool, string, string, string, string) {
+			if rules == nil {
+				return false, ReasonUnknownDID, "", "", ""
+			}
+			d := rules.CheckChain(did, chain, action, target, resource)
+			return d.Allow, d.Reason, d.RuleID, d.Tier, d.FenceNote()
+		},
+		Source:      p.Source,
+		ReplayStore: p.Network.ReplayStore,
 	}
 	if list := p.RevokedList(); list != nil {
 		list.sayMountedAlone()

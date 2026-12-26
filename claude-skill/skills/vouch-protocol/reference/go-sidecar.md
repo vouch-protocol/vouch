@@ -143,7 +143,7 @@ Only `intent` is required.
 
 - `validSeconds` is a whole number above zero. Leave it out for the default.
 - For an action that spends, put the amount in the intent: `"amount": 50`. A grant with a spending cap needs it on every action, 0 for one that spends nothing.
-- `parentCredential` is a grant, or a grant chain with the root first. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, and builds the delegation links itself. Anything outside the grant is refused with a 403 and the SDK's reason.
+- `parentCredential` is a grant, or a grant chain with the root first. The sidecar checks the intent against it with the same rules the SDKs apply when they sign, and builds the delegation links itself. Anything outside the grant is refused with a 403 and the SDK's reason. The `Vouch-Code` header has one fixed word for it, such as `scope_exceeds_parent`.
 - A `delegationChain` in the request is a 400. So is any field the sidecar doesn't know, with the field named.
 
 Response (`200 OK`):
@@ -336,7 +336,7 @@ cred, err := s.Sign(signer.SignOptions{
 To verify:
 
 - `signer.VerifyWith(credential, opts...)` returns whether it passed, and the passport.
-- `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses.
+- `signer.VerifyWithReason` also returns why a credential was refused, in the same words every Vouch Protocol SDK uses. `signer.VerifyWithOutcome` gives the same answer with a `Code`, one fixed word such as `nonce_replay`, when a chain of grants is the problem or the credential was already used. `help.CodeFor(reason, detail)` gives the code of a reason you already have.
 - With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root. `signer.WithChainOutsideRoots()` turns that off, for a host that applies its own chain rule.
 
 ## The policy package and the Go guard
@@ -372,7 +372,7 @@ guard, err := p.Guard(
 - `VerifyWith` has both options too: `WithDIDDocumentFetcher` and `WithDIDLogFetcher`.
 - `WithGuardKeyResolver` gives the guard one key, so the guard checks one signature with it. With both, the document alone decides for a `did:web` agent. The key resolver is not asked for that agent, also when its document cannot be fetched or `network.didResolution` is off.
 
-A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoots`). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
+A verifier given no key source accepts a did:key issuer only once it's named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`, whose earlier name `WithTrustedRoots` still works). Otherwise `VerifyWithReason` answers with `ReasonUnpinnedDidKey`. `WithoutPinnedDidKey()` is for a host that decides issuer trust itself.
 
 The sidecar's `-s` / `--sensitive` flag stops the start with "sensitive mode is not available in this release".
 

@@ -35,6 +35,21 @@
                     <a class="variable" href="#DEFAULT_MAX_LIVE_ENTRIES">DEFAULT_MAX_LIVE_ENTRIES</a>
             </li>
             <li>
+                    <a class="variable" href="#ReplayStore">ReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MemoryReplayStore">MemoryReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#RedisReplayStore">RedisReplayStore</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ReplayStoreError">ReplayStoreError</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ReplayStoreFullError">ReplayStoreFullError</a>
+            </li>
+            <li>
                     <a class="class" href="#NonceStoreError">NonceStoreError</a>
                             <ul class="memberlist">
                 </ul>
@@ -180,17 +195,35 @@
 so the same signed credential cannot be presented twice. Each credential is
 remembered under a fixed-size key (see <code><a href="#replay_key">replay_key()</a></code>: the issuer plus the
 SHA-256 of the proof value the verifier checked) until its <code>validUntil</code> plus
-the clock skew, after which the validity window refuses it anyway.</p>
+the largest clock skew any verifier may allow (120 seconds), after which every
+verifier's validity window refuses it anyway. So verifiers that share a store
+agree, whatever clock skew each one allows.</p>
 
-<p>The one call a verifier makes is <code><a href="#NonceTrackerInterface.check_and_mark">NonceTrackerInterface.check_and_mark()</a></code>:
+<p>The one call a verifier makes is <code>ReplayStore.check_and_mark()</code>:
 it checks and records in one atomic step and answers True for a first use and
-False for a replay. Store failures raise <code><a href="#NonceStoreError">NonceStoreError</a></code>; a verifier
+False for a replay. Store failures raise <code><a href="#ReplayStoreError">ReplayStoreError</a></code>; a verifier
 treats that as a refusal (fail closed). A full in-memory store first drops
-expired entries and then refuses new ones rather than forget live ones.</p>
+expired entries and then refuses new ones rather than forget live ones
+(<code><a href="#ReplayStoreFullError">ReplayStoreFullError</a></code>). When the clock is set back to before the end
+of an entry it dropped, it cannot say what was used before, and raises that
+error until the clock is past that end.</p>
 
-<p>Two stores are provided: <code><a href="#MemoryNonceTracker">MemoryNonceTracker</a></code> (one process) and
-<code><a href="#RedisNonceTracker">RedisNonceTracker</a></code> (shared by every verifier instance, using
+<p>Two stores are provided: <code><a href="#MemoryReplayStore">MemoryReplayStore</a></code> (one process) and
+<code><a href="#RedisReplayStore">RedisReplayStore</a></code> (shared by every verifier instance, using
 <code>SET key 1 NX EX ttl</code>).</p>
+
+<p>These are the names every Vouch Protocol SDK uses. Each one is the same
+class as its earlier name, which keeps working:</p>
+
+<p>==========================  ==========================
+Shared name                 Earlier name
+==========================  ==========================
+<code><a href="#ReplayStore">ReplayStore</a></code>             <code><a href="#NonceTrackerInterface">NonceTrackerInterface</a></code>
+<code><a href="#MemoryReplayStore">MemoryReplayStore</a></code>       <code><a href="#MemoryNonceTracker">MemoryNonceTracker</a></code>
+<code><a href="#RedisReplayStore">RedisReplayStore</a></code>        <code><a href="#RedisNonceTracker">RedisNonceTracker</a></code>
+<code><a href="#ReplayStoreError">ReplayStoreError</a></code>        <code><a href="#NonceStoreError">NonceStoreError</a></code>
+<code><a href="#ReplayStoreFullError">ReplayStoreFullError</a></code>    <code><a href="#NonceStoreFullError">NonceStoreFullError</a></code>
+==========================  ==========================</p>
 </div>
 
                 
@@ -205,6 +238,66 @@ expired entries and then refuses new ones rather than forget live ones.</p>
         
     </div>
     <a class="headerlink" href="#DEFAULT_MAX_LIVE_ENTRIES"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStore">
+                    <div class="attr variable">
+            <span class="name">ReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceTrackerInterface">NonceTrackerInterface</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="MemoryReplayStore">
+                    <div class="attr variable">
+            <span class="name">MemoryReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#MemoryNonceTracker">MemoryNonceTracker</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MemoryReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="RedisReplayStore">
+                    <div class="attr variable">
+            <span class="name">RedisReplayStore</span>        =
+<span class="default_value">&lt;class &#39;<a href="#RedisNonceTracker">RedisNonceTracker</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RedisReplayStore"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStoreError">
+                    <div class="attr variable">
+            <span class="name">ReplayStoreError</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceStoreError">NonceStoreError</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStoreError"></a>
+    
+    
+
+                </section>
+                <section id="ReplayStoreFullError">
+                    <div class="attr variable">
+            <span class="name">ReplayStoreFullError</span>        =
+<span class="default_value">&lt;class &#39;<a href="#NonceStoreFullError">NonceStoreFullError</a>&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ReplayStoreFullError"></a>
     
     
 
@@ -416,12 +509,17 @@ not atomic: two presentations at the same moment can both pass. Use
 <p>Suitable for single-instance deployments. For several servers or very
 high traffic, use the shared Redis store (RedisNonceTracker).</p>
 
-<p>Each entry lives only until its credential's own expiry, so <code>max_size</code>
-(default 1,000,000) bounds the credentials alive at the same moment. Keys
+<p>Each entry lives until its credential's <code>validUntil</code> plus 120 seconds
+(see <code><a href="#replay_expiry">replay_expiry()</a></code>), so <code>max_size</code> (default 1,000,000) bounds
+the credentials used within that time. Size it for that. Keys
 are stored as SHA-256 hashes, so a long key costs no more memory than a
 short one. When the store holds <code>max_size</code> live entries it first drops
 expired ones, then refuses new ones (<code><a href="#NonceStoreFullError">NonceStoreFullError</a></code>) instead
 of forgetting a live one, which would let that credential be replayed.</p>
+
+<p>Set the clock back to before the end of an entry that was dropped, and the
+store cannot say what was used before: it raises <code><a href="#NonceStoreError">NonceStoreError</a></code>
+until the clock is past that end.</p>
 
 <h6 id="example">Example:</h6>
 
@@ -429,7 +527,8 @@ of forgetting a live one, which would let that credential be replayed.</p>
   <div class="pdoc-code codehilite">
 <pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">tracker</span> <span class="o">=</span> <span class="n">MemoryNonceTracker</span><span class="p">()</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">key</span> <span class="o">=</span> <span class="n">replay_key</span><span class="p">(</span><span class="n">issuer_did</span><span class="p">,</span> <span class="n">proof</span><span class="p">[</span><span class="s2">"proofValue"</span><span class="p">])</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="ow">not</span> <span class="n">tracker</span><span class="o">.</span><span class="n">check_and_mark_sync</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">replay_expiry</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="mi">30</span><span class="p">)):</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">keep</span> <span class="o">=</span> <span class="n">replay_expiry</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="mi">30</span><span class="p">)</span>  <span class="c1"># validUntil + 120 s, any skew</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="ow">not</span> <span class="n">tracker</span><span class="o">.</span><span class="n">check_and_mark_sync</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">keep</span><span class="p">):</span>
 <span class="gp">... </span>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"credential already used"</span><span class="p">)</span>
 </code></pre>
   </div>
@@ -500,6 +599,12 @@ are dropped and, if none are, new entries are refused.</li>
     <a class="headerlink" href="#MemoryNonceTracker.is_used"></a>
     
             <div class="docstring"><p>Check if a nonce was already used (not atomic with mark_used).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>NonceStoreError:</strong>  the clock was set back, so the store cannot say.</li>
+</ul>
 </div>
 
 
@@ -535,7 +640,7 @@ are dropped and, if none are, new entries are refused.</li>
     </div>
     <a class="headerlink" href="#MemoryNonceTracker.cleanup_expired"></a>
     
-            <div class="docstring"><p>Remove all expired nonces.</p>
+            <div class="docstring"><p>Remove the entries that ended more than the keep time ago.</p>
 </div>
 
 
@@ -571,6 +676,9 @@ only if it is absent, so two verifier instances can never both accept the
 same credential. Any Redis error raises <code><a href="#NonceStoreError">NonceStoreError</a></code> (fail
 closed). Keys are <code>key_prefix</code> plus the SHA-256 of the replay key.</p>
 
+<p>Keep the Redis server's clock and every verifier's clock within
+<code>grace_period</code> seconds of each other (NTP).</p>
+
 <p>Works with an async client (<code>redis.asyncio.Redis</code>) or a sync one.</p>
 
 <h6 id="example">Example:</h6>
@@ -580,7 +688,8 @@ closed). Keys are <code>key_prefix</code> plus the SHA-256 of the replay key.</p
 <pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">redis.asyncio</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">redis</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">tracker</span> <span class="o">=</span> <span class="n">RedisNonceTracker</span><span class="p">(</span><span class="n">redis</span><span class="o">.</span><span class="n">Redis</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s2">"localhost"</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="mi">6379</span><span class="p">))</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">key</span> <span class="o">=</span> <span class="n">replay_key</span><span class="p">(</span><span class="n">issuer_did</span><span class="p">,</span> <span class="n">proof</span><span class="p">[</span><span class="s2">"proofValue"</span><span class="p">])</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="ow">not</span> <span class="k">await</span> <span class="n">tracker</span><span class="o">.</span><span class="n">check_and_mark</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">replay_expiry</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="mi">30</span><span class="p">)):</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">keep</span> <span class="o">=</span> <span class="n">replay_expiry</span><span class="p">(</span><span class="n">valid_until</span><span class="p">,</span> <span class="mi">30</span><span class="p">)</span>  <span class="c1"># validUntil + 120 s, any skew</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="ow">not</span> <span class="k">await</span> <span class="n">tracker</span><span class="o">.</span><span class="n">check_and_mark</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">keep</span><span class="p">):</span>
 <span class="gp">... </span>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"credential already used"</span><span class="p">)</span>
 </code></pre>
   </div>
@@ -809,7 +918,13 @@ never contains a NUL, so the two parts cannot run together.</p>
     <a class="headerlink" href="#replay_expiry"></a>
     
             <div class="docstring"><p>Seconds since the epoch until which a credential must stay remembered:
-its <code>validUntil</code> plus the clock skew.</p>
+its <code>validUntil</code> plus the largest clock skew any verifier may allow
+(<code><a href="timefmt.html#MAX_CLOCK_SKEW_SECONDS">vouch.timefmt.MAX_CLOCK_SKEW_SECONDS</a></code>, 120 seconds).</p>
+
+<p>The time is the same for every <code>clock_skew_seconds</code>. A store may be
+shared by verifiers that each allow a different skew, and every one of
+them must still see the credential as used while it could accept it.
+<code>clock_skew_seconds</code> is still checked, so a wrong setting is caught.</p>
 
 <h6 id="raises">Raises:</h6>
 

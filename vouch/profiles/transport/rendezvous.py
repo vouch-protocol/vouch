@@ -40,11 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import jcs
 from vouch import timefmt
@@ -255,8 +251,12 @@ class RouteRecord:
         """
         True when the signature is valid, the DID owns the signing key, and the
         record has not expired. Only ``did:key`` is supported here, since the key
-        is in the identifier and needs no network lookup.
+        is in the identifier and needs no network lookup. The signature is
+        checked in the Rust core with the strict Ed25519 rules, so every SDK
+        gives the same answer.
         """
+        from vouch.crypto._proofcore import b64, proof_rules
+
         if self.signature is None or not self.signature.startswith("z"):
             return False
         if not is_did_key(self.did):
@@ -276,11 +276,14 @@ class RouteRecord:
             return False
         try:
             sig = _b58decode(self.signature[1:])
-            Ed25519PublicKey.from_public_bytes(raw_pub).verify(
-                sig, jcs.canonicalize(self._unsigned())
+            answer = proof_rules(
+                "ed25519Verify",
+                publicKey=b64(raw_pub),
+                message=b64(jcs.canonicalize(self._unsigned())),
+                signature=b64(sig),
             )
-            return True
-        except (InvalidSignature, ValueError):
+            return answer["valid"] is True
+        except ValueError:
             return False
 
 

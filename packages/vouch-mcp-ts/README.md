@@ -102,12 +102,18 @@ server.registerTool(
 for `reports` covers this tool. Clients read the template in the tool's description,
 and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
 works too: it gets them as the client sent them, before the tool's own checks run.
-Without `resource`, a credential is for exactly one set of arguments.
+A client cannot read a function, so a tool with one says nothing in `_meta`.
+Without `resource`, a credential is for exactly one set of arguments, and the
+tool's `_meta` says so: `{"arguments": "all"}`.
 
 The signature covers what the template names and nothing else, so name every
 argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`
 last. An argument has to be text, a number, or true or false, and a value cannot
 lead out of what you wrote in front of it.
+A value with a `*` in it is refused, because a rule reads `*` as a pattern for
+many names. A tool that takes arguments needs a template that names one: under a
+template with no `{name}`, the server still starts, the log shows a template that
+works, and every call to that tool is refused.
 
 For a tool that spends, `amount: 'amount'` names the argument that holds the
 amount. The credential must then state the same amount, so a spending cap in the
@@ -182,6 +188,20 @@ first, so `reports/../etc/passwd` cannot slip through a `reports/**` rule.
 That normalisation is lexical and cannot see a symlink, so a server mapping a
 resource onto a real path must also confine that path itself.
 
+## Policy limits
+
+A rule can keep part of what it allows closed with `except`:
+
+```json
+{ "action": "read_file", "resource": "reports/**", "except": ["reports/private/**"] }
+```
+
+A call inside the `except` is refused as `resource outside scope`, whatever other
+rules allow. There a call must name a plain path or an https address.
+
+`credential.maxGrantLifetime`, such as `"30d"`, refuses a call when any grant in
+its chain lasts longer, or has no end date.
+
 ## Resource binding
 
 By default a credential authorises one call with one exact set of arguments:
@@ -240,6 +260,10 @@ Reasons are stable strings you can alert on: `no credential`,
 `credential not readable`, `credential did not verify`, `untrusted issuer`,
 `credential does not match request`, `no matching rule`,
 `resource outside scope`, `unknown did`, `invalid resource`, `malformed rules`.
+
+When a chain of grants is refused, or a credential was already used, the answer can also have a `code`: one fixed word,
+such as `nonce_replay`, spelled the same in every language of Vouch Protocol. For your own log, `.decision.code` holds
+the exact code.
 
 One structured line goes to stderr per decision:
 

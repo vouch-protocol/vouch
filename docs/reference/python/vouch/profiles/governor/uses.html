@@ -222,6 +222,14 @@ say) is closed and treated as no answer.</p>
 
 <p>Holds at most <code>max_size</code> live counts; when full it first drops expired
 ones, then refuses (<code>NonceStoreFullError</code>) rather than forget one.</p>
+
+<p>Set the clock back to before the end of a count that was dropped, and the
+counter cannot say how often that grant was used: it raises
+<code>NonceStoreError</code> until the clock is past that end. A count that has
+ended is kept for <code>KEEP_ENDED_SECONDS</code> first, the same as in the replay
+stores, so setting the clock back by less than that changes nothing. A
+count whose window starts again under the same key gives up its old count
+at once, so the clock set back into the old window raises the same way.</p>
 </div>
 
 

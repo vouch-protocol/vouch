@@ -24,12 +24,13 @@ continuing consent rather than a permission granted once and inherited forever.
 from __future__ import annotations
 
 import hashlib
-import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from vouch import timefmt
 from vouch.profiles.pacing._common import (
+    finite_non_negative,
     PacingError,
     base_credential,
     content_digest_of,
@@ -62,6 +63,7 @@ REASON_RUNTIME_NOT_ATTESTED = "runtime_class_not_permitted"
 REASON_NOT_ATTENUATION = "derived_envelope_expands_authority"
 REASON_MALFORMED_RECORD = "malformed_authorization_record"
 REASON_BAD_PACE_RATE = "invalid_pace_rate"
+REASON_NOT_YET_ANCHORED = "not_yet_anchored"
 
 
 def canonical_tensor_digest(tensors: Sequence[Tuple[str, bytes]]) -> str:
@@ -299,7 +301,11 @@ def check_load(
     ``maxConsequenceClass``, and an envelope without one admits nothing. When a
     pace epoch rate is given, the faster of it and the record's own decay rate
     applies, so an epoch can only speed decay up.
+
+    Before the record's ``anchoredAt`` nothing is admitted, whatever the
+    thresholds say: the reason is ``not_yet_anchored``.
     """
+    moment = timefmt.resolve_now(at_time, "at_time")
     reasons: List[str] = []
     recomputed = identifier_for(tensors)
     if record.get("weightIdentifier") != recomputed:
@@ -334,18 +340,20 @@ def check_load(
         anchored = parse_iso(str(record.get("anchoredAt")))
     except PacingError:
         return LoadDecision(False, 0.0, {}, reasons + [REASON_MALFORMED_RECORD])
-    if not _non_negative_finite(record_rate) or not _non_negative_finite(initial):
+    if finite_non_negative(record_rate) is None or finite_non_negative(initial) is None:
         return LoadDecision(False, 0.0, {}, reasons + [REASON_MALFORMED_RECORD])
+    if moment < anchored:
+        return LoadDecision(False, 0.0, {}, reasons + [REASON_NOT_YET_ANCHORED])
     rate = float(record_rate)
     if pace_lambda is not None:
-        if not _non_negative_finite(pace_lambda):
+        if finite_non_negative(pace_lambda) is None:
             return LoadDecision(False, 0.0, {}, reasons + [REASON_BAD_PACE_RATE])
         rate = max(rate, float(pace_lambda))
     standing = effective_standing(
         anchored_at=anchored,
         initial_standing=float(initial),
         pace_lambda=rate,
-        at_time=at_time,
+        at_time=moment,
     )
     envelope = record.get("envelope")
     if not isinstance(envelope, dict) or not envelope:
@@ -367,10 +375,3 @@ def check_load(
         reasons.append(REASON_STANDING_TOO_LOW)
 
     return LoadDecision(not reasons, standing, derived, reasons)
-
-
-def _non_negative_finite(value: Any) -> bool:
-    """True for a finite, non-negative int or float that is not a bool."""
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return False
-    return math.isfinite(float(value)) and value >= 0

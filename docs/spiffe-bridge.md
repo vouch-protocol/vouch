@@ -332,7 +332,7 @@ If your workspaces' certificates are signed through another certificate (an inte
 The TypeScript SDK has the bridge too, and it adds no dependency. It does not fetch an SVID from the Workload API, because the SPIFFE project does not maintain a Node.js library for that. Your mesh or SPIRE agent hands the workload its certificate, and Node.js checks it as part of TLS.
 
 ```ts
-import { Agent, Guard, SpiffeBindings, issueBinding, signerVerificationMethod } from '@vouch-protocol-official/sdk';
+import { Guard, SpiffeBindings, issueBinding, signerVerificationMethod } from '@vouch-protocol-official/sdk';
 
 const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
 const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });

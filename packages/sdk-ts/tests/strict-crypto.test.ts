@@ -93,12 +93,16 @@ function smallOrderVariants(): Uint8Array[] {
 
 function realKey(): { priv: crypto.KeyObject; pub: crypto.KeyObject; raw: Uint8Array; seed: Uint8Array } {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
-  const jwk = privateKey.export({ format: 'jwk' }) as { x: string; d: string };
+  // The raw key and seed are the last 32 bytes of the DER forms. A JWK export
+  // of an Ed25519 key now and then never returns (Node 18 and 20 with OpenSSL
+  // 3.0 here, about once in tens of thousands), and this file makes hundreds.
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const pkcs8 = privateKey.export({ format: 'der', type: 'pkcs8' });
   return {
     priv: privateKey,
     pub: publicKey,
-    raw: new Uint8Array(Buffer.from(jwk.x, 'base64url')),
-    seed: new Uint8Array(Buffer.from(jwk.d, 'base64url')),
+    raw: new Uint8Array(spki.subarray(spki.length - 32)),
+    seed: new Uint8Array(pkcs8.subarray(pkcs8.length - 32)),
   };
 }
 

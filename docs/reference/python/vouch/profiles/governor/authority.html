@@ -32,7 +32,19 @@
             <h2>API Documentation</h2>
                 <ul class="memberlist">
             <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
                     <a class="function" href="#end_worker_authority">end_worker_authority</a>
+            </li>
+            <li>
+                    <a class="class" href="#EpochNotConfirmed">EpochNotConfirmed</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#publish_to">publish_to</a>
             </li>
             <li>
                     <a class="class" href="#IssuingEpochs">IssuingEpochs</a>
@@ -120,7 +132,8 @@ again. To end those grants for good, issue each with the worker's epoch
 refuses a grant issued under an older epoch, on every tier, whatever voucher
 the worker holds. It also refuses a grant ahead of the epoch it knows, so
 the governor publishes a new state to every tool before issuing grants
-under it; <code><a href="#IssuingEpochs">IssuingEpochs</a></code> keeps that order.
+under it; <code><a href="#IssuingEpochs">IssuingEpochs</a></code> keeps that order, and stores each epoch
+before it is published.
 The states are built and verified by <code><a href="../../status/authority.html">vouch.status.authority</a></code>.</p>
 </div>
 
@@ -128,6 +141,18 @@ The states are built and verified by <code><a href="../../status/authority.html"
                 
                 
             </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.profiles.governor.authority</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
                 <section id="end_worker_authority">
                     <div class="attr function">
             
@@ -153,6 +178,73 @@ is then refused on every tier that checks the epoch.</p>
 
 
                 </section>
+                <section id="EpochNotConfirmed">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">EpochNotConfirmed</span><wbr>(<span class="base"><a href="../../exceptions.html#VouchError">vouch.exceptions.VouchError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#EpochNotConfirmed"></a>
+    
+            <div class="docstring"><p>The tools, or the heartbeat validator, did not say that they hold the
+worker's new epoch, so the worker's older grants may still work at a
+tool.</p>
+</div>
+
+
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="../../exceptions.html#VouchError">vouch.exceptions.VouchError</a></dt>
+                                <dd id="EpochNotConfirmed.help" class="variable"><a href="../../exceptions.html#VouchError.help">help</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="publish_to">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">publish_to</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#publish_to"></a>
+    
+            <div class="docstring"><p>The <code>publish</code> function of an <code><a href="#IssuingEpochs">IssuingEpochs</a></code>, for tools and a
+heartbeat validator that this program can call.</p>
+
+<p>It gives the state to every tool first (<code>tool.publish(state)</code>, as
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code> has it) and returns the epoch each one answered, in
+the order of <code>tools</code>. Then it gives the state to the validator
+(<code>validator.push_authority_state(state)</code>). A validator that already holds
+this state, or a later one, counts as having it.</p>
+
+<p>When a tool or the validator did not take the state, all the others still
+get it, and then the first failure is raised. So a cancel reaches every
+tool that can be reached.</p>
+
+<p>For tools on other computers, pass objects with the same <code>publish</code>
+method, or write your own function in this order: every tool first, then
+the validator, and return what the tools answered.</p>
+
+<p>Example::</p>
+
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator))
+</code></pre>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>tools</code> is empty.</li>
+</ul>
+</div>
+
+
+                </section>
                 <section id="IssuingEpochs">
                     <div class="attr class">
             
@@ -167,28 +259,68 @@ is then refused on every tier that checks the epoch.</p>
 task grants under, published before it is used.</p>
 
 <p><code>publish(state)</code> delivers a signed AuthorityState to every tool (its
-<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat validator, and raises unless
-all of them took it. A worker's epoch becomes its issuing epoch only
-after <code>publish</code> returns. While a new state is on its way, or after
-publishing it failed, the worker has none, and <code><a href="#IssuingEpochs.epoch">epoch()</a></code> raises. So
-the governor issues no grant that a tool would refuse as ahead (an epoch
-it does not know yet) or that would outlive a cancel (the old epoch).
-After a failure, <code><a href="#IssuingEpochs.cancel">cancel()</a></code> again signs and publishes the next
-epoch.</p>
+<code><a href="#WorkerEpochs">WorkerEpochs</a></code>) and to the heartbeat validator, and
+<code><a href="#publish_to">publish_to()</a></code> makes one. It asks every tool first and returns what
+each tool's <code><a href="#WorkerEpochs">WorkerEpochs</a></code> answered: one epoch, or a list with one
+for each tool. It raises when a tool did not take the state. A worker's
+epoch becomes its issuing epoch only after that. While a new epoch is on
+its way, or after storing or publishing it failed, the worker has none, and
+<code><a href="#IssuingEpochs.epoch">epoch()</a></code> raises. So the governor issues no grant that a tool would
+refuse as ahead (an epoch it does not know yet) or that would outlive a
+cancel (the old epoch). After a failure, <code><a href="#IssuingEpochs.cancel">cancel()</a></code> again signs and
+publishes the next epoch.</p>
+
+<p><code><a href="#IssuingEpochs.cancel">cancel()</a></code> returns only when every tool answered that it holds the new
+epoch, or a later one from another cancel at the same moment. Otherwise it
+raises <code><a href="#EpochNotConfirmed">EpochNotConfirmed</a></code>.</p>
+
+<p>Each epoch is stored before it is published, so a governor that restarts
+carries on from it. For that, give it a <code>store</code> that outlives the process,
+such as <code><a href="../../limit_store.html#FileLimitStore">vouch.limit_store.FileLimitStore</a></code>. When the tools turn out
+to be ahead of the store, because it was lost, <code><a href="#IssuingEpochs.start">start()</a></code> goes on one
+epoch after theirs and logs a warning with both numbers. That ends the
+worker's earlier tasks. So does the first <code><a href="#IssuingEpochs.cancel">cancel()</a></code> of a governor
+object, before it has heard the tools: it sends again the epoch they hold,
+reads their answers, and goes past the highest. A store put back from an
+older copy then needs no other step.</p>
+
+<p>A worker belongs to one governor: one key and one store. A tool answers
+with the highest epoch any governor it trusts gave the worker, so a second
+governor with another key would move the first one's worker. Every governor
+that signs with one key needs the same store. Governors made in one program
+with one key share each worker's epoch, also when no <code>store</code> is given, so
+the <code>publish</code> of each has to reach every tool. To keep one apart, in a
+test for example, give it <code>store=MemoryLimitStore()</code> (from
+<code><a href="../../limit_store.html">vouch.limit_store</a></code>).</p>
+
+<p>The default store is for one process. Where several processes run the
+governor, give each the same file. A memory store that was copied when the
+process forked still works: each cancel then publishes twice, so that it
+ends up above every epoch the other copies gave out.</p>
 
 <p>Example::</p>
 
-<pre><code>issuing = IssuingEpochs(governor, publish=send_to_every_tool)
+<pre><code>issuing = IssuingEpochs(governor, publish_to(every_tool, validator),
+                        store=FileLimitStore("/var/lib/governor/epochs.db"))
 issuing.start(worker_did)                     # epoch 0, once published
 plan = compile_task(..., worker_epoch=issuing.epoch(worker_did))
 issuing.cancel(worker_did)                    # epoch 1, once published
 </code></pre>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>store:</strong>  where each worker's epoch is kept
+(<code><a href="../../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></code>). Default: one memory store for
+the whole process.</li>
+</ul>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  <code>publish</code> is not callable, or <code>valid_seconds</code> is not a
 whole number above zero.</li>
+<li><strong>TypeError:</strong>  <code>store</code> is not a limit store.</li>
 </ul>
 </div>
 
@@ -196,7 +328,7 @@ whole number above zero.</li>
                             <div id="IssuingEpochs.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span></span>)</span>
+        <span class="name">IssuingEpochs</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">governor_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">publish</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../limit_store.html#LimitStore">vouch.limit_store.LimitStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -215,15 +347,26 @@ whole number above zero.</li>
     </div>
     <a class="headerlink" href="#IssuingEpochs.start"></a>
     
-            <div class="docstring"><p>Sign and publish the worker's epoch 0 state; returns 0 once
-published.</p>
+            <div class="docstring"><p>Sign and publish the worker's epoch, and return the epoch to issue
+under once it is published: 0 for a new worker, and the stored epoch
+for a worker this governor had before it restarted. When a cancel from
+another governor object got through meanwhile, that newer epoch. An epoch that grants are issued under stays in
+use while it is published again.</p>
+
+<p>A cancel that was stored but not confirmed before the restart is
+finished here: the worker ends up on an epoch that is new to every
+tool. So is a cancel that this program could not store: <code><a href="#IssuingEpochs.start">start</a></code>
+then cancels again and returns the new epoch.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  <code>worker_did</code> is empty or already started.</li>
-<li><strong>Exception:</strong>  whatever <code>publish</code> raised; the worker then has no
-issuing epoch until <code><a href="#IssuingEpochs.cancel">cancel()</a></code> succeeds.</li>
+<li><strong>EpochNotConfirmed:</strong>  a cancel for this worker, from another governor
+object, is on its way. Call <code><a href="#IssuingEpochs.start">start</a></code> again.</li>
+<li><strong><a href="../../limit_store.html#LimitStoreError">vouch.limit_store.LimitStoreError</a>:</strong>  the store did not answer.</li>
+<li><strong>Exception:</strong>  whatever <code>publish</code> raised. Call <code><a href="#IssuingEpochs.start">start</a></code> again. A worker
+that had no issuing epoch before still has none.</li>
 </ul>
 </div>
 
@@ -239,14 +382,21 @@ issuing epoch until <code><a href="#IssuingEpochs.cancel">cancel()</a></code> su
     </div>
     <a class="headerlink" href="#IssuingEpochs.cancel"></a>
     
-            <div class="docstring"><p>End the worker's tasks: sign its next epoch, stop issuing under
-any epoch until that state is published, then issue under it.
-Returns the new epoch.</p>
+            <div class="docstring"><p>End the worker's tasks: store and sign its next epoch, stop issuing
+under any epoch until that state is published, then issue under it.
+Returns the new epoch once every tool has it.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ValueError:</strong>  the worker was never started.</li>
+<li><strong>EpochNotConfirmed:</strong>  <code>publish</code> did not return the new epoch for every
+tool. The worker then has no issuing epoch until a later
+<code><a href="#IssuingEpochs.cancel">cancel()</a></code> succeeds.</li>
+<li><strong><a href="../../limit_store.html#LimitStoreError">vouch.limit_store.LimitStoreError</a>:</strong>  the store did not answer. The
+worker then has no issuing epoch in this program, with any store
+object, until a later <code><a href="#IssuingEpochs.cancel">cancel()</a></code> or <code><a href="#IssuingEpochs.start">start()</a></code> gets
+through.</li>
 <li><strong>Exception:</strong>  whatever <code>publish</code> raised; the worker then has no
 issuing epoch until a later <code><a href="#IssuingEpochs.cancel">cancel()</a></code> succeeds.</li>
 </ul>
@@ -271,6 +421,7 @@ issuing epoch until a later <code><a href="#IssuingEpochs.cancel">cancel()</a></
 <ul>
 <li><strong>ValueError:</strong>  the worker has no issuing epoch: never started, or its
 newest state is not yet published everywhere.</li>
+<li><strong><a href="../../limit_store.html#LimitStoreError">vouch.limit_store.LimitStoreError</a>:</strong>  the store did not answer.</li>
 </ul>
 </div>
 

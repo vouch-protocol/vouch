@@ -232,6 +232,7 @@ def sign_safetensors(
     parent_credential: Optional[ParentCredential] = None,
     hybrid: bool = False,
     valid_seconds: Optional[int] = None,
+    post_quantum: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Embed a Vouch Credential in a safetensors file's ``__metadata__``.
 
@@ -250,7 +251,14 @@ def sign_safetensors(
         parent_credential: Optional grant, or grant chain (a list of grants,
             root first), to sign under (delegation). Left out, it is signed
             under no grant: the one ``VOUCH_GRANT`` names is for tool calls.
-        hybrid: Issue under the post-quantum hybrid profile when True.
+        post_quantum: With True, sign with post-quantum signatures too
+            (:meth:`Signer.sign_post_quantum`): the credential carries a
+            proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
+            signer holds that key. With False or left out, it carries one
+            signature (Ed25519). This is the name every Vouch Protocol SDK
+            uses.
+        hybrid: The earlier name of ``post_quantum``. It means the same and
+            keeps working. Give one of the two.
         valid_seconds: Optional validity window override.
 
     Returns:
@@ -259,7 +267,11 @@ def sign_safetensors(
     Raises:
         SafetensorsFormatError: the input is not a well-formed safetensors
             file, or it changed while it was being signed.
+        TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
     """
+    from vouch._names import switch_of
+
+    hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
     destination = out_path or path
     with open(path, "rb") as src:
         header, offset = _read_header(src)
@@ -284,7 +296,7 @@ def sign_safetensors(
         header_bytes = _header_bytes(signed)
         mode = stat.S_IMODE(os.fstat(src.fileno()).st_mode)
 
-        folder = os.path.dirname(os.path.abspath(destination))
+        folder = os.path.dirname(destination) or "."
         fd, temporary = tempfile.mkstemp(prefix=".vouch-sign-", dir=folder)
         try:
             with os.fdopen(fd, "wb") as out:
@@ -342,6 +354,7 @@ def verify_safetensors(
     allow_did_resolution: bool = True,
     check_status: bool = True,
     replay_store: Optional[Any] = False,
+    trusted_root: Optional[Any] = None,
 ) -> VerifyOutcome:
     """Verify a signed safetensors file: who signed it, and that the whole
     file (header and tensor data) is what was signed.
@@ -353,11 +366,18 @@ def verify_safetensors(
     - ``expected_issuer``: the producer's DID (a bare domain means its
       did:web); the key is found from the DID (did:key offline, did:web
       through its DID document);
-    - ``trusted_roots``: DIDs you trust; the issuer must be one of them, or
-      its delegation chain must start at one.
+    - ``trusted_root``: who you trust, as one DID, a list of DIDs, or a
+      ``{did: key}`` map; the issuer must be one of them, or its delegation
+      chain must start at one. ``trusted_roots`` is its earlier name and
+      means the same. Give one of the two.
 
     When none of the three is given, the file does not verify. The artifact is checked every time it is loaded, so it is not
     remembered as a one-time presentation unless you pass a ``replay_store``.
+
+    Which signatures: the key here is an Ed25519 key, and the Ed25519
+    signature is always checked. This call takes no ML-DSA-44 or SLH-DSA key.
+    A credential that carries one of those signatures is checked with the key
+    its issuer's DID document publishes.
 
     Returns:
         A :class:`~vouch.verifier.VerifyOutcome`: it unpacks as
@@ -366,9 +386,15 @@ def verify_safetensors(
         unreadable), is unsigned or malformed, the
         signature fails, the signer is not one you trust, the file changed
         since signing, it was signed in the older format (tensor bytes
-        only), or ``expected_issuer`` / ``trusted_roots`` is empty or not a
+        only), or ``expected_issuer`` / ``trusted_root`` is empty or not a
         DID (or domain).
+
+    Raises:
+        TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
     """
+    from vouch._names import one_of
+
+    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     from vouch.integrations.mlflow import (
         REASON_NO_ANCHOR,
         _anchor_config_problem,

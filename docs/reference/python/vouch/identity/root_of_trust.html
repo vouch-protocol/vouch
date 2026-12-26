@@ -73,6 +73,9 @@
                         <li>
                                 <a class="variable" href="#IdentityChainResult.action">action</a>
                         </li>
+                        <li>
+                                <a class="variable" href="#IdentityChainResult.code">code</a>
+                        </li>
                 </ul>
 
             </li>
@@ -87,6 +90,9 @@
             </li>
             <li>
                     <a class="function" href="#build_agent_identity">build_agent_identity</a>
+            </li>
+            <li>
+                    <a class="function" href="#build_agent_identity_credential">build_agent_identity_credential</a>
             </li>
             <li>
                     <a class="function" href="#verify_identity_chain">verify_identity_chain</a>
@@ -238,6 +244,9 @@ issuers, so the model stays self-sovereign.</p>
 <li><strong>attributes:</strong>  The identity attributes bound to the agent.</li>
 <li><strong>action:</strong>  The verified action passport when an action credential was
 supplied and bound to the agent, else None.</li>
+<li><strong>code:</strong>  The fixed code of the refusal, read-only, such as
+<code>nonce_replay</code> for an action credential that was already used.
+None when <code><a href="#IdentityChainResult.ok">ok</a></code>, or when the refusal has no code.</li>
 </ul>
 </div>
 
@@ -245,7 +254,7 @@ supplied and bound to the agent, else None.</li>
                             <div id="IdentityChainResult.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">IdentityChainResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attributes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../verifier.html#CredentialPassport">vouch.verifier.CredentialPassport</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">IdentityChainResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">agent_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attributes</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="../../vouch.html#CredentialPassport">vouch.CredentialPassport</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -327,7 +336,7 @@ supplied and bound to the agent, else None.</li>
                             </div>
                             <div id="IdentityChainResult.action" class="classattr">
                                 <div class="attr variable">
-            <span class="name">action</span><span class="annotation">: Optional[<a href="../verifier.html#CredentialPassport">vouch.verifier.CredentialPassport</a>]</span>        =
+            <span class="name">action</span><span class="annotation">: Optional[<a href="../../vouch.html#CredentialPassport">vouch.CredentialPassport</a>]</span>        =
 <span class="default_value">None</span>
 
         
@@ -335,6 +344,21 @@ supplied and bound to the agent, else None.</li>
     <a class="headerlink" href="#IdentityChainResult.action"></a>
     
     
+
+                            </div>
+                            <div id="IdentityChainResult.code" class="classattr">
+                                <div class="attr variable">
+            <span class="name">code</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#IdentityChainResult.code"></a>
+    
+            <div class="docstring"><p>The fixed code of a refusal, one of a short list spelled the same
+in every language. It is for showing, logging and testing: read
+<code><a href="#IdentityChainResult.ok">ok</a></code> to decide.</p>
+</div>
+
 
                             </div>
                 </section>
@@ -437,6 +461,46 @@ agent's DID to real attributes (owner, model, capability class, creation
 time). This is the piece that turns a self-asserted agent DID into an
 identity a third party stands behind.</p>
 
+<p>The credential's type is <code>AgentIdentityCredential</code> and it carries one
+signature (Ed25519). <code><a href="#build_agent_identity_credential">build_agent_identity_credential()</a></code> is the same
+function under the name every Vouch Protocol SDK uses.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>issuer_signer:</strong>  Signer of a recognized issuer.</li>
+<li><strong>subject_did:</strong>  The agent's DID (the subject of this credential).</li>
+<li><strong>attributes:</strong>  Identity attributes to bind (owner, model, capabilityClass,
+createdAt, and so on).</li>
+<li><strong>valid_seconds:</strong>  Validity window. Defaults to one year.</li>
+<li><strong>credential_status:</strong>  Optional W3C <code>credentialStatus</code> entry for revocation.</li>
+<li><strong>credential_id:</strong>  Optional credential id.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="build_agent_identity_credential">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_agent_identity_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">issuer_signer</span><span class="p">:</span> <span class="n"><a href="../../vouch.html#Signer">vouch.Signer</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">attributes</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">31536000</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_agent_identity_credential"></a>
+    
+            <div class="docstring"><p>Issue an authority-issued identity credential for an agent.</p>
+
+<p>Here the issuer differs from the subject: a recognized issuer binds the
+agent's DID to real attributes (owner, model, capability class, creation
+time). This is the piece that turns a self-asserted agent DID into an
+identity a third party stands behind.</p>
+
+<p>The credential's type is <code>AgentIdentityCredential</code> and it carries one
+signature (Ed25519). <code><a href="#build_agent_identity_credential">build_agent_identity_credential()</a></code> is the same
+function under the name every Vouch Protocol SDK uses.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
@@ -456,7 +520,7 @@ createdAt, and so on).</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">identity_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">required_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'issueAgentIdentity'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#IdentityChainResult">IdentityChainResult</a></span>:</span></span>
+        <span class="name">verify_identity_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">identity_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">recognized_issuer_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">root_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">required_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'issueAgentIdentity'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pinned_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#IdentityChainResult">IdentityChainResult</a></span>:</span></span>
 
         
     </div>
@@ -472,7 +536,15 @@ signed by the agent the identity describes. Everything anchors at
 
 <p>With <code>did:key</code> identities this runs fully offline. Set
 <code>allow_did_resolution=True</code> to resolve <code>did:web</code> issuers over the
-network, or pass <code>trusted_roots</code> (DID -> public JWK JSON) to pin keys.</p>
+network, or pass <code>pinned_keys</code> (DID -> public JWK JSON) to give the
+keys you already hold.</p>
+
+<p><code>trusted_root</code> and <code>pinned_keys</code> are two different things, and both
+may be given: the first is the one root you trust, the second is a map of
+keys. The recognition and the identity credential each carry one
+signature (Ed25519), and that is the signature checked. An action
+credential is checked as <code>Verifier.check_vouch_credential()</code> checks
+it.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -487,7 +559,13 @@ self-consistency against <code>trusted_root</code>.</li>
 <li><strong>required_action:</strong>  Action the issuer must be recognized for. Defaults to
 <code>issueAgentIdentity</code>.</li>
 <li><strong>allow_did_resolution:</strong>  Allow network <code>did:web</code> resolution. Defaults False.</li>
-<li><strong>trusted_roots:</strong>  Optional map of DID -> public JWK JSON for offline pinning.</li>
+<li><strong>pinned_keys:</strong>  Optional map of DID -> public JWK JSON: the keys you
+already hold, so nothing is fetched for those DIDs. With this map
+given, an action credential is accepted when its issuer's key is in
+the map, or when it carries a delegation chain that starts at a DID
+in the map. This is the name every Vouch Protocol SDK uses.</li>
+<li><strong>trusted_roots:</strong>  The earlier name of <code>pinned_keys</code>. It means the same
+and keeps working. Give one of the two.</li>
 <li><strong>clock_skew_seconds:</strong>  Allowed clock drift for temporal checks.</li>
 <li><strong>is_revoked:</strong>  Optional callable that returns True if a credential is
 revoked. Called on the recognized-issuer and identity credentials.</li>
@@ -509,6 +587,7 @@ and are not remembered.</li>
 
 <ul>
 <li><strong>ValueError:</strong>  <code>clock_skew_seconds</code> is not a whole number from 0 to 120.</li>
+<li><strong>TypeError:</strong>  <code>pinned_keys</code> and <code>trusted_roots</code> are both given.</li>
 </ul>
 </div>
 
@@ -605,7 +684,7 @@ about the anchor it chains to.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_bundle</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">bundle</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">required_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'issueAgentIdentity'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#IdentityChainResult">IdentityChainResult</a></span>:</span></span>
+        <span class="name">verify_bundle</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">bundle</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">required_action</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'issueAgentIdentity'</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">is_revoked</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">pinned_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#IdentityChainResult">IdentityChainResult</a></span>:</span></span>
 
         
     </div>
@@ -626,7 +705,10 @@ bundle returns a clean rejection with reason <code>bad_bundle</code>.</p>
 <li><strong>required_action:</strong>  Action the issuer must be recognized for. Defaults to
 <code>issueAgentIdentity</code>.</li>
 <li><strong>allow_did_resolution:</strong>  Allow network <code>did:web</code> resolution. Defaults False.</li>
-<li><strong>trusted_roots:</strong>  Optional map of DID -> public JWK JSON for offline pinning.</li>
+<li><strong>pinned_keys:</strong>  Optional map of DID -> public JWK JSON: the keys you
+already hold, as in <code><a href="#verify_identity_chain">verify_identity_chain()</a></code>.</li>
+<li><strong>trusted_roots:</strong>  The earlier name of <code>pinned_keys</code>. It means the same
+and keeps working. Give one of the two.</li>
 <li><strong>clock_skew_seconds:</strong>  Allowed clock drift for temporal checks.</li>
 <li><strong>is_revoked:</strong>  Optional callable that returns True if a credential is revoked.</li>
 </ul>
@@ -636,6 +718,12 @@ bundle returns a clean rejection with reason <code>bad_bundle</code>.</p>
 <blockquote>
   <p>An <code><a href="#IdentityChainResult">IdentityChainResult</a></code>.</p>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>pinned_keys</code> and <code>trusted_roots</code> are both given.</li>
+</ul>
 </div>
 
 

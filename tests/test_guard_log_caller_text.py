@@ -180,7 +180,9 @@ def test_an_untrusted_issuer_is_never_written_into_the_detail(caplog, issuer):
         for word in ("CALL", "BUY", "callme", "wire", "stranger", "chosen"):
             assert word not in line
         if "roots" in trust:
-            assert line.endswith("untrusted issuer (with no grant from a trusted root)")
+            assert line.endswith(
+                "untrusted issuer (with no grant from a trusted root) code=delegation_chain_required"
+            )
         else:
             assert line.endswith("untrusted issuer")
 

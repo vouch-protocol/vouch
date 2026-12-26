@@ -603,12 +603,20 @@ def test_lists_must_not_repeat():
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "a/../b"}]}],
             "/rules/0/allow/0/resource",
-            "pattern is not a valid resource pattern",
+            'pattern is not a valid resource pattern, because it has a "." or ".." part; '
+            "write the path it leads to instead",
         ),
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "a**"}]}],
             "/rules/0/allow/0/resource",
-            "pattern is not a valid resource pattern",
+            'pattern is not a valid resource pattern, because it has a "**" inside a part; '
+            'write "*" there, or "**" alone between "/"',
+        ),
+        (
+            [{"did": "*", "allow": [{"action": "a", "resource": "https://h:x/**"}]}],
+            "/rules/0/allow/0/resource",
+            "pattern is not a valid resource pattern, because a web address is written "
+            "scheme://host/path or METHOD scheme://host/path, but its port is not a number",
         ),
         (
             [{"did": "*", "allow": [{"action": "a", "resource": "**", "tier": "urgent"}]}],

@@ -249,15 +249,20 @@ def _refuse(reason: str, ordering: Optional[str] = None) -> AdmissionDecision:
     return AdmissionDecision(False, reason, ordering)
 
 
+# A value with no exact JSON form (a NaN, a whole number past 64 bits, an
+# object that is not JSON) gets a refusal reason here, never an exception.
+_NO_DIGEST = (PacingError, TypeError, ValueError, RecursionError)
+
+
 def _plan_digests_hold(subject: Dict[str, Any]) -> Optional[str]:
     """Recompute both digests from the registration's cleartext."""
     try:
         configuration = configuration_digest(subject.get("configuration") or {})
-    except PacingError:
+    except _NO_DIGEST:
         return REASON_CONFIG_MISMATCH
     try:
         plan = evaluation_plan_digest(subject.get("evaluationPlan") or {})
-    except PacingError:
+    except _NO_DIGEST:
         return REASON_PLAN_MISMATCH
     config_block = subject.get("configurationDigest") or {}
     plan_block = subject.get("evaluationPlanDigest") or {}
@@ -345,7 +350,7 @@ def decide_admission(
     declared = (exec_subject.get("configurationDigest") or {}).get("digest")
     try:
         recomputed = configuration_digest(submitted_configuration)
-    except PacingError:
+    except _NO_DIGEST:
         return _refuse(REASON_CONFIG_MISMATCH)
     if registered != declared or recomputed != registered:
         return _refuse(REASON_CONFIG_MISMATCH)

@@ -32,6 +32,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
@@ -66,6 +67,9 @@ const (
 // Attributes are the identity attributes bound to the agent.
 // Action is the verified action passport when an action credential was
 // supplied and bound to the agent, else nil.
+// Code is the fixed code of the refusal, such as "nonce_replay" for an action
+// credential that was already used; "" when Ok, or when the refusal has no
+// code. It is for showing, logging and testing: read Ok to decide.
 type IdentityChainResult struct {
 	Ok         bool
 	Reason     string
@@ -74,6 +78,7 @@ type IdentityChainResult struct {
 	RootDID    string
 	Attributes map[string]any
 	Action     *CredentialPassport
+	Code       string
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +199,28 @@ func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[st
 	return BuildTrustCredential(issuerSigner, request, opts.ValidSeconds, identityValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
+// BuildAgentIdentityCredentialOptions configures
+// BuildAgentIdentityCredential. It is AgentIdentityOptions under the name
+// every Vouch Protocol SDK uses: one type, two names.
+type BuildAgentIdentityCredentialOptions = AgentIdentityOptions
+
+// BuildAgentIdentityCredential issues a credential that says who an agent
+// is. A recognized issuer signs it about someone else's agent: it ties the
+// agent's DID to real attributes (owner, model, capability class). This is
+// the name every Vouch Protocol SDK uses (buildAgentIdentityCredential,
+// build_agent_identity_credential).
+//
+// The credential has the type AgentIdentityCredential and lasts one year
+// unless opts.ValidSeconds says otherwise. It carries one signature
+// (Ed25519), made with issuerSigner's key. It makes no ML-DSA-44 or SLH-DSA
+// signature, whatever keys the signer holds.
+//
+// BuildAgentIdentity is the same call under its first name and keeps
+// working. Both take the same options and give the same credential.
+func BuildAgentIdentityCredential(issuerSigner *Signer, opts BuildAgentIdentityCredentialOptions) (map[string]any, error) {
+	return BuildAgentIdentity(issuerSigner, opts)
+}
+
 // BuildTrustCredential builds a trust-layer credential with the core
 // (vouch_root_of_trust_rules "build": the kind and its members in request,
 // for example {"kind": "robotIdentity", "robotDid", "hardwareKeyMultibase",
@@ -220,7 +247,7 @@ func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def i
 	build["validFrom"] = formatISO8601(validFrom)
 	build["validSeconds"] = seconds
 	build["credentialId"] = credentialID
-	if err := checkUTF8(build); err != nil {
+	if err := core.CheckExactJSON(build); err != nil {
 		return nil, err
 	}
 	out, err := core.RootOfTrustRules(build)
@@ -268,8 +295,11 @@ type VerifyIdentityChainOptions struct {
 	// example ActionIssueAgentIdentity. It is required: an empty action is
 	// refused (issuer_not_recognized_for_action), as in Python.
 	RequiredAction string
-	// TrustedRoots is an optional map of DID -> Ed25519 public key for offline
-	// pinning of non-did:key issuers.
+	// TrustedRoots is PinnedKeys (the last field) under its first name. It
+	// does the same thing and keeps working: an optional map of DID ->
+	// Ed25519 public key for offline pinning of non-did:key issuers. It is
+	// a different thing from TrustedRoot above, and the two go together. Set
+	// TrustedRoots or PinnedKeys, never both.
 	TrustedRoots map[string]ed25519.PublicKey
 	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
 	// 120. nil means the default of 30 seconds; a pointer to 0 means exactly
@@ -282,7 +312,26 @@ type VerifyIdentityChainOptions struct {
 	ReplayStore ReplayStore
 	// WithoutReplay turns replay protection off for this call.
 	WithoutReplay bool
+	// PinnedKeys gives keys you already hold: a map from a DID to its
+	// Ed25519 public key, so nothing has to be fetched for that DID. It is
+	// optional. Use it for an issuer whose DID is not a did:key. This is the
+	// name every Vouch Protocol SDK uses (pinnedKeys, pinned_keys).
+	//
+	// A pinned key only says which key checks a DID's Ed25519 signature. It
+	// does not make that DID trusted: TrustedRoot is still the one root
+	// everything must lead to, and a pinned DID does not become a starting
+	// point for the action credential's own chain of grants.
+	//
+	// TrustedRoots is the same field under its first name. Set one of the
+	// two. When both are set (not nil), the check is refused before anything
+	// is read: Ok is false and Reason says to give the keys once. TrustedRoot
+	// (one DID) goes together with either.
+	PinnedKeys map[string]ed25519.PublicKey
 }
+
+// reasonPinnedKeysTwice refuses an identity chain check that gives the keys
+// it holds under both spellings.
+const reasonPinnedKeysTwice = "give this once, as PinnedKeys or TrustedRoots, not both"
 
 // VerifyIdentityChain verifies an agent identity against a pinned Vouch
 // Protocol root.
@@ -295,6 +344,23 @@ type VerifyIdentityChainOptions struct {
 //
 // With did:key identities this runs fully offline.
 func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
+	out := verifyIdentityChain(opts)
+	if !out.Ok {
+		out.Code, _ = help.CodeFor(out.Reason, "")
+	}
+	return out
+}
+
+func verifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
+	// One name for the keys in a call, checked before a credential is read.
+	// TrustedRoot (the one root) is a different thing and goes with either.
+	pinnedKeys := opts.TrustedRoots
+	if opts.PinnedKeys != nil {
+		if opts.TrustedRoots != nil {
+			return IdentityChainResult{Ok: false, Reason: reasonPinnedKeysTwice}
+		}
+		pinnedKeys = opts.PinnedKeys
+	}
 	if opts.TrustedRoot == "" {
 		return IdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
@@ -329,7 +395,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		actionPassport = passport
 		return true, passport.Issuer
 	}
-	result, err := WalkRootOfTrust(request, opts.TrustedRoots, action)
+	result, err := WalkRootOfTrust(request, pinnedKeys, action)
 	if err != nil {
 		return IdentityChainResult{Ok: false, Reason: "malformed_request"}
 	}
@@ -344,15 +410,52 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	if !out.Ok {
 		return IdentityChainResult{Ok: false, Reason: out.Reason}
 	}
+	// The walk answers one question at a time, and each answer takes time: a
+	// credential of the chain that ended meanwhile no longer counts, and
+	// neither does one that ends while the store answers below.
+	held := []trustHeld{
+		{"recognized_issuer_", opts.RecognizedIssuerCredential},
+		{"identity_", opts.IdentityCredential},
+		{"root_", opts.RootCredential},
+	}
+	if reason := trustEnded(held, clockSkew, wallClock()); reason != "" {
+		return IdentityChainResult{Ok: false, Reason: reason}
+	}
 	if opts.ActionCredential != nil {
 		if !opts.WithoutReplay {
-			if reason := rememberOnce(actionPassport, opts.ReplayStore, clockSkew, time.Now().UTC()); reason != "" {
+			if reason := rememberOnce(actionPassport, opts.ReplayStore, clockSkew, wallClock); reason != "" {
+				return IdentityChainResult{Ok: false, Reason: reason}
+			}
+			if reason := trustEnded(held, clockSkew, wallClock()); reason != "" {
 				return IdentityChainResult{Ok: false, Reason: reason}
 			}
 		}
 		out.Action = actionPassport
 	}
 	return out
+}
+
+// trustHeld is one credential of an identity chain and the prefix the core
+// puts before its refusals.
+type trustHeld struct {
+	prefix     string
+	credential map[string]any
+}
+
+// trustEnded returns the core's refusal (<prefix>expired) for the first
+// credential of held whose validUntil, plus the clock skew, is past now, else
+// "". The walk has read every one of them, so an unreadable time counts as
+// ended.
+func trustEnded(held []trustHeld, skew int64, now time.Time) string {
+	for _, h := range held {
+		if h.credential == nil {
+			continue
+		}
+		if pastEnd(h.credential["validUntil"], skew, now) {
+			return h.prefix + "expired"
+		}
+	}
+	return ""
 }
 
 // WalkRootOfTrust runs a root of trust chain walk of the core
@@ -363,9 +466,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 // when the request has no action). It returns the core's result object.
 func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
 	request = copyMap(request)
-	if _, given := request["now"]; !given {
-		request["now"] = formatISO8601(time.Now())
-	}
+	_, fixed := request["now"]
 	// A credential with no canonical form (an infinity, text that is not
 	// UTF-8, nesting deeper than 500) goes over as a copy with those values
 	// as null, and its slot is named unreadable: its proof is malformed, as
@@ -384,12 +485,17 @@ func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.Pub
 	}
 	keys := []any{}
 	request["keys"] = keys
-	if err := checkUTF8(request); err != nil {
+	if err := core.CheckExactJSON(request); err != nil {
 		return nil, err
 	}
 	// Each question is asked once: at most one per credential's key and one
 	// for the action.
 	for step := 0; step < 8; step++ {
+		if !fixed {
+			// Answering a question takes time, so the dates are read at the
+			// time now.
+			request["now"] = formatISO8601(wallClock())
+		}
 		out, err := core.RootOfTrustRules(request)
 		if err != nil {
 			return nil, coreError(err)
@@ -447,9 +553,10 @@ const (
 
 // hasCanonicalForm reports whether value goes over to the core exactly as
 // it is: every text is UTF-8, every number is finite, and it nests at most
-// maxCanonicalDepth levels.
+// maxCanonicalDepth levels. A whole float outside the 64-bit range passes
+// here: the check on the whole request refuses it with the core's message.
 func hasCanonicalForm(value any) bool {
-	if checkUTF8(value) != nil || nestingOf(value) > maxCanonicalDepth {
+	if core.CheckUTF8Only(value) != nil || nestingOf(value) > maxCanonicalDepth {
 		return false
 	}
 	_, err := json.Marshal(value)
