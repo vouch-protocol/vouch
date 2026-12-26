@@ -50,7 +50,7 @@ class MediaTransportTest {
         for (String name : new String[] {"media/mt-vec1", "transport/mt-vec2"}) {
             byte[] text = Files.readAllBytes(root.resolve("test-vectors/" + name + ".json"));
             Map<String, Object> vector =
-                    (Map<String, Object>) JsonReader.parse(new String(text, StandardCharsets.UTF_8));
+                    (Map<String, Object>) JsonReader.parseStrict(new String(text, StandardCharsets.UTF_8));
             all.addAll((List<Map<String, Object>>) vector.get("cases"));
         }
         return all;

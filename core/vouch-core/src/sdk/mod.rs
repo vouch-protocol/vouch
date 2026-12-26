@@ -59,11 +59,14 @@ pub mod validator;
 pub use crate::rules::RuleDecision;
 pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
 pub use identity::{grant_chain, AgentIdentity, DelegateOptions, SignOptions, VerifyOutcome};
+pub use media::*;
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use tools::*;
+pub use transport::*;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

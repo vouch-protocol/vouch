@@ -4,7 +4,6 @@
 package rulesreq
 
 import (
-	"errors"
 	"maps"
 	"time"
 
@@ -30,10 +29,6 @@ func Request(fn string, members Members, needsNow bool, defaults Members) Member
 // Answer reads the core's JSON answer.
 func Answer(raw []byte, err error) (Members, error) {
 	if err != nil {
-		var refusal *core.Error
-		if errors.As(err, &refusal) {
-			return nil, &core.Error{Msg: refusal.Msg}
-		}
 		return nil, err
 	}
 	var out Members

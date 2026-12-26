@@ -21,6 +21,8 @@
 
 namespace vouch {
 
+using detail::Json;
+
 namespace detail {
 
 using Defaults = std::initializer_list<std::pair<const char*, Json>>;

@@ -18,7 +18,7 @@ final class VouchRules {
     private VouchRules() {}
 
     /** C's {@code size_t}. */
-    static final class Size extends IntegerType {
+    public static final class Size extends IntegerType {
         public Size() {
             this(0);
         }
@@ -79,7 +79,7 @@ final class VouchRules {
         }
         String text = NativeText.read(result);
         Loaded.LIB.vouch_string_free(result);
-        return (Map<String, Object>) JsonReader.parse(text);
+        return (Map<String, Object>) JsonReader.parseStrict(text);
     }
 
     /**

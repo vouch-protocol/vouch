@@ -61,7 +61,7 @@ final class MediaTransportTests: XCTestCase {
     }
 
     private func agent() throws -> (seed: Data, seedB64: String, did: String) {
-        let pair = generateEd25519()
+        let pair = try generateEd25519()
         return (pair.seed, pair.seed.base64EncodedString(), pair.didKey)
     }
 
