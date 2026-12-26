@@ -304,6 +304,37 @@ public sealed class Guard
     }
 
     /// <summary>
+    /// Stop an agent, or one grant, at this server, from its next call on (new in 4.5.0).
+    /// The change goes to this server's revoked list, with the same locks as "vouch revoke".
+    /// Every guard reads the list again for each call, so it counts in every process.
+    /// </summary>
+    /// <param name="what">The agent's DID (it stops the agent and everything under it), a grant's JSON text, or the path of its file (it stops that grant and every grant made from it).</param>
+    /// <exception cref="PolicyException">The policy was given in code and names no list, what names no agent or grant, or the list cannot be changed. The list is then as it was.</exception>
+    public RevokeResult Revoke(string what) => RevokedListCall("revoke", what);
+
+    /// <summary>
+    /// Let an agent or a grant in again, from its next call on. Something that is not on
+    /// the list is no error: <see cref="RevokeResult.Changed"/> is false.
+    /// </summary>
+    /// <param name="what">What <see cref="Revoke"/> was given, or the grant's digest that <see cref="Revoked"/> shows.</param>
+    /// <exception cref="PolicyException">The policy was given in code and names no list, or the list cannot be changed.</exception>
+    public RevokeResult Unrevoke(string what) => RevokedListCall("unrevoke", what);
+
+    /// <summary>What this server has revoked: one entry for each agent ("did") or grant ("grant"), as "vouch revoke" lists it.</summary>
+    /// <exception cref="PolicyException">The policy was given in code and names no list, or the list cannot be read.</exception>
+    public IReadOnlyList<IReadOnlyDictionary<string, string>> Revoked()
+    {
+        (string? policy, string? list) = _revoked?.Place ?? (null, null);
+        return Revoking.List(policy, list);
+    }
+
+    private RevokeResult RevokedListCall(string fn, string what)
+    {
+        (string? policy, string? list) = _revoked?.Place ?? (null, null);
+        return Revoking.Change(fn, policy, list, what, "guard.Unrevoke({})", "guard.Revoke({})");
+    }
+
+    /// <summary>
     /// Decide one call. It never throws: what goes wrong is a refusal. A yes uses the
     /// credential up, so check a call once, right before it runs.
     /// </summary>

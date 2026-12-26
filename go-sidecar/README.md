@@ -147,9 +147,30 @@ The module carries more than the sidecar:
 - The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold (new in 4.5.0; on 4.4.1 use `TrustedRoots`). `SignPostQuantum` signs with Ed25519 and ML-DSA-44 (new in 4.5.0; on 4.4.1 use `SignHybrid`), and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is (new in 4.5.0; on 4.4.1 use `BuildAgentIdentity`), with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set. The first names keep working and give the same answer: `WithTrustedRoots`, `TrustedRoots`, `SignHybrid`, `BuildAgentIdentity`, `AgentIdentityOptions` and `BuildDualProofOptions`. Use one spelling of the trusted root in a call: a call that gives both is refused.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
 - `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it.
+- Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
 - `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked against the bundle of its own trust domain (never from a header), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+
+### Stop an agent from code (new in 4.5.0)
+
+Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own Go code, the same way `vouch revoke` does it in the terminal:
+
+```go
+p, _ := policy.Load("vouch-policy.json")
+g, _ := p.Guard()
+done, err := g.Revoke("did:key:z6Mk...") // stop this agent
+fmt.Println(done.Message)               // what happened, and how to undo it
+g.Unrevoke("did:key:z6Mk...")           // let it in again
+g.Revoked()                             // who is stopped now
+
+// In a script with no guard:
+signer.Revoke("did:key:z6Mk...", "vouch-policy.json")
+```
+
+The change goes to the server's revoked list, the file next to the policy (or the one `checks.revokedList` names). Every guard reads that file again for each call, so the agent is refused from its next call on, in every process. To stop one grant, pass the grant itself (a map, or its JSON text) or the path of its file. The Rust core writes the file with the same locks as `vouch revoke`, so two programs never lose each other's change.
+
+Only the server's owner makes these calls: no sidecar route reaches them. Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
 ## Test
 

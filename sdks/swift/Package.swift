@@ -45,8 +45,9 @@ let package = Package(
             // all-suites.json links test-vectors/proof-set/all-suites.json,
             // proof-set-issuer.json links test-vectors/proof-set/issuer.json,
             // exact-numbers.json links test-vectors/exact-numbers/vector.json,
-            // names.json links test-vectors/names/names.json and
-            // agent-verify.json links test-vectors/agent-verify/vector.json.
+            // names.json links test-vectors/names/names.json,
+            // agent-verify.json links test-vectors/agent-verify/vector.json and
+            // revoked-list-edit.json links test-vectors/revoked-list-edit/vector.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -57,6 +58,7 @@ let package = Package(
                 .process("Resources/exact-numbers.json"),
                 .process("Resources/names.json"),
                 .process("Resources/agent-verify.json"),
+                .process("Resources/revoked-list-edit.json"),
             ]
         ),
     ]

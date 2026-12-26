@@ -1,0 +1,246 @@
+import Foundation
+import XCTest
+
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
+
+@testable import VouchCore
+
+/// Guard.revoke, unrevoke and revoked, and the script calls in Revoking (new in
+/// 4.5.0), with the real core.
+final class GuardRevokeTests: XCTestCase {
+    private static let inMemory =
+        "This guard's policy is in memory, so it has no revoked list. Give the policy as a file, or name a list "
+        + "with checks.revokedList."
+
+    private var agent: AgentIdentity!
+    private var folders: [String] = []
+    private let files = FileManager.default
+
+    override func setUpWithError() throws {
+        agent = try AgentIdentity.create()
+    }
+
+    override func tearDown() {
+        for folder in folders {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+            try? files.removeItem(atPath: folder)
+        }
+    }
+
+    private func folder() throws -> String {
+        let made = (NSTemporaryDirectory() as NSString).appendingPathComponent("vouch-revoke-\(UUID().uuidString)")
+        try files.createDirectory(atPath: made, withIntermediateDirectories: true)
+        let real = URL(fileURLWithPath: made).resolvingSymlinksInPath().path
+        folders.append(real)
+        return real
+    }
+
+    @discardableResult
+    private func write(_ folder: String, _ name: String, _ text: String, mode: Int = 0o600) throws -> String {
+        let file = folder + "/" + name
+        try Data(text.utf8).write(to: URL(fileURLWithPath: file))
+        try files.setAttributes([.posixPermissions: mode], ofItemAtPath: file)
+        return file
+    }
+
+    private func read(_ file: String) -> String? {
+        files.contents(atPath: file).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private func policyText(_ checks: String = "") -> String {
+        "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"\(agent.did)\"]},\n\(checks)"
+            + "  \"rules\": [{\"did\": \"\(agent.did)\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n"
+    }
+
+    private func guardOf(_ policy: String) throws -> Guard {
+        try Guard(Policy.load(policy), replayStore: MemoryReplayStore(), log: { _ in })
+    }
+
+    private let seven = Call("read", "customers/7")
+
+    private func signed() throws -> String {
+        try agent.sign(action: "read", target: "crm", resource: "customers/7")
+    }
+
+    private func vector() throws -> Json {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "revoked-list-edit", withExtension: "json"))
+        return try JsonReader.read(String(decoding: try Data(contentsOf: url), as: UTF8.self))
+    }
+
+    private func entry(_ value: Json?) -> [String: String] {
+        var out: [String: String] = [:]
+        for member in value?.members ?? [] where !member.value.isNull {
+            out[member.name] = member.value.string ?? member.value.text
+        }
+        return out
+    }
+
+    private func refusal(_ work: () throws -> Any) -> String {
+        do {
+            _ = try work()
+        } catch let error as PolicyError {
+            return error.description
+        } catch {
+            return "another error: \(error)"
+        }
+        return ""
+    }
+
+    func testTheSharedVectorWritesTheSameBytes() throws {
+        let vector = try vector()
+        guard case .array(let cases)? = vector["cases"] else { return XCTFail("no cases") }
+        XCTAssertGreaterThanOrEqual(cases.count, 15)
+        for c in cases {
+            let name = c["name"]?.string ?? ""
+            let dir = try folder()
+            let policy = try write(dir, "vouch-policy.json", c["policy"]?.string ?? "")
+            let list = dir + "/vouch-revoked.json"
+            switch c["listLink"]?.string {
+            case "nowhere":
+                try files.createSymbolicLink(atPath: list, withDestinationPath: dir + "/gone.json")
+            case "file":
+                try write(dir, "real-list.json", c["list"]?.string ?? "")
+                try files.createSymbolicLink(atPath: list, withDestinationPath: "real-list.json")
+            default:
+                if let text = c["list"]?.string {
+                    let mode = Int(c["listMode"]?.string ?? "0600", radix: 8) ?? 0o600
+                    try write(dir, "vouch-revoked.json", text, mode: mode)
+                }
+            }
+            let undo: Bool
+            if case .bool(true)? = c["undo"] { undo = true } else { undo = false }
+            let request = Json.object([
+                Json.Member("fn", .string(undo ? "unrevoke" : "revoke")), Json.Member("policy", .string(policy)),
+                Json.Member("what", c["what"] ?? .null), Json.Member("new", c["new"] ?? .bool(false)),
+                Json.Member("now", vector["now"] ?? .null),
+            ])
+            let answer = try JsonReader.read(revokedListFile(requestJson: request.text))
+            let expect = c["expect"]
+            if let kind = expect?["error"]?.string {
+                let words = ["gone": "is not there", "link": "leads nowhere"][kind] ?? "can be changed by other users"
+                XCTAssertTrue(answer["error"]?.string?.contains(words) == true, "\(name): \(answer.text)")
+            } else {
+                XCTAssertNil(answer["error"], "\(name): \(answer.text)")
+                XCTAssertEqual(answer["changed"]?.text, expect?["changed"]?.text, name)
+                XCTAssertEqual(entry(answer["entry"]), entry(c["entry"]), name)
+            }
+            XCTAssertEqual(read(list), expect?["list"]?.string, "\(name): the list's bytes")
+            XCTAssertEqual(read(policy), expect?["policy"]?.string, "\(name): the policy's bytes")
+        }
+    }
+
+    func testAGuardStopsAnAgentFromItsNextCallAndLetsItInAgain() throws {
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", policyText())
+        let gate = try guardOf(policy)
+        XCTAssertTrue(gate.check(try signed(), seven).allowed)
+
+        let done = try gate.revoke(agent.did)
+        XCTAssertTrue(done.changed)
+        XCTAssertEqual(done.stopped, agent.did)
+        XCTAssertEqual(done.undo, "guard.unrevoke(\"\(agent.did)\")")
+        XCTAssertTrue(done.message.hasPrefix("Revoked: \(agent.did)"), done.message)
+        XCTAssertEqual(done.path, dir + "/vouch-revoked.json")
+        XCTAssertEqual(done.entry["did"], agent.did)
+        XCTAssertEqual(gate.check(try signed(), seven).reason, GuardReason.revoked)
+        XCTAssertEqual(try guardOf(policy).check(try signed(), seven).reason, GuardReason.revoked)  // a second process
+        XCTAssertEqual(try gate.revoked().map { $0["did"] }, [agent.did])
+        XCTAssertTrue(read(policy)?.contains("\"revokedList\"") == true)
+
+        XCTAssertTrue(try gate.unrevoke(agent.did).changed)
+        XCTAssertTrue(gate.check(try signed(), seven).allowed)
+        XCTAssertFalse(try gate.unrevoke(agent.did).changed)
+        XCTAssertTrue(try gate.revoked().isEmpty)
+
+        // A script with no guard.
+        let script = try Revoking.revoke(agent.did, policy: policy)
+        XCTAssertTrue(script.undo?.hasPrefix("Revoking.unrevoke(\"\(agent.did)\", policy: ") == true, script.undo ?? "")
+        XCTAssertEqual(try Revoking.revoked(policy: policy).count, 1)
+        XCTAssertTrue(try Revoking.unrevoke(agent.did, policy: policy).changed)
+        XCTAssertTrue(refusal { try Revoking.revoke(self.agent.did, policy: " ") }.contains("give the policy file"))
+    }
+
+    func testAGrantGivenAsItsJsonTextIsSentAsJson() throws {
+        guard case .array(let cases)? = try vector()["cases"],
+            let grant = cases.first(where: { $0["name"]?.string == "add a grant" })
+        else { return XCTFail("no grant case") }
+        let gate = try guardOf(try write(try folder(), "vouch-policy.json", policyText()))
+        let done = try gate.revoke("\n " + (grant["what"]?.text ?? ""))
+        XCTAssertEqual(done.entry["grant"], grant["entry"]?["grant"]?.string)
+        XCTAssertTrue(done.stopped.contains("the grant"), done.stopped)
+        XCTAssertTrue(refusal { try gate.revoke(#"{"issuer": "#) }.contains("not JSON"))
+    }
+
+    func testAPolicyInMemoryHasNoList() throws {
+        let gate = try Guard(
+            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "customers/**"),
+            replayStore: MemoryReplayStore(), log: { _ in })
+        XCTAssertEqual(refusal { try gate.revoke(self.agent.did) }, Self.inMemory)
+        XCTAssertEqual(refusal { try gate.unrevoke(self.agent.did) }, Self.inMemory)
+        XCTAssertEqual(refusal { try gate.revoked() }, Self.inMemory)
+    }
+
+    func testWhatIsNoAgentOrGrantChangesNothing() throws {
+        let dir = try folder()
+        let gate = try guardOf(try write(dir, "vouch-policy.json", policyText()))
+        XCTAssertTrue(refusal { try gate.revoke("did:key:zNotAKey") }.contains("is not a whole did:key"))
+        XCTAssertTrue(refusal { try gate.revoke("") }.contains("not a DID or a domain name"))
+        let notes = try write(dir, "notes.json", #"{"hello": 1}"#)
+        let problem = refusal { try gate.revoke(notes) }
+        XCTAssertTrue(problem.hasSuffix("notes.json holds no grant"), problem)
+        XCTAssertFalse(files.fileExists(atPath: dir + "/vouch-revoked.json"))
+        XCTAssertFalse(try gate.unrevoke("did:web:never.example").changed)
+    }
+
+    func testAListThatIsALinkLeadingNowhereIsRefused() throws {
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", policyText())
+        try files.createSymbolicLink(atPath: dir + "/vouch-revoked.json", withDestinationPath: dir + "/gone.json")
+        XCTAssertTrue(refusal { try Revoking.revoke(self.agent.did, policy: policy) }.contains("leads nowhere"))
+    }
+
+    func testAPolicyWithNoListYetNamesItNow() throws {
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", policyText("  \"checks\": {\"chain\": \"optional\"},\n"))
+        XCTAssertTrue(try Revoking.revoke(agent.did, policy: policy).changed)
+        let text = read(policy) ?? ""
+        XCTAssertTrue(text.contains("\"revokedList\": \"vouch-revoked.json\"") && text.contains("\"chain\": \"optional\""), text)
+        XCTAssertTrue(files.fileExists(atPath: dir + "/vouch-revoked.json"))
+    }
+
+    func testTwoWritersAtOnceLoseNoEntry() throws {
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", policyText())
+        try write(dir, "vouch-revoked.json", "{\n  \"version\": 1,\n  \"revoked\": []\n}\n")
+        let gate = try guardOf(policy)
+        let lock = NSLock()
+        var changed = 0
+        DispatchQueue.concurrentPerform(iterations: 12) { n in
+            let yes = (try? gate.revoke("did:web:agent\(n).example").changed) ?? false
+            lock.lock()
+            if yes { changed += 1 }
+            lock.unlock()
+        }
+        XCTAssertEqual(changed, 12)
+        let text = read(dir + "/vouch-revoked.json") ?? ""
+        for n in 0..<12 { XCTAssertTrue(text.contains("did:web:agent\(n).example"), "agent\(n) is lost") }
+        XCTAssertEqual(try gate.revoked().count, 12)
+    }
+
+    func testAFolderThisUserCannotChange() throws {
+        if geteuid() == 0 { throw XCTSkip("root may write anywhere") }
+        let dir = try folder()
+        let policy = try write(dir, "vouch-policy.json", policyText())
+        let list = "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"\(agent.did)\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n"
+        try write(dir, "vouch-revoked.json", list)
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir)
+        let problem = refusal { try Revoking.unrevoke(self.agent.did, policy: policy) }
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir)
+        XCTAssertEqual(problem, "cannot change \(dir): Permission denied")
+        XCTAssertEqual(read(dir + "/vouch-revoked.json"), list)
+    }
+}

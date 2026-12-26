@@ -82,6 +82,23 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
 
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```cpp
+vouch::Guard gate(vouch::Policy::load());
+vouch::RevokeResult done = gate.revoke("did:key:z6Mk...");  // refused from its next call on
+std::cout << done.message << "\n";
+gate.unrevoke("did:key:z6Mk...");                           // let it in again
+```
+
+- `revoke` takes an agent's DID, a grant's JSON text, or the path of a grant file. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.revoked()` lists who is stopped. A script with no guard calls `vouch::revoke(what, "vouch-policy.json")`, `vouch::unrevoke` and `vouch::revoked`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
 ## Names shared with the other SDKs
 
 In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.

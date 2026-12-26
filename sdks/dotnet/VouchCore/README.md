@@ -64,6 +64,23 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 
+## Stop an agent from code (new in 4.5.0)
+
+Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
+
+```csharp
+var gate = new Guard(Policy.Load());
+RevokeResult done = gate.Revoke("did:key:z6Mk...");   // refused from its next call on
+Console.WriteLine(done.Message);
+gate.Unrevoke("did:key:z6Mk...");                     // let it in again
+```
+
+- `Revoke` takes an agent's DID, a grant's JSON text, or the path of a grant file. Stopping an agent also stops every grant under it.
+- The change goes to your server's revoked list, the same file the terminal command `vouch revoke` changes. Every guard reads it again for each call, so the change counts at once, in every process.
+- `gate.Revoked()` lists who is stopped. A script with no guard calls `Revoking.Revoke(what, "vouch-policy.json")`, `Revoking.Unrevoke` and `Revoking.Revoked`.
+- The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
+- Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
+
 ## Names shared with the other SDKs
 
 The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.

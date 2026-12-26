@@ -93,6 +93,22 @@ func (l *RevokedList) Path() string {
 	return paths.AsFound(paths.Join(folder, name))
 }
 
+// Place says where the list is, for Guard.Revoke and Guard.Unrevoke: the
+// policy's file when there is one (the list is found from it), else the
+// whole path of the list the policy names.
+func (l *RevokedList) Place() (policyFile, list string) {
+	if l == nil {
+		return "", ""
+	}
+	if l.policyFile != "" {
+		return l.policyFile, ""
+	}
+	if filepath.IsAbs(l.named) {
+		return "", l.named
+	}
+	return "", paths.Join(l.folder, l.named)
+}
+
 // Read returns the list's text, and whether there is a list. It is an error
 // when there was one and it is gone, when it cannot be read, or when it is
 // damaged; the log says so, once.

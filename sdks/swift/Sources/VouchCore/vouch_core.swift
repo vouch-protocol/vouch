@@ -1889,6 +1889,13 @@ public func replayKey(issuer: String, proofValue: String)throws  -> String {
     )
 })
 }
+public func revokedListFile(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_revoked_list_file(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func roboticsAcceptTrustStateUpdate(paramsJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(
@@ -4016,6 +4023,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_replay_key() != 60544) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_revoked_list_file() != 51869) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 22935) {
