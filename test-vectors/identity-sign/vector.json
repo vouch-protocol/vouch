@@ -1980,7 +1980,7 @@
     "postQuantum": false
    },
    "expect": {
-    "error": "Delegation refused: the parent grant has expired"
+    "error": "Delegation refused: the parent grant has expired. This permission ended at 2026-05-01 10:10 UTC. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for)."
    }
   },
   {

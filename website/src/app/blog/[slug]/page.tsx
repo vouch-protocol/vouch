@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BLOG_POSTS } from '../blog-data';
 import { highlightHtml } from '@/components/highlight';
+import ShareBlock from '@/components/ShareBlock';
 
 type Params = { slug: string };
 
@@ -54,6 +55,8 @@ export default async function BlogPostPage({ params }: { params: Promise<Params>
                     />
                 </div>
             </section>
+
+            <ShareBlock title={post.title} path={`/blog/${post.slug}/`} />
 
             <section className="border-t border-rule">
                 <div className="container-wide py-12 grid sm:grid-cols-2 gap-6">

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import ShareBlock from '@/components/ShareBlock';
+import ConceptMap from './ConceptMap';
 import FlowDiagram from './FlowDiagram';
 import { CONCEPTS, PARTS, REQUEST_FLOW } from './concepts-data';
 
@@ -28,6 +30,12 @@ export default function ConceptsPage() {
             <Link href="/help/" className="prose-link">Help guides</Link> go step by step, and the{' '}
             <Link href="/faq/" className="prose-link">FAQ</Link> has the short answers.
           </p>
+        </div>
+      </section>
+
+      <section className="border-b border-rule">
+        <div className="container-wide py-10 md:py-14">
+          <ConceptMap />
         </div>
       </section>
 
@@ -101,6 +109,8 @@ export default function ConceptsPage() {
           </ol>
         </div>
       </section>
+
+      <ShareBlock title="Vouch Protocol concepts, explained" path="/concepts/" />
     </>
   );
 }

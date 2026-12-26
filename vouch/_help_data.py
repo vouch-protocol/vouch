@@ -291,7 +291,9 @@ REASONS = {
     "Delegation violates the non-expansion rule: the child is broader than the parent grant on <dimension>": "This asks for more than the grant gives, and the last word says which part. Ask only for what the grant covers.",
     "Delegation refused: the grant hands authority back to <DID>, who is already in the chain (delegation_cycle)": "A grant cannot hand authority back to someone already in its chain. Give the new grant to someone who is not in the chain yet.",
     "Delegation refused: the parent grant has no validity window": "The grant does not say when it starts and ends. Ask whoever gave it for a grant made with a current Vouch Protocol SDK.",
-    "Delegation refused: the parent grant has expired": "The grant this call would be signed under has expired. Ask whoever gave it for a new grant.",
+    "Delegation refused: the parent grant has expired": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+    "Delegation refused: the parent grant has expired. This permission ended at <time>. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
+    "Delegation refused: the parent grant has expired. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": "This permission has ended; ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).",
     "Delegation refused: a grant cannot name its own issuer as the delegatee (<DID>)": "A grant cannot be given to the identity that signs it. Name another identity as its holder.",
     "Delegation refused: the delegation chain names one principal twice (<DID>)": "The grant chain names the same identity twice. Use a chain in which every holder is different.",
     "Delegation refused: the grant chain names one principal twice (delegation_cycle)": "The grant chain names the same identity twice. Use a chain in which every holder is different.",
@@ -479,6 +481,7 @@ REASONS = {
 
 TEMPLATES = (
     (("this identity has no saved post-quantum key. Upgrade the Python package (pip install -U vouch-protocol), then run `vouch init --did ", " --add-post-quantum-key`: it keeps your key and adds the post-quantum one", ), "this identity has no saved post-quantum key. Upgrade the Python package (pip install -U vouch-protocol), then run `vouch init --did <DID> --add-post-quantum-key`: it keeps your key and adds the post-quantum one"),
+    (("Delegation refused: the parent grant has expired. This permission ended at ", ". Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).", ), "Delegation refused: the parent grant has expired. This permission ended at <time>. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for)."),
     (("the decorator around ", " takes *args, so under a grant its arguments must come by keyword: call ", " with each argument by name, or put @signed directly on the function, under the other decorators", ), "the decorator around <name> takes *args, so under a grant its arguments must come by keyword: call <name> with each argument by name, or put @signed directly on the function, under the other decorators"),
     (("", ": ", ", which the decorator around ", " does not take by name: put @signed directly on the function, under the other decorators, so it signs the arguments the function gets", ), "<name>: <setting>, which the decorator around <name> does not take by name: put @signed directly on the function, under the other decorators, so it signs the arguments the function gets"),
     (("UNTRUSTED ISSUER: ", " is not a trusted issuer here, so the credential was not checked. Add it to trust.issuers in the policy (or trust.roots) to accept it.", ), "UNTRUSTED ISSUER: <DID> is not a trusted issuer here, so the credential was not checked. Add it to trust.issuers in the policy (or trust.roots) to accept it."),
@@ -913,6 +916,8 @@ CODES = {
     "Delegation refused: the grant hands authority back to <DID>, who is already in the chain (delegation_cycle)": "delegation_cycle",
     "Delegation refused: the parent grant has no validity window": "malformed_delegation",
     "Delegation refused: the parent grant has expired": "outside_validity_window",
+    "Delegation refused: the parent grant has expired. This permission ended at <time>. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": "outside_validity_window",
+    "Delegation refused: the parent grant has expired. Ask whoever gave it for a new one. To make the next one last longer, give valid_seconds (on the command line, --valid-for).": "outside_validity_window",
     "Delegation refused: a grant cannot name its own issuer as the delegatee (<DID>)": "delegation_cycle",
     "Delegation refused: the delegation chain names one principal twice (<DID>)": "delegation_cycle",
     "Delegation refused: the grant chain names one principal twice (delegation_cycle)": "delegation_cycle",

@@ -164,9 +164,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "made from the grant you were given."
         ),
         "--valid-for DURATION": (
-            "Use it to choose how long the grant works. The default is one hour: ask for 30m for a "
-            "quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to "
-            "ask again."
+            "Use it to choose how long the grant works. In code a grant lasts 5 minutes unless "
+            "you give `valid_seconds`; `vouch delegate` gives 1 hour unless you give "
+            "`--valid-for`. Ask for 30m for a quick task, 8h for a work day or 30d for a month. "
+            "When it ends the delegatee has to ask again."
         ),
         "--max-spend AMOUNT": (
             "Use it when the agent spends something, such as money. 100 means no single action "
