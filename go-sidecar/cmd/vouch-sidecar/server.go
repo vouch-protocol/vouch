@@ -148,6 +148,10 @@ type serverConfig struct {
 	// endpoints.
 	token string
 
+	// listen is the host:port this sidecar listens on, for the examples its
+	// refusals show. Empty (tests only) means the default address.
+	listen string
+
 	// keySource is one of keyFromFile, keyFromEnv, keyFromKeystore,
 	// keyEphemeral.
 	keySource string
@@ -447,6 +451,57 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 	http.Error(w, reason, status)
 }
 
+// contentTypeHow is what a request without the JSON Content-Type header is
+// told after the reason: how to send it, with a curl line for the address
+// this sidecar listens on and the signing path that was asked for. It is
+// built only from this sidecar's own settings and its two fixed signing
+// paths, never from text the caller sent, and a token is shown as the
+// environment variable that holds it.
+func (h *handler) contentTypeHow(asked string) string {
+	addr := h.cfg.listen
+	if addr == "" {
+		addr = net.JoinHostPort(defaultHost, strconv.Itoa(defaultPort))
+	}
+	if host, port, err := net.SplitHostPort(addr); err == nil {
+		// A sidecar listening on every address is reached on this machine
+		// through the loopback one.
+		switch host {
+		case "", "0.0.0.0":
+			addr = net.JoinHostPort("127.0.0.1", port)
+		case "::":
+			addr = net.JoinHostPort("::1", port)
+		}
+	}
+	path := "/sign"
+	if asked == "/sign/hybrid" {
+		path = "/sign/hybrid"
+	}
+	auth := ""
+	if h.cfg.token != "" {
+		auth = "-H \"Authorization: Bearer $" + tokenEnv + "\" "
+	}
+	return "Send the header Content-Type: application/json with the JSON body. For example, " +
+		"with your own action, target and resource in the intent:\n" +
+		"  curl -H 'Content-Type: application/json' " + auth +
+		"-d '{\"intent\": {\"action\": \"read\", \"target\": \"files\", \"resource\": \"reports/q3\"}}' " +
+		"http://" + addr + path
+}
+
+// refuseWithHow is refuse, with lines after the reason that say how to send
+// the request. The reason stays the body's first line, the log's refusal and
+// what the Vouch-Help and Vouch-Code headers are found from.
+func (h *handler) refuseWithHow(w http.ResponseWriter, r *http.Request, status int, reason, how string) {
+	infoFrom(r).refusal = reason
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeouts.answer))
+	if text := helpHeader(reason); text != "" {
+		w.Header().Set(helpHeaderName, text)
+	}
+	if code, ok := help.CodeFor(reason, ""); ok {
+		w.Header().Set(codeHeaderName, code)
+	}
+	http.Error(w, reason+"\n"+how, status)
+}
+
 // helpHeaderName is the response header that carries the help for a refusal.
 const helpHeaderName = "Vouch-Help"
 
@@ -577,7 +632,9 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 	// "application/json" in Python, while Go lowers U+0130 to "i").
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if asciiLower(strings.Trim(mediaType, " \t")) != "application/json" {
-		h.refuse(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		// The refusal stays: it keeps a web page's form posts out. The body
+		// says how to send the header, after the reason's own first line.
+		h.refuseWithHow(w, r, http.StatusUnsupportedMediaType, "Content-Type must be application/json", h.contentTypeHow(r.URL.Path))
 		return
 	}
 

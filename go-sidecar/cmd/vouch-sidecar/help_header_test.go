@@ -40,7 +40,9 @@ func TestRefusalHelpHeader(t *testing.T) {
 			t.Errorf("%s: status %d, want a refusal", p.name, rec.Code)
 			continue
 		}
-		body := strings.TrimSuffix(rec.Body.String(), "\n")
+		// The reason is the body's first line; a refusal may say how to
+		// fix it on the lines after it.
+		body, _, _ := strings.Cut(rec.Body.String(), "\n")
 		got := rec.Header().Values("Vouch-Help")
 		want, has := help.For(body, "")
 		if !has {
@@ -88,7 +90,7 @@ func TestRefusalCodeHeader(t *testing.T) {
 		if rec.Code < 400 {
 			t.Fatalf("%s: status %d", tc.name, rec.Code)
 		}
-		text := strings.TrimSuffix(rec.Body.String(), "\n")
+		text, _, _ := strings.Cut(rec.Body.String(), "\n") // the reason is the first line
 		if got := rec.Header().Values("Vouch-Code"); len(got) != 1 || got[0] != tc.code {
 			t.Errorf("%s: code header %q, want %q for %q", tc.name, got, tc.code, text)
 		}
@@ -144,15 +146,67 @@ func TestHelpHeaderRules(t *testing.T) {
 	}
 }
 
-func TestRefusalBodiesAreUnchanged(t *testing.T) {
+func TestRefusalReasonStaysTheFirstLine(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{})
 	rec := do(t, h, "GET", "/sign", "")
 	if rec.Code != http.StatusMethodNotAllowed || rec.Body.String() != "method not allowed\n" {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
-	rec = do(t, h, "POST", "/sign", `{}`, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
-	if rec.Code != http.StatusUnsupportedMediaType || rec.Body.String() != "Content-Type must be application/json\n" {
-		t.Errorf("got %d %q", rec.Code, rec.Body.String())
+	// The reason is still the first line; the lines after it say how to send
+	// the header, with an example.
+	for _, sent := range []string{"text/plain", "", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"} {
+		rec = do(t, h, "POST", "/sign", `{}`, func(r *http.Request) { r.Header.Set("Content-Type", sent) })
+		body := rec.Body.String()
+		first, rest, _ := strings.Cut(body, "\n")
+		if rec.Code != http.StatusUnsupportedMediaType || first != "Content-Type must be application/json" {
+			t.Errorf("%q: got %d %q", sent, rec.Code, body)
+		}
+		if !strings.HasPrefix(rest, "Send the header Content-Type: application/json") ||
+			!strings.Contains(rest, "curl -H 'Content-Type: application/json'") ||
+			!strings.Contains(rest, "with your own action, target and resource") {
+			t.Errorf("%q: no how-to in %q", sent, body)
+		}
+		if rec.Header().Get(helpHeaderName) == "" {
+			t.Errorf("%q: the help header is gone", sent)
+		}
+	}
+}
+
+// The example names the address this sidecar listens on, the path that was
+// asked for and, when a token is needed, the variable that holds it. Nothing
+// the caller sent is repeated, and the token itself never is.
+func TestTheJSONHeaderExampleFitsThisSidecar(t *testing.T) {
+	plainText := func(r *http.Request) {
+		r.Header.Set("Content-Type", "text/plain")
+		r.Header.Set("Authorization", "Bearer s3cret-token")
+	}
+	for _, c := range []struct {
+		listen, path, want string
+		token              string
+	}{
+		{"", "/sign", "http://127.0.0.1:8877/sign", ""},
+		{"127.0.0.1:9100", "/sign", "http://127.0.0.1:9100/sign", ""},
+		{"0.0.0.0:9200", "/sign", "http://127.0.0.1:9200/sign", "s3cret-token"},
+		{"[::]:9300", "/sign/hybrid", "http://[::1]:9300/sign/hybrid", "s3cret-token"},
+		{"[::1]:9400", "/sign", "http://[::1]:9400/sign", ""},
+	} {
+		h := localHandler(t, newTestSigner(t), serverConfig{listen: c.listen, token: c.token})
+		rec := do(t, h, "POST", c.path, `{}`, plainText)
+		body := rec.Body.String()
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%s: got %d %q", c.listen, rec.Code, body)
+			continue
+		}
+		if !strings.HasSuffix(strings.TrimSpace(body), " "+c.want) {
+			t.Errorf("%s: want the example to end with %s, got %q", c.listen, c.want, body)
+		}
+		hasAuth := strings.Contains(body, `-H "Authorization: Bearer $VOUCH_SIDECAR_TOKEN"`)
+		if hasAuth != (c.token != "") {
+			t.Errorf("%s: token line %v in %q", c.listen, hasAuth, body)
+		}
+		if strings.Contains(body, "s3cret") {
+			t.Errorf("%s: the token is repeated in %q", c.listen, body)
+		}
 	}
 }
 

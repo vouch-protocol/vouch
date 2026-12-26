@@ -1350,7 +1350,7 @@ class Guard:
                 parts.append(_loggable(args))
             # What the credential was verified for. A newline in one of these
             # would forge a log line.
-            logger.info(
+            line = (
                 "%s  %s  %s  %s  %s",
                 "ALLOW",
                 _loggable(decision.issuer) if decision.issuer else "-",
@@ -1358,6 +1358,11 @@ class Guard:
                 " ".join(parts),
                 "",
             )
+            logger.info(*line)
+            if call.transport == "function":
+                # A server (MCP, HTTP) runs under a framework that sets up
+                # logging; a plain function in a script may have none.
+                _first_allowed(line)
             return
         from vouch.telemetry import log_digest
 
@@ -1389,6 +1394,72 @@ class Guard:
             _refused_resource(call),
             detail,
         )
+
+
+#: Said after the first allowed line a program with no logging set up sees.
+FIRST_ALLOWED_NOTE = (
+    "(Vouch Protocol shows only the first allowed call when logging is not set up. "
+    "To see every one, add: logging.basicConfig(level=logging.INFO))"
+)
+
+_first_allowed_lock = threading.Lock()
+_first_allowed_shown = False
+
+
+def _logging_untouched() -> bool:
+    """True when the program set up no logging at all: Python's defaults
+    everywhere this guard's log lines pass, and no handler anywhere.
+
+    No handler or level on ``vouch.guard``, ``vouch`` or the root (the root
+    still at WARNING), nothing turned off, and no logger in the process with a
+    handler other than a NullHandler. A server such as gunicorn or uvicorn
+    puts handlers on its own loggers, so it counts as set up.
+    """
+    root = logging.getLogger()
+    if root.handlers or root.level != logging.WARNING or logger.manager.disable:
+        return False
+    node: Optional[logging.Logger] = logger
+    while node is not None and node is not root:
+        if node.handlers or node.level != logging.NOTSET or node.disabled or not node.propagate:
+            return False
+        node = node.parent
+    for other in list(logger.manager.loggerDict.values()):
+        if isinstance(other, logging.Logger) and any(
+            not isinstance(h, logging.NullHandler) for h in other.handlers
+        ):
+            return False
+    return True
+
+
+def _first_allowed(line: Tuple[Any, ...]) -> None:
+    """Show the first allowed call of a guarded function once, on standard
+    error, when the program set up no logging at all.
+
+    Python then shows warnings only, so refused calls print and allowed ones
+    do not, and someone trying the guard for the first time sees nothing when
+    it works. The first allowed call decides, once: if the program set up
+    logging in any way (see :func:`_logging_untouched`), or there is no
+    last-resort output, nothing is ever shown, and a program's own settings
+    are left as they are. Nothing more is shown after the first line.
+    """
+    global _first_allowed_shown
+    if _first_allowed_shown:
+        return
+    with _first_allowed_lock:
+        if _first_allowed_shown:
+            return
+        _first_allowed_shown = True
+    last_resort = logging.lastResort
+    if last_resort is None or not _logging_untouched():
+        return
+    fmt, *args = line
+    record = logger.makeRecord(
+        logger.name, logging.INFO, __file__, 0, fmt + FIRST_ALLOWED_NOTE, tuple(args), None
+    )
+    try:
+        last_resort.handle(record)
+    except Exception:  # noqa: BLE001 - showing a line never changes the decision
+        pass
 
 
 def short_resource(value: Any) -> Optional[str]:

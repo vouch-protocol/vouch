@@ -1583,6 +1583,10 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
+- The first `vouch revoke` makes the list and prints the file it made and
+  where it is. If you had a revoked list before, keep using it with
+  `vouch revoke --list OLD-LIST.json` (that list's place). The new entry moves
+  into it.
 - Several servers can read one list. In the folder of the first server's
   policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
   which makes the file. For each other server, run it in that server's folder,
@@ -12399,7 +12403,9 @@ Flags and settings:
 | `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
 | `--verbose` | | Log every request |
 
-With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`.
+With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved, and reads `./vouch-policy.json`. At start it logs which policy file it read and how it found it. It does not read your own `~/.vouch/policy.json` (the one the MCP signer reads) unless you name it; when it finds no policy and that file exists, it says how to use it. To have both read one file, name it with `VOUCH_POLICY`.
+
+Every `POST` needs the header `Content-Type: application/json`. Without it the answer is 415, which keeps a web page's form posts out. The answer's first line is `Content-Type must be application/json`, and the lines after it show a `curl` example with the header.
 
 A few rules about keys and old settings:
 
@@ -12792,7 +12798,8 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 For everyday use, `AgentIdentity` keeps the identity for you:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
-- `AgentIdentity.load(private_key_jwk, did)` loads one back.
+- `AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
+- Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
 - `vouch.resolve_did(did)` fetches a DID document (a `did:key` offline; `did:web` and `did:webvh` over the network).
@@ -13169,7 +13176,7 @@ What a span leaves out:
 - For a refused call, the claimed issuer is left off, because before verification it's only a claim.
 - On a refused call, the trace shows no text the caller chose: the action is `<action>`, and the credential and session ids stay off.
 
-The guard's log line keeps to the same rule. A refused line shows a short digest (`sha256:` and 16 hex digits) of the issuer, the tool name and the resource, and its detail in fixed words. An issuer your policy names is shown as written. To find refusals for one tool, search for its digest: `printf '%s' 'read_file' | sha256sum | cut -c1-16`.
+Allowed calls log at INFO and refused calls at WARNING. In a program that sets up no logging at all (no handler, no level), a guarded function prints its first allowed call once, with how to see every one (`logging.basicConfig(level=logging.INFO)`); a program that adds a handler or sets a level sees no change. A FastMCP server sets up INFO logging itself, so its allowed lines show already. The guard's log line keeps to the same rule. A refused line shows a short digest (`sha256:` and 16 hex digits) of the issuer, the tool name and the resource, and its detail in fixed words. An issuer your policy names is shown as written. To find refusals for one tool, search for its digest: `printf '%s' 'read_file' | sha256sum | cut -c1-16`.
 
 To see refusals from partners you know, name them: `enable(record_refused_issuers=["did:web:partner.example.com"])`. A refused credential whose claimed issuer is exactly one of those DIDs then carries `vouch.refusal.issuer`. Any other issuer is still left off.
 
@@ -14217,6 +14224,8 @@ vouch init -y                  # an identity in ~/.vouch
 vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
+
+The MCP signer reads the policy `--policy` names, else `VOUCH_POLICY`, else your own `~/.vouch/policy.json`. It never reads a `vouch-policy.json` only because it is in the folder it starts in, since that folder can be someone else's project. At start it prints which file it read; when it sees a `vouch-policy.json` it did not read, it names it with the `--policy` line that uses it.
 
 For the Antigravity CLI, install the same folder as a plugin:
 

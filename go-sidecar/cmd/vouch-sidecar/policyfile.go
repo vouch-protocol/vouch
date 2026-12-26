@@ -24,6 +24,31 @@ func makeOne(file string) string {
 		"--signer --action ACTION (what it may sign for, such as send_email)"
 }
 
+// ownPolicyNote says how to use the user's own policy ($VOUCH_DIR/policy.json,
+// the one the MCP signer reads when nothing names another) when there is one:
+// the sidecar never reads it by itself. "" when there is none.
+func ownPolicyNote(getenv func(string) string) string {
+	own := policy.CLIPolicyPath(getenv)
+	if info, err := os.Stat(own); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return ". Your own policy, " + own + ", is the one the MCP signer reads, and the sidecar " +
+		"reads it only when named. To use it here: --policy " + policy.ShellQuote(own)
+}
+
+// policyFoundBy says how the policy file was found, for the line the sidecar
+// logs at start.
+func policyFoundBy(path string, getenv func(string) string) string {
+	switch {
+	case path != "":
+		return "named by --policy"
+	case strings.TrimSpace(getenv("VOUCH_POLICY")) != "":
+		return "named by VOUCH_POLICY"
+	default:
+		return "found in the folder the sidecar started in"
+	}
+}
+
 // sidecarSettings is what the policy file sets for the sidecar.
 type sidecarSettings struct {
 	policy         *policy.Policy
@@ -48,7 +73,7 @@ type sidecarSettings struct {
 func loadSidecarPolicy(path string) (sidecarSettings, error) {
 	file := policy.Find(path, os.Getenv)
 	if file == "" {
-		return sidecarSettings{}, errors.New(policy.NoPolicyPlaces + ". To write one: " + makeOne(""))
+		return sidecarSettings{}, errors.New(policy.NoPolicyPlaces + ". To write one: " + makeOne("") + ownPolicyNote(os.Getenv))
 	}
 	if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
 		return sidecarSettings{}, errors.New(file + ": there is no such file. To make it: " + makeOne(file))

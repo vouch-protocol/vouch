@@ -42,6 +42,10 @@ vouch revoke --undo did:key:z6Mk...   # let it in again
   the MCP signer.
 - Once there is a list, a missing or damaged one refuses every call, so nobody
   gets back in by accident.
+- The first `vouch revoke` makes the list and prints the file it made and
+  where it is. If you had a revoked list before, keep using it with
+  `vouch revoke --list OLD-LIST.json` (that list's place). The new entry moves
+  into it.
 - Several servers can read one list. In the folder of the first server's
   policy, run `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`,
   which makes the file. For each other server, run it in that server's folder,
