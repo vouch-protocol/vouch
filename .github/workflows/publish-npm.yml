@@ -66,7 +66,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tarballs"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-core-wasm
           path: ${{ runner.temp }}/tarballs/*.tgz
@@ -88,7 +88,7 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Use an npm with trusted publishing
         run: npm install -g --ignore-scripts npm@11.5.1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: npm-core-wasm
           path: tarballs
@@ -130,7 +130,7 @@ jobs:
           npm run build
           mkdir -p "$RUNNER_TEMP/tarballs"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-packages
           path: ${{ runner.temp }}/tarballs/*.tgz
@@ -152,7 +152,7 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Use an npm with trusted publishing
         run: npm install -g --ignore-scripts npm@11.5.1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: npm-packages
           path: tarballs

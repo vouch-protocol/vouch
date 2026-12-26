@@ -95,7 +95,7 @@ jobs:
           SH
           # Read-only: the container cannot change the wheel that is uploaded next.
           docker run --rm --platform linux/arm/v7 -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" sh dist-check.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: core-wheel-${{ matrix.os }}-${{ matrix.target }}-${{ matrix.manylinux || 'native' }}
           path: dist/*.whl
@@ -112,7 +112,7 @@ jobs:
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: core-sdist
           path: dist/*.tar.gz
@@ -126,7 +126,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: core-*
           path: dist
@@ -185,7 +185,7 @@ jobs:
           python -m pip install --upgrade build
           rm -rf "${{ matrix.dir }}/dist"
           python -m build "${{ matrix.dir }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pkg-${{ matrix.name }}
           path: ${{ matrix.dir }}/dist/*
@@ -242,7 +242,7 @@ jobs:
           done
           echo "::error::vouch-protocol $VERSION did not appear on PyPI within 10 minutes"
           exit 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pkg-${{ matrix.name }}
           path: dist

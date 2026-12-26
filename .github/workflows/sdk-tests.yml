@@ -239,7 +239,7 @@ jobs:
     if: needs.changes.outputs.vouch-mcp-ts == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -253,7 +253,7 @@ jobs:
             ~/.cargo/.crates2.json
       - name: Install wasm-pack (pinned, from crates.io with its lockfile)
         run: cargo install wasm-pack --locked --version 0.13.1
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: npm
@@ -293,8 +293,8 @@ jobs:
     if: needs.changes.outputs.grader-worker == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
       - name: Run the shared grader vectors
@@ -306,8 +306,8 @@ jobs:
     if: needs.changes.outputs.com-domain-worker == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
       - name: Run the domain worker tests
@@ -319,8 +319,8 @@ jobs:
     if: needs.changes.outputs.revocation-registry-worker == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
           cache: npm
@@ -517,7 +517,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
