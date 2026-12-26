@@ -247,11 +247,12 @@ function asSent(args: Obj, refuse: Refuse): string {
       }
       if (typeof value === 'number') {
         if (!Number.isFinite(value)) noForm(String(value));
-        // JSON.stringify writes a whole number below 1e21 in digits.
-        if (Number.isInteger(value) && Math.abs(value) < 1e21 && (value >= 2 ** 64 || value < -(2 ** 63))) {
+        // JSON.stringify writes a whole number below 1e21 with every digit,
+        // and one from 1e21 up reads back the same as its digits: either way
+        // it has no exact reading outside the 64-bit range, in any language.
+        if (Number.isInteger(value) && (value >= 2 ** 64 || value < -(2 ** 63))) {
           refuse(
-            'an argument is a whole number outside the range every language reads exactly (-2**63 to 2**64 - 1), so it ' +
-              'could stand for another number',
+            'an argument holds a whole number outside the 64-bit range, which has no exact JSON reading: write it as text',
           );
         }
       }

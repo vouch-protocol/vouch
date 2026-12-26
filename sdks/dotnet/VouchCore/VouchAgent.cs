@@ -337,6 +337,22 @@ public partial class VouchAgent
     // names, with this identity's key or with the function that holds it.
     private string Made(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
     {
+        string? signed = null;
+        try
+        {
+            return signed = Signing(sign, validSeconds, reputationScore, parentCredential, postQuantum);
+        }
+        finally
+        {
+            if (Telemetry.Enabled) Telemetry.Signed(_did, Said(sign, "action"), Said(sign, "delegatee"), signed);
+        }
+    }
+
+    private static string? Said(JsonObject sign, string name)
+        => sign[name] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
+    private string Signing(JsonObject sign, int? validSeconds, int? reputationScore, string? parentCredential, bool postQuantum)
+    {
         sign["defaultValidSeconds"] = _defaultExpiry;
         if (validSeconds is int valid) sign["validSeconds"] = valid;
         if (reputationScore is int score) sign["reputationScore"] = score;
@@ -546,7 +562,7 @@ public partial class VouchAgent
         }
         finally
         {
-            Telemetry.Signed(_did, action, target, resource, signed);
+            Telemetry.Signed(_did, action, null, signed);
         }
     }
 

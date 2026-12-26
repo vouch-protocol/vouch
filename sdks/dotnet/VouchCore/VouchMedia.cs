@@ -290,7 +290,7 @@ public static class VouchTransport
 }
 
 /// <summary>Signed tools, checks for a set of tools, and the key scan.</summary>
-public static class VouchTools
+public static partial class VouchTools
 {
     private static JsonObject Run(string fn, JsonObject members, bool needsNow) =>
         VouchRules.Tool(VouchRules.Request(fn, members, needsNow));

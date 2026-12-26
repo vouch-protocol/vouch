@@ -84,7 +84,7 @@ namespace detail {
 
 struct CallAccess {
   // One rule of the core, its refusal given back rather than thrown.
-  static Json core(const Json& request) { return Agent::call(vouch_identity_rules, request); }
+  static Json core(const Json& request) { return Agent::ask_core(vouch_identity_rules, request); }
 
   struct Grant {
     Json parent;  // null when there is none

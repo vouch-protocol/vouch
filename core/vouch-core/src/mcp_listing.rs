@@ -91,6 +91,8 @@ const SAY_TARGET: &str = "say which server this is, with target= (the name its p
                           from the server, so that a credential for one server cannot be used \
                           at another";
 const TOO_DEEP: &str = "an argument has no JSON form (maximum recursion depth exceeded)";
+const WIDE_ARGUMENT: &str = "an argument holds a whole number outside the 64-bit range, which has \
+                             no exact JSON reading: write it as text";
 const CREDENTIAL_GIVEN: &str = "it has an argument named 'credential', which is where a guarded \
                                 server reads a credential. The credential goes in the call's \
                                 _meta by itself";
@@ -457,6 +459,9 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if given.nests_past(MAX_NESTING) {
         return Ok(refusal(&not_sent, TOO_DEEP));
     }
+    if given.values().any(wide_argument) {
+        return Ok(refusal(&not_sent, WIDE_ARGUMENT));
+    }
     let Some(entry) = seen.tools.get(tool) else {
         if listed_now {
             let why = format!("the server lists no tool named {}", py_repr_str(tool));
@@ -509,6 +514,24 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
                 },
             }))
         }
+    }
+}
+
+/// Whether an argument holds a float JSON cannot send as it is signed: the
+/// rule of a signed document and the audit trail (Python's
+/// `check_whole_numbers(..., floats=True)`), and a whole float from 1e21 up
+/// too, as TypeScript refuses it: JavaScript and Go read it as the same
+/// number as its digits. A whole number past 64 bits never gets this far.
+fn wide_argument(value: &Value) -> bool {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            let f = n.as_f64().unwrap_or(0.0);
+            crate::audit_trail::first_wide_float(value).is_some()
+                || (f.fract() == 0.0 && !(-(2f64.powi(63))..2f64.powi(64)).contains(&f))
+        }
+        Value::Array(items) => items.iter().any(wide_argument),
+        Value::Object(members) => members.values().any(wide_argument),
+        _ => false,
     }
 }
 

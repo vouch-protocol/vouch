@@ -123,7 +123,7 @@ public struct VouchAgent {
         let validUntil = VouchAgent.iso(now.addingTimeInterval(TimeInterval(validSeconds ?? defaultExpirySeconds)))
         let credentialId = "urn:uuid:\(UUID().uuidString.lowercased())"
         var signed: String?
-        defer { Telemetry.signed(did: did, action: action, target: target, resource: resource, credential: signed) }
+        defer { Telemetry.signed(did: did, action: action, delegatee: nil, credential: signed) }
         let unsigned = try VouchCredentials.build(
             issuerDid: did, action: action, target: target, resource: resource,
             validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
@@ -442,6 +442,23 @@ public struct VouchAgent {
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
     // names, with this identity's key or with the function that holds it.
     func made(
+        _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
+        parentCredential: String?, postQuantum: Bool
+    ) throws -> String {
+        var signed: String?
+        defer {
+            Telemetry.signed(
+                did: did, action: what["action"] as? String, delegatee: what["delegatee"] as? String,
+                credential: signed)
+        }
+        let credential = try signing(
+            what, validSeconds: validSeconds, reputationScore: reputationScore,
+            parentCredential: parentCredential, postQuantum: postQuantum)
+        signed = credential
+        return credential
+    }
+
+    private func signing(
         _ what: [String: Any], validSeconds: Int64?, reputationScore: Int?,
         parentCredential: String?, postQuantum: Bool
     ) throws -> String {

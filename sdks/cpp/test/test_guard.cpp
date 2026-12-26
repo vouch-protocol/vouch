@@ -1812,13 +1812,15 @@ static void test_telemetry_vector(const Json& vector) {
   for (const Json& given : vector.at("spans").as_list()) {
     const std::string kind = given.at("kind").as_text(), name = "span: " + given.at("name").as_text();
     spans.clear();
-    if (kind == "sign") {
+    if (kind == "sign" || kind == "delegate") {
       const Json& intent = given.at("intent");
       const Json* credential = given.find("credential");
       const std::string text = credential != nullptr && !credential->is_null() ? credential->dump() : std::string();
-      vouch::detail::signed_span(given.at("did").as_text(), intent.at("action").as_text(),
-                                              intent.at("target").as_text(), intent.at("resource").as_text(),
-                                              text.empty() ? nullptr : &text);
+      const std::string action = intent.at("action").as_text();
+      const Json* to = intent.find("delegatee");
+      const std::string delegatee = to != nullptr ? to->as_text() : std::string();
+      vouch::detail::signed_span(given.at("did").as_text(), &action, to != nullptr ? &delegatee : nullptr,
+                                 text.empty() ? nullptr : &text);
     } else if (kind == "verify") {
       Json request = Json::object();
       request.set("credential", given.at("credential"));
@@ -1843,7 +1845,7 @@ static void test_telemetry_vector(const Json& vector) {
       request.set("clockSkewSeconds", Json::integer(30));
       vouch::verify_session_voucher(request.dump());
     } else {
-      continue;  // guard spans are checked through the guard; C++ has no delegate call
+      continue;  // guard spans are checked through the guard
     }
     ran++;
     check(spans.size() == 1 && same_json(Json::parse(spans[0]), given.at("span")),
@@ -1856,9 +1858,27 @@ static void test_telemetry_vector(const Json& vector) {
   check(spans.size() == 2 && Json::parse(spans[0]).at("name").as_text() == "vouch.sign" &&
             Json::parse(spans[1]).at("name").as_text() == "vouch.verify",
         "sign and verify give a span each");
+  // A real grant and a real voucher check give one span each.
+  const vouch::AgentIdentity helper = vouch::AgentIdentity::create();
+  spans.clear();
+  agent.delegate(helper.did(), "read", "files", "reports");
+  check(spans.size() == 1 && Json::parse(spans[0]).at("name").as_text() == "vouch.delegate", "a grant gives a span");
+  for (const Json& given : vector.at("spans").as_list()) {
+    if (given.at("name").as_text() != "a session") continue;
+    Json request = Json::object();
+    request.set("voucher", given.at("voucher"));
+    request.set("validators", given.at("validatorKey"));
+    request.set("now", given.at("now"));
+    request.set("clockSkewSeconds", Json::integer(30));
+    spans.clear();
+    vouch::verify_session_voucher(request.dump());
+    check(spans.size() == 1 && Json::parse(spans[0]).at("name").as_text() == "vouch.voucher.verify",
+          "a voucher check gives a span");
+  }
+  spans.clear();
   vouch::telemetry::disable();
   agent.sign("read", "files", "reports");
-  check(spans.size() == 2, "no span once they are off");
+  check(spans.empty(), "no span once they are off");
 }
 
 // What the extras must refuse.

@@ -158,11 +158,11 @@ public partial class GuardVectorTests
             {
                 string kind = one["kind"]!.GetValue<string>();
                 spans.Clear();
-                if (kind == "sign")
+                if (kind is "sign" or "delegate")
                 {
                     JsonNode intent = one["intent"]!;
-                    Telemetry.Signed(one["did"]!.GetValue<string>(), intent["action"]!.GetValue<string>(), intent["target"]!.GetValue<string>(),
-                        intent["resource"]!.GetValue<string>(), one["credential"]?.ToJsonString());
+                    Telemetry.Signed(one["did"]!.GetValue<string>(), intent["action"]?.GetValue<string>(),
+                        intent["delegatee"]?.GetValue<string>(), one["credential"]?.ToJsonString());
                 }
                 else if (kind == "verify")
                 {
@@ -173,18 +173,43 @@ public partial class GuardVectorTests
                     bool valid = said["valid"]!.GetValue<bool>();
                     Telemetry.Verified(valid ? answer : null, said["reason"]?.GetValue<string>(), one["credential"]!.GetValue<string>());
                 }
-                else continue; // guard spans are checked through the guard; no delegate or voucher call here
+                else if (kind == "voucher.verify")
+                {
+                    SessionVoucher.Verify(one["voucher"]!.ToJsonString(), one["validatorKey"]!.GetValue<string>(),
+                        DateTimeOffset.Parse(one["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture));
+                }
+                else continue; // guard spans are checked through the guard
                 ran++;
                 // Tests that run at the same time may add spans of their own.
                 if (!spans.ToArray().Any(s => Same(JsonNode.Parse(s), one["span"]))) wrong.Add($"{Name(one)}: {string.Join(" | ", spans)}");
             }
             Assert.True(ran > 10, ran.ToString());
             Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+
+            // A real grant and a real check give one span each. Tests that run at the same time
+            // may add spans of their own, so count only those of this agent.
+            var agent = AgentIdentity.Create();
+            var helper = AgentIdentity.Create();
+            spans.Clear();
+            agent.Delegate(helper.Did, "read", "files", "reports");
+            Assert.Single(spans.ToArray(), s => Named(s, "vouch.delegate", agent.Did));
+            JsonObject session = Cases(Vector("telemetry-span/vector.json"), "spans")
+                .Cast<JsonObject>().First(c => c["name"]!.GetValue<string>() == "a session");
+            spans.Clear();
+            Assert.True(SessionVoucher.Verify(session["voucher"]!.ToJsonString(), session["validatorKey"]!.GetValue<string>(),
+                DateTimeOffset.Parse(session["now"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).Ok);
+            Assert.Contains(spans.ToArray(), s => Same(JsonNode.Parse(s), session["span"]));
         }
         finally
         {
             Telemetry.Disable();
         }
+    }
+
+    private static bool Named(string span, string name, string did)
+    {
+        JsonNode read = JsonNode.Parse(span)!;
+        return read["name"]!.GetValue<string>() == name && read["attributes"]!["vouch.did"]?.GetValue<string>() == did;
     }
 
     // What the extras must refuse.

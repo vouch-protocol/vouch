@@ -1,6 +1,7 @@
 package com.vouchprotocol.core;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -15,8 +16,8 @@ public final class Telemetry {
     private Telemetry() {}
 
     /**
-     * Give each span of a {@link VouchAgent} sign or verify in this process to
-     * {@code onSpan}: {@code name}, {@code attributes} and {@code events}. A span
+     * Give each span of a {@link VouchAgent} sign, delegate or verify, and of a
+     * {@link SessionVoucher} check, in this process to {@code onSpan}: {@code name}, {@code attributes} and {@code events}. A span
      * never changes a result.
      *
      * @param onSpan your tracer
@@ -34,14 +35,20 @@ public final class Telemetry {
         return hook != null;
     }
 
-    /** A null credential is a refused signing: no text the caller chose goes on it. */
+    /**
+     * The span of a signing, or of a grant when the intent has a delegatee. A
+     * null credential is a refused signing: no text the caller chose goes on it.
+     */
     static void signed(String did, Map<String, Object> intent, String credential) {
         if (!enabled()) {
             return;
         }
-        Map<String, Object> said = new LinkedHashMap<>(intent);
-        if (credential == null) {
-            said.put("action", "<action>");
+        Map<String, Object> said = new LinkedHashMap<>();
+        if (intent.get("action") != null) {
+            said.put("action", credential == null ? "<action>" : intent.get("action"));
+        }
+        if (intent.get("delegatee") != null) {
+            said.put("delegatee", credential == null ? "<did>" : intent.get("delegatee"));
         }
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("fn", "span");
@@ -49,8 +56,34 @@ public final class Telemetry {
         request.put("did", did);
         request.put("intent", said);
         if (credential != null) {
-            request.put("credential", credential);
+            // Under VOUCH_GRANT the answer is the whole chain: the new grant is its last link.
+            request.put("credential", credential.startsWith("[") ? lastLink(credential) : credential);
         }
+        emit(request);
+    }
+
+    private static Object lastLink(String chain) {
+        try {
+            List<?> links = (List<?>) JsonReader.parse(chain);
+            return links.get(links.size() - 1);
+        } catch (RuntimeException e) {
+            return chain;
+        }
+    }
+
+    /** The span of a session voucher check, with the voucher as its text. */
+    static void voucherChecked(boolean ok, String reason, String voucher) {
+        if (!enabled()) {
+            return;
+        }
+        Map<String, Object> decision = new LinkedHashMap<>();
+        decision.put("ok", ok);
+        decision.put("reason", reason);
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("fn", "span");
+        request.put("kind", "voucher.verify");
+        request.put("decision", decision);
+        request.put("voucher", voucher);
         emit(request);
     }
 

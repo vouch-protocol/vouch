@@ -270,7 +270,7 @@ public sealed class SignToolsOptions
 }
 
 /// <summary>Signs every call an agent's functions make.</summary>
-public static class VouchTools
+public static partial class VouchTools
 {
     /// <summary>
     /// Wrap each function so that every call is signed by <paramref name="agent"/>

@@ -366,7 +366,7 @@
         "typescript": "safeFetchJson",
         "go": "signer.SafeFetchJSON",
         "rust": "sdk::safe_fetch_json",
-        "cpp": {"cannot": "The C++ standard library has no HTTP or TLS client, and this SDK adds no dependency. You pass in what you fetched."},
+        "cpp": "vouch::safe_fetch_json",
         "dotnet": "VouchFetch.SafeFetchJsonAsync",
         "java": "VouchFetch.safeFetchJson",
         "swift": "VouchFetch.safeFetchJson(_:network:)"
@@ -379,7 +379,8 @@
         "VouchFetch.safeFetchDidDocument", "VouchFetch.safeFetchDidLog", "VouchNetwork",
         "SafeFetchDIDDocument", "SafeFetchDIDLog", "safe_fetch_did_document",
         "safe_fetch_did_log", "Network", "Network.connect", "Network.new", "Network.resolve",
-        "Network.tls"
+        "Network.tls", "Connection", "Connection.fd", "Connection.read", "Connection.shutdown",
+        "Connection.write"
       ]
     },
     {
@@ -1503,7 +1504,7 @@
         "typescript": "SidecarClient",
         "go": "signer.SidecarClient",
         "rust": "sdk::SidecarClient",
-        "cpp": {"cannot": "The C++ standard library has no HTTP client, and this SDK adds no dependency. Call the sidecar with your own client."},
+        "cpp": "vouch::SidecarClient",
         "dotnet": "SidecarClient",
         "java": "SidecarClient",
         "swift": "SidecarClient"

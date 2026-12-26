@@ -545,18 +545,30 @@ inline void emit_span(const telemetry::Hook& to, const std::string& request) noe
   }
 }
 
-// The span of a signing. A null credential is one that was refused, and then no
-// text the caller chose goes on it.
-inline void signed_span(const std::string& did, const std::string& action, const std::string& target,
-                        const std::string& resource, const std::string* credential) noexcept {
+// The span of a signing, or of a grant when there is a delegatee. A null
+// credential is one that was refused, and then no text the caller chose goes on it.
+inline void signed_span(const std::string& did, const std::string* action, const std::string* delegatee,
+                        const std::string* credential) noexcept {
   const telemetry::Hook to = span_hook();
   if (!to) return;
   try {
-    std::string request = "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) +
-                          "\",\"intent\":{\"action\":\"" +
-                          json_escape(credential ? action : std::string("<action>")) + "\",\"target\":\"" +
-                          json_escape(target) + "\",\"resource\":\"" + json_escape(resource) + "\"}";
-    if (credential) request += ",\"credential\":\"" + json_escape(*credential) + "\"";
+    std::string intent;
+    if (action) intent = "\"action\":\"" + json_escape(credential ? *action : std::string("<action>")) + "\"";
+    if (delegatee) {
+      if (!intent.empty()) intent += ",";
+      intent += "\"delegatee\":\"" + json_escape(credential ? *delegatee : std::string("<did>")) + "\"";
+    }
+    std::string request =
+        "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) + "\",\"intent\":{" + intent + "}";
+    if (credential) {
+      // Under VOUCH_GRANT the answer is the whole chain: the new grant is its last link.
+      std::string grant = *credential;
+      if (!grant.empty() && grant.front() == '[') {
+        const Json chain = Json::parse(grant);
+        if (!chain.as_list().empty()) grant = chain.as_list().back().dump();
+      }
+      request += ",\"credential\":\"" + json_escape(grant) + "\"";
+    }
     emit_span(to, request + "}");
   } catch (...) {
   }
@@ -589,8 +601,8 @@ inline void voucher_span(const std::string& request_json, const std::string& ans
 
 namespace telemetry {
 
-// Give each span of a sign, verify or session voucher check in this process to
-// `hook`.
+// Give each span of a sign, delegate, verify or session voucher check in this
+// process to `hook`.
 inline void enable(Hook hook) {
   std::lock_guard<std::mutex> lock(detail::span_state().mutex);
   detail::span_state().hook = std::move(hook);
@@ -988,10 +1000,10 @@ class Agent {
                      detail::cstr(valid_from), &err),
           err);
     } catch (...) {
-      detail::signed_span(did_, action, target, resource, nullptr);
+      detail::signed_span(did_, &action, nullptr, nullptr);
       throw;
     }
-    detail::signed_span(did_, action, target, resource, &signed_cred);
+    detail::signed_span(did_, &action, nullptr, &signed_cred);
     return signed_cred;
   }
 
@@ -1095,16 +1107,16 @@ class Agent {
 
   // One call of the core's identity rules; a refusal is thrown.
   static Json rules(const Json& request) {
-    Json answer = call(vouch_identity_rules, request);
+    Json answer = ask_core(vouch_identity_rules, request);
     if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
     return answer;
   }
   static Json store(const Json& request) {
-    Json answer = call(vouch_identity_store, request);
+    Json answer = ask_core(vouch_identity_store, request);
     if (const Json* said = answer.find("refusal")) throw IdentityError(said->as_text());
     return answer;
   }
-  static Json call(char* (*fn)(const char*, char**), const Json& request) {
+  static Json ask_core(char* (*fn)(const char*, char**), const Json& request) {
     char* err = nullptr;
     const std::string out = detail::take(fn(detail::cstr(request.dump()), &err), err);
     try {
@@ -1160,6 +1172,36 @@ class Agent {
   // names, with this identity's key or with the function that holds it.
   std::string made(Json sign, int64_t valid_seconds, const Amount& reputation_score,
                    const std::string& parent_credential, bool post_quantum) const {
+    std::string action, delegatee;
+    const bool has_action = said(sign, "action", action);
+    const bool has_delegatee = said(sign, "delegatee", delegatee);
+    const std::string* shown_action = has_action ? &action : nullptr;
+    const std::string* shown_delegatee = has_delegatee ? &delegatee : nullptr;
+    std::string signed_cred;
+    try {
+      signed_cred = signing(std::move(sign), valid_seconds, reputation_score, parent_credential, post_quantum);
+    } catch (...) {
+      detail::signed_span(did_, shown_action, shown_delegatee, nullptr);
+      throw;
+    }
+    detail::signed_span(did_, shown_action, shown_delegatee, &signed_cred);
+    return signed_cred;
+  }
+
+  // A text member of what is to be signed, for its span. False when there is none.
+  static bool said(const Json& sign, const char* name, std::string& text) noexcept {
+    try {
+      const Json* value = sign.find(name);
+      if (value == nullptr) return false;
+      text = value->as_text();
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  std::string signing(Json sign, int64_t valid_seconds, const Amount& reputation_score,
+                      const std::string& parent_credential, bool post_quantum) const {
     try {
       sign.set("defaultValidSeconds", Json::integer(default_expiry_));
       if (valid_seconds != 0) sign.set("validSeconds", Json::integer(valid_seconds));
@@ -1198,7 +1240,7 @@ class Agent {
           chain.set("fn", Json::text("grantChain"));
           chain.set("parent", *parent);
           chain.set("grant", credential);
-          const Json answer = call(vouch_grant_chain_rules, chain);
+          const Json answer = ask_core(vouch_grant_chain_rules, chain);
           if (const Json* error = answer.find("error")) throw IdentityError(error->as_text());
           return answer.at("ok").dump();
         }

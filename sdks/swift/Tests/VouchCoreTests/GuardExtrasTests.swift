@@ -293,12 +293,12 @@ final class GuardExtrasTests: XCTestCase {
         for item in try JsonReader.read(sharedVector("telemetry-span/vector.json"))["spans"]!.array {
             let kind = item["kind"]!.string!
             spans.value = []
-            if kind == "sign" {
+            if kind == "sign" || kind == "delegate" {
                 let intent = item["intent"]!
                 let credential = item["credential"].flatMap { $0.isNull ? nil : $0.text }
                 Telemetry.signed(
-                    did: item["did"]!.string!, action: intent["action"]!.string!, target: intent["target"]!.string!,
-                    resource: intent["resource"]!.string!, credential: credential)
+                    did: item["did"]!.string!, action: intent["action"]?.string,
+                    delegatee: intent["delegatee"]?.string, credential: credential)
             } else if kind == "verify" {
                 var request = [Json.Member("credential", item["credential"]!), Json.Member("now", item["now"]!)]
                 if let roots = item["trustedRoots"], !roots.isNull {
@@ -310,8 +310,10 @@ final class GuardExtrasTests: XCTestCase {
                 Telemetry.verified(
                     answer: valid ? answer : nil, reason: said["reason"]?.string,
                     credential: item["credential"]!.string!)
+            } else if kind == "voucher.verify" {
+                _ = try checkVoucher(item)
             } else {
-                continue  // guard spans are checked through the guard; no delegate or voucher call here
+                continue  // guard spans are checked through the guard
             }
             ran += 1
             XCTAssertEqual(spans.value.count, 1, item["name"]!.string!)
@@ -320,6 +322,27 @@ final class GuardExtrasTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(ran, 10)
+
+        // A real grant and a real check give one span each.
+        let agent = try AgentIdentity.create()
+        let helper = try AgentIdentity.create()
+        spans.value = []
+        _ = try agent.delegate(to: helper.did, action: "read", target: "files", resource: "reports")
+        XCTAssertEqual(spans.value.count, 1)
+        XCTAssertEqual(try object(spans.value.first ?? "{}")["name"] as? String, "vouch.delegate")
+        let session = try XCTUnwrap(
+            JsonReader.read(sharedVector("telemetry-span/vector.json"))["spans"]!.array
+                .first { $0["name"]?.string == "a session" })
+        spans.value = []
+        XCTAssertTrue(try checkVoucher(session).ok)
+        XCTAssertEqual(spans.value.count, 1)
+        XCTAssertEqual(try object(spans.value.first ?? "{}")["name"] as? String, "vouch.voucher.verify")
+    }
+
+    private func checkVoucher(_ item: Json) throws -> SessionVoucher.Check {
+        try SessionVoucher.verify(
+            item["voucher"]!.text, validatorKey: item["validatorKey"]!.string!,
+            at: ProtocolTime.parseProtocolTime(item["now"]!.string!).date)
     }
 
     // MARK: Ways round, on the real core

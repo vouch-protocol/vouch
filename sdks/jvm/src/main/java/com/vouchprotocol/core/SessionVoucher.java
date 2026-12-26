@@ -91,6 +91,12 @@ public final class SessionVoucher {
     }
 
     private static Check ask(Map<String, Object> request, String voucherJson, Options options) {
+        Check check = judge(request, voucherJson, options);
+        Telemetry.voucherChecked(check.ok, check.reason, voucherJson);
+        return check;
+    }
+
+    private static Check judge(Map<String, Object> request, String voucherJson, Options options) {
         ProtocolTime.checkClockSkew(options.clockSkewSeconds);
         Check malformed = new Check(false, "voucher_malformed:not plain JSON");
         Object voucher = TrustNative.read(voucherJson);

@@ -354,6 +354,51 @@ func TestTelemetrySpanVector(t *testing.T) {
 	}
 }
 
+// A real grant and a real voucher check give one span each.
+func TestDelegateAndVoucherCallsGiveOneSpan(t *testing.T) {
+	agent, err := NewAgentIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracer := traced(t)
+	if _, err := agent.Delegate(DelegateOptions{To: "did:web:helper.example", Action: "read", Target: "files",
+		Resource: "reports"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(tracer.spans) != 1 || tracer.spans[0].Name != "vouch.delegate" || tracer.spans[0].ended != 1 {
+		t.Fatalf("delegate: %d spans", len(tracer.spans))
+	}
+	var vector struct {
+		Spans []struct {
+			Name         string
+			Voucher      map[string]any
+			ValidatorKey string `json:"validatorKey"`
+			Now          string
+		}
+	}
+	readExtraVector(t, "telemetry-span", &vector)
+	for _, each := range vector.Spans {
+		if each.Name != "a session" {
+			continue
+		}
+		now, err := time.Parse(time.RFC3339, each.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracer = traced(t)
+		verdict, err := VerifySessionVoucher(each.Voucher, map[string]string{"did:key:" + each.ValidatorKey: ""},
+			SessionVoucherOptions{Now: now})
+		if err != nil || !verdict.OK {
+			t.Fatal(verdict.Reason, err)
+		}
+		if len(tracer.spans) != 1 || tracer.spans[0].Name != "vouch.voucher.verify" || tracer.spans[0].ended != 1 {
+			t.Fatalf("voucher: %d spans", len(tracer.spans))
+		}
+		return
+	}
+	t.Fatal("the vector has no session case")
+}
+
 func TestGuardSpanVector(t *testing.T) {
 	var vector struct {
 		Cases []struct {

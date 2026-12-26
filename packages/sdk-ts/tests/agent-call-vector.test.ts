@@ -66,8 +66,6 @@ describe('agent.call', () => {
 
 // Every case of the Python reference: the same calls sent, with the same
 // intent, and nothing sent where Python sends nothing.
-const STRICTER = ['a template takes a large number', 'numbers in all the arguments are written as JCS writes them'];
-
 describe('agent.call against test-vectors/mcp-call', () => {
   const agentFor = () =>
     new Signer({ did: vector.agent, privateKey: privateJwk(vector.agentSeed) });
@@ -107,13 +105,12 @@ describe('agent.call against test-vectors/mcp-call', () => {
         if (call.parentCredential) options.parentCredential = call.parentCredential;
         const made = callMcpTool(signer, client as never, call.tool, call.arguments, options);
         const expected = call.expect as Obj;
-        // A number JavaScript cannot hold exactly is refused here, which is stricter.
-        if (STRICTER.includes(c.name as string)) {
-          await expect(made).rejects.toThrow(/outside the 64-bit range/);
-          expect(sent).toHaveLength(before);
-          continue;
-        }
         if (expected.refusal !== undefined || expected.mistake !== undefined) {
+          if (expected.refusal !== undefined && /outside the 64-bit range/.test(expected.refusal)) {
+            await expect(made).rejects.toThrow(expected.refusal);
+            expect(sent).toHaveLength(before);
+            continue;
+          }
           await expect(made).rejects.toThrow();
           expect(sent).toHaveLength(before);
           continue;

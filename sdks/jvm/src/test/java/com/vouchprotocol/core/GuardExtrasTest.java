@@ -312,6 +312,12 @@ class GuardExtrasTest {
         }
     }
 
+    private static SessionVoucher.Check checkVoucher(Map<String, Object> c) {
+        SessionVoucher.Options options = new SessionVoucher.Options();
+        options.at = Instant.parse((String) c.get("now"));
+        return SessionVoucher.verify(GuardNative.write(c.get("voucher")), (String) c.get("validatorKey"), options);
+    }
+
     @Test
     void spansOfSigningAndCheckingAsTheVectorSays() throws Exception {
         List<Map<String, Object>> spans = new ArrayList<>();
@@ -332,8 +338,10 @@ class GuardExtrasTest {
                     Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
                     Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
                             JsonReader.member(said, "passport"), (String) c.get("credential"));
+                } else if ("voucher.verify".equals(kind)) {
+                    checkVoucher(c);
                 } else {
-                    continue; // guard spans are checked through the guard; no voucher call here
+                    continue; // guard spans are checked through the guard
                 }
                 ran++;
                 assertEquals(1, spans.size(), (String) c.get("name"));
@@ -345,6 +353,19 @@ class GuardExtrasTest {
             assertTrue(agent.verify(agent.sign("read", "files", "reports")));
             assertEquals(Arrays.asList("vouch.sign", "vouch.verify"),
                     Arrays.asList(spans.get(0).get("name"), spans.get(1).get("name")));
+
+            // A real grant and a real check give one span each.
+            VouchAgent helper = VouchAgent.create("helper.example");
+            spans.clear();
+            agent.delegate(helper.did(), "read", "files", "reports");
+            assertEquals(1, spans.size());
+            assertEquals("vouch.delegate", spans.get(0).get("name"));
+            Map<String, Object> session = list(vectors("telemetry-span/vector.json").get("spans")).stream()
+                    .filter(c -> "a session".equals(c.get("name"))).findFirst().get();
+            spans.clear();
+            assertTrue(checkVoucher(session).ok);
+            assertEquals(1, spans.size());
+            assertEquals("vouch.voucher.verify", spans.get(0).get("name"));
         } finally {
             Telemetry.disable();
         }

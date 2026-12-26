@@ -490,6 +490,17 @@ public class VouchAgent {
     // names, with this identity's key or with the function that holds it.
     final String made(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
             String parentCredential, boolean postQuantum) {
+        String signed = null;
+        try {
+            signed = signing(what, validSeconds, reputationScore, parentCredential, postQuantum);
+            return signed;
+        } finally {
+            Telemetry.signed(did, what, signed);
+        }
+    }
+
+    private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
+            String parentCredential, boolean postQuantum) {
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
         if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
