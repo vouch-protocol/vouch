@@ -82,6 +82,10 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
 
+## Trust data
+
+`vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
+
 ## Names shared with the other SDKs
 
 In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.

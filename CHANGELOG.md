@@ -39,6 +39,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Added
 
+- **More of the trust tools in C++, .NET, Java and Swift.** You can now make a list of cancelled credentials, check that permission only gets narrower down a chain, follow an agent back to the organization behind it, and work with `did:key`, public key texts and times. .NET, Java and Swift also check session vouchers, Swift can ask the policy rules alone, and Rust can make the cancelled list too.
 - **Open your saved identity in one line.** `agent = AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the same one `sign_tools` signs as. Before, you needed a key store and the DID kept somewhere by hand. With several identities saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. A locked one opens with `VOUCH_KEY_PASSPHRASE`. `AgentIdentity.load(private_key_jwk, did)` works as before.
 - **Check a reputation proof at another moment.** `verify_reputation_proof` and `verify_reputation_credential` take `at=`, and `clock_skew_seconds=` from 0 to 120.
 - **Keep Pacing Profile state over a restart.** Pass the saved `tally` and `admitted` to `AdmissionController`, the saved `remaining` and `consumed` to `NonceLedger`, and the saved `last_seen` to `LivenessChain`.

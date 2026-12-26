@@ -126,6 +126,10 @@ val signed = sign(credentialJson, kp.seed, "${kp.didKey}#key-1", "2026-04-26T10:
 val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 ```
 
+## Trust data
+
+`StatusList`, `Attenuation`, `SessionVoucher`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, session vouchers, following an agent back to its organization, and keys and times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
+
 ## Names shared with the other SDKs
 
 The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
