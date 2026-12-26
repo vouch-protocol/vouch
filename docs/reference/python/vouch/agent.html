@@ -114,8 +114,10 @@ signed = agent.sign(action="read", target="did:web:files",
 ok, who = agent.verify(signed)                 # knows its own key
 agent.did, agent.public_key_jwk               # plain attributes
 
-# rehydrate from stored keys / env, no new identity minted:
-agent2 = vouch.AgentIdentity.load(private_key_jwk, did)
+# open the identity `vouch init` saved, no new identity minted:
+agent2 = vouch.AgentIdentity.load()
+# or open a key you hold:
+agent3 = vouch.AgentIdentity.load(private_key_jwk, did)
 </code></pre>
 
 <p><code><a href="#AgentIdentity">AgentIdentity</a></code> is sugar over the existing <code>~<a href="../vouch.html#Signer">vouch.signer.Signer</a></code>,
@@ -140,8 +142,9 @@ format changes.</p>
     
             <div class="docstring"><p>An agent identity bundled with its signer.</p>
 
-<p>Construct it to mint a fresh identity, or use <code><a href="#Agent.load">load()</a></code> /
-<code><a href="#Agent.from_keypair">from_keypair()</a></code> / <code><a href="#Agent.from_store">from_store()</a></code> to rehydrate an existing one. With
+<p>Construct it to mint a fresh identity. <code>AgentIdentity.load()</code> opens the identity
+this computer saved (the one <code>vouch init</code> made), and <code><a href="#Agent.load">load()</a></code> with a
+key, <code><a href="#Agent.from_keypair">from_keypair()</a></code> and <code><a href="#Agent.from_store">from_store()</a></code> open any other one. With
 a <code>domain</code> the identity is <code>did:web:&lt;domain&gt;</code>; without one it is a
 self-certifying <code>did:key</code> (verifiable offline, no DID document to host).</p>
 
@@ -198,28 +201,51 @@ Use either one.</p>
                     <div class="decorator decorator-classmethod">@classmethod</div>
 
         <span class="def">def</span>
-        <span class="name">load</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">private_key_jwk</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">allow_key_export</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#Agent">Agent</a></span>:</span></span>
+        <span class="name">load</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">private_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">public_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">allow_key_export</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Agent">Agent</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#Agent.load"></a>
     
-            <div class="docstring"><p>Rehydrate an Agent from stored keys (no new identity is minted).</p>
+            <div class="docstring"><p>Open an existing identity (no new identity is minted).</p>
 
-<p>The public key is derived from the private key when not supplied. The
-caller already holds the raw key here, so <code>allow_key_export</code> defaults
-to True; pass False to still gate it.</p>
+<p>With no key, it opens the identity this computer saved, the one
+<code>vouch init</code> made and <code>sign_tools</code> signs as: the key <code>VOUCH_KEY</code>
+names, else the identity <code><a href="#Agent.did">did</a></code> (or <code>VOUCH_DID</code>) names in the
+keystore, else the only one saved there. A locked identity opens with
+<code>VOUCH_KEY_PASSPHRASE</code>. The raw key then stays gated
+(<code>allow_key_export</code> defaults to False).</p>
+
+<p>With a key, it opens that key as <code><a href="#Agent.did">did</a></code>. The public key is derived
+from the private key when not supplied. The caller already holds the
+raw key here, so <code>allow_key_export</code> defaults to True; pass False to
+still gate it.</p>
 
 <p>The key and the DID must belong together: a supplied public key must
 be the private key's own, and a <code>did:key</code> must be the one the key
 makes (a did:web DID's key is published in its DID document, which
 verifiers check when they resolve it).</p>
 
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentIdentity</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">AgentIdentity</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>  <span class="c1"># the identity `vouch init` saved</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+</code></pre>
+  </div>
+</blockquote>
+
 <h6 id="raises">Raises:</h6>
 
 <ul>
+<li><strong>IdentityError:</strong>  with no key, no saved identity can be used; the
+message says why and what to run.</li>
 <li><strong>ValueError:</strong>  the public key is not the private key's, or the did:key
 is another key's.</li>
+<li><strong>TypeError:</strong>  a key was given without its DID.</li>
 </ul>
 </div>
 
