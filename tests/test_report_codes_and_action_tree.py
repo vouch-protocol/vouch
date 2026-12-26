@@ -620,14 +620,16 @@ def test_an_entry_outlasts_the_replay_window_when_the_credential_starts_a_little
     assert _ask(guard, cred).allowed
     _, expires_at = replay_identity(cred, skew)
     kept = expires_at - now.timestamp()
-    assert window < kept == window + 25 + skew <= window + 2 * skew
+    # Kept until validUntil plus the largest skew any verifier may allow
+    # (120 s), whatever skew this one uses.
+    assert window < kept == window + 25 + 120
     # Past the window it still verifies, so only the entry refuses it.
     clock[0] = now + timedelta(seconds=window + 1)
     key = signer.get_public_key_jwk()
     assert vouch.verify(cred, key, now=clock[0], replay_store=False).valid
     assert _ask(guard, cred).reason == "credential already used"
     rows = _section("12.2 Tampering")
-    assert "An entry MUST be kept until `validUntil` plus the clock skew" in rows
+    assert "An entry MUST be kept until `validUntil` plus the largest clock skew" in rows
 
 
 def test_an_action_credential_shown_twice_with_its_identity_is_nonce_replay():
@@ -1063,12 +1065,13 @@ def test_a_validator_refuses_a_leaf_hash_that_is_not_32_bytes_in_base64url(chang
     ],
     ids=["padded", "other characters inside", "standard alphabet", "last character"],
 )
-def test_the_reference_validator_reads_the_same_bytes_in_another_spelling(change, index):
-    # Section 11.3: a validator MAY refuse these. The reference one hashes the
-    # decoded bytes, so the root it accepts stays the same.
+def test_the_reference_validator_refuses_the_same_bytes_in_another_spelling(change, index):
+    # Section 11.3: a validator MAY refuse these, and the reference one does.
+    # It reads each entry only in the spelling it writes, so one list of
+    # hashes has one form.
     result, _ = _validated(_respell(change, index))
-    assert (result.ok, result.reasons) == (True, [])
-    assert "The reference validator accepts such an entry" in _section("11.3 Heartbeat Request")
+    assert (result.ok, result.reasons) == (False, ["action_leaf_hashes_invalid"])
+    assert "The reference validator refuses such an entry" in _section("11.3 Heartbeat Request")
 
 
 def test_a_validator_refuses_a_heartbeat_without_leaf_hashes_by_default():

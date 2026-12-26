@@ -2,6 +2,7 @@ package com.vouchprotocol.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
@@ -98,11 +99,11 @@ class AgentIdentityTest {
         assertFalse(checker.verify("not json"));
         assertFalse(checker.verify("{}"));
         assertFalse(AgentIdentity.verifyWith(good, checker.publicKeyB64()), "wrong key");
-        // A seed and a public key that do not belong together vouch for nothing.
+        // A seed and a public key that do not belong together are refused at load.
         VouchAgent other = VouchAgent.create(null);
-        AgentIdentity mismatched = AgentIdentity.load(issuer.did(), other.seedB64(), issuer.publicKeyB64());
-        assertFalse(mismatched.verify(mismatched.sign("read", "t", "https://x/y")));
-        assertFalse(checker.verify(mismatched.sign("read", "t", "https://x/y")));
+        assertThrows(
+                VouchAgent.VouchAgentException.class,
+                () -> AgentIdentity.load(issuer.did(), other.seedB64(), issuer.publicKeyB64()));
     }
 
     @Test

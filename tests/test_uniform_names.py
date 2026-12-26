@@ -1600,25 +1600,16 @@ def test_the_sidecar_client_takes_its_wait_under_both_names():
 
 
 def test_the_wait_reaches_the_request_under_both_names(monkeypatch):
-    import urllib.request
+    from vouch.servers.sidecar.client import SidecarClient
 
     waited = []
 
-    class Answer:
-        def __enter__(self):
-            return self
+    def exchange(self, at, method, data, headers):
+        # The wait the request is sent with: it bounds the whole call.
+        waited.append(self.timeout)
+        return 200, "", b"{}"
 
-        def __exit__(self, *_):
-            return False
-
-        def read(self):
-            return b"{}"
-
-    def urlopen(request, timeout=None):
-        waited.append(timeout)
-        return Answer()
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(SidecarClient, "_exchange", exchange)
     _client(timeout=4).health()
     _client(timeout_seconds=4).health()
     _client().health()

@@ -1660,8 +1660,11 @@ def test_a_call_with_a_float_whose_json_is_another_whole_number_is_refused(amoun
     from vouch.profiles.governor import grants as governor
     from vouch.servers.connect import CallSigner
 
+    from vouch._mcp_sign import CallSigning
+
     each_call = object.__new__(SignEachCall)
     each_call._resource, each_call._use_published = None, False
+    each_call._signing = CallSigning()
     makers = (
         call_resource,
         governor.call_resource,

@@ -12,6 +12,8 @@
 import * as crypto from 'crypto';
 import * as dns from 'dns';
 import * as fs from 'fs';
+import * as http from 'http';
+import type * as net from 'net';
 import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1010,12 +1012,32 @@ describe('signPostQuantum and attachProofSet, the shared names on a Signer', () 
 
 describe('postQuantum and timeoutSeconds on the sidecar client', () => {
   /** The path each call to the sidecar went to. */
+  /** The paths a client asks for, read by a small server on this computer. */
+  async function withSidecar<T>(run: (url: string, paths: string[]) => Promise<T>): Promise<T> {
+    const paths: string[] = [];
+    const server = http.createServer((request, response) => {
+      paths.push(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
+      request.resume();
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end('{"id":"urn:x"}');
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      return await run(`http://127.0.0.1:${port}`, paths);
+    } finally {
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  }
+
   async function pathsFor(options: Array<SidecarSignOptions | undefined>): Promise<string[]> {
-    const fetchMock = vi.fn().mockImplementation(async () => new Response('{"id":"urn:x"}', { status: 200 }));
-    vi.spyOn(globalThis, 'fetch').mockImplementation(fetchMock as never);
-    const client = new SidecarClient({ url: 'http://127.0.0.1:9', token: 'tok' });
-    for (const option of options) await client.sign({ action: 'read' }, option);
-    return fetchMock.mock.calls.map((call) => new URL(call[0] as string).pathname);
+    return withSidecar(async (url, paths) => {
+      const client = new SidecarClient({ url, token: 'tok' });
+      for (const option of options) await client.sign({ action: 'read' }, option);
+      return paths;
+    });
   }
 
   test('postQuantum asks for the same signatures as hybrid', async () => {
@@ -1032,19 +1054,20 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
   });
 
   test('hybrid true beside postQuantum is refused, and nothing is sent', async () => {
-    const fetchMock = vi.fn();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(fetchMock as never);
-    const client = new SidecarClient({ url: 'http://127.0.0.1:9', token: 'tok' });
     const text = 'give this once, as postQuantum or hybrid, not both';
-    for (const both of [
-      { postQuantum: true, hybrid: true },
-      { postQuantum: false, hybrid: true },
-      { postQuantum: true, hybrid: 1 as unknown as boolean },
-      { postQuantum: false, hybrid: 'true' as unknown as boolean },
-    ]) {
-      await expect(client.sign({ action: 'read' }, both)).rejects.toThrow(new TypeError(text));
-    }
-    expect(fetchMock).not.toHaveBeenCalled();
+    const sent = await withSidecar(async (url, paths) => {
+      const client = new SidecarClient({ url, token: 'tok' });
+      for (const both of [
+        { postQuantum: true, hybrid: true },
+        { postQuantum: false, hybrid: true },
+        { postQuantum: true, hybrid: 1 as unknown as boolean },
+        { postQuantum: false, hybrid: 'true' as unknown as boolean },
+      ]) {
+        await expect(client.sign({ action: 'read' }, both)).rejects.toThrow(new TypeError(text));
+      }
+      return paths;
+    });
+    expect(sent).toEqual([]);
   });
 
   test('hybrid false counts as left out, as in Python', async () => {
@@ -1080,12 +1103,14 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
     ).toEqual(['/sign/hybrid', '/sign/hybrid', '/sign/hybrid', '/sign', '/sign', '/sign/hybrid']);
   });
 
-  /** How long a client waits, read from the timer it sets for a call. */
+  /** How long a client waits on each call, in milliseconds. */
   async function waitOf(config: SidecarClientConfig): Promise<number | undefined> {
-    vi.spyOn(globalThis, 'fetch').mockImplementation((async () => new Response('{}', { status: 200 })) as never);
-    const timers = vi.spyOn(globalThis, 'setTimeout');
-    await new SidecarClient({ url: 'http://127.0.0.1:9', token: 'tok', ...config }).health();
-    return timers.mock.calls[0]?.[1];
+    return withSidecar(async (url, paths) => {
+      const client = new SidecarClient({ url, token: 'tok', ...config });
+      await client.health();
+      expect(paths).toEqual(['/health']);
+      return (client as unknown as { timeout: number }).timeout;
+    });
   }
 
   test('timeoutSeconds counts in seconds, timeout in milliseconds', async () => {
@@ -1103,13 +1128,21 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
   });
 
   test('a call that outlasts the wait fails the same way under both names', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(((_url: string, init: RequestInit) =>
-      new Promise((_resolve, reject) => {
-        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-      })) as never);
-    for (const config of [{ timeoutSeconds: 0.02 }, { timeout: 20 }] as SidecarClientConfig[]) {
-      const client = new SidecarClient({ url: 'http://127.0.0.1:9', token: 'tok', ...config });
-      await expect(client.health()).rejects.toThrow(/cannot reach the sidecar/);
+    const held: http.ServerResponse[] = [];
+    const server = http.createServer((_request, response) => {
+      held.push(response);
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+      for (const config of [{ timeoutSeconds: 0.02 }, { timeout: 20 }] as SidecarClientConfig[]) {
+        const client = new SidecarClient({ url, token: 'tok', ...config });
+        await expect(client.health()).rejects.toThrow(/did not answer within 0\.02 seconds/);
+      }
+    } finally {
+      for (const response of held) response.destroy();
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
     }
   });
 });

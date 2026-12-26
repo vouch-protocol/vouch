@@ -216,7 +216,8 @@ it("says what the guard signs for, whatever the tool's own _meta says", async ()
   const tools = (await (await client(s)).listTools()).tools;
   expect(tools.map((t) => t._meta)).toEqual([
     { 'com.vouch-protocol/intent': { resource: 'cal/{id}' }, mine: 1 },
-    { mine: 1 },
+    // A tool that signs all of its arguments says so.
+    { 'com.vouch-protocol/intent': { arguments: 'all' }, mine: 1 },
     // A function is known only to the server: no intent is said for it.
     { mine: 1 },
   ]);

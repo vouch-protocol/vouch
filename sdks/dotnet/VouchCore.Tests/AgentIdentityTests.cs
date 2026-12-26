@@ -101,11 +101,9 @@ public class AgentIdentityTests
         Assert.False(checker.Verify("not json"));
         Assert.False(checker.Verify("{}"));
         Assert.False(AgentIdentity.VerifyWith(good, checker.PublicKeyB64));
-        // A seed and a public key that do not belong together vouch for nothing.
+        // A seed and a public key that do not belong together are refused at load.
         var (_, otherSeed, _) = NewKeys();
-        AgentIdentity mismatched = AgentIdentity.Load(issuer.Did, otherSeed, issuer.PublicKeyB64);
-        Assert.False(mismatched.Verify(mismatched.Sign("read", "t", "https://x/y")));
-        Assert.False(checker.Verify(mismatched.Sign("read", "t", "https://x/y")));
+        Assert.Throws<VouchException>(() => AgentIdentity.Load(issuer.Did, otherSeed, issuer.PublicKeyB64));
     }
 
     [Fact]

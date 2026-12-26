@@ -152,10 +152,12 @@ final class VouchAgentVerifyTests: XCTestCase {
 
     func testAnAnswerThatEndsNowIsNotRememberedTooShort() throws {
         // The core reads the time in whole seconds. A credential in its last
-        // second still counts as used, or is refused.
+        // second still counts as used, or is refused. The core's expiresAt is
+        // validUntil plus the largest skew (120 s), and this agent allows 30 s,
+        // so the credential's last second for this agent ends 90 s before it.
         let agent = try VouchAgent.create()
         let end = Date().timeIntervalSince1970.rounded(.down) + 1
-        let answer = #"{"valid":true,"reason":null,"replay":{"key":"k","expiresAt":\#(end),"singleUse":true}}"#
+        let answer = #"{"valid":true,"reason":null,"replay":{"key":"k","expiresAt":\#(end + 90),"singleUse":true}}"#
         XCTAssertTrue(agent.accept(answer).valid)
         while Date().timeIntervalSince1970 < end + 0.2 {
             XCTAssertFalse(agent.accept(answer).valid)

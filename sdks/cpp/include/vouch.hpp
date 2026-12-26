@@ -448,6 +448,9 @@ class ReplayMemory {
     return true;
   }
 
+  // True when nothing is held.
+  bool empty() const { return seen_.empty(); }
+
  private:
   std::map<std::string, double> seen_;
   // The latest end of any entry that is no longer held.

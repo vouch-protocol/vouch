@@ -164,7 +164,7 @@ int main() {
   // Which answers of the core are a yes.
   for (const Json& c : vector.at("answers").items) {
     const std::string name = "answer: " + c.at("name").text;
-    std::map<std::string, double> seen;
+    vouch::detail::ReplayMemory seen;
     std::mutex mutex;
     const vouch::VerifyOutcome outcome = vouch::detail::accept_answer(c.at("answer").text, seen, mutex);
     check(outcome.valid == c.at("valid").flag, name);
