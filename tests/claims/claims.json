@@ -12176,6 +12176,86 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-174-the-first-lesson-shows-unsigned-and-wrong-calls-refused",
+      "source": "CHANGELOG.md",
+      "line": 26,
+      "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
+      "tests": [
+        "tests/test_notebook_lessons.py::test_the_first_lesson_allows_and_refuses_what_it_says",
+        "tests/test_notebook_lessons.py::test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-44-a-client-that-signs-from-the-listing-refuses-an-unclear-entry",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 839,
+      "text": "A client that signs from this listing refuses a tool whose entry is missing, has a key or a `version` it does not know, or has a template its arguments do not fill.",
+      "tests": [
+        "tests/test_agent_call_refusals.py::test_a_tool_without_intent_is_refused_and_nothing_is_sent",
+        "tests/test_agent_call_refusals.py::test_an_unclear_intent_is_refused_and_nothing_is_sent",
+        "tests/test_agent_call_refusals.py::test_an_argument_the_template_needs_is_passed_or_has_a_default"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-unrel-verify-refuses-what-the-rules-do-not-allow",
+      "source": "CHANGELOG.md",
+      "line": 38,
+      "text": "If they do not, verify refuses it with the reason a guard gives, such as \"no matching rule\".",
+      "tests": [
+        "tests/test_verify_applies_rules.py::test_rules_dict_and_file_give_the_same_answer",
+        "tests/test_verify_applies_rules.py::test_the_readme_example_refuses_what_the_rules_do_not_allow"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-unrel-a-whole-number-past-64-bits-is-refused",
+      "source": "CHANGELOG.md",
+      "line": 40,
+      "text": "**A whole number too big for 64 bits is refused in what a call is signed for.** Most languages read such a number as the nearest value they can hold, so 2**64 and 2**64 + 1 would come out the same.",
+      "tests": [
+        "tests/test_wide_whole_numbers.py::test_two_numbers_past_64_bits_never_give_one_resource",
+        "tests/test_wide_whole_numbers.py::test_a_template_refuses_a_whole_number_outside_64_bits"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-unrel-signer-and-guard-refuse-a-whole-number-past-64-bits",
+      "source": "CHANGELOG.md",
+      "line": 40,
+      "text": "Now the signer refuses to sign a call with one in its arguments, and the guard refuses such a call, whether the tool signs a template or all its arguments.",
+      "tests": [
+        "tests/test_wide_whole_numbers.py::test_call_refuses_to_sign_one",
+        "tests/test_wide_whole_numbers.py::test_the_guard_refuses_a_call_with_one_whatever_it_was_signed_for",
+        "tests/test_wide_whole_numbers.py::test_the_guards_default_resource_refuses_one_too"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
+      "source": "CHANGELOG.md",
+      "line": 37,
+      "text": "So a grant is never the credential for a call.",
+      "tests": [
+        "tests/test_verify_refuses_grant_as_call.py::test_a_grant_presented_as_a_call_is_refused",
+        "tests/test_verify_refuses_grant_as_call.py::test_the_guard_refuses_the_same_grant"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

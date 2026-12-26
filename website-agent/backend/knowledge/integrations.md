@@ -369,7 +369,7 @@ import vouch
 # Name the issuers you trust. A did:key is accepted once it is listed (or its
 # key is passed with public_key=); a did:web issuer's key is read from its DID
 # document.
-ok, passport = vouch.verify(credential, trusted_roots=["did:key:z6Mk..."])
+ok, passport = vouch.verify(credential, trusted_root=["did:key:z6Mk..."])
 ```
 
 To apply a policy file to a plain verification, pass `policy=`: `vouch.verify(credential, policy=load_policy())`. A credential from an issuer the policy doesn't trust comes back not valid. So does one whose action, target and resource the policy's rules don't allow. With a policy, check a delegation grant with `as_grant=True`.
@@ -430,11 +430,11 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 ```python
 import json
-from vouch import Agent, Guard, load_policy
+from vouch import AgentIdentity, Guard, load_policy
 from vouch.exceptions import Refused
 from vouch.guard import call_resource, current_passport, require
 
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
@@ -458,6 +458,8 @@ try:
 except Refused as err:
     print(err.decision.reason)        # credential does not match request
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 - `require(guard, action=..., resource=...)` guards one function, and `require_all(guard, functions)` guards several.
 - The credential comes in the `credential` keyword.
@@ -491,10 +493,10 @@ The caller signs a credential for the exact request and sends it in a header. Th
 
 ```python
 import json
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.guard import http_resource
 
-caller = Agent(persist=False)      # in your deployment, the issuer is a separate service or agent
+caller = AgentIdentity(persist=False)      # in your deployment, the issuer is a separate service or agent
 body = b'{"amount": 10}'
 credential = caller.sign(
     action="charge",
@@ -546,13 +548,13 @@ grant = vouch.delegate(action="charge", target="api.payments.example.com",
 # Name the action, the target and what each call acts on. The resource sits
 # under the grant's resource and is filled from the call's own arguments.
 agent.tools = vouch.sign_tools(
-    [charge_invoice], parent=grant,
+    [charge_invoice], parent_credential=grant,
     action="charge", target="api.payments.example.com",
     resource="invoices/{invoice_id}",
 )
 ```
 
-`parent=` also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
+`parent_credential=` (earlier name `parent=`) also works on `@signed` and `sign_intent`. Pass the delegate's DID as `to=`. A child credential can only be issued by the delegate the grant names, and only within the grant.
 
 ## Policy rules: action, target, resource
 
@@ -719,7 +721,7 @@ By default, a credential authorises one call with one set of arguments. It may b
 - Put a character such as `/` between two fields, so that one text stands for one call.
 - The signature covers what the template names and nothing else. With `pay/{to}` the amount isn't signed for, so add `amount="amount"` (below), or write `pay/{amount}/{to}`. At start the server names each argument a template leaves out.
 - A list, an object, or an argument a call may leave out and that has no default has no place in a template. At start the server names one that does. For a tool that takes one, `resource=` can be a function of the arguments, for example `resource=lambda args: args["path"].lower()`. A function gets the arguments as JSON values, the way a client sends them, also when your code calls the tool function itself. So for a tool `ship(order: Order)` it reads `args["order"]["id"]`. If your callers don't need a grant, leave `resource=` out: the signature then covers every argument.
-- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A function can't be shown, so tell your clients what it returns.
+- The server shows the template to every client, in the tool's description and in the tool's `_meta` under `com.vouch-protocol/intent`. A guarded tool with no `resource=` shows `{"arguments": "all"}` there. A function can't be shown, so tell your clients what it returns.
 - When your policy has `trust.roots`, the server names at start each protected tool with no `resource=`, because a grant for a path can't cover it.
 
 For a tool that spends, the company writes the most one call may spend into the grant:
@@ -740,7 +742,19 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 ### How the client gets a credential
 
-The client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
+In Python, one line signs a call and sends it:
+
+```python
+result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
+```
+
+- `agent_id` is a `vouch.AgentIdentity`. `session` is an MCP `ClientSession`, or on mcp 2.x a `Client`.
+- It reads what the server publishes for the tool, in the tool's `_meta` under `com.vouch-protocol/intent`, and signs exactly that: the filled-in template, or every argument when the server says `{"arguments": "all"}`.
+- Each call, and on mcp 2.x each round of a call (up to three rounds for one call), gets a new credential that lasts 60 seconds.
+- `target=` is never read from the server. Under a grant it can be left out, and the grant's target is used. Pass the grant as `parent_credential=`, or set `VOUCH_GRANT`.
+- When the server says nothing clear about the tool, when the arguments don't fit, or when the grant doesn't cover the call, it raises `vouch.exceptions.CallNotSent` and sends nothing.
+
+By hand, the client signs each call itself. It sends the credential in the MCP request's `_meta`, under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`). That keeps it out of the model's sight.
 
 The credential's fields:
 
@@ -753,13 +767,13 @@ from vouch import sign_intent
 from vouch.guard import CREDENTIAL_META_KEY
 
 credential = sign_intent("read_file", target="files", resource="reports/q3.txt",
-                         parent=grant, valid_seconds=60)
+                         parent_credential=grant, valid_seconds=60)
 result = await session.call_tool(
     "read_file", {"path": "reports/q3.txt"}, meta={CREDENTIAL_META_KEY: credential}
 )
 ```
 
-`grant` is what `vouch delegate` wrote for this agent (`json.load(open("grant.json"))`). Leave `parent=` out when the server trusts your own DID.
+`grant` is what `vouch delegate` wrote for this agent (`json.load(open("grant.json"))`). Leave `parent_credential=` out when the server trusts your own DID.
 
 Sign a new credential for every call, because each one works once.
 
@@ -976,7 +990,7 @@ Each of these checks something specific. For each one, here's whom you trust and
 - **Model files** (`vouch.integrations.safetensors`, `vouch.integrations.mlflow`).
   - The credential is bound to a SHA-256 over the whole artifact. For safetensors, that's the whole file except the credential itself (header, tensor names, dtypes, shapes, offsets and the weights). For MLflow, it's the whole file tree.
   - Changing a weight, renaming a tensor or adding a file breaks verification.
-  - Verifying needs a key to trust: `expected_issuer=`, `public_key=` or `trusted_roots=`. With none of them, the model doesn't verify.
+  - Verifying needs a key to trust: `expected_issuer=`, `public_key=` or `trusted_root=`. With none of them, the model doesn't verify.
   - Files signed by the first versions (tensor bytes only) are refused, with a reason that asks you to sign them again.
 - **C2PA media** (C2PA is the standard for content credentials in images, video and audio).
   - A C2PA manifest counts as valid only when its own validation state is Valid or Trusted and it reports no failures.

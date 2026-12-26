@@ -276,9 +276,9 @@ class Call:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -329,9 +329,9 @@ class Decision(_KeepsCode):
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -489,9 +489,9 @@ class Guard:
 
     Example:
       ```python
-      from vouch import Agent, Call, Guard, Policy
+      from vouch import AgentIdentity, Call, Guard, Policy
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       guard = Guard(Policy.from_dict({
           "version": 1,
           "target": "ledger",
@@ -528,8 +528,13 @@ class Guard:
         if not isinstance(policy, Policy):
             from vouch.policy import resolve_policy
 
-            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping)):
-                raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
+            from vouch.policy import Rules
+
+            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping, Rules)):
+                raise PolicyError(
+                    "Guard takes a vouch.policy.Policy, vouch.policy.Rules, a policy file path "
+                    "or a dict"
+                )
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):

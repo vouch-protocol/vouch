@@ -284,4 +284,4 @@ An `allow` needs task grants and a request that `InputLevels` did not refuse. Th
 
 ## Governor weights
 
-A governor that runs its own model signs its `.safetensors` weights with `vouch.integrations.safetensors.sign_safetensors` and checks them at load time with `verify_safetensors(path, expected_issuer=..., trusted_roots=...)`. The verified digest goes into the decision record as `weights_digest`.
+A governor that runs its own model signs its `.safetensors` weights with `vouch.integrations.safetensors.sign_safetensors` and checks them at load time with `verify_safetensors(path, expected_issuer=..., trusted_root=...)`. The verified digest goes into the decision record as `weights_digest`.

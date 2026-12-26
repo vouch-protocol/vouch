@@ -199,6 +199,14 @@ char *vouch_verify_with_root_keys(const char *credential_json,
 char *vouch_replay_key(const char *issuer, const char *proof_value, char **err_out);
 
 /**
+ * The Ed25519 public key a did:key carries, as base64 (32 bytes). NULL (with
+ * *err_out set) when the DID is not an Ed25519 did:key, or its key is not a
+ * usable Ed25519 public key (not on the curve, spelled two ways, or of small
+ * order). The same rule every core check uses to read a did:key.
+ */
+char *vouch_ed25519_from_did_key(const char *did, char **err_out);
+
+/**
  * The digest of a signed grant (a JSON object, proof included), the value a
  * sub-grant carries in credentialSubject.parentGrantDigest: "u" +
  * base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). Digests compare as exact

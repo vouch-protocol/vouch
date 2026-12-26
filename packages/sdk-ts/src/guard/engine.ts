@@ -592,9 +592,9 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
  *
  * @example
  * ```ts
- * import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ * import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
- * const agent = await Agent.create(undefined, { persist: false });
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',

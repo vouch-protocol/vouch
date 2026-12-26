@@ -43,8 +43,9 @@ let package = Package(
             // composite-refusal.json links test-vectors/hybrid-eddsa-mldsa44/vector.json,
             // slhdsa128.json links test-vectors/slhdsa128-jcs-2024/vector.json,
             // all-suites.json links test-vectors/proof-set/all-suites.json,
-            // proof-set-issuer.json links test-vectors/proof-set/issuer.json and
-            // exact-numbers.json links test-vectors/exact-numbers/vector.json.
+            // proof-set-issuer.json links test-vectors/proof-set/issuer.json,
+            // exact-numbers.json links test-vectors/exact-numbers/vector.json and
+            // names.json links test-vectors/names/names.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -53,6 +54,7 @@ let package = Package(
                 .process("Resources/all-suites.json"),
                 .process("Resources/proof-set-issuer.json"),
                 .process("Resources/exact-numbers.json"),
+                .process("Resources/names.json"),
             ]
         ),
     ]

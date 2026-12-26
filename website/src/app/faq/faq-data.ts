@@ -133,6 +133,24 @@ Vouch Protocol works with three kinds:
         ],
       },
       {
+        q: 'What is AgentIdentity? Is it different from Agent?',
+        a: `\`AgentIdentity\` holds an identity and signs with it. It is the same class as \`Agent\`, with two names. Many AI tools use "Agent" for the AI that thinks and acts, so \`AgentIdentity\` says more clearly what ours does.
+
+\`Agent\` keeps working. Code that uses it needs no change.
+
+\`\`\`python
+from vouch import AgentIdentity
+agent = AgentIdentity(persist=False)
+\`\`\`
+
+In TypeScript, use \`import { AgentIdentity } from '@vouch-protocol-official/sdk'\`.
+
+An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one (its earlier name, \`build_agent_identity\`, still works); it does not make an \`AgentIdentity\` object.`,
+        helpLinks: [
+          { label: 'Python quickstart', href: '/help/#quickstart-python' },
+        ],
+      },
+      {
         q: 'What is a Verifiable Credential, and what is the proof on it?',
         a: `A Verifiable Credential is a small piece of signed JSON. It says "the holder of this DID claims X".
 
@@ -230,7 +248,9 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 
 Then run \`vouch\` with no arguments and pick from a short menu: sign your git commits, or give an agent its own identity.
 
-Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.`,
+Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
+
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) is a notebook you can run: start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
@@ -250,7 +270,7 @@ Now every tool call is signed before it runs. The identity comes from the keysto
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
-On the receiving side, \`vouch.verify(credential, trusted_roots=[agent_did])\` checks a credential from an agent you name. Or a guard checks it for you.`,
+On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` checks a credential from an agent you name. Or a guard checks it for you.`,
         helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
       },
       {
@@ -270,6 +290,15 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
           { label: 'Go and sidecar quickstart', href: '/help/#quickstart-go' },
           { label: 'Other languages', href: '/help/#other-languages' },
         ],
+      },
+      {
+        q: 'Is a thing called the same in every language?',
+        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go, and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
+
+The earlier names keep working and give the same answer. For example, \`trusted_roots\` and \`sign_hybrid\` still work in Python. Give one name or the other in a call, not both: a call with both is refused before anything is checked. An empty list of roots trusts nobody.
+
+The help guide lists every shared name per language, with its earlier name. It also says which of the three signatures (Ed25519, ML-DSA-44, SLH-DSA) each signing call makes.`,
+        helpLinks: [{ label: 'One name in every language', href: '/help/#shared-names' }],
       },
       {
         q: 'Why does every SDK run on one Rust core?',
@@ -347,6 +376,21 @@ Its main parts are \`trust\` (whose credentials you accept), \`credential\` (how
 
 Unknown or duplicate keys are refused, and \`vouch policy check\` points at each problem.`,
         helpLinks: [{ label: 'The policy file', href: '/help/#policy-file' }],
+      },
+      {
+        q: 'Can I write the rules in Python instead of JSON?',
+        a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
+
+\`\`\`python
+from vouch.policy import Rules
+
+rules = Rules(target="crm", roots=["did:key:z6Mk..."]).allow("read_customer", resource="customers/**")
+\`\`\`
+
+It is read the same way the file is, so the checks are the same, and so are the messages when something is wrong. \`Rules()\` on its own allows nothing. Each \`.allow(...)\` adds one rule, and every rule needs a resource.
+
+Pass it wherever a policy goes: \`Guard(rules)\`, \`FastMCP("crm", policy=rules)\`, or \`vouch.verify(credential, policy=rules)\`. \`vouch.verify\` then checks the credential against those rules too.`,
+        helpLinks: [{ label: 'Write the rules in Python', href: '/help/#rules-in-python' }],
       },
       {
         q: 'Which pip extras are there?',
@@ -697,6 +741,19 @@ In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too.
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
+        q: 'How do I call a protected MCP tool from my own Python code?',
+        a: `One line signs the call and sends it:
+
+\`\`\`python
+result = await agent_id.call(session, "read_customer", id=1, target="crm")
+\`\`\`
+
+\`agent_id\` is your \`AgentIdentity\`, and \`session\` is your MCP client session (on mcp 2.x, a \`Client\`). The server says what to sign for each tool, and \`call\` signs exactly that, with a new credential for each call. With a grant, leave out \`target=\`: the grant's target is used.
+
+If the server doesn't say clearly what to sign, or the call doesn't fit, nothing is sent. You get \`CallNotSent\`, and the message says what to fix.`,
+        helpLinks: [{ label: 'One line from Python', href: '/help/#call-from-python' }],
+      },
+      {
         q: 'How do I protect a web API?',
         a: `Add a \`RouteGuard\` as a FastAPI dependency. It reads your policy file by itself:
 
@@ -1035,20 +1092,22 @@ You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \
       },
       {
         q: 'How do I turn it on?',
-        a: `In Python, call \`sign_hybrid\` instead of \`sign\`. There's nothing extra to install.
+        a: `In Python, call \`sign_post_quantum\` instead of \`sign\`. There's nothing extra to install.
 
 \`\`\`python
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
   action="submit_claim", target="claim:HC-001",
   resource="https://insurance.example/claims/HC-001",
 )
 \`\`\`
 
-In TypeScript, call \`signer.signHybrid(...)\`. For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
+It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. The earlier name, \`sign_hybrid\`, still works.
+
+In TypeScript, call \`signer.signPostQuantum(...)\` (earlier name \`signHybrid\`). For the sidecar, set \`signing.hybrid\` in the policy file. \`vouch onboard --post-quantum\` sets it up for you.
 
 An \`Agent\` signs with the post-quantum key its identity holds, the same key on every run: \`agent.signer.sign_hybrid(...)\` in Python, \`agent.signer.signHybrid(...)\` in TypeScript. A new \`Agent\` holds one from the start. An identity without one says so when it signs, and \`vouch init --did <did> --add-post-quantum-key\` adds one.
 
@@ -1397,7 +1456,7 @@ Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.jso
         a: `Look at the guard's log line. It ends with the cause:
 
 - \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
-- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_hybrid\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
 
 Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
         helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
@@ -1408,7 +1467,7 @@ Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof o
 
 A did:key carries its own key, so anyone can make one in a second. A verifier given no key source no longer trusts a did:key just because its signature checks out. It refuses with "the issuer is a did:key that was not pinned or listed".
 
-So say which issuer you trust. List it, \`vouch.verify(credential, trusted_roots=[issuer_did])\`, or pass its key (\`public_key=\`). A policy that names the issuer works too.
+So say which issuer you trust. List it, \`vouch.verify(credential, trusted_root=[issuer_did])\`, or pass its key (\`public_key=\`). A policy that names the issuer works too.
 
 On the command line, \`vouch verify\` accepts your own saved identities, and takes \`--trust <DID>\` or \`--key\` for any other.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],

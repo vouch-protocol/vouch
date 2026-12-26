@@ -125,6 +125,45 @@ public enum VouchFleet {
         return .fail(result.reason ?? "", leaf: leaf, code: result.code)
     }
 
+    /// `verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol
+    /// SDK shares for who may issue the first credential. A map from DID to
+    /// key is used exactly as `trustedRoots:` is, and gives the same answer.
+    /// One did:key DID, or a list of them, also works, because a did:key
+    /// carries its own key. Any other DID given without its key, or a did:key
+    /// whose key does not read back, is refused, because a fleet root is always
+    /// a key you hold: give its key in the map. An empty
+    /// list trusts nobody, so nothing passes. Each credential is checked with
+    /// one signature (Ed25519).
+    public static func verifyDelegatedChain(
+        _ credentials: [String],
+        trustedRoot: TrustedRoot,
+        revoked: RevocationCheck? = nil,
+        clockSkewSeconds: Int64 = defaultClockSkewSeconds,
+        requireAction: String? = nil,
+        requireTarget: String? = nil,
+        requireResource: String? = nil,
+        checkStatus: Bool = true,
+        statusListsJson: String? = nil
+    ) -> ChainResult {
+        var keys = trustedRoot.keys ?? [:]
+        if trustedRoot.keys == nil {
+            // A did:key carries its own key. Nothing is fetched for any other DID.
+            for did in trustedRoot.dids {
+                guard let key = VouchAgent.publicKeyForIssuer(did) else {
+                    return .fail(trustedRootNeedsKey)
+                }
+                keys[did] = key
+            }
+        }
+        return verifyDelegatedChain(
+            credentials, trustedRoots: keys, revoked: revoked, clockSkewSeconds: clockSkewSeconds,
+            requireAction: requireAction, requireTarget: requireTarget, requireResource: requireResource,
+            checkStatus: checkStatus, statusListsJson: statusListsJson)
+    }
+
+    static let trustedRootNeedsKey =
+        "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold"
+
     /// A small in-memory record of a root's enrolled and revoked devices.
     /// Pass ``isRevoked(_:)`` straight to ``verifyDelegatedChain``, or back
     /// this with your own store (a database, a BitstringStatusList) by

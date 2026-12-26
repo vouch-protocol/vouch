@@ -225,6 +225,37 @@ pub fn build_agent_identity(
     sign(&credential, issuer_seed, &issuer_did, created)
 }
 
+/// Issue a credential that says who an agent is.
+///
+/// This is [`build_agent_identity`] under the name every SDK shares. It takes
+/// the same arguments and gives the same credential, of type
+/// `AgentIdentityCredential`. A recognized issuer signs it about someone
+/// else's agent. It carries one signature (Ed25519); it makes no ML-DSA-44 or
+/// SLH-DSA signature.
+#[allow(clippy::too_many_arguments)]
+pub fn build_agent_identity_credential(
+    issuer_seed: &[u8],
+    subject_did: &str,
+    attributes: &Value,
+    valid_seconds: i64,
+    valid_from: &str,
+    created: &str,
+    credential_status: Option<Value>,
+    credential_id: &str,
+) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
+    build_agent_identity(
+        issuer_seed,
+        subject_did,
+        attributes,
+        valid_seconds,
+        valid_from,
+        created,
+        credential_status,
+        credential_id,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
@@ -1777,5 +1808,217 @@ mod tests {
             rules_json(&r).unwrap()["credential"]["validUntil"],
             json!("9999-12-31T23:59:59Z")
         );
+    }
+
+    // The shared name and the first name are one function: the same
+    // credential for a good input, the same refusal for a bad one.
+    #[test]
+    fn the_shared_name_builds_the_same_agent_identity_credential() {
+        let agent_did = did_of_seed(&AGENT_SEED).unwrap();
+        let (root, recognition, first) = build_all();
+        let shared = build_agent_identity_credential(
+            &ISSUER_SEED,
+            &agent_did,
+            &agent_attributes(),
+            VALID_SECONDS,
+            VALID_FROM,
+            CREATED,
+            None,
+            IDENTITY_ID,
+        )
+        .unwrap();
+        assert_eq!(shared, first, "one credential under both names");
+        assert_eq!(shared["type"], json!([VC_TYPE, AGENT_IDENTITY_TYPE]));
+        // One signature, and it is the Ed25519 one.
+        let proof = shared["proof"].as_object().expect("one proof, not a set");
+        assert_eq!(proof["cryptosuite"], json!("eddsa-jcs-2022"));
+        assert_eq!(
+            shared["proof"]["proofValue"],
+            load_vector()["agentIdentity"]["proof"]["proofValue"]
+        );
+
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        let chain = |identity: &Value, trusted: &str| {
+            verify_identity_chain(
+                identity,
+                &recognition,
+                trusted,
+                Some(&root),
+                None,
+                ACTION_ISSUE_AGENT_IDENTITY,
+                NOW,
+                30,
+            )
+        };
+        assert!(chain(&shared, &root_did).ok);
+
+        // A changed attribute no longer matches the signature.
+        let mut changed = shared.clone();
+        changed["credentialSubject"]["identity"]["owner"] = json!("Someone Else");
+        assert_eq!(
+            chain(&changed, &root_did).reason.as_deref(),
+            Some("identity_proof_invalid")
+        );
+        // Another root is not the one that recognized the issuer.
+        let other_root = did_of_seed(&AGENT_SEED).unwrap();
+        assert!(!chain(&shared, &other_root).ok);
+        // An issuer the root never recognized signs with the wrong key.
+        let stranger = build_agent_identity_credential(
+            &[0x09; 32],
+            &agent_did,
+            &agent_attributes(),
+            VALID_SECONDS,
+            VALID_FROM,
+            CREATED,
+            None,
+            IDENTITY_ID,
+        )
+        .unwrap();
+        assert_eq!(
+            chain(&stranger, &root_did),
+            chain(
+                &build_agent_identity(
+                    &[0x09; 32],
+                    &agent_did,
+                    &agent_attributes(),
+                    VALID_SECONDS,
+                    VALID_FROM,
+                    CREATED,
+                    None,
+                    IDENTITY_ID,
+                )
+                .unwrap(),
+                &root_did
+            )
+        );
+        assert!(!chain(&stranger, &root_did).ok);
+    }
+
+    #[test]
+    fn the_shared_name_refuses_what_the_first_name_refuses() {
+        let agent_did = did_of_seed(&AGENT_SEED).unwrap();
+        let issuer_did = did_of_seed(&ISSUER_SEED).unwrap();
+        let good = agent_attributes();
+        let status = json!({"type": "BitstringStatusListEntry"});
+        // (seed, subject, attributes, lifetime, valid_from, status)
+        let cases: [(&[u8], &str, Value, i64, &str, Option<Value>); 8] = [
+            (&ISSUER_SEED, "", good.clone(), 60, VALID_FROM, None),
+            (&ISSUER_SEED, &agent_did, json!({}), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                json!(["owner"]),
+                60,
+                VALID_FROM,
+                None,
+            ),
+            (&ISSUER_SEED, &agent_did, json!(null), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &issuer_did,
+                good.clone(),
+                60,
+                VALID_FROM,
+                None,
+            ),
+            (&[0x02; 31], &agent_did, good.clone(), 60, VALID_FROM, None),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                good.clone(),
+                i64::MAX,
+                VALID_FROM,
+                None,
+            ),
+            (
+                &ISSUER_SEED,
+                &agent_did,
+                good.clone(),
+                60,
+                "yesterday",
+                Some(status),
+            ),
+        ];
+        for (index, (seed, subject, attributes, seconds, from, status)) in
+            cases.into_iter().enumerate()
+        {
+            let first = build_agent_identity(
+                seed,
+                subject,
+                &attributes,
+                seconds,
+                from,
+                CREATED,
+                status.clone(),
+                IDENTITY_ID,
+            );
+            let shared = build_agent_identity_credential(
+                seed,
+                subject,
+                &attributes,
+                seconds,
+                from,
+                CREATED,
+                status,
+                IDENTITY_ID,
+            );
+            assert!(first.is_err(), "case {index} is a bad input");
+            assert_eq!(shared, first, "case {index}");
+        }
+    }
+
+    // test-vectors/names/names.json lists the names of this module that
+    // every SDK shares. Each one is here, beside its first name, and the two
+    // give the same credential.
+    #[test]
+    fn the_names_vector_lists_names_this_module_has() {
+        type Build = fn(&[u8], &str, &Value, i64, &str, &str, Option<Value>, &str) -> Result<Value>;
+        let declared: [(&str, Build); 2] = [
+            ("build_agent_identity", build_agent_identity),
+            (
+                "build_agent_identity_credential",
+                build_agent_identity_credential,
+            ),
+        ];
+        let call = |name: &str| -> Result<Value> {
+            let build = declared
+                .iter()
+                .find(|(declared_name, _)| *declared_name == name)
+                .unwrap_or_else(|| panic!("names.json lists {name}, which is not declared here"))
+                .1;
+            build(
+                &ISSUER_SEED,
+                &did_of_seed(&AGENT_SEED).unwrap(),
+                &agent_attributes(),
+                VALID_SECONDS,
+                VALID_FROM,
+                CREATED,
+                None,
+                IDENTITY_ID,
+            )
+        };
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/names/names.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read names {}: {e}", path.display()));
+        let names: Value = serde_json::from_str(&text).expect("names.json is valid JSON");
+        let mut listed = 0;
+        for row in names["linked"].as_array().expect("linked is a list") {
+            let Some(entries) = row["rust"].as_array() else {
+                continue;
+            };
+            for entry in entries {
+                if entry["of"] != json!("vouch_core::root_of_trust") {
+                    continue;
+                }
+                listed += 1;
+                assert_eq!(entry["kind"], json!("call"), "{entry}");
+                let shared = call(entry["name"].as_str().expect("a name"));
+                let first = call(entry["old"].as_str().expect("the first name"));
+                assert!(shared.is_ok(), "{entry}");
+                assert_eq!(shared, first, "{entry}");
+            }
+        }
+        assert!(listed >= 1, "names.json lists no name of this module");
     }
 }

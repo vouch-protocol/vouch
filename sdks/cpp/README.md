@@ -22,9 +22,10 @@ sdks/cpp/
 JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
-BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++:
-`Agent::verify` decides on the Rust core and accepts the agent's own
-credentials and those of issuers named with `Agent::trust(did, public_key)` (a
+BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
+`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working.
+`AgentIdentity::verify` decides on the Rust core and accepts the agent's own
+credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
 `vouch_robotics_call` / `vouch_robotics_call_limited` reach every robotics check
 and builder, with the host's limits for long logs. A curated robotics surface in the
@@ -58,6 +59,24 @@ int main(void) {
     return 0;
 }
 ```
+
+## Names shared with the other SDKs
+
+In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.
+
+- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names. The positional `verify_with_keys`, `verify_with_roots` and `verify_with_root_keys` are the earlier forms.
+- `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
+- `vouch::attach_proof` adds one signature (Ed25519) to a finished credential.
+- `vouch::generate_slhdsa128` makes an SLH-DSA key pair. `vouch::slhdsa128_generate` is its earlier name.
+
+```cpp
+vouch::VerifyOptions options;
+options.public_key_b64 = public_key;
+options.trusted_root = "did:web:yourcompany.com";
+std::string answer = vouch::verify_with_keys(credential_json, options);
+```
+
+There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `verify_with_keys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
 
 ## Help for errors
 

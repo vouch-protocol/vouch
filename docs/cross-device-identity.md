@@ -14,11 +14,13 @@ The full runnable version is `examples/cross_device_identity.py`.
 The root is your durable anchor. Keep it off day-to-day devices.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 
-root = Agent("alice.example")
-trusted_roots = {root.did: root.public_key_jwk}
+root = AgentIdentity("alice.example")
+trusted_root = {root.did: root.public_key_jwk}
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ## 2. Enroll a device
 
@@ -28,7 +30,7 @@ The root never sees the device's private key.
 ```python
 from vouch.identity.fleet import enroll_device
 
-phone = Agent()  # a did:key minted on the phone
+phone = AgentIdentity()  # a did:key minted on the phone
 grant = enroll_device(
     root,
     device_did=phone.did,
@@ -53,7 +55,7 @@ action = phone.sign(
     parent_credential=grant,
 )
 
-result = verify_delegated_chain([grant, action], trusted_roots=trusted_roots)
+result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
 assert result.ok
 ```
 
@@ -89,7 +91,7 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_roots=trusted_roots, revoked=registry.is_revoked
+    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
 )
 assert not result.ok
 ```

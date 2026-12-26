@@ -19,7 +19,7 @@ import { createTool } from '@mastra/core/tools';
 import { MockLanguageModelV3 } from 'ai/test';
 import { z } from 'zod';
 
-import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -61,8 +61,8 @@ const readDay = createTool({
 });
 
 async function main() {
-  const person = await VouchAgent.create(undefined, { persist: false });
-  const me = await VouchAgent.create(undefined, { persist: false });
+  const person = await AgentIdentity.create(undefined, { persist: false });
+  const me = await AgentIdentity.create(undefined, { persist: false });
   const grant = await person.delegate({
     action: 'readDay',
     target: 'calendar',

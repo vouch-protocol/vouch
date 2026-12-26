@@ -432,9 +432,9 @@ class HeartbeatScheduler:
     Example:
       ```python
       import asyncio
-      from vouch import Agent, HeartbeatScheduler, HeartbeatSession
+      from vouch import AgentIdentity, HeartbeatScheduler, HeartbeatSession
 
-      agent = Agent(persist=False)
+      agent = AgentIdentity(persist=False)
       session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
       sent = []
 

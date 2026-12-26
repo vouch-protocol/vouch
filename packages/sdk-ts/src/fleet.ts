@@ -14,11 +14,14 @@
 import * as crypto from 'crypto';
 
 import { capabilityView, inherit, nonExpansion } from './attenuation';
+import { ed25519KeyFromDidKey } from './did-resolve';
 import type { ReplayStore } from './replay';
 import { resolveNowNs, tryParseProtocolTimeNs } from './timefmt';
 
 import { presentedChainProblem } from './grant-chain';
 import { codeFor, grantCodeFor, type RefusalCode } from './help';
+import { trustedRootOf } from './names';
+import { TrustedRootError } from './trusted-roots';
 import { Signer } from './signer';
 import type { CredentialPassport, CredentialVerificationResult } from './types';
 import type { VouchCredential } from './vc';
@@ -28,8 +31,13 @@ import {
   chooseReplayStore,
   hasEnded,
   rememberOnce,
+  resolveRoots,
+  rootMapEntries,
   statusRefusal,
+  verify,
   verifyOnClock,
+  type PublicKeyInput,
+  type TrustedRoot,
   type VerifyOptions,
 } from './verifier';
 
@@ -98,7 +106,55 @@ function refused(reason: string, more: { leaf?: CredentialPassport; code?: Refus
   return out;
 }
 
+/**
+ * The refusal for a trusted root named by DID alone that is not an Ed25519
+ * did:key whose key reads back. The same text in every Vouch Protocol SDK.
+ */
+export const TRUSTED_ROOT_NEEDS_KEY =
+  'a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold';
+
+/**
+ * The roots named by DID alone (one DID, or a list, a Set too), as a map from each DID to
+ * the key read from it. Null when one is not an Ed25519 did:key whose key
+ * reads back, or is text that is not a DID at all.
+ *
+ * @throws TypeError an entry of the list is not text.
+ */
+function rootsByDid(dids: string | Iterable<unknown>): Record<string, PublicKeyInput> | null {
+  let named: string[];
+  try {
+    named = resolveRoots(dids as TrustedRoot)[1] ?? [];
+  } catch (error) {
+    if (error instanceof TrustedRootError) return null;
+    throw error;
+  }
+  const roots: Record<string, PublicKeyInput> = {};
+  for (const did of named) {
+    try {
+      roots[did] = ed25519KeyFromDidKey(did);
+    } catch {
+      return null;
+    }
+  }
+  return roots;
+}
+
 export interface VerifyDelegatedChainOptions {
+  /**
+   * Who may issue the first credential of the chain. A `{did: key}` map names
+   * them with their keys, and its keys are also used for later issuers. One
+   * did:key DID or a list of them names them alone, because a did:key carries
+   * its own key. Any other DID given without its key (a bare domain means its
+   * did:web), a did:key whose key does not read back, or text that is not a
+   * DID at all, is refused with {@link TRUSTED_ROOT_NEEDS_KEY}: give its key
+   * in the map. Left out, or an empty list or map: nobody, so nothing passes.
+   * The same name in every Vouch Protocol SDK.
+   */
+  trustedRoot?: TrustedRoot;
+  /**
+   * The earlier name of `trustedRoot`, for the `{did: key}` map. It keeps
+   * working and means the same. Give one of the two names, never both.
+   */
   trustedRoots?: Record<string, crypto.KeyObject | string | Record<string, unknown>>;
   allowDidResolution?: boolean;
   revoked?: Iterable<string> | ((id: string) => boolean);
@@ -140,13 +196,42 @@ export interface VerifyDelegatedChainOptions {
  * Each credential's issuer is read as the `issuer` string, the first entry of
  * an issuer list, or an issuer object's string `id`; anything else is
  * `"credential {i} has no issuer"`. A credential with a proof set whose issuer
- * is in `trustedRoots` (so its key is pinned) and has no ML-DSA-44 key to
+ * is in the `trustedRoot` map (so its key is pinned) and has no ML-DSA-44 key to
  * check the post-quantum proof with is `"credential {i} needs an ML-DSA-44 key"`.
+ *
+ * Each credential's proofs are checked as `verify` checks them: the Ed25519
+ * proof always, and the ML-DSA-44 and SLH-DSA proofs too when the credential
+ * carries them.
+ *
+ * @throws TypeError `trustedRoot` and `trustedRoots` are both given, or
+ *   `trustedRoot` is not text, a list of text or a map (a number, true or
+ *   false, or a list with an entry that is not text).
  */
 export async function verifyDelegatedChain(
   presented: Iterable<VouchCredential | Record<string, unknown>>,
   opts: VerifyDelegatedChainOptions = {}
 ): Promise<FleetResult> {
+  // Checked first, before any credential is read.
+  const named = trustedRootOf(opts);
+  // One DID or a list, under the shared name: a did:key carries its own key,
+  // which is read from it and pinned, as in a map. Any other DID named this
+  // way is refused: a fleet root is always a key the caller holds. A map is
+  // used as it is, under both names.
+  // Under the shared name a Map is a map and a Set is a list, as in Python,
+  // and a value that is neither (a number, true or false) is a TypeError.
+  // The earlier name takes the map alone, as before.
+  let trustedRoots: Record<string, PublicKeyInput>;
+  const shared: unknown = opts.trustedRoot;
+  const pairs = shared !== undefined && shared !== null ? rootMapEntries(shared) : undefined;
+  if (pairs === null) {
+    const byDid = rootsByDid(shared as string | Iterable<unknown>);
+    if (byDid === null) return refused(TRUSTED_ROOT_NEEDS_KEY);
+    trustedRoots = byDid;
+  } else if (shared instanceof Map) {
+    trustedRoots = Object.fromEntries(pairs ?? []);
+  } else {
+    trustedRoots = (named as Record<string, PublicKeyInput> | null | undefined) ?? {};
+  }
   // Read once: a generator or other one-pass iterable is walked several
   // times below.
   const read: unknown[] = presented === null || presented === undefined ? [] : Array.from(presented);
@@ -167,7 +252,6 @@ export async function verifyDelegatedChain(
     const [index, code] = unbound;
     return refused(`credential ${index}: ${code}`);
   }
-  const trustedRoots = opts.trustedRoots ?? {};
   const isRevoked = revocationOracle(opts.revoked);
   const skew = opts.clockSkewSeconds ?? 30;
   // The leaf is marked as used only after every chain check passes, so a

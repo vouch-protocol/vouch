@@ -269,7 +269,7 @@ different clock skew.
 - Your own code verified the same credential twice with two verifiers. Reuse one
   verifier, or pass `replay_store=False` to the inner check.
 - Several servers each kept their own store. Give them one shared store
-  (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`).
+  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`).
 
 "the replay store could not answer" means the store failed, so the credential was
 refused. The in-memory store also says it for a while when a server's clock jumps
@@ -336,7 +336,7 @@ the server already trusts. Do not add a root yourself to get past a refusal.
 If you own the server, deciding on purpose to trust that starting point, pick
 the one that fits:
 
-- In code, pass `trusted_roots=[<root DID>]`.
+- In code, pass `trusted_root=[<root DID>]`.
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
   the folder the service starts from. Restart a service that is running.
 
@@ -427,7 +427,7 @@ guard's log line ends with the cause:
   post-quantum proof, and the issuer does not publish that key. Sign it with
   Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_hybrid` for a grant,
+  Sign with it too: `sign_post_quantum` for a grant,
   `sign_status_list(lst, post_quantum=True)` for a list.
 
 ### "credential does not match request" or "credential already used"
@@ -533,7 +533,7 @@ fixed `code` (see "Reading a refusal" above). The reasons:
 - `scope_exceeds_parent:<dimension>`: a step is broader than the one before it
   on action, target, resource, time, rate, or policy.
 - `delegation_issuer_key_unresolved`: the grantor's key couldn't be found. Pass
-  `trusted_roots=` or `key_resolver=` for grantors that aren't `did:key`. The
+  `trusted_root=` or `key_resolver=` for grantors that aren't `did:key`. The
   `vouch verify` command says which DID it couldn't find a key for, and the fix:
   host that DID's document (`vouch did-document`), use a did:key identity, or
   pass `--key`.
@@ -651,8 +651,8 @@ verifier given no key source accepts a did:key issuer only once you name it.
 
 **Fix.** Any one of these:
 
-- pass `trusted_roots=[issuer_did]` (TypeScript `trustedRoots`, Go
-  `WithTrustedRoots`)
+- pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
+  `WithTrustedRoot`)
 - pass its key
 - use a policy that names the issuer
 
@@ -719,14 +719,16 @@ proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.crypto.data_integrity import hash_data
 
-signed = Agent(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
+signed = AgentIdentity(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
 ```
+
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
 
 ### Diff two implementations' output
 

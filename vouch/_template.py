@@ -36,6 +36,19 @@ WIDE_FIELD = (
 #: What ``resource=`` takes on a guarded function or tool.
 Resource = Union[str, Callable[[Dict[str, Any]], str]]
 
+#: Why a whole number outside 64 bits is refused in a resource.
+WIDE_NUMBER = (
+    "is a whole number outside the range every language reads exactly (-2**63 to 2**64 - 1), "
+    "so it could stand for another number"
+)
+
+
+def wide_number(value: Any) -> bool:
+    """True when a whole number outside 64 bits sits anywhere in ``value``."""
+    from vouch._corecall import _wide_int
+
+    return _wide_int(value)
+
 
 def field_names(template: str) -> List[str]:
     """The argument names ``template`` uses."""
@@ -86,6 +99,8 @@ def field_text(value: Any, name: str = "value") -> str:
         plain = json_ready(value)
     if isinstance(plain, str):
         return str.__str__(plain)
+    if wide_number(plain):
+        raise TemplateError(f"{{{name}}} {WIDE_NUMBER}")
     if isinstance(plain, (list, tuple, set, frozenset, dict)):
         raise TemplateError(
             f"{{{name}}} is {'an object' if isinstance(plain, dict) else 'a list'}, and a template "
@@ -271,6 +286,7 @@ __all__ = [
     "NOT_SIGNED_FOR_FIXED",
     "Resource",
     "TemplateError",
+    "WIDE_NUMBER",
     "check_resource",
     "field_names",
     "field_text",
@@ -278,4 +294,5 @@ __all__ = [
     "fixed_resource_problem",
     "names_no_argument",
     "plain_number",
+    "wide_number",
 ]

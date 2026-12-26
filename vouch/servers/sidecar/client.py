@@ -44,6 +44,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import SplitResult, urlsplit
 
+from vouch._names import both_given, switch_of
 from vouch.delegation.grants import ParentCredential
 from vouch.delegation.grants import delegation_links as delegation_links
 
@@ -54,6 +55,10 @@ URL_ENV = "VOUCH_SIDECAR_URL"
 #: The most bytes read of one answer. A verifier takes a delegation chain of at
 #: most 1 MiB, so every credential a verifier takes fits.
 MAX_ANSWER_BYTES = 4 * 1024 * 1024
+
+#: How long a client waits for the sidecar when no time is given, in seconds.
+#: It is this very object when ``timeout`` was left out.
+_DEFAULT_TIMEOUT = 10.0
 
 logger = logging.getLogger(__name__)
 
@@ -207,18 +212,31 @@ class SidecarClient:
         http to any other host is refused. The saved
         token file is for the sidecar on this machine: it is sent to this
         machine only, and calls to another host are made without it.
-      timeout: seconds the whole call may take, from finding the sidecar's
-        address to the end of the answer. A sidecar started with
-        ``--consent`` waits for a person, so give it longer. None (or
-        ``math.inf``) means no time limit.
+      timeout_seconds: seconds the whole call may take, from finding the
+        sidecar's address to the end of the answer (default 10). A sidecar
+        started with ``--consent`` waits for a person, so give it longer.
+        ``math.inf`` means no time limit. This is the name every Vouch
+        Protocol SDK uses.
+      timeout: the earlier name of ``timeout_seconds``, in seconds too. It
+        means the same and keeps working; None means no time limit. Give one
+        of the two.
+
+    Raises:
+      TypeError: ``timeout_seconds`` and ``timeout`` are both given.
     """
 
     def __init__(
         self,
         url: Optional[str] = None,
         token: Optional[str] = None,
-        timeout: Optional[float] = 10.0,
+        timeout: Optional[float] = _DEFAULT_TIMEOUT,
+        *,
+        timeout_seconds: Optional[float] = None,
     ) -> None:
+        if timeout_seconds is not None:
+            if timeout is not _DEFAULT_TIMEOUT:
+                raise TypeError(both_given("timeout_seconds", "timeout"))
+            timeout = timeout_seconds
         self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
         #: The token came from the saved file, so it is for this machine only.
         self._from_file = False
@@ -240,6 +258,7 @@ class SidecarClient:
         reputation_score: Optional[int] = None,
         credential_status: Optional[Dict[str, Any]] = None,
         hybrid: bool = False,
+        post_quantum: Optional[bool] = None,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Ask the sidecar to sign ``intent``; returns the credential.
 
@@ -247,12 +266,19 @@ class SidecarClient:
         leave ``parent_credential`` out. When ``intent`` names a ``delegatee``
         it then returns the whole grant chain (a list), ready to hand on.
 
-        ``hybrid`` asks for the post-quantum proof set (``/sign/hybrid``).
+        Without ``post_quantum`` the credential carries one signature
+        (Ed25519). ``post_quantum=True`` asks for post-quantum signatures too
+        (``/sign/hybrid``): a proof set, which is Ed25519 with ML-DSA-44, and
+        SLH-DSA too when the sidecar's identity holds that key. ``hybrid`` is
+        the earlier name of ``post_quantum``. It means the same and keeps
+        working. Give one of the two.
 
         Raises:
           SidecarError: the sidecar refused (for example 403 with the reason
             an intent falls outside the grant), or could not be reached.
+          TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
         """
+        hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
         body: Dict[str, Any] = {"intent": intent}
         if valid_seconds is not None:
             body["validSeconds"] = valid_seconds

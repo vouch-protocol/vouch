@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from jwcrypto.common import base64url_decode
 
+from vouch._names import one_of
 from vouch.crypto import data_integrity, multikey
 from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
@@ -51,6 +52,7 @@ __all__ = [
     "build_root_of_trust",
     "build_recognized_issuer",
     "build_agent_identity",
+    "build_agent_identity_credential",
     "verify_identity_chain",
     "walk_chain",
     "register_recognized_issuer",
@@ -245,6 +247,10 @@ def build_agent_identity(
     time). This is the piece that turns a self-asserted agent DID into an
     identity a third party stands behind.
 
+    The credential's type is ``AgentIdentityCredential`` and it carries one
+    signature (Ed25519). :func:`build_agent_identity_credential` is the same
+    function under the name every Vouch Protocol SDK uses.
+
     Args:
       issuer_signer: Signer of a recognized issuer.
       subject_did: The agent's DID (the subject of this credential).
@@ -267,6 +273,11 @@ def build_agent_identity(
     return _sign(issuer_signer, credential, created=created)
 
 
+#: The name every Vouch Protocol SDK uses for :func:`build_agent_identity`.
+#: One function, two names.
+build_agent_identity_credential = build_agent_identity
+
+
 # ---------------------------------------------------------------------------
 # Verification
 # ---------------------------------------------------------------------------
@@ -285,6 +296,7 @@ def verify_identity_chain(
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
     replay_store: Optional[Any] = None,
+    pinned_keys: Optional[Dict[str, str]] = None,
 ) -> IdentityChainResult:
     """Verify an agent identity against a pinned Vouch root.
 
@@ -296,7 +308,15 @@ def verify_identity_chain(
 
     With ``did:key`` identities this runs fully offline. Set
     ``allow_did_resolution=True`` to resolve ``did:web`` issuers over the
-    network, or pass ``trusted_roots`` (DID -> public JWK JSON) to pin keys.
+    network, or pass ``pinned_keys`` (DID -> public JWK JSON) to give the
+    keys you already hold.
+
+    ``trusted_root`` and ``pinned_keys`` are two different things, and both
+    may be given: the first is the one root you trust, the second is a map of
+    keys. The recognition and the identity credential each carry one
+    signature (Ed25519), and that is the signature checked. An action
+    credential is checked as :meth:`Verifier.check_vouch_credential` checks
+    it.
 
     Args:
       identity_credential: The authority-issued identity for the agent.
@@ -309,7 +329,13 @@ def verify_identity_chain(
       required_action: Action the issuer must be recognized for. Defaults to
         ``issueAgentIdentity``.
       allow_did_resolution: Allow network ``did:web`` resolution. Defaults False.
-      trusted_roots: Optional map of DID -> public JWK JSON for offline pinning.
+      pinned_keys: Optional map of DID -> public JWK JSON: the keys you
+        already hold, so nothing is fetched for those DIDs. With this map
+        given, an action credential is accepted when its issuer's key is in
+        the map, or when it carries a delegation chain that starts at a DID
+        in the map. This is the name every Vouch Protocol SDK uses.
+      trusted_roots: The earlier name of ``pinned_keys``. It means the same
+        and keeps working. Give one of the two.
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is
         revoked. Called on the recognized-issuer and identity credentials.
@@ -325,7 +351,9 @@ def verify_identity_chain(
 
     Raises:
       ValueError: ``clock_skew_seconds`` is not a whole number from 0 to 120.
+      TypeError: ``pinned_keys`` and ``trusted_roots`` are both given.
     """
+    trusted_roots = one_of("pinned_keys", pinned_keys, "trusted_roots", trusted_roots)
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
     action: Dict[str, Any] = {}
@@ -627,6 +655,7 @@ def verify_bundle(
     trusted_roots: Optional[Dict[str, str]] = None,
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
+    pinned_keys: Optional[Dict[str, str]] = None,
 ) -> IdentityChainResult:
     """Verify a portable identity bundle against a pinned root.
 
@@ -641,13 +670,20 @@ def verify_bundle(
       required_action: Action the issuer must be recognized for. Defaults to
         ``issueAgentIdentity``.
       allow_did_resolution: Allow network ``did:web`` resolution. Defaults False.
-      trusted_roots: Optional map of DID -> public JWK JSON for offline pinning.
+      pinned_keys: Optional map of DID -> public JWK JSON: the keys you
+        already hold, as in :func:`verify_identity_chain`.
+      trusted_roots: The earlier name of ``pinned_keys``. It means the same
+        and keeps working. Give one of the two.
       clock_skew_seconds: Allowed clock drift for temporal checks.
       is_revoked: Optional callable that returns True if a credential is revoked.
 
     Returns:
       An :class:`IdentityChainResult`.
+
+    Raises:
+      TypeError: ``pinned_keys`` and ``trusted_roots`` are both given.
     """
+    trusted_roots = one_of("pinned_keys", pinned_keys, "trusted_roots", trusted_roots)
     if not isinstance(bundle, dict) or bundle.get("type") != IDENTITY_BUNDLE_TYPE:
         return IdentityChainResult(ok=False, reason="bad_bundle")
 

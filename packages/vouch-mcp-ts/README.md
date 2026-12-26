@@ -102,8 +102,9 @@ server.registerTool(
 for `reports` covers this tool. Clients read the template in the tool's description,
 and in its `_meta` under `com.vouch-protocol/intent`. A function of the arguments
 works too: it gets them as the client sent them, before the tool's own checks run.
-A client cannot read a function, so `_meta` names no resource for a tool with one.
-Without `resource`, a credential is for exactly one set of arguments.
+A client cannot read a function, so a tool with one says nothing in `_meta`.
+Without `resource`, a credential is for exactly one set of arguments, and the
+tool's `_meta` says so: `{"arguments": "all"}`.
 
 The signature covers what the template names and nothing else, so name every
 argument that matters: `files/{limit}/{path}`, with the one that may hold a `/`

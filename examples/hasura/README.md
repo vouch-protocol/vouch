@@ -130,12 +130,14 @@ Every role comes from the mapping you write: exact DIDs, organisation DIDs and D
 
 ## Agent Example
 
+`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+
 ```python
 import requests
 import json
 import vouch
 
-agent = vouch.Agent(persist=False)  # a did:key identity, nothing to host
+agent = vouch.AgentIdentity(persist=False)  # a did:key identity, nothing to host
 
 # Sign the intent (every credential names an action, a target and a resource)
 credential = agent.sign({

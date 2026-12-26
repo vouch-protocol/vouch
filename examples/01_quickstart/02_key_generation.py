@@ -4,7 +4,7 @@
 
 Learn how to:
 - Create an identity (a did:key, so nothing needs to be hosted)
-- Keep the private key inside the Agent, or export it on purpose
+- Keep the private key inside the AgentIdentity, or export it on purpose
 - Save an identity to an encrypted keystore and load it back
 
 Run: python 02_key_generation.py
@@ -25,11 +25,11 @@ print("Option 1: Create a new identity")
 # With no domain the identity is a did:key: the DID contains the public key, so
 # anyone can verify it offline. persist=False keeps it in memory only (nothing
 # is written to your keyring or disk).
-agent = vouch.Agent(persist=False)
+agent = vouch.AgentIdentity(persist=False)
 print(f"   DID: {agent.did}")
 print(f"   Public key (JWK): {agent.public_key_jwk[:40]}...")
 
-# The private key stays inside the Agent. Reading it is blocked on purpose.
+# The private key stays inside the AgentIdentity. Reading it is blocked on purpose.
 try:
     _ = agent.private_key_jwk
 except PermissionError:
@@ -51,7 +51,7 @@ print(f"   Signed a credential, issuer: {credential['issuer']}")
 print("\nOption 3: Save the key to a file")
 
 # allow_key_export=True lets you read the raw key to store it yourself.
-exportable = vouch.Agent(persist=False, allow_key_export=True)
+exportable = vouch.AgentIdentity(persist=False, allow_key_export=True)
 
 with tempfile.TemporaryDirectory() as work_dir:
     key_file = f"{work_dir}/vouch_key.json"
@@ -59,10 +59,10 @@ with tempfile.TemporaryDirectory() as work_dir:
         json.dump({"did": exportable.did, "private_key_jwk": exportable.private_key_jwk}, f)
     print(f"   Saved identity to {key_file}")
 
-    # Load it back. Agent.load rebuilds the same identity; no new one is made.
+    # Load it back. AgentIdentity.load rebuilds the same identity; no new one is made.
     with open(key_file) as f:
         saved = json.load(f)
-    loaded = vouch.Agent.load(saved["private_key_jwk"], saved["did"])
+    loaded = vouch.AgentIdentity.load(saved["private_key_jwk"], saved["did"])
     print(f"   Loaded identity: {loaded.did}")
     print(f"   Same identity: {loaded.did == exportable.did}")
 
@@ -91,9 +91,9 @@ with tempfile.TemporaryDirectory() as key_dir:
 
 print("\nOption 5: Multiple identities")
 
-alice = vouch.Agent(persist=False)
-bob = vouch.Agent(persist=False)
-charlie = vouch.Agent(persist=False)
+alice = vouch.AgentIdentity(persist=False)
+bob = vouch.AgentIdentity(persist=False)
+charlie = vouch.AgentIdentity(persist=False)
 
 print(f"   Alice DID:   {alice.did}")
 print(f"   Bob DID:     {bob.did}")

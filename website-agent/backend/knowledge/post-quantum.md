@@ -196,16 +196,19 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-A signer that holds an SLH-DSA key adds the third proof by itself. You can also
-choose the post-quantum proofs by name:
+`sign_post_quantum` always makes the Ed25519 proof and the ML-DSA-44 proof. A
+signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
+earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
+choose the post-quantum proofs by name with `post_quantum_suites=` (earlier
+name `suites=`):
 
 ```python
-signed = signer.sign_hybrid(action="read", target="files", resource="https://files.example/x")
+signed = signer.sign_post_quantum(action="read", target="files", resource="https://files.example/x")
 # proofs: eddsa-jcs-2022, mldsa44-jcs-2024, slhdsa128-jcs-2024
 
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
     action="read", target="files", resource="https://files.example/x",
-    suites=["slhdsa128-jcs-2024"],
+    post_quantum_suites=["slhdsa128-jcs-2024"],
 )
 # proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
 ```
@@ -213,7 +216,7 @@ signed = signer.sign_hybrid(
 In other languages:
 
 - **TypeScript:** pass `slhdsa128SecretKey` to the `Signer`. To choose suites,
-  pass `postQuantumSuites` to `signHybrid`.
+  pass `postQuantumSuites` to `signPostQuantum`.
 - **Go:** set `SLHDSA128SecretKey` in `signer.Config` and `PostQuantumSuites`
   in `SignOptions`. The Go sidecar reads the key from the key file or the saved
   identity.
@@ -297,7 +300,7 @@ credentials) uses one form of proof on all of them:
   for a did:key, and for a did:web whose document lists the Ed25519 key only.
 - **Ed25519 and the post-quantum proofs.** For an issuer whose document
   publishes a post-quantum key, or whose key is pinned in `trust.keys`. Sign
-  grants with `sign_hybrid` and the list with `post_quantum=True`. Do that
+  grants with `sign_post_quantum` and the list with `post_quantum=True`. Do that
   first, and publish the key after it.
 
 A verifier refuses a grant or a list when a post-quantum proof is missing that
@@ -374,13 +377,14 @@ from vouch import generate_identity, Signer
 
 keys = generate_identity("agent.example.com")
 signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_hybrid(
+signed = signer.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
 
-# The credential carries two proofs, so the verifier needs the ML-DSA-44 key
+# This signer holds no SLH-DSA key, so the credential carries two proofs:
+# Ed25519 and ML-DSA-44. The verifier needs the ML-DSA-44 key
 # too. A did:web DID lists it in its DID document (`vouch did-document
 # --post-quantum` writes that version). For a local check, pass it:
 ok, passport = vouch.verify(
@@ -401,7 +405,7 @@ import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
 
 const keys = await generateIdentity('agent.example.com');
 const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
-const signed = await signer.signHybrid({
+const signed = await signer.signPostQuantum({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',

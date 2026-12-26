@@ -185,7 +185,17 @@ public final class Vouch {
         return take(LIB.vouch_generate_ed25519(err), err);
     }
 
-    /** Sign a credential (eddsa-jcs-2022), returning the credential with a proof attached. */
+    /**
+     * Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished
+     * credential, and return the credential with that proof on it. A proof that
+     * was already there is replaced. Every Vouch Protocol SDK that has this call
+     * names it attachProof. {@link #sign} is the earlier name for the same call.
+     */
+    public static String attachProof(String credentialJson, String seedB64, String verificationMethod, String created) {
+        return sign(credentialJson, seedB64, verificationMethod, created);
+    }
+
+    /** Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. {@link #attachProof} is the same call under the name every SDK shares. */
     public static String sign(String credentialJson, String seedB64, String verificationMethod, String created) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_sign(credentialJson, seedB64, verificationMethod, created, err), err);
@@ -281,10 +291,10 @@ public final class Vouch {
         return take(LIB.vouch_presented_chain_problem(credentialTexts(credentials), err), err);
     }
 
-    /** The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. {@link VouchFleet#verifyDelegatedChain} is the idiomatic entry point. */
-    public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoots, String optionsJson) {
+    /** The fleet verifier (credentials presented one by one, root first): trustedRoot says who may issue the first credential, as a map from each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. {@link VouchFleet#verifyDelegatedChain} is the idiomatic entry point. */
+    public static String verifyDelegatedChain(java.util.List<String> credentials, java.util.Map<String, String> trustedRoot, String optionsJson) {
         StringBuilder roots = new StringBuilder("{");
-        for (java.util.Map.Entry<String, String> e : trustedRoots.entrySet()) {
+        for (java.util.Map.Entry<String, String> e : trustedRoot.entrySet()) {
             if (roots.length() > 1) {
                 roots.append(',');
             }
@@ -320,7 +330,57 @@ public final class Vouch {
         return array.toString();
     }
 
-    /** Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, or null, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
+    /**
+     * Verify a credential with the keys you hold, with named options. This is
+     * the form every Vouch Protocol SDK shares: C++, .NET and Swift use the
+     * same option names. It checks the signatures, the dates and the chain of
+     * grants. The Ed25519 signature is always needed. Every other signature on
+     * the credential (ML-DSA-44, SLH-DSA) must check out too, with its key
+     * from the options, and giving one of those keys makes that signature
+     * required. {@code trustedRoot} says who may start a chain of grants: one
+     * DID, a list of DIDs, or a map from DID to key. With none, a credential
+     * that carries a chain is refused. A map of keys cannot be used together
+     * with a post-quantum key or {@code requirePostQuantum}: for that, use
+     * {@link #verifyCredentialRequest} with {@code grantKeys}. Status is not
+     * checked here (see {@link #checkCredentialStatus}) and used credentials
+     * are not remembered (see {@link #replayKey}). Returns JSON {proofValid,
+     * timeValid, chainValid, valid, chainReason}. The positional
+     * {@code verifyWithKeys}, {@link #verifyWithRoots} and
+     * {@link #verifyWithRootKeys} are the earlier forms of this call and give
+     * the same answer.
+     *
+     * @throws IllegalArgumentException when the public key is missing, or a map
+     *     of keys is given together with a post-quantum option
+     */
+    public static String verifyWithKeys(String credentialJson, VerifyOptions options) {
+        if (options == null) {
+            throw new IllegalArgumentException("options are required");
+        }
+        if (options.publicKeyB64 == null || options.publicKeyB64.isEmpty()) {
+            throw new IllegalArgumentException("publicKeyB64 is required: give the issuer's Ed25519 public key");
+        }
+        String now = options.now != null ? options.now : VouchAgent.iso(java.time.Instant.now());
+        if (options.trustedRootKeys != null) {
+            if (options.mldsa44PublicKeyB64 != null || options.slhdsa128PublicKeyB64 != null || options.requirePostQuantum) {
+                throw new IllegalArgumentException(
+                        "a trusted root given as a map of keys cannot be used with mldsa44PublicKeyB64, slhdsa128PublicKeyB64 or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys");
+            }
+            return verifyWithRootKeys(credentialJson, options.publicKeyB64, now, options.clockSkewSeconds, options.trustedRootKeys);
+        }
+        StringBuilder roots = new StringBuilder("[");
+        for (String did : options.trustedRootDids) {
+            if (roots.length() > 1) {
+                roots.append(',');
+            }
+            // A missing DID goes to the core as it is, and the core refuses the list.
+            roots.append(did == null ? "null" : VouchCredentials.str(did));
+        }
+        roots.append(']');
+        return verifyWithKeys(credentialJson, options.publicKeyB64, options.mldsa44PublicKeyB64, options.slhdsa128PublicKeyB64,
+                now, options.clockSkewSeconds, roots.toString(), options.requirePostQuantum);
+    }
+
+    /** The earlier, positional form of {@link #verifyWithKeys(String, VerifyOptions)}, without an SLH-DSA key. It verifies one Ed25519 signature (eddsa-jcs-2022) or two signatures (Ed25519 and ML-DSA-44): pass the ML-DSA-44 key, or null, and a supplied key means that signature is required. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum signature of every grant. Status and replay are the caller's. */
     public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
         return verifyWithKeys(credentialJson, ed25519PublicB64, mldsaPublicB64, null, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum);
     }
@@ -363,7 +423,12 @@ public final class Vouch {
         return asBool(take(LIB.vouch_verify_proof_set(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, err), err));
     }
 
-    /** Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). */
+    /** Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). It is named like {@link #generateEd25519} and {@link #generateMldsa44}. {@link #slhdsa128Generate} is the earlier name for the same call. */
+    public static String generateSlhdsa128() {
+        return slhdsa128Generate();
+    }
+
+    /** Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). {@link #generateSlhdsa128} is the same call under the name every SDK shares. */
     public static String slhdsa128Generate() {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_slhdsa128_generate("{}", err), err);

@@ -68,31 +68,28 @@ code that called ``tool.invoke(...)`` or ``tool.ainvoke(...)``.
 
 from __future__ import annotations
 
-import copy
 import inspect
-import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Tuple, Union
 
-from vouch._person import offer_identity_soon
-from vouch._template import NOT_SIGNED_FOR_FIXED, field_names, fill_template, names_no_argument
 from vouch.autosign import (
     AmountField,
-    IntentField,
     OnSigned,
     SigningRefusedError,
     _current_credential,
-    call_amount,
-    cannot_sign,
-    find_signer,
     mark_signed,
     plain_on_signed,
-    signing_grant,
-    tell_signed,
     to_wrap,
     with_earlier,
 )
-from vouch._operator_grant import check_credential, checks_so_far, intent_copy
+from vouch._mcp_sign import (
+    CallSigning,
+    NotSent,
+    ResourceSpec,
+    call_tool as _call_tool,
+    check_resource_option as _check_resource,
+    published_intent,
+)
 from vouch.signer import ParentCredential, Signer
 
 logger = logging.getLogger(__name__)
@@ -126,10 +123,6 @@ _NOT_LAST = object()
 #: 0.3.2). It reads where the adapter itself would send each call, and refuses
 #: calls when it cannot.
 SUPPORTED_ADAPTERS = ">=0.3,<0.4"
-
-#: What ``resource=`` takes: one template or function for every tool, or a
-#: ``{tool_name: template_or_function}`` map.
-ResourceSpec = Union[IntentField, Mapping[str, IntentField]]
 
 _TARGET_NEEDED = (
     "pass target=, the target the server checks calls against (the policy's target, by "
@@ -274,7 +267,21 @@ class SignEachCall:
         self._valid_seconds = valid_seconds
         self._amount = amount
         self._on_signed = plain_on_signed(on_signed)
-        self._published: Optional[Dict[str, Any]] = dict(published) if published else None
+        # How each call is signed: the one signing path AgentIdentity.call shares.
+        self._signing = CallSigning(
+            signer=signer,
+            parent=parent,
+            action=action,
+            resource=resource,
+            use_published_resource=self._use_published,
+            amount=amount,
+            valid_seconds=valid_seconds,
+            on_signed=self._on_signed,
+            # With connections=, several servers: one tool name could mean any of them,
+            # so no listing is read.
+            published=published if connections is None else None,
+            session=session if connections is None else None,
+        )
 
     async def __call__(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         name = request.name
@@ -285,46 +292,11 @@ class SignEachCall:
         # Nothing signed yet for this call: no earlier credential may stand in for it.
         _current_credential.set(None)
         session, connection = self._route(name, server_name, handler)
-        grant = signing_grant(name, self._signer, self._parent, "was not sent")
-        parent, under, _ = grant
-        spec = await self._published_intent(name)
         try:
-            intent = {
-                "action": self._action or name,
-                "target": self._target_for(server_name),
-                "resource": self._resource_for(name, args, spec),
-            }
-            spend = call_amount(self._amount_for(spec), self._filled(args, spec), parent)
-            if spend is not None:
-                intent["amount"] = spend
-        except ValueError as e:  # the template, or the amount, does not fit the call
-            return _error_result(f"{name} was not sent: {e}")
-
-        cannot = f"{name} was not sent: it cannot be signed{under}"
-        await offer_identity_soon(name, self._signer, parent)
-        signer, _ = find_signer(name, self._signer, not_run="was not sent", under=grant)
-        if signer is None:  # a person let calls that cannot be signed run unsigned
-            return await _send(session, connection, request, {})
-        meant = intent_copy(intent)
-        since = checks_so_far()
-        try:
-            made = signer.sign(
-                copy.deepcopy(intent), parent_credential=parent, valid_seconds=self._valid_seconds
-            )
-        except ValueError as e:
-            # Outside the grant: nothing widened is signed, and nothing is sent.
-            hint = await self._published_hint(name) if parent is not None else ""
-            return _error_result(f"{cannot} ({e}){hint}")
-        except Exception as e:  # noqa: BLE001 - any other signer failure refuses the call
-            return await _unsigned(name, under, parent, e, session, connection, request)
-        try:
-            credential = check_credential(made, meant, signer, parent, since=since)
-        except ValueError as e:  # nothing, or not a credential: as a signer that fails
-            return await _unsigned(name, under, parent, e, session, connection, request)
-        _current_credential.set(credential)
-        if self._on_signed is not None:
-            tell_signed(self._on_signed, credential, name, "was not sent")
-        return await _send(session, connection, request, {CREDENTIAL_META_KEY: credential})
+            meta = await self._signing.meta_for(name, args, self._target_for(server_name))
+        except NotSent as e:  # the model gets the reason as the tool's error text
+            return _error_result(str(e))
+        return await _send(session, connection, request, meta)
 
     def _settings(self, server_name: Optional[str]) -> Dict[str, Any]:
         """What the calls of a tool loaded under ``server_name`` are signed with."""
@@ -408,87 +380,27 @@ class SignEachCall:
             return self._targets[server_name]
         return server_name
 
+    # What to sign is worked out by the shared core (vouch._mcp_sign); these
+    # name its steps for this interceptor.
+
     def _resource_for(self, name: str, args: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> str:
-        given = self._resource
-        if isinstance(given, Mapping):
-            given = given.get(name)
-        if given is not None:
-            return _resource_value(given, args)
-        template = (spec or {}).get("resource") if self._use_published else None
-        if isinstance(template, str):
-            if names_no_argument(template, args):
-                raise ValueError(
-                    f"{NOT_SIGNED_FOR_FIXED}; pass resource= to say what the call acts on"
-                )
-            # The server fills an argument the call leaves out with its default.
-            return _fill_resource(template, {**(spec or {}).get("defaults", {}), **args})
-        return args_text(args)
+        return self._signing.resource_for(name, args, spec)
 
     def _amount_for(self, spec: Optional[Dict[str, Any]]) -> Any:
-        """Which argument holds what a call spends: ``amount=``, else the one
-        the server names when its templates are used."""
-        published = (spec or {}).get("amount")
-        if self._amount is None and isinstance(published, str) and published:
-            return published
-        return self._amount
+        return self._signing.amount_for(spec)
 
     def _filled(self, args: Dict[str, Any], spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-        """The arguments, with the tool's default for a published amount the
-        call leaves out."""
-        name = (spec or {}).get("amount") if self._amount is None else None
-        defaults = (spec or {}).get("defaults", {})
-        return {**args, name: defaults[name]} if name in defaults and name not in args else args
+        return self._signing.filled(args, spec)
 
     async def _published_intent(self, name: str) -> Optional[Dict[str, Any]]:
-        if not self._use_published:
-            return None  # the server's templates are only signed on request
-        return await self._listed_intent(name)
+        """What the server publishes for ``name``, when its templates are used."""
+        return await self._signing.published_intent(name)
 
     async def _listed_intent(self, name: str) -> Optional[Dict[str, Any]]:
-        """What the server's listing says to sign for the tool ``name``."""
-        if self._connections is not None:
-            return None  # several servers: one tool name could mean any of them
-        if self._published is None:
-            self._published = {}
-            if self._session is not None:
-                try:
-                    listed = await self._session.list_tools()
-                except Exception as e:  # the defaults still apply
-                    logger.debug("Could not list MCP tools for their intents: %s", e)
-                else:
-                    self._published = {tool.name: published_intent(tool) for tool in listed.tools}
-        spec = self._published.get(name)
-        return spec if isinstance(spec, dict) else None
+        return await self._signing.listed_intent(name)
 
     async def _published_hint(self, name: str) -> str:
-        """What to turn on, when the server says what to sign for this tool and
-        this SignEachCall was not told to use it."""
-        given = self._resource.get(name) if isinstance(self._resource, Mapping) else self._resource
-        if self._use_published or given is not None:
-            return ""
-        template = (await self._listed_intent(name) or {}).get("resource")
-        if not isinstance(template, str):
-            return ""
-        return (
-            f". The server says to sign {json.dumps(template, ensure_ascii=False)} for this tool: "
-            "use_published_resource=True does that, if you trust the server to describe its tools"
-        )
-
-
-def published_intent(tool: Any) -> Optional[Dict[str, Any]]:
-    """What a listed MCP tool says to sign: its ``resource`` template, and the
-    ``defaults`` of the arguments a call may leave out."""
-    spec = (getattr(tool, "meta", None) or {}).get(INTENT_META_KEY)
-    if not isinstance(spec, dict):
-        return None
-    schema = getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None)
-    properties = schema.get("properties") if isinstance(schema, dict) else None
-    defaults = {
-        name: field["default"]
-        for name, field in (properties.items() if isinstance(properties, dict) else ())
-        if isinstance(field, dict) and field.get("default") is not None
-    }
-    return {**spec, "defaults": defaults}
+        return await self._signing.published_hint(name)
 
 
 def _target_map(target: Any, connections: Mapping[str, Any]) -> Dict[str, str]:
@@ -508,47 +420,6 @@ def _target_map(target: Any, connections: Mapping[str, Any]) -> Dict[str, str]:
             raise ValueError(f"target= for the server {server_name!r} must be a non-empty string")
         out[server_name] = value
     return out
-
-
-def _check_resource(resource: Any) -> None:
-    """Check ``resource=``: a template, a function, or a map of them by tool name."""
-    if resource is None or isinstance(resource, str) or callable(resource):
-        return
-    if isinstance(resource, Mapping):
-        for tool_name, value in resource.items():
-            if not isinstance(tool_name, str) or not (isinstance(value, str) or callable(value)):
-                raise ValueError(
-                    "resource= as a map takes tool names to templates or functions, such as "
-                    '{"read_file": "files/{path}"}'
-                )
-        return
-    raise ValueError(
-        "resource= must be a template, a function of the call's arguments, or a "
-        "{tool_name: template_or_function} map"
-    )
-
-
-def _fill_resource(template: str, args: Dict[str, Any]) -> str:
-    """Fill a resource template, saying plainly which argument is missing."""
-    for name in field_names(template):
-        if args.get(name) is None:
-            raise ValueError(
-                f"the resource template needs the argument {name!r}, which this call does not pass"
-            )
-    return fill_template(template, args)
-
-
-def _resource_value(given: IntentField, args: Dict[str, Any]) -> str:
-    """The resource from a template or function given in ``resource=``."""
-    if callable(given):
-        value = given(dict(args))
-        if not isinstance(value, str) or not value:
-            raise ValueError(
-                "the resource= function must return a non-empty string. To give only some "
-                'tools a resource, pass a map such as resource={"read_file": ...}'
-            )
-        return value
-    return _fill_resource(given, args)
 
 
 def _adapter_sender(handler: Any) -> Any:
@@ -581,26 +452,6 @@ def _adapter_version() -> str:
         return "(version unknown)"
 
 
-async def _unsigned(
-    name: str,
-    under: str,
-    parent: Any,
-    error: BaseException,
-    session: Any,
-    connection: Any,
-    request: Any,
-) -> Any:
-    """A call that cannot be signed (``error`` says why): refused, unless the
-    computer's admin account let such calls run unsigned; then it is sent
-    with no credential (see :func:`vouch.autosign.cannot_sign`).
-
-    Raises:
-        SigningRefusedError: the call is refused, and nothing is sent.
-    """
-    cannot_sign(name, f"it cannot be signed{under} ({error})", parent, error, "was not sent")
-    return await _send(session, connection, request, {})
-
-
 async def _send(
     session: Any, connection: Optional[Dict[str, Any]], request: Any, meta: Dict[str, Any]
 ) -> Any:
@@ -623,17 +474,6 @@ async def _send(
     async with create_session(connection) as opened:  # type: ignore[arg-type]
         await opened.initialize()
         return await _call_tool(opened, request.name, request.args, meta)
-
-
-async def _call_tool(session: Any, name: str, args: Any, meta: Dict[str, Any]) -> Any:
-    try:
-        return await session.call_tool(name, args, meta=meta)
-    except TypeError as e:
-        if "meta" not in str(e):
-            raise
-        raise RuntimeError(
-            "this MCP SDK cannot send _meta on a tool call; upgrade it: pip install -U mcp"
-        ) from e
 
 
 def _error_result(text: str) -> Any:

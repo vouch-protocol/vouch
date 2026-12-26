@@ -154,11 +154,11 @@ def grant_digest(grant: Dict[str, Any]) -> str:
 
     Example:
       ```python
-      from vouch import Agent, grant_digest
+      from vouch import AgentIdentity, grant_digest
 
-      root = Agent(persist=False)
+      root = AgentIdentity(persist=False)
       grant = root.delegate(action="read", target="reports-api", resource="reports",
-                            to=Agent(persist=False).did)
+                            to=AgentIdentity(persist=False).did)
       print(grant_digest(grant)[:1])  # u
       ```
     """
@@ -586,11 +586,11 @@ def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[st
 
     Example:
       ```python
-      from vouch import Agent, grant_chain
+      from vouch import AgentIdentity, grant_chain
 
-      root = Agent(persist=False)
-      manager = Agent(persist=False)
-      worker = Agent(persist=False)
+      root = AgentIdentity(persist=False)
+      manager = AgentIdentity(persist=False)
+      worker = AgentIdentity(persist=False)
       reports = "https://files.example.com/reports"
       grant = root.delegate(action="read", target="files", resource=reports, to=manager.did)
       sub = manager.delegate(action="read", target="files", resource=reports + "/2026",

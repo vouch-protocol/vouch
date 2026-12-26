@@ -98,31 +98,33 @@ public final class VouchFleet {
      * credential is a JSON object; every credential is bound to the credential
      * before it (by its parentGrantDigest, or by the last link of the
      * delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation chain,
-     * which must start at one of trustedRoots), and its status when it carries
+     * which must start at a DID in trustedRoot), and its status when it carries
      * one; each step is authorized by the step before it (the child's issuer is
      * the parent's delegatee); no step is broader than the effective capability
      * above it on action, target, resource, rate or policy (omitted dimensions
      * are inherited); validity windows nest; and the leaf meets requireAction /
-     * requireTarget / requireResource exactly. trustedRoots maps an accepted
-     * root issuer DID to its base64 public key; the first credential's issuer
-     * MUST appear there, and its keys resolve later issuers before a did:key is
-     * decoded. revoked is asked about every issuer, credential id and delegatee
-     * in the chain. Replay protection is the caller's: mark the returned leaf
-     * in your replay store.
+     * requireTarget / requireResource exactly. trustedRoot says who may issue
+     * the first credential, under the name every Vouch Protocol SDK shares. It
+     * maps an accepted root issuer DID to its base64 public key; the first
+     * credential's issuer MUST appear there, and its keys resolve later issuers
+     * before a did:key is decoded. An empty map trusts nobody. Each credential
+     * is checked with one signature (Ed25519). revoked is asked about every
+     * issuer, credential id and delegatee in the chain. Replay protection is
+     * the caller's: mark the returned leaf in your replay store.
      */
-    public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoots) {
-        return verifyDelegatedChain(credentials, trustedRoots, null, DEFAULT_CLOCK_SKEW_SECONDS, null, null, null);
+    public static ChainResult verifyDelegatedChain(List<String> credentials, Map<String, String> trustedRoot) {
+        return verifyDelegatedChain(credentials, trustedRoot, null, DEFAULT_CLOCK_SKEW_SECONDS, null, null, null);
     }
 
     public static ChainResult verifyDelegatedChain(
             List<String> credentials,
-            Map<String, String> trustedRoots,
+            Map<String, String> trustedRoot,
             RevocationCheck revoked,
             long clockSkewSeconds,
             String requireAction,
             String requireTarget,
             String requireResource) {
-        return verifyDelegatedChain(credentials, trustedRoots, revoked, clockSkewSeconds,
+        return verifyDelegatedChain(credentials, trustedRoot, revoked, clockSkewSeconds,
                 requireAction, requireTarget, requireResource, true, null);
     }
 
@@ -136,7 +138,7 @@ public final class VouchFleet {
      */
     public static ChainResult verifyDelegatedChain(
             List<String> credentials,
-            Map<String, String> trustedRoots,
+            Map<String, String> trustedRoot,
             RevocationCheck revoked,
             long clockSkewSeconds,
             String requireAction,
@@ -179,7 +181,7 @@ public final class VouchFleet {
         }
         options.append('}');
 
-        Object verdict = JsonReader.parse(Vouch.verifyDelegatedChain(credentials, trustedRoots, options.toString()));
+        Object verdict = JsonReader.parse(Vouch.verifyDelegatedChain(credentials, trustedRoot, options.toString()));
         VouchCredentials.Credential leaf = JsonReader.member(verdict, "leaf") != null
                 ? new VouchCredentials.Credential(credentials.get(credentials.size() - 1))
                 : null;

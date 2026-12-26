@@ -79,6 +79,8 @@ from vouch.autosign import (
     resolve_signer,
 )
 from vouch.guard._resource import CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, args_text
+from vouch._mcp_sign import MAX_ROUNDS, MAX_STATE_ONLY_ROUNDS, TOO_MANY_ROUNDS
+from vouch._mcp_sign import guard_credential as _is_ours
 from vouch.policy.rules import segment_matches
 from vouch.servers._connect_http import (
     NEW_REVISION_ONLY_CODES,
@@ -114,21 +116,6 @@ LIST_SECONDS = 30
 #: The most tools and pages of tools read from one server.
 MAX_TOOLS = 10_000
 MAX_PAGES = 200
-
-#: The most rounds one call may take on MCP 2.x (the 2026-07-28 revision),
-#: each signed with a credential of its own: the call, and two more rounds that
-#: answer the server's questions. At most one of the later rounds may carry no
-#: answers (the server sent only a request state). A server that asks for more
-#: gets no more credentials.
-MAX_ROUNDS = 3
-MAX_STATE_ONLY_ROUNDS = 1
-
-#: Why a later round is not sent (``.format(tool=...)``).
-TOO_MANY_ROUNDS = (
-    "the next round of {tool} was not sent: the server asked for more rounds than one call "
-    f"may take ({MAX_ROUNDS} in all, and at most {MAX_STATE_ONLY_ROUNDS} with nothing to "
-    "answer), so it gets no more credentials. The rounds before were sent"
-)
 
 #: The most calls kept waiting for their next round at once (the server asked
 #: for more input). Past it, the oldest one's next round is not sent.
@@ -204,20 +191,6 @@ def _answer_content(error: NotSentError) -> List[Dict[str, Any]]:
 
 
 # -- what the server says about itself -------------------------------------------
-
-
-def _is_ours(schema: Any) -> bool:
-    """Whether the ``credential`` argument in a tool's schema is the caller's
-    credential: a guard adds it as text that may be left out."""
-    if not isinstance(schema, dict) or not isinstance(schema.get("properties"), dict):
-        return False
-    given = schema["properties"].get(CREDENTIAL_ARG)
-    required = schema.get("required")
-    return (
-        isinstance(given, dict)
-        and given.get("type") == "string"
-        and not (isinstance(required, list) and CREDENTIAL_ARG in required)
-    )
 
 
 def _properties(tool: Mapping[str, Any]) -> Dict[str, Any]:

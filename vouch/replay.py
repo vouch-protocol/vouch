@@ -9,17 +9,31 @@ the largest clock skew any verifier may allow (120 seconds), after which every
 verifier's validity window refuses it anyway. So verifiers that share a store
 agree, whatever clock skew each one allows.
 
-The one call a verifier makes is :meth:`NonceTrackerInterface.check_and_mark`:
+The one call a verifier makes is :meth:`ReplayStore.check_and_mark`:
 it checks and records in one atomic step and answers True for a first use and
-False for a replay. Store failures raise :class:`NonceStoreError`; a verifier
+False for a replay. Store failures raise :class:`ReplayStoreError`; a verifier
 treats that as a refusal (fail closed). A full in-memory store first drops
-expired entries and then refuses new ones rather than forget live ones. When
-the clock is set back to before the end of an entry it dropped, it cannot say
-what was used before, and raises that error until the clock is past that end.
+expired entries and then refuses new ones rather than forget live ones
+(:class:`ReplayStoreFullError`). When the clock is set back to before the end
+of an entry it dropped, it cannot say what was used before, and raises that
+error until the clock is past that end.
 
-Two stores are provided: :class:`MemoryNonceTracker` (one process) and
-:class:`RedisNonceTracker` (shared by every verifier instance, using
+Two stores are provided: :class:`MemoryReplayStore` (one process) and
+:class:`RedisReplayStore` (shared by every verifier instance, using
 ``SET key 1 NX EX ttl``).
+
+These are the names every Vouch Protocol SDK uses. Each one is the same
+class as its earlier name, which keeps working:
+
+==========================  ==========================
+Shared name                 Earlier name
+==========================  ==========================
+``ReplayStore``             ``NonceTrackerInterface``
+``MemoryReplayStore``       ``MemoryNonceTracker``
+``RedisReplayStore``        ``RedisNonceTracker``
+``ReplayStoreError``        ``NonceStoreError``
+``ReplayStoreFullError``    ``NonceStoreFullError``
+==========================  ==========================
 """
 
 import hashlib
@@ -537,8 +551,22 @@ class NonceTrackerFactory:
         return RedisNonceTracker(redis_client, key_prefix=key_prefix)
 
 
+#: The names every Vouch Protocol SDK uses. Each is the same class as the
+#: earlier name beside it: one class, two names.
+ReplayStore = NonceTrackerInterface
+MemoryReplayStore = MemoryNonceTracker
+RedisReplayStore = RedisNonceTracker
+ReplayStoreError = NonceStoreError
+ReplayStoreFullError = NonceStoreFullError
+
+
 __all__ = [
     "DEFAULT_MAX_LIVE_ENTRIES",
+    "ReplayStore",
+    "MemoryReplayStore",
+    "RedisReplayStore",
+    "ReplayStoreError",
+    "ReplayStoreFullError",
     "NonceStoreError",
     "NonceStoreFullError",
     "NonceEntry",

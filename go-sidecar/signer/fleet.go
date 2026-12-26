@@ -76,13 +76,19 @@ func fleetRefusal(reason string) FleetResult {
 	return FleetResult{OK: false, Reason: reason, Code: code}
 }
 
+// reasonFleetRootTwice refuses a chain check that names the trusted root
+// under both spellings.
+const reasonFleetRootTwice = "name the trusted root once, as TrustedRoot or TrustedRoots, not both"
+
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
-	// TrustedRoots maps an accepted root issuer DID to its Ed25519 public
-	// key. The first credential's issuer MUST appear here, and its credential
-	// is checked with this key. To check a root with every key its DID
-	// document lists, verify an action that carries its chain with VerifyWith
-	// and WithDIDDocumentFetcher.
+	// TrustedRoots is TrustedRoot (the last field) under its first name. It
+	// does the same thing and keeps working: it maps an accepted root issuer
+	// DID to its Ed25519 public key, and the first credential's issuer MUST
+	// appear here. Its credential is checked with this key. To check a root
+	// with every key its DID document lists, verify an action that carries
+	// its chain with VerifyWith and WithDIDDocumentFetcher. Set one of the
+	// two; a call that sets both is refused.
 	TrustedRoots map[string][]byte
 
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
@@ -138,6 +144,18 @@ type VerifyDelegatedChainOptions struct {
 	// The encoded-size guard (MaxEncodedChainBytes, Limit LimitSize) always
 	// applies. A negative value refuses every chain.
 	MaxDepth *int
+
+	// TrustedRoot names who may issue the first credential of the chain, with
+	// their keys: a map from an accepted root issuer DID to its Ed25519
+	// public key. This is the name every Vouch Protocol SDK uses (trustedRoot,
+	// trusted_root). It is a map because this package fetches nothing: the
+	// first credential's issuer must be in it, and it also gives the keys of
+	// later issuers. Nil or empty trusts nobody, so no chain passes.
+	//
+	// TrustedRoots is the same field under its first name. Set one of the
+	// two. When both are set (not nil), the chain is refused before anything
+	// is read: OK is false and Reason says to name the trusted root once.
+	TrustedRoot map[string][]byte
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -167,6 +185,15 @@ func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
 ) FleetResult {
+	// One name for the trusted root in a call, checked before a credential
+	// is read.
+	trustedRoot := opts.TrustedRoots
+	if opts.TrustedRoot != nil {
+		if opts.TrustedRoots != nil {
+			return fleetRefusal(reasonFleetRootTwice)
+		}
+		trustedRoot = opts.TrustedRoot
+	}
 	if len(credentials) == 0 {
 		return fleetRefusal("empty chain")
 	}
@@ -231,8 +258,8 @@ func VerifyDelegatedChain(
 			}
 		}
 	}
-	roots := make(map[string]string, len(opts.TrustedRoots))
-	for did, key := range opts.TrustedRoots {
+	roots := make(map[string]string, len(trustedRoot))
+	for did, key := range trustedRoot {
 		roots[did] = base64.StdEncoding.EncodeToString(key)
 	}
 	options := map[string]any{
