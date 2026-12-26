@@ -68,6 +68,10 @@ string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
 
 There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` always needs the Ed25519 signature. Giving the ML-DSA-44 key or the SLH-DSA key makes that signature required too.
 
+## Text rules
+
+A call that sends text holding a zero character, or half of a character pair, stops with a clear error.
+
 ## Help for errors
 
 A `VouchException` has a `Help` property that says what to do next, in one or two plain sentences, or `null` when there is none. The error message is the same as before. `Vouch.HelpFor(reason)` looks up the help for a reason you already have.

@@ -188,6 +188,20 @@ first, so `reports/../etc/passwd` cannot slip through a `reports/**` rule.
 That normalisation is lexical and cannot see a symlink, so a server mapping a
 resource onto a real path must also confine that path itself.
 
+## Policy limits
+
+A rule can keep part of what it allows closed with `except`:
+
+```json
+{ "action": "read_file", "resource": "reports/**", "except": ["reports/private/**"] }
+```
+
+A call inside the `except` is refused as `resource outside scope`, whatever other
+rules allow. There a call must name a plain path or an https address.
+
+`credential.maxGrantLifetime`, such as `"30d"`, refuses a call when any grant in
+its chain lasts longer, or has no end date.
+
 ## Resource binding
 
 By default a credential authorises one call with one exact set of arguments:

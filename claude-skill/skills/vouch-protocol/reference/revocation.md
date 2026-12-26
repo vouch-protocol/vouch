@@ -618,3 +618,10 @@ The full design is in `docs/dtn-bounded-staleness-revocation.md`. It includes a
 matching proof-of-freshness on the presenter's side: a relay-issued
 `FreshnessToken` bound to a monotonic DTN epoch. See also the
 `disconnected-edge` reference and `examples/disconnected_exchange_demo.py`.
+
+## When a shared stop list or a helper is stopped
+
+- Make a shared list once: `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`. For every other server, run it without `--new-list`.
+- A shared list that goes missing makes every call refused until you put it back.
+- You can stop a helper of your server too: a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.
+- If only that authority had suspended an agent or ended its grants, stop the agent yourself.

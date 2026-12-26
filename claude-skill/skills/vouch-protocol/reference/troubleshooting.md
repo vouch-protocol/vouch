@@ -251,6 +251,28 @@ If this is unexpected:
 - Credential reused beyond its validity window (refresh)
 - For long-running agents, use SessionVoucher with shorter intent credentials
 
+**It ran out during the check.** A check can take a few seconds, for example when
+it looks up a key or a status list on the web. A credential that ends while it is
+being checked is refused, and so is one whose grant, proof or status list ends in
+that time. This holds in Python, TypeScript and Go. Sign a new credential with
+enough time for the check.
+
+### A policy path goes through a link
+
+A path means what it means to your system. Say `current` is a link to
+`/srv/app/release`. Then `VOUCH_POLICY=current/../vouch-policy.json` is
+`/srv/app/vouch-policy.json`, and the list `vouch revoke` keeps is the one next
+to it. The same goes for `checks.revokedList`, `VOUCH_DIR` and `VOUCH_GRANT`.
+If your policy names a list this way, run `vouch revoke` to see which list it shows.
+
+### "proof_not_by_issuer" or "proof_not_by_signer"
+
+A signed record belongs to the party it names (`issuer`, `signedBy` or
+`exportedBy`), so its proof has to name a key of that party. This covers outcome
+records, human-oversight attestations, tree heads and trail exports. A
+`did:key` party has one key. For any other party, check the record with that
+party's own key.
+
 ### "this credential was already used"
 
 **What it means.** Vouch Protocol remembers every short-lived credential it

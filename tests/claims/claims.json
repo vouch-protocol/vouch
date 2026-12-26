@@ -12548,6 +12548,117 @@
         "typescript",
         "go"
       ]
+    },
+    {
+      "id": "spec-632-a-verifier-must-refuse-a-credential-that-ends-while",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 632,
+      "text": "A verifier MUST refuse a credential that ends while it is being checked.",
+      "tests": [
+        "tests/test_late_credential.py::test_the_guard_when_the_did_document_is_slow",
+        "tests/test_late_credential.py::test_verify_when_the_did_document_is_slow",
+        "packages/sdk-ts/tests/late-credential.test.ts::when the DID document is slow",
+        "go-sidecar/signer::TestTheGuardRefusesACredentialThatEndedDuringALookUp",
+        "go-sidecar/signer::TestVerifyWithRefusesACredentialThatEndedDuringALookUp"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-653-it-must-not-repeat-what-the-caller-sent",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 653,
+      "text": "It MUST NOT repeat what the caller sent.",
+      "tests": [
+        "tests/test_refusal_codes.py::test_what_a_caller_is_sent_never_says_more_than_the_reason_and_detail",
+        "tests/test_refusal_codes.py::test_a_callers_text_never_picks_a_code",
+        "packages/sdk-ts/tests/help.test.ts::help never repeats what the caller sent"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-grant-names-what-it-covers",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 749,
+      "text": "The reference command line refuses to make a grant whose action or resource is `*`.",
+      "tests": [
+        "tests/test_cli_verify_words.py::test_a_star_in_a_grant_is_explained_and_nothing_is_signed"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-agent-card-another-host",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 897,
+      "text": "A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address.",
+      "tests": [
+        "tests/test_strict_call_inputs.py::test_a_card_with_an_address_of_another_host_is_refused",
+        "tests/test_strict_call_inputs.py::test_a_listed_signer_may_name_several_hosts",
+        "tests/test_strict_call_inputs.py::test_a_grant_covers_the_addresses_it_names_and_no_others"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-justification-equals-intent",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1294,
+      "text": "The intent it carries MUST equal the intent the credential signs (the same action, target, resource and other members).",
+      "tests": [
+        "tests/test_justification_vector.py::test_signing",
+        "tests/test_justification_vector.py::test_verifying",
+        "go-sidecar/signer::TestSigningMatchesTheSharedJustificationVector",
+        "go-sidecar/signer::TestVerifyingMatchesTheSharedJustificationVector",
+        "core/vouch-core/tests/interop_justification.rs::signing_takes_only_a_justification_for_the_same_action",
+        "core/vouch-core/tests/interop_justification.rs::verifying_takes_only_a_justification_for_the_same_action"
+      ],
+      "languages": [
+        "python",
+        "go",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-justification-other-intent-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1294,
+      "text": "A signer MUST NOT sign a credential whose justification names another intent, and a verifier that checks the justification refuses it with `justification_intent_mismatch`.",
+      "tests": [
+        "tests/test_justification_vector.py::test_signing",
+        "tests/test_justification_vector.py::test_verifying",
+        "go-sidecar/signer::TestSigningMatchesTheSharedJustificationVector",
+        "go-sidecar/signer::TestVerifyingMatchesTheSharedJustificationVector",
+        "core/vouch-core/tests/interop_justification.rs::signing_takes_only_a_justification_for_the_same_action",
+        "core/vouch-core/tests/interop_justification.rs::verifying_takes_only_a_justification_for_the_same_action"
+      ],
+      "languages": [
+        "python",
+        "go",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-agent-card-plain-https",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 897,
+      "text": "Each MUST be a plain `https` address, except on the local computer.",
+      "tests": [
+        "tests/test_strict_call_inputs.py::test_a_card_with_an_address_of_another_host_is_refused",
+        "tests/test_strict_call_inputs.py::test_a_tenant_that_is_not_one_plain_name_is_refused",
+        "tests/test_strict_call_inputs.py::test_a_card_for_this_computer_works_with_a_listed_signer"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

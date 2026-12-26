@@ -571,3 +571,7 @@ the grants it carries.
 - **"a proof uses an unsupported cryptosuite"**: the credential carries the
   earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, or another suite no
   verifier accepts. Issue it again as a proof set.
+
+## A post-quantum key from your own lookup
+
+When your own key lookup (such as `mldsa44_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.

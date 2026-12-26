@@ -646,6 +646,30 @@ Verification MUST fail if any of the following conditions are met:
 - `credentialStatus` is present and indicates revocation or suspension, or the status cannot be established (Section 11.2), unless the relying party turned status checking off.
 - A delegation chain fails Section 9.3, or carries no trusted starting point.
 - The credential was already accepted (Section 12.2), unless the relying party turned replay protection off.
+- The credential, a grant above it, a proof or a status list the check depends on has ended by the time the check finishes.
+
+A check can take time, for example while a key or a status list is fetched. A verifier MUST refuse a credential that ends while it is being checked.
+
+### 8.5 Refusal Codes and Help (Informative)
+
+A refusal gives a short fixed `reason`. When a chain of grants is the problem, or a credential was already used, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.
+
+| Code | When |
+|---|---|
+| `link_signature_invalid` | A grant in the chain is not signed, its signature does not check out, or its key was not found |
+| `delegation_parent_mismatch` | A grant does not point to the grant above it, or the grants above it were left out |
+| `subject_issuer_mismatch` | A grant was used or passed on by someone other than the one it was given to |
+| `delegation_cycle` | The chain comes back to someone already in it |
+| `untrusted_principal` | The chain does not start with someone the verifier trusts |
+| `scope_exceeds_parent` | A grant, or the call, asks for more than the grant above it gives |
+| `outside_validity_window` | A grant in the chain has expired, or is not valid yet |
+| `delegation_revoked` | A grant in the chain was revoked |
+| `verifier_budget_exceeded` | The chain passes a limit on its size, its steps or its total time |
+| `malformed_delegation` | The chain, or a grant in it, has the wrong shape |
+| `delegation_chain_required` | A chain of grants was needed and none came |
+| `nonce_replay` | The credential was already accepted once |
+
+A refusal can also carry `help`: one or two plain sentences on what to do next. The help is fixed text. It MUST NOT repeat what the caller sent. A code or a help sentence never changes the decision.
 
 For the last two conditions, Section 9.3.1 lists the codes. A refusal of a chain that has no code there is reported with its reason.
 
@@ -742,6 +766,8 @@ The refusal names the credential: `credential {i}: delegation_parent_mismatch` o
 **Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
 
 **Replica grant.** Each running copy of an agent can act under a DID of its own, so that two copies never share one heartbeat session (Section 11.10). The parent agent signs a grant whose intent names the replica as `delegatee` and carries `replicaOf`, the parent's DID. A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on. A parent that wants to be able to withdraw a replica gives the grant a `credentialStatus` entry (Section 11.2). An equivocation proof against the parent or the replica refuses the replica's calls.
+
+A grant names what it covers. The reference command line refuses to make a grant whose action or resource is `*`.
 
 ### 9.3 Chain Validation
 
@@ -923,6 +949,10 @@ The reference implementation, the Python module `vouch.servers.mcp_signer` (pack
 **DID resolution.** The reference server registers no MCP resources. A verifier resolves the issuer DID through the resolution path of Section 8.3, and a `did:key` issuer needs no lookup at all.
 
 **Why this is informative.** The MCP specification was in active revision at the time of this report. Pinning a normative binding now risks a versioning mismatch. The shape above is the reference server's and is stable enough to copy.
+
+#### 10.4.2 Signed Agent Cards (Informative)
+
+An agent card (as used by agent-to-agent protocols) MAY carry a Vouch Credential over its content. The reference checker reads the card's `url` and the `url` of every interface it lists. Each MUST be a plain `https` address, except on the local computer. Addresses in members the card format does not define are checked too. A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address. A `did:web` with a path speaks only for addresses under that path.
 
 ### 10.5 Algorithm Migration
 
@@ -1117,6 +1147,8 @@ A reference implementation of both the issuer and verifier sides of BitstringSta
 Complementary to credential-level status, the Python SDK additionally ships an informative DID-level revocation registry (`vouch.status.registry`) with pluggable Memory, Redis, and HTTP-remote backends. This is useful for operators that need to revoke all credentials issued under a compromised agent identity in a single operation, distinct from credential-by-credential status updates. Implementers MAY use the BitstringStatusList path, the DID-level registry, both in combination, or substitute their own.
 
 An issuer MAY advertise its status list in its DID Document with a `service` entry of type `BitstringStatusList` whose `serviceEndpoint` is the https URL of a `BitstringStatusListCredential`. That credential MUST be issued by the DID that lists the service, and its Data Integrity proof MUST verify against a verification method in that DID Document's `assertionMethod`. A verifier or grader that reports an issuer as revocation-capable SHOULD fetch the endpoint and check the issuer, the validity period, the `encodedList`, and the proof, rather than treating the presence of a service entry as evidence.
+
+A revocation that an issuer has published is final. The reference command line never takes a bit back from a list it published: to let the holder act again, the issuer makes a new grant.
 
 ### 11.3 Heartbeat Request
 
@@ -1342,6 +1374,8 @@ justification and escrow primitives (Section 10.7 and the Reasoned Action Proofs
 and adds no new cryptography. It is the adversarial mirror of authority-freshness,
 which addresses the same interval gap from the principal's side. The reference
 values above are deployment-tunable; a deployment substitutes its own tier policy.
+
+A justification is for one action. The intent it carries MUST equal the intent the credential signs (the same action, target, resource and other members). A signer MUST NOT sign a credential whose justification names another intent, and a verifier that checks the justification refuses it with `justification_intent_mismatch`.
 
 ---
 

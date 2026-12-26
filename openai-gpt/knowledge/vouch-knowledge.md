@@ -1245,6 +1245,34 @@ Set a short `validUntil` on the grant. Vouch Protocol remembers every short-live
 
 If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore`).
 
+### End every grant an agent holds, at once (grant epochs)
+
+A grant can carry a number, `intent.delegateeEpoch`. Raise the agent's number and every grant with the old number stops working.
+
+Example: a worker agent has three grants, all with the number 0. The authority publishes the worker's next state with the number 1. A guard that has heard of it refuses all three.
+
+- Python, TypeScript and Go check this.
+- A guard checks it when you give it the epochs (`Guard(policy, epochs=...)` in Python, `GuardOptions.epochs` in TypeScript, `WithGuardEpochs` in Go), or an authority source that serves them.
+- The match is exact. A grant behind the number has ended. A grant ahead of it waits until the guard hears the new number.
+- Publish the new number to every guard first, and only then give grants with it.
+- A guard that has not heard the new number still accepts old grants until they end.
+- Once a guard checks numbers, it also refuses a grant with no number, and an agent whose number it has not heard. So publish the first number, and put it in every grant, before you turn this on.
+
+### What a credential and a chain must hold
+
+A verifier refuses a credential that leaves out any of these: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` and `proof.created`. Every call Vouch Protocol signs has them already.
+
+- `intent.action` and `intent.target` are text, or a list of texts, and never empty.
+- Only a grant may leave the target out, and only where it is checked as a grant.
+- Every link in a chain holds `parentProofValue`, `validFrom`, `validUntil`, an `intent` with its `resource`, and the whole signed grant. Anything less is `malformed_delegation`.
+- Nobody may be in a chain twice. That is refused as `delegation_cycle`.
+
+### What you cannot put in a grant, and who a "*" rule is for
+
+- `vouch delegate` refuses `*` as an action or a resource, because a grant names what it covers. It refuses `reports/**` too, and prints what to type instead.
+- A rule for `"*"` in a policy is for the callers you trust. The sidecar and the MCP signer sign by it only when `trust` accepts their own DID, or under a grant that starts at a root in `trust.roots`. Otherwise run `vouch policy init --signer --action ACTION` to write a rule for your signer.
+- When the operator sets `VOUCH_GRANT`, a request to the MCP signer or the sidecar cannot bring a grant of its own. Leave `parent` or `parentCredential` out.
+
 ---
 
 ## Root of Trust for Machine Identity
@@ -2130,6 +2158,13 @@ The full design is in `docs/dtn-bounded-staleness-revocation.md`. It includes a
 matching proof-of-freshness on the presenter's side: a relay-issued
 `FreshnessToken` bound to a monotonic DTN epoch. See also the
 `disconnected-edge` reference and `examples/disconnected_exchange_demo.py`.
+
+### When a shared stop list or a helper is stopped
+
+- Make a shared list once: `vouch revoke --list /srv/vouch/vouch-revoked.json --new-list`. For every other server, run it without `--new-list`.
+- A shared list that goes missing makes every call refused until you put it back.
+- You can stop a helper of your server too: a heartbeat validator, an escrow or an authority. What it says then no longer counts, and neither does what it said before.
+- If only that authority had suspended an agent or ended its grants, stop the agent yourself.
 
 ---
 
@@ -3380,6 +3415,10 @@ the grants it carries.
   earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, or another suite no
   verifier accepts. Issue it again as a proof set.
 
+### A post-quantum key from your own lookup
+
+When your own key lookup (such as `mldsa44_key_resolver`) returns a post-quantum key for a signer, that signer's post-quantum proof becomes required. Nobody can strip it and pass on the Ed25519 proof alone. A key you pin in the policy counts the same way.
+
 ---
 
 ## Threshold Signing Reference
@@ -4012,6 +4051,13 @@ Some names look the same but do different things, so each keeps its own name:
 - `agent.trust(did, key)` accepts an issuer. A trusted root may start a chain of grants.
 - `Passport` belongs to the old token format. `CredentialPassport` is what verify returns.
 
+### Text rules in C++, .NET and Java
+
+- A call that sends text holding a zero character stops with a clear error.
+- .NET and Java refuse text that holds half of a character pair the same way.
+- Java sends text to the core as UTF-8 on every computer.
+- Java reads a credential or an answer as JSON only. A key named twice, a number such as `+1` or `01`, or nesting deeper than 1,024 levels is refused.
+
 ---
 
 ## Framework Integrations Reference
@@ -4430,6 +4476,8 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 
 #### What every guard does
 
+- Each call made under a grant is held to the policy's rules, one call at a time. A grant is never the credential for a call: to check one on its own with `vouch.verify`, pass `as_grant=True`.
+- A credential that ends while it is being checked is refused.
 - A credential may last one hour at most by default (`credential.maxLifetime`, never more than 12 hours).
 - The credential is bound to the exact call: the action, the target and the resource are always compared exactly.
 - Each accepted credential is remembered and works once. It's marked used only after every other check passed, so a refused call doesn't use it up.
@@ -5085,6 +5133,22 @@ A practical checklist:
 - The action is internal and trusted? Often skip Vouch Protocol and save the latency.
 
 The cost is small: single-digit milliseconds for signing, about 3 ms for the post-quantum profile. The audit trail is worth a lot.
+
+### Tool-call governor profile (Python)
+
+A governor sits between an agent and its tools. It reads the owner's request, gives the agent short grants for this one task, and the tools check every call against them.
+
+Example: the owner asks to email one report to Ana. The agent gets a grant to call `send_email` once, to that address. A call to another address is refused.
+
+Install it with `pip install "vouch-protocol[governor]"` and use `vouch.profiles.governor`. The full guide is `docs/integrations/tool-governor.md`. It is in the Python SDK only.
+
+### Signing a signed tool again
+
+Signing a signed function again changes the settings you give and keeps every other one. So a grant, a signer or a spending cap on a tool stays.
+
+### A LangGraph agent with an MCP server
+
+A full working example is in `examples/langgraph_mcp`.
 
 ---
 
@@ -8019,8 +8083,9 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--did DID`: Use it when you have saved several identities and want to sign as one of them, for example the agent identity and not your personal one.
 - `--valid-for DURATION`: Use it when the default five minutes is wrong for the job. Ask for 30s on a single API call, or 2h for a batch that runs a while. A shorter credential is worth less to anyone who steals it.
-- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under --parent, which outputs a list.
+- `--header`: Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list.
 - `--parent FILE`: Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on.
+- `--no-parent`: Use it when VOUCH_GRANT is set and this one signature is not under that grant, such as a statement you make for yourself.
 
 ### vouch delegate
 
@@ -8029,6 +8094,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--resource RESOURCE`: Use it to limit where the grant applies. reports covers reports and anything under reports/, such as reports/q3. It is a plain prefix, so reports does not cover reports-archive.
 - `--target TARGET`: Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough.
 - `--parent FILE`: Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours.
+- `--no-parent`: Use it when VOUCH_GRANT is set and you want a grant that starts with you, not one made from the grant you were given.
 - `--valid-for DURATION`: Use it to choose how long the grant works. The default is one hour: ask for 30m for a quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to ask again.
 - `--max-spend AMOUNT`: Use it when the agent spends something, such as money. 100 means no single action under the grant may spend more than 100. The server has to know which argument holds the amount: amount="total" on the tool.
 - `--status-list URL`: Use it when you may want to take the grant back before it ends, on every server at once. Give an address on your own website, such as https://yourcompany.com/status/agents.json. The command says which file to put there.
@@ -8191,7 +8257,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ### vouch scan
 
 - `--json`: Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text.
-- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file the scan could not open fails it too, with status 3.
+- `--exit-nonzero-on {critical,high,medium,low}`: Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything. A file or folder the scan could not read fails it too, with status 3.
 
 ### vouch attribute record
 
@@ -8580,6 +8646,28 @@ If this is unexpected:
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
 - For long-running agents, use SessionVoucher with shorter intent credentials
+
+**It ran out during the check.** A check can take a few seconds, for example when
+it looks up a key or a status list on the web. A credential that ends while it is
+being checked is refused, and so is one whose grant, proof or status list ends in
+that time. This holds in Python, TypeScript and Go. Sign a new credential with
+enough time for the check.
+
+#### A policy path goes through a link
+
+A path means what it means to your system. Say `current` is a link to
+`/srv/app/release`. Then `VOUCH_POLICY=current/../vouch-policy.json` is
+`/srv/app/vouch-policy.json`, and the list `vouch revoke` keeps is the one next
+to it. The same goes for `checks.revokedList`, `VOUCH_DIR` and `VOUCH_GRANT`.
+If your policy names a list this way, run `vouch revoke` to see which list it shows.
+
+#### "proof_not_by_issuer" or "proof_not_by_signer"
+
+A signed record belongs to the party it names (`issuer`, `signedBy` or
+`exportedBy`), so its proof has to name a key of that party. This covers outcome
+records, human-oversight attestations, tree heads and trail exports. A
+`did:key` party has one key. For any other party, check the record with that
+party's own key.
 
 #### "this credential was already used"
 
@@ -11002,6 +11090,10 @@ using VouchProtocol.Core;
 bool ok = VouchRobotics.VerifyRobotCredential(credentialJson, ed25519PublicB64);
 string report = VouchRobotics.CheckConformance(credentialsJson, "eu-ai-act-high-risk");
 ```
+
+### One robot per permission
+
+A robot permission must name one robot by its DID. The MCP signer's `robot_check_action` says no to one that does not.
 
 ---
 

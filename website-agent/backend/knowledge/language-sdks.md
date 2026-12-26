@@ -276,3 +276,10 @@ Some names look the same but do different things, so each keeps its own name:
 - `vouch.verify` is the full check. `Vouch.Verify` in .NET, Java and Swift checks one key you give, with no status check and no memory of used credentials.
 - `agent.trust(did, key)` accepts an issuer. A trusted root may start a chain of grants.
 - `Passport` belongs to the old token format. `CredentialPassport` is what verify returns.
+
+## Text rules in C++, .NET and Java
+
+- A call that sends text holding a zero character stops with a clear error.
+- .NET and Java refuse text that holds half of a character pair the same way.
+- Java sends text to the core as UTF-8 on every computer.
+- Java reads a credential or an answer as JSON only. A key named twice, a number such as `+1` or `01`, or nesting deeper than 1,024 levels is refused.
