@@ -817,3 +817,11 @@ func MediaBytes(request any, data []byte) ([]byte, error) {
 	out := C.vouch_media_bytes(a, (*C.uint8_t)(unsafe.SliceData(data)), C.uintptr_t(len(data)), &cerr)
 	return take(out, cerr)
 }
+
+// HeartbeatRules runs one heartbeat rule (vouch_heartbeat_rules): {"fn":
+// "agentStart" | "agentStep" | "validatorStart" | "validatorStep" | "route"
+// | "journal" | "quorum" | "canary" | "digest" | "receipt", ...}. An error
+// means no.
+func HeartbeatRules(request any) ([]byte, error) {
+	return call1(C.vouch_fn1(C.vouch_heartbeat_rules), request)
+}

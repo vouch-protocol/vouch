@@ -1307,6 +1307,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1333,6 +1339,10 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_build_delegation_link(`issuer`: RustBuffer.ByValue,`subject`: RustBuffer.ByValue,`intentJson`: RustBuffer.ByValue,`validFrom`: RustBuffer.ByValue,`validUntil`: RustBuffer.ByValue,`parentProofValue`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_build_proof(`credentialJson`: RustBuffer.ByValue,`seed`: RustBuffer.ByValue,`verificationMethod`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_canary_commitment(`secret`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_canary_secret(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_canonicalize(`json`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1385,6 +1395,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_guard_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_guard_session_refusal(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_heartbeat_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_help_for(`reason`: RustBuffer.ByValue,`detail`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2042,6 +2054,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_build_proof(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_canary_commitment(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_canary_secret(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_canonicalize(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_check_attached_authority_state(
@@ -2093,6 +2109,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_guard_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_help_for(
     ): Short
@@ -2661,6 +2679,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_build_proof() != 35325.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_canary_commitment() != 1008.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_canary_secret() != 42074.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_canonicalize() != 47212.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2737,6 +2761,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal() != 49010.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules() != 13505.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_help_for() != 36786.toShort()) {
@@ -4450,6 +4477,26 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `canaryCommitment`(`secret`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_canary_commitment(
+        FfiConverterByteArray.lower(`secret`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `canarySecret`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_canary_secret(
+        _status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `canonicalize`(`json`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -4701,6 +4748,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_guard_session_refusal(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `heartbeatRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_heartbeat_rules(
         FfiConverterString.lower(`requestJson`),_status)
 }
     )

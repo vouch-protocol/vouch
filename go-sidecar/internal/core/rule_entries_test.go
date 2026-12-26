@@ -14,6 +14,7 @@ var ruleEntries = []struct {
 }{
 	{"accountability", AccountabilityRules},
 	{"trail file", TrailFile},
+	{"heartbeat", HeartbeatRules},
 	{"tool", ToolRules},
 	{"transport", TransportRules},
 	{"media", MediaRules},

@@ -2810,4 +2810,23 @@ pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, Co
     })
 }
 
+/// The heartbeat rules (see `vouch_heartbeat_rules`).
+pub fn heartbeat_rules(request_json: String) -> Result<String, CoreError> {
+    json_rule(request_json, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret: its text, as bytes the caller can wipe (see
+/// `vouch_canary_secret`).
+pub fn canary_secret() -> Result<Vec<u8>, CoreError> {
+    Ok(vouch_core::canary::new_secret()?.as_bytes().to_vec())
+}
+
+/// The commitment to a canary secret (see `vouch_canary_commitment`).
+pub fn canary_commitment(secret: Vec<u8>) -> Result<String, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let text = std::str::from_utf8(&secret)
+        .map_err(|_| CoreError::Core("the secret is not text".into()))?;
+    Ok(vouch_core::canary::commitment(text)?)
+}
+
 uniffi::include_scaffolding!("vouch_core");

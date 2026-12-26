@@ -3538,3 +3538,12 @@ pub fn media_bytes(request_json: &str, data: &mut [u8]) -> Result<String, JsErro
     }
     Ok(answer.to_string())
 }
+
+/// The heartbeat rules as one entry (see
+/// `vouch_core::heartbeat::rules_json`). An error means no.
+#[wasm_bindgen(js_name = heartbeatRules)]
+pub fn heartbeat_rules(request_json: &str) -> Result<String, JsError> {
+    vouch_core::heartbeat::rules_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}

@@ -53,6 +53,22 @@ There are two families of vectors in this directory:
 Folder names match the Python module names so a porter mapping "the
 `trust_entropy` module" finds the same-named folder.
 
+## Heartbeat sessions, validators and receipts
+
+These folders are written by
+[`scripts/gen_heartbeat_vectors.py`](../scripts/gen_heartbeat_vectors.py) and
+played in Python by `tests/test_heartbeat_vectors.py`. Each folder has a
+README with the shape of its cases.
+
+| Folder | Python module | Spec section | What it covers |
+|---|---|---|---|
+| `heartbeat-agent/` | `vouch.heartbeat.session`, `vouch.heartbeat.lineage` | 11.3, 11.10 | What an agent signs and sends at each step, and its lineage file after each one |
+| `heartbeat-validator/` | `vouch.heartbeat.validator`, `vouch.heartbeat.lineage` | 11.3, 11.7, 11.10 | What a validator answers to each heartbeat of a script, the session it keeps, and its lineage records (`vector.json` by hand, `random.json` from a fixed seed) |
+| `heartbeat-files/` | `vouch.heartbeat.lineage`, `vouch.servers.validator` | 11.10 | The validator's journal, the agent's lineage file and the revocation file, read and written byte for byte |
+| `heartbeat-routes/` | `vouch.servers.validator` | 11.3 | The validator's nine web routes: request in, status and body out |
+| `heartbeat-store/` | none (the store rules in its README) | 11.3 | `read` and `commit` of the store a validator writes through |
+| `conformance-receipt/` | `vouch.heartbeat.conformance` | PAD-073 (not in the specification) | Liveness receipts: built, checked, trust over time, and when to revoke |
+
 ## Delegation chains
 
 `delegation-chain/` is written by

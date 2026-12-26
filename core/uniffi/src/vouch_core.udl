@@ -756,6 +756,15 @@ namespace vouch_core {
     string tool_rules(string request_json);
     [Throws=CoreError]
     MediaBytes media_bytes(string request_json, bytes data);
+
+    // The heartbeat, one JSON rule entry ({"fn": ...}). The secret of a canary
+    // goes beside it as bytes, so that the caller can wipe its own copy.
+    [Throws=CoreError]
+    string heartbeat_rules(string request_json);
+    [Throws=CoreError]
+    bytes canary_secret();
+    [Throws=CoreError]
+    string canary_commitment(bytes secret);
 };
 
 dictionary Ed25519KeyPair {

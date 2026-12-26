@@ -50,6 +50,8 @@ pub mod accountability_json;
 #[cfg(feature = "std")]
 pub mod agent_card;
 #[cfg(feature = "std")]
+mod agent_lineage;
+#[cfg(feature = "std")]
 pub mod argument_rules;
 pub mod attenuation;
 #[cfg(feature = "std")]
@@ -60,15 +62,21 @@ pub mod authority_state;
 #[cfg(feature = "std")]
 pub mod badge;
 #[cfg(feature = "std")]
+pub mod behavioral;
+#[cfg(feature = "std")]
 pub mod budget;
 #[cfg(feature = "std")]
 pub mod call_text;
+#[cfg(feature = "std")]
+pub mod canary;
 #[cfg(feature = "std")]
 pub mod capability;
 #[cfg(feature = "std")]
 pub mod census;
 #[cfg(feature = "std")]
 pub mod commit_check;
+#[cfg(feature = "std")]
+pub mod conformance_receipt;
 #[cfg(feature = "std")]
 pub mod covenant;
 pub mod credentials;
@@ -114,6 +122,20 @@ pub mod grant_chain;
 pub mod group_commit;
 #[cfg(feature = "std")]
 pub mod guard;
+#[cfg(feature = "std")]
+pub mod heartbeat;
+#[cfg(feature = "std")]
+pub mod heartbeat_agent;
+#[cfg(feature = "std")]
+pub mod heartbeat_lineage;
+#[cfg(feature = "std")]
+pub mod heartbeat_quorum;
+#[cfg(feature = "std")]
+mod heartbeat_request;
+#[cfg(feature = "std")]
+pub mod heartbeat_routes;
+#[cfg(feature = "std")]
+pub mod heartbeat_validator;
 pub mod help;
 mod help_data;
 #[cfg(feature = "std")]
@@ -276,6 +298,8 @@ mod value_match;
 pub mod verification_method;
 #[cfg(feature = "std")]
 pub mod verify_steps;
+#[cfg(feature = "std")]
+mod voucher_build;
 #[cfg(feature = "std")]
 mod web_address;
 pub mod zdeflate;

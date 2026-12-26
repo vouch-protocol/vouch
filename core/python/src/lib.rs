@@ -196,6 +196,7 @@ fn entry(name: &str) -> Option<Entry> {
         "time_rules" => vouch_core::time_json::rules_json,
         "policy_rules" => vouch_core::policy::rules_json,
         "guard_rules" => vouch_core::guard::rules_json,
+        "heartbeat_rules" => vouch_core::heartbeat::rules_json,
         "verify_did_webvh_log" => vouch_core::did_webvh::verify_log_json,
         "parse_did_webvh" => parse_did_webvh,
         _ => return None,

@@ -6446,6 +6446,51 @@ pub extern "C" fn vouch_media_bytes(
     })
 }
 
+/// The heartbeat rules (vouch_core::heartbeat::rules_json), one JSON request
+/// with the rule's name in "fn":
+///
+/// - the agent: "agentStart", then "agentStep" for each event;
+/// - the validator: "validatorStart", then "validatorStep" until its "next"
+/// is "done", "route" and "journal";
+/// - "quorum", "canary", "digest" and "receipt".
+///
+/// It reads no file, clock or network, and no secret goes through it: a
+/// canary's secret comes from vouch_canary_secret, and the host signs. A
+/// step gives back the new state, and the host keeps it only once signing
+/// and saving have worked. NULL (with *err_out set) on a request it cannot
+/// read. A caller treats that as a no.
+#[no_mangle]
+pub extern "C" fn vouch_heartbeat_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::heartbeat::rules_json)
+}
+
+/// A new canary secret, as text. It comes in the library's own memory, so a
+/// language whose text cannot be wiped need not copy it. vouch_string_free
+/// wipes it. NULL (with *err_out set) when there are no random bytes to be had.
+#[no_mangle]
+pub extern "C" fn vouch_canary_secret(err_out: *mut *mut c_char) -> *mut c_char {
+    guard_secret(err_out, || {
+        vouch_core::canary::new_secret()
+            .map(|secret| secret.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The commitment to a canary secret from vouch_canary_secret. The library
+/// wipes its own copy of the secret.
+#[no_mangle]
+pub extern "C" fn vouch_canary_commitment(
+    secret: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        vouch_core::canary::commitment(&cstr_in_secret(secret)?).map_err(|e| e.to_string())
+    })
+}
+
 #[cfg(test)]
 mod decision_abi_tests {
     use super::*;

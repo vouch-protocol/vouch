@@ -281,6 +281,17 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_build_delegation_link(RustBuffer iss
 RustBuffer uniffi_vouch_core_uniffi_fn_func_build_proof(RustBuffer credential_json, RustBuffer seed, RustBuffer verification_method, RustBuffer created, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANARY_COMMITMENT
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANARY_COMMITMENT
+RustBuffer uniffi_vouch_core_uniffi_fn_func_canary_commitment(RustBuffer secret, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANARY_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANARY_SECRET
+RustBuffer uniffi_vouch_core_uniffi_fn_func_canary_secret(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANONICALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_CANONICALIZE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_canonicalize(RustBuffer json, RustCallStatus *_Nonnull out_status
@@ -412,6 +423,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_guard_rules(RustBuffer request_json,
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_SESSION_REFUSAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_GUARD_SESSION_REFUSAL
 RustBuffer uniffi_vouch_core_uniffi_fn_func_guard_session_refusal(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HEARTBEAT_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HEARTBEAT_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_heartbeat_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_HELP_FOR
@@ -2062,6 +2078,18 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_build_proof(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANARY_COMMITMENT
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANARY_COMMITMENT
+uint16_t uniffi_vouch_core_uniffi_checksum_func_canary_commitment(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANARY_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANARY_SECRET
+uint16_t uniffi_vouch_core_uniffi_checksum_func_canary_secret(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANONICALIZE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_CANONICALIZE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_canonicalize(void
@@ -2215,6 +2243,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_guard_rules(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_SESSION_REFUSAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_GUARD_SESSION_REFUSAL
 uint16_t uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HEARTBEAT_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_HEARTBEAT_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules(void
     
 );
 #endif
