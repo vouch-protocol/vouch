@@ -12,5 +12,11 @@ export default defineConfig({
     },
   },
   // Processes, so that a test can work in a folder of its own.
-  test: { globals: true, environment: 'node', pool: 'forks', include: ['src/**/*.test.ts'] },
+  test: {
+    globals: true,
+    environment: 'node',
+    pool: 'forks',
+    setupFiles: ['./vitest.setup.ts'],
+    include: ['src/**/*.test.ts'],
+  },
 });

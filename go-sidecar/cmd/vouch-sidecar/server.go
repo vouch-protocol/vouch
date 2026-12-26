@@ -1030,8 +1030,8 @@ func (h *handler) did(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pubkey returns the Ed25519 public key and, under "mldsa44", the ML-DSA-44
-// public key that checks the second proof of a post-quantum credential.
+// pubkey returns the Ed25519 public key and, under "mldsa44" and "slhdsa128",
+// the public keys that check the other proofs of a post-quantum credential.
 func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 	multikey, err := h.signer.PublicKeyMultikey()
 	if err != nil {
@@ -1052,12 +1052,18 @@ func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 			"publicKeyMultibase": pq,
 		}
 	}
+	if slh, err := h.signer.PublicKeySLHDSA128Multikey(); err == nil {
+		out["slhdsa128"] = map[string]string{
+			"verificationMethod": h.signer.SLHDSA128VerificationMethodID(),
+			"publicKeyMultibase": slh,
+		}
+	}
 	writeJSON(w, out)
 }
 
-// didDocument serves the DID document for the signing key, with the public key
-// as a Multikey. In hybrid mode it also lists the ML-DSA-44 key. Publish the
-// same document at the DID's own address so verifiers can resolve it.
+// didDocument serves the DID document for the signing key, with every key this
+// sidecar can sign with as a Multikey. Publish the same document at the DID's
+// own address so verifiers can resolve it.
 func (h *handler) didDocument(w http.ResponseWriter, r *http.Request) {
 	multikey, err := h.signer.PublicKeyMultikey()
 	if err != nil {
@@ -1072,17 +1078,24 @@ func (h *handler) didDocument(w http.ResponseWriter, r *http.Request) {
 		"publicKeyMultibase": multikey,
 	}}
 	assertion := []string{method}
-	if h.cfg.hybrid {
-		if pq, err := h.signer.PublicKeyMLDSA44Multikey(); err == nil {
-			pqMethod := h.signer.MLDSA44VerificationMethodID()
+	add := func(id, publicKey string, err error) {
+		if err == nil {
 			methods = append(methods, map[string]string{
-				"id":                 pqMethod,
+				"id":                 id,
 				"type":               "Multikey",
 				"controller":         h.cfg.did,
-				"publicKeyMultibase": pq,
+				"publicKeyMultibase": publicKey,
 			})
-			assertion = append(assertion, pqMethod)
+			assertion = append(assertion, id)
 		}
+	}
+	// /sign/hybrid signs with these whatever signing.hybrid says, so they are
+	// listed whenever this sidecar can sign post-quantum.
+	if h.cfg.postQuantum != pqNone {
+		pq, err := h.signer.PublicKeyMLDSA44Multikey()
+		add(h.signer.MLDSA44VerificationMethodID(), pq, err)
+		slh, err := h.signer.PublicKeySLHDSA128Multikey()
+		add(h.signer.SLHDSA128VerificationMethodID(), slh, err)
 	}
 	writeJSON(w, map[string]any{
 		"@context": []string{

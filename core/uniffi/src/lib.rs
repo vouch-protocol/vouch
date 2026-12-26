@@ -2780,6 +2780,11 @@ pub fn identity_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::identity::rules_json_text)
 }
 
+/// The saved identity on this machine (see `vouch_identity_store`).
+pub fn identity_store(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::identity_store::rules_json_text)
+}
+
 /// The rules of every limit (see `vouch_limits_rules`).
 pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::limits::rules_json_text)

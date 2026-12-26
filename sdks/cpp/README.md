@@ -43,6 +43,8 @@ strings are heap allocated and must be freed with `vouch_string_free`. On error 
 function returns NULL and writes a message to the `err_out` argument (also freed
 with `vouch_string_free`).
 
+`AgentIdentity::load()` opens the identity `vouch init` saved. `from_backend` signs with a key held in a key service.
+
 ## Quickstart
 
 ```c
@@ -81,6 +83,10 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
+
+## Trust data
+
+`vouch_trust.hpp` has status lists (`vouch::StatusList`), the narrowing check (`vouch::attenuation`), the root of trust (`vouch::root_of_trust`), fleet records (`vouch::VouchFleet::DeviceRegistry`), `did:key`, `vouch::multikey` and protocol times. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
 
 ## Names shared with the other SDKs
 
@@ -163,6 +169,20 @@ if (!outcome.valid) std::cout << outcome.reason << "\n";
 Fetch a list over https, and only from the website of an issuer you trust. `Agent::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `Agent::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```cpp
+#include "vouch_audit.hpp"
+
+vouch::AuditTrail trail("audit.jsonl");
+trail.append("pay", "did:web:agent.example", "invoice-7");
+std::cout << trail.verify(); // {"ok":true, ...}
+```
 
 ## Build the example
 

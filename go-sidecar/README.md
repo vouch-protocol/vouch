@@ -99,7 +99,7 @@ With no key the sidecar does not start, and it never makes up a lasting one. A r
 | `GET /health` | Readiness, the DID, the key source, the validity settings, the last signature time |
 | `GET /did` | The DID and its verification method |
 | `GET /pubkey` | The public keys as Multikeys |
-| `GET /.well-known/did.json` | The DID document for the signing key |
+| `GET /.well-known/did.json` | The DID document, with every key the sidecar signs with |
 
 ```bash
 curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
@@ -144,12 +144,27 @@ Inside a container the sidecar listens on all addresses for the port mapping to 
 The module carries more than the sidecar:
 
 - `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys. `WithDIDDocumentFetcher` reads a `did:web` DID document and `WithDIDLogFetcher` a `did:webvh` log: the keys come from there, and a post-quantum key listed there for signing makes that proof required. (`WithTrustedRoot` is new in 4.5.0; on 4.4.1 use `WithTrustedRoots`)
+- `signer.LoadAgentIdentity(signer.Config{UseSaved: true})` opens the identity `vouch init` saved. `signer.AgentIdentityFromBackend` signs with a key held in a key service.
 - The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold (new in 4.5.0; on 4.4.1 use `TrustedRoots`). `SignPostQuantum` signs with Ed25519 and ML-DSA-44 (new in 4.5.0; on 4.4.1 use `SignHybrid`), and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is (new in 4.5.0; on 4.4.1 use `BuildAgentIdentity`), with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set. The first names keep working and give the same answer: `WithTrustedRoots`, `TrustedRoots`, `SignHybrid`, `BuildAgentIdentity`, `AgentIdentityOptions` and `BuildDualProofOptions`. Use one spelling of the trusted root in a call: a call that gives both is refused.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
 - `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
 - `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked against the bundle of its own trust domain (never from a header), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+
+## Audit trail, history and actions that wait
+
+Keep a log where a changed or missing line shows, look back at what an agent
+did, pass on a permission with limits, and make a big action wait so a person
+can stop it. The answers are the same as in Python.
+
+```go
+trail, err := signer.OpenAuditTrail("audit.jsonl", "", "")
+if err != nil {
+	log.Fatal(err)
+}
+_, err = trail.Append(signer.AuditEntry{Action: "pay", Actor: "did:web:agent.example", Resource: "invoice-7"})
+```
 
 ## Test
 

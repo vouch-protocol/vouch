@@ -306,6 +306,12 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
         ],
       },
       {
+        q: 'Can my Go, .NET or Swift program use the identity `vouch init` saved?',
+        a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\` and in Rust \`AgentIdentity::load_saved(None)\`.
+
+It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. Outside Python and TypeScript, a key kept in the OS keyring is not read.`,
+      },
+      {
         q: 'Is a thing called the same in every language?',
         a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go (new in 4.5.0, and in the next TypeScript release; before that they are \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`), and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
 
@@ -924,7 +930,9 @@ Each one is an ordinary signed credential.`,
         q: 'How do I keep a log nobody can quietly edit?',
         a: `Use an \`AuditTrail\`. Each entry holds the hash (a fingerprint) of the one before it, so changing or removing an entry breaks the chain.
 
-A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.`,
+A log cut short at the end still looks fine on its own. To catch that, keep a signed head (\`signed_head\`) somewhere the writer can't rewrite. Then \`verify_against_head\` reports \`truncated\` when entries are missing from the end.
+
+TypeScript, Go, Rust, C++, .NET, Java and Swift have the same \`AuditTrail\`.`,
         helpLinks: [{ label: 'Audit trails', href: '/help/#audit-trails' }],
       },
       {

@@ -1,0 +1,265 @@
+package com.vouchprotocol.core;
+
+import static com.vouchprotocol.core.TrustNative.map;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/** Trust anchored in one pinned Vouch Protocol root: build the chain and walk it. */
+public final class RootOfTrust {
+
+    public static final String ACTION_ISSUE_AGENT_IDENTITY = "issueAgentIdentity";
+
+    /** When a trust credential starts and how long it lasts. */
+    public static final class BuildOptions {
+        /** Null: the default for the kind of credential. */
+        public Long validSeconds;
+        public Instant validFrom;
+        public Instant created;
+        public String credentialStatusJson;
+        public String credentialId;
+    }
+
+    /** What a chain is checked with. */
+    public static final class ChainOptions {
+        public String actionCredential;
+        public String rootCredential;
+        public String requiredAction = ACTION_ISSUE_AGENT_IDENTITY;
+        /** DID to Ed25519 public key (base64): the keys you already hold. */
+        public Map<String, String> pinnedKeys;
+        public long clockSkewSeconds = 30;
+        public Predicate<String> isRevoked;
+        /** Where an accepted action is remembered. Null: this process's. */
+        public ReplayStore replayStore;
+        /** False to accept the same action credential again. */
+        public boolean replay = true;
+    }
+
+    public static final class ChainResult {
+        public final boolean ok;
+        public final String reason;
+        public final String agentDid;
+        public final String issuerDid;
+        public final String rootDid;
+        public final String attributesJson;
+        public final String actionJson;
+
+        private ChainResult(boolean ok, String reason, String agentDid, String issuerDid, String rootDid,
+                String attributesJson, String actionJson) {
+            this.ok = ok;
+            this.reason = reason;
+            this.agentDid = agentDid;
+            this.issuerDid = issuerDid;
+            this.rootDid = rootDid;
+            this.attributesJson = attributesJson;
+            this.actionJson = actionJson;
+        }
+    }
+
+    private static final MemoryReplayStore USED = new MemoryReplayStore();
+
+    private RootOfTrust() {}
+
+    /** A fresh did:key identity. */
+    public static VouchAgent generateDidKeyIdentity() {
+        return VouchAgent.create(null);
+    }
+
+    /** The root's own credential. A null scope is ["ai-agent", "robot"]. */
+    public static String buildRootOfTrust(VouchAgent root, String name, List<String> scope, BuildOptions options) {
+        Map<String, Object> request = map("kind", "root", "name", name);
+        if (scope != null) request.put("scope", scope);
+        return build(root, request, options);
+    }
+
+    /** The root recognizes {@code issuerDid}. Null actions is ["issueAgentIdentity"]. */
+    public static String buildRecognizedIssuer(
+            VouchAgent root, String issuerDid, List<String> recognizedActions, BuildOptions options) {
+        Map<String, Object> request = map("kind", "recognizedIssuer", "subjectDid", issuerDid);
+        if (recognizedActions != null) request.put("recognizedActions", recognizedActions);
+        return build(root, request, options);
+    }
+
+    /** A recognized issuer binds an agent's DID to its attributes (a JSON object). */
+    public static String buildAgentIdentity(
+            VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options) {
+        Object attributes = TrustNative.read(attributesJson);
+        if (attributes == null) throw new Vouch.VouchException("attributes must be a non-empty dict");
+        return build(issuer, map("kind", "agentIdentity", "subjectDid", subjectDid, "attributes", attributes), options);
+    }
+
+    /** The same call under the name every Vouch Protocol SDK shares. */
+    public static String buildAgentIdentityCredential(
+            VouchAgent issuer, String subjectDid, String attributesJson, BuildOptions options) {
+        return buildAgentIdentity(issuer, subjectDid, attributesJson, options);
+    }
+
+    private static Map<String, Object> ask(Map<String, Object> request) {
+        return TrustNative.ask(TrustNative::root, request, Vouch.VouchException::new);
+    }
+
+    // Build the unsigned credential in the core, then sign it with one signature.
+    private static String build(VouchAgent signer, Map<String, Object> request, BuildOptions options) {
+        BuildOptions o = options == null ? new BuildOptions() : options;
+        request.put("op", "build");
+        request.put("issuerDid", signer.did());
+        request.put("credentialId", o.credentialId != null ? o.credentialId : "urn:uuid:" + UUID.randomUUID());
+        request.put("validFrom", ProtocolTime.formatProtocolTime(o.validFrom != null ? o.validFrom : Instant.now()));
+        if (o.validSeconds != null) request.put("validSeconds", o.validSeconds);
+        if (o.credentialStatusJson != null) {
+            Object status = TrustNative.read(o.credentialStatusJson);
+            if (status == null) throw new Vouch.VouchException("credential_status must be a dict");
+            request.put("credentialStatus", status);
+        }
+        Object credential = ask(request).get("credential");
+        return Vouch.sign(GuardNative.write(credential), signer.seedB64(), VouchAgent.signerMethod(signer.did()),
+                ProtocolTime.formatProtocolTime(o.created != null ? o.created : Instant.now()));
+    }
+
+    private static ChainResult refuse(String reason) {
+        return new ChainResult(false, reason, null, null, null, null, null);
+    }
+
+    private static final class Used {
+        private String issuer;
+        private String key;
+        private double expiresAt;
+        private boolean singleUse;
+    }
+
+    public static ChainResult verifyIdentityChain(
+            String identityCredential, String recognizedIssuerCredential, String trustedRoot) {
+        return verifyIdentityChain(identityCredential, recognizedIssuerCredential, trustedRoot, new ChainOptions());
+    }
+
+    /**
+     * Verify an agent identity against one pinned Vouch Protocol root: the root
+     * recognizes the issuer, the issuer names the agent, and the action (when
+     * given) is the agent's own.
+     */
+    public static ChainResult verifyIdentityChain(
+            String identityCredential, String recognizedIssuerCredential, String trustedRoot, ChainOptions options) {
+        ProtocolTime.checkClockSkew(options.clockSkewSeconds);
+        Object identity = TrustNative.read(identityCredential);
+        Object recognized = TrustNative.read(recognizedIssuerCredential);
+        Object root = options.rootCredential == null ? null : TrustNative.read(options.rootCredential);
+        if (identity == null || recognized == null || (options.rootCredential != null && root == null)) {
+            return refuse("malformed_request");
+        }
+        List<Object> keys = new ArrayList<>();
+        Map<String, Object> revoked = map();
+        Map<String, Object> request = map("op", "verifyChain", "identity", identity, "recognized", recognized,
+                "trustedRoot", trustedRoot == null ? "" : trustedRoot,
+                "hasAction", options.actionCredential != null, "requiredAction", options.requiredAction,
+                "clockSkewSeconds", options.clockSkewSeconds, "keys", keys,
+                "checkRevoked", options.isRevoked != null, "revoked", revoked);
+        if (root != null) request.put("root", root);
+
+        Used used = null;
+        Object result = null;
+        for (int step = 0; step < 16 && result == null; step++) {
+            request.put("now", TrustNative.micros(null));
+            Map<String, Object> answer = ask(request);
+            if (answer.containsKey("result")) {
+                result = answer.get("result");
+                break;
+            }
+            Object question = answer.get("ask");
+            String kind = JsonReader.string(question, "kind");
+            if ("key".equals(kind)) {
+                String did = JsonReader.string(question, "did");
+                String key = options.pinnedKeys == null ? null : options.pinnedKeys.get(did);
+                if (key == null) key = VouchAgent.publicKeyForIssuer(did);
+                keys.add(map("did", did, "vm", JsonReader.member(question, "vm"), "publicKey", key));
+            } else if ("revoked".equals(kind) && options.isRevoked != null) {
+                String which = JsonReader.string(question, "which");
+                revoked.put(which, options.isRevoked.test(
+                        "identity".equals(which) ? identityCredential : recognizedIssuerCredential));
+            } else if ("action".equals(kind) && options.actionCredential != null) {
+                used = decideAction(options);
+                request.put("action", map("valid", used != null, "issuer", used == null ? null : used.issuer));
+            } else {
+                return refuse("malformed_request");
+            }
+        }
+        if (result == null) return refuse("malformed_request");
+        if (!Boolean.TRUE.equals(JsonReader.member(result, "ok"))) {
+            String reason = JsonReader.string(result, "reason");
+            return refuse(reason == null ? "" : reason);
+        }
+
+        // Answering took time: a credential that ended meanwhile no longer counts.
+        String over = ended(identity, recognized, root, options.clockSkewSeconds);
+        if (over != null) return refuse(over);
+        if (used != null && used.singleUse && options.replay) {
+            ReplayStore store = options.replayStore != null ? options.replayStore : USED;
+            boolean first;
+            try {
+                first = store.checkAndMark(used.key,
+                        Instant.ofEpochSecond((long) Math.ceil(used.expiresAt)), Instant.now());
+            } catch (Exception e) {
+                return refuse("the replay store could not answer");
+            }
+            if (!first) return refuse("this credential was already used");
+            over = ended(identity, recognized, root, options.clockSkewSeconds);
+            if (over != null) return refuse(over);
+        }
+        Object attributes = JsonReader.member(result, "attributes");
+        return new ChainResult(true, null, JsonReader.string(result, "agentDid"),
+                JsonReader.string(result, "issuerDid"), JsonReader.string(result, "rootDid"),
+                attributes == null ? null : GuardNative.write(attributes), options.actionCredential);
+    }
+
+    // The core's decision on the action credential, null when it does not verify.
+    private static Used decideAction(ChainOptions options) {
+        Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
+                "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true);
+        try {
+            if (options.pinnedKeys != null && !options.pinnedKeys.isEmpty()) {
+                Map<String, Object> trusted = map();
+                for (Map.Entry<String, String> entry : options.pinnedKeys.entrySet()) {
+                    String x = Base64.getUrlEncoder().withoutPadding()
+                            .encodeToString(Base64.getDecoder().decode(entry.getValue()));
+                    trusted.put(entry.getKey(), GuardNative.write(map("kty", "OKP", "crv", "Ed25519", "x", x)));
+                }
+                request.put("trustedKeys", trusted);
+            }
+            Map<String, Object> answer = JsonReader.object(TrustNative.decision(GuardNative.write(request)));
+            if (!TrustNative.yes(answer, "valid")) return null;
+            Object replay = answer.get("replay");
+            Used used = new Used();
+            used.issuer = JsonReader.string(answer.get("passport"), "iss");
+            used.key = JsonReader.string(replay, "key");
+            if (used.issuer == null || used.key == null) return null;
+            used.expiresAt = ((Number) JsonReader.member(replay, "expiresAt")).doubleValue();
+            used.singleUse = Boolean.TRUE.equals(JsonReader.member(replay, "singleUse"));
+            return used;
+        } catch (IllegalArgumentException | Vouch.VouchException e) {
+            return null;
+        }
+    }
+
+    // The core's refusal for the first credential of the chain that has ended.
+    private static String ended(Object identity, Object recognized, Object root, long skew) {
+        long now = Instant.now().getEpochSecond();
+        Object[] held = {recognized, identity, root};
+        String[] prefixes = {"recognized_issuer_", "identity_", "root_"};
+        for (int i = 0; i < held.length; i++) {
+            if (held[i] == null) continue;
+            boolean over = true;
+            try {
+                String until = JsonReader.string(held[i], "validUntil");
+                over = now - ProtocolTime.parseProtocolTime(until).getEpochSecond() > skew;
+            } catch (ProtocolTime.ProtocolTimeException e) {
+                over = true;
+            }
+            if (over) return prefixes[i] + "expired";
+        }
+        return null;
+    }
+}

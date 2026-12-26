@@ -5,10 +5,28 @@ Shared pytest fixtures for Vouch Protocol tests.
 import pytest
 from jwcrypto import jwk
 
+import _own_home
+
 from vouch import Signer, Verifier, generate_identity, KeyPair
 from vouch.profiles.reputation.auditor import Auditor
 from vouch.tools.cache import MemoryCache
 from vouch.replay import MemoryNonceTracker
+
+
+def pytest_configure(config):
+    """Note the real Vouch Protocol folders before any test runs."""
+    _own_home.note_real_folders(config)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail the run if a test wrote to a real Vouch Protocol folder."""
+    _own_home.check_real_folders(session)
+
+
+@pytest.fixture(autouse=True)
+def _own_home_folder(tmp_path_factory, monkeypatch):
+    """Each test gets a home folder of its own (see ``tests/_own_home.py``)."""
+    yield _own_home.give_own_home(str(tmp_path_factory.mktemp("home")), monkeypatch)
 
 
 @pytest.fixture(autouse=True)

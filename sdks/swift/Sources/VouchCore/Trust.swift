@@ -1,0 +1,875 @@
+// Trust data: lists of cancelled credentials, narrowing checks, session
+// vouchers, the root of trust, did:key, multikey, protocol times and the rules
+// asked alone. Every rule runs in the Rust core, so the answers are the ones
+// every other Vouch Protocol SDK gives.
+
+import Foundation
+
+/// A key or a trust credential was refused.
+public struct TrustError: Error, LocalizedError, CustomStringConvertible {
+    public let message: String
+    public var description: String { message }
+    public var errorDescription: String? { message }
+}
+
+/// A protocol time, a clock or a clock skew is not acceptable.
+public struct ProtocolTimeError: Error, LocalizedError, CustomStringConvertible {
+    public let message: String
+    public var description: String { message }
+    public var errorDescription: String? { message }
+}
+
+/// A status list operation was refused.
+public struct StatusListError: Error, LocalizedError, CustomStringConvertible {
+    public let message: String
+    public var description: String { message }
+    public var errorDescription: String? { message }
+}
+
+/// A voucher or a threshold is not usable.
+public struct TrustEntropyError: Error, LocalizedError, CustomStringConvertible {
+    public let message: String
+    public var description: String { message }
+    public var errorDescription: String? { message }
+}
+
+private func coreMessage(_ error: Error) -> String {
+    if case CoreError.Core(let message) = error { return message }
+    return String(describing: error)
+}
+
+/// A core refusal without its "json error: " or "crypto error: " prefix.
+private func words(_ error: Error) -> String {
+    let message = coreMessage(error)
+    for prefix in ["json error: ", "crypto error: "] where message.hasPrefix(prefix) {
+        return String(message.dropFirst(prefix.count))
+    }
+    return message
+}
+
+private extension Json {
+    var bool: Bool? {
+        if case .bool(let yes) = self { return yes }
+        return nil
+    }
+
+    /// A whole number, as it was written.
+    var whole: Int64? {
+        if case .number(let digits) = self { return Int64(digits) }
+        return nil
+    }
+
+    var double: Double? {
+        if case .number(let digits) = self { return Double(digits) }
+        return nil
+    }
+
+    var written: String { isNull ? "null" : text }
+}
+
+private func object(_ pairs: [(String, Json)]) -> Json {
+    .object(pairs.map { Json.Member($0.0, $0.1) })
+}
+
+private func texts(_ values: [String]) -> Json { .array(values.map(Json.string)) }
+
+/// Ask one rule of the core and read its answer.
+private func askCore(_ rule: (String) throws -> String, _ request: Json) throws -> Json {
+    try JsonReader.read(rule(request.text))
+}
+
+/// One JSON value read strictly (no name twice), or nil when it is not.
+private func readValue(_ text: String) -> Json? {
+    try? JsonReader.read(text)
+}
+
+/// A protocol time to the microsecond.
+private func micros(_ date: Date) -> String {
+    let at = date.timeIntervalSince1970
+    let seconds = at.rounded(.down)
+    let rest = min(999_999, Int((at - seconds) * 1_000_000))
+    let whole = VouchAgent.iso(Date(timeIntervalSince1970: seconds)).dropLast()
+    return "\(whole).\(String(String(1_000_000 + rest).dropFirst()))Z"
+}
+
+// MARK: - Protocol times
+
+/// An instant: whole seconds since 1970 (rounded down) and the nanoseconds past
+/// that second.
+public struct ProtocolInstant: Equatable, Sendable {
+    public let epochSeconds: Int64
+    public let nanos: Int
+    public var date: Date {
+        Date(timeIntervalSince1970: Double(epochSeconds) + Double(nanos) / 1_000_000_000)
+    }
+}
+
+/// Read and write times the one way every language does.
+public enum ProtocolTime {
+    private static func rule(_ request: Json) throws -> Json {
+        do {
+            return try askCore({ try VouchCore.timeRules(requestJson: $0) }, request)
+        } catch {
+            throw ProtocolTimeError(message: words(error))
+        }
+    }
+
+    /// Read "YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)" at full precision.
+    public static func parseProtocolTime(_ value: String) throws -> ProtocolInstant {
+        let answer = try rule(object([("op", .string("parse")), ("value", .string(value))]))
+        guard let seconds = answer["epochSeconds"]?.whole, let nanos = answer["nanos"]?.whole else {
+            throw ProtocolTimeError(message: "not a protocol time")
+        }
+        return ProtocolInstant(epochSeconds: seconds, nanos: Int(nanos))
+    }
+
+    public static func isProtocolTime(_ value: String) -> Bool {
+        (try? parseProtocolTime(value)) != nil
+    }
+
+    /// The clock skew when it is allowed: 0 to 120 whole seconds.
+    @discardableResult
+    public static func checkClockSkew(_ seconds: Int64) throws -> Int64 {
+        guard (0...120).contains(seconds) else {
+            throw ProtocolTimeError(message: "clock skew must be between 0 and 120 seconds")
+        }
+        return seconds
+    }
+
+    /// "ok", "not_yet_valid", "expired" or "inverted". A nil bound is open.
+    public static func windowState(
+        now: String, validFrom: String?, validUntil: String?, clockSkewSeconds: Int64 = 0
+    ) throws -> String {
+        var pairs: [(String, Json)] = [
+            ("op", .string("window")),
+            ("clockSkewSeconds", .number(String(try checkClockSkew(clockSkewSeconds)))),
+            ("now", .string(now)),
+        ]
+        if let from = validFrom { pairs.append(("validFrom", .string(from))) }
+        if let until = validUntil { pairs.append(("validUntil", .string(until))) }
+        return try rule(object(pairs))["state"]?.string ?? ""
+    }
+
+    /// "YYYY-MM-DDTHH:MM:SSZ", whole seconds, UTC.
+    public static func formatProtocolTime(_ date: Date) -> String {
+        VouchAgent.iso(Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)))
+    }
+}
+
+// MARK: - Multikey and did:key
+
+private func proofRule(_ pairs: [(String, Json)]) throws -> Json {
+    do {
+        return try askCore({ try VouchCore.proofRules(requestJson: $0) }, object(pairs))
+    } catch {
+        throw TrustError(message: words(error))
+    }
+}
+
+/// A public key as one short text.
+public enum Multikey {
+    /// A decoded public key: "Ed25519", "ML-DSA-44" or "SLH-DSA-SHA2-128s".
+    public struct Decoded: Sendable {
+        public let algorithm: String
+        public let publicKey: Data
+    }
+
+    private static func encode(_ algorithm: String, _ key: Data) throws -> String {
+        try proofRule([
+            ("op", .string("multikeyEncode")), ("algorithm", .string(algorithm)),
+            ("publicKey", .string(key.base64EncodedString())),
+        ])["multikey"]?.string ?? ""
+    }
+
+    public static func encodeEd25519Public(_ publicKey: Data) throws -> String {
+        try encode("Ed25519", publicKey)
+    }
+
+    public static func encodeMldsa44Public(_ publicKey: Data) throws -> String {
+        try encode("ML-DSA-44", publicKey)
+    }
+
+    public static func encodeSlhdsa128Public(_ publicKey: Data) throws -> String {
+        try encode("SLH-DSA-SHA2-128s", publicKey)
+    }
+
+    /// Read a public key. A private key, a wrong length or a weak Ed25519 key throws.
+    public static func decode(_ multikey: String) throws -> Decoded {
+        let answer = try proofRule([("op", .string("multikeyDecode")), ("multikey", .string(multikey))])
+        guard let algorithm = answer["algorithm"]?.string,
+            let key = answer["publicKey"]?.string.flatMap({ Data(base64Encoded: $0) })
+        else { throw TrustError(message: "not a Multikey") }
+        return Decoded(algorithm: algorithm, publicKey: key)
+    }
+
+    public static func algorithmOf(_ multikey: String) throws -> String {
+        try decode(multikey).algorithm
+    }
+}
+
+/// A did:key is the public key itself, so it needs no registry and no network.
+public enum DidKey {
+    public static func isDidKey(_ did: String) -> Bool { did.hasPrefix("did:key:") }
+
+    /// The did:key of a 32-byte Ed25519 public key.
+    public static func didKeyFromEd25519Public(_ publicKey: Data) throws -> String {
+        guard publicKey.count == 32 else { throw TrustError(message: "Ed25519 public key must be 32 bytes") }
+        let answer = try proofRule([
+            ("op", .string("ed25519KeyProblem")), ("publicKey", .string(publicKey.base64EncodedString())),
+        ])
+        if let problem = answer["problem"]?.string { throw TrustError(message: problem) }
+        return "did:key:" + (try Multikey.encodeEd25519Public(publicKey))
+    }
+
+    /// The Ed25519 public key a did:key carries.
+    public static func ed25519PublicFromDidKey(_ did: String) throws -> Data {
+        guard isDidKey(did) else { throw TrustError(message: "not a did:key identifier") }
+        let decoded = try Multikey.decode(String(did.dropFirst("did:key:".count)))
+        guard decoded.algorithm == "Ed25519" else {
+            throw TrustError(message: "unsupported did:key algorithm: \(decoded.algorithm)")
+        }
+        return decoded.publicKey
+    }
+}
+
+// MARK: - Status lists
+
+private let statusPurposes = ["revocation", "suspension", "message"]
+
+private func checkPurpose(_ purpose: String) throws {
+    guard statusPurposes.contains(purpose) else {
+        throw StatusListError(
+            message: "status_purpose must be one of ('revocation', 'suspension', 'message'), got '\(purpose)'")
+    }
+}
+
+private func statusRule(_ pairs: [(String, Json)]) throws -> Json {
+    do {
+        return try askCore({ try VouchCore.statusListRules(requestJson: $0) }, object(pairs))
+    } catch {
+        throw StatusListError(message: words(error))
+    }
+}
+
+/// A list of bits, one per credential. A set bit means revoked, suspended or
+/// message-bit-on. Bit i is the most significant bit first in byte i / 8.
+public final class StatusList {
+    public static let defaultLength = 131_072
+
+    public let statusListId: String
+    public let statusPurpose: String
+    private var bits: [UInt8]
+    private var next: Int64 = 0
+
+    public init(_ statusListId: String, statusPurpose: String = "revocation", length: Int = StatusList.defaultLength)
+        throws
+    {
+        try checkPurpose(statusPurpose)
+        guard length >= StatusList.defaultLength else {
+            throw StatusListError(
+                message: "bitstring length must be at least 131072 per BitstringStatusList §4.2, got \(length)")
+        }
+        guard length % 8 == 0 else {
+            throw StatusListError(message: "bitstring length must be a multiple of 8, got \(length)")
+        }
+        guard !statusListId.isEmpty else { throw StatusListError(message: "status_list_id is required") }
+        self.statusListId = statusListId
+        self.statusPurpose = statusPurpose
+        self.bits = [UInt8](repeating: 0, count: length / 8)
+    }
+
+    public var length: Int64 { Int64(bits.count) * 8 }
+
+    /// Read a list from its encodedList. Verify the list credential's proof first.
+    public static func decode(_ encoded: String, statusListId: String, statusPurpose: String = "revocation")
+        throws -> StatusList
+    {
+        let list = try StatusList(statusListId, statusPurpose: statusPurpose)
+        guard !encoded.isEmpty else { throw StatusListError(message: "encodedList must be a non-empty string") }
+        let answer = try statusRule([("op", .string("decode")), ("encodedList", .string(encoded))])
+        guard let data = answer["bits"]?.string.flatMap({ Data(base64Encoded: $0) }) else {
+            throw StatusListError(message: "encodedList did not decode")
+        }
+        list.bits = [UInt8](data)
+        return list
+    }
+
+    public func allocateIndex() throws -> Int64 {
+        guard next < length else {
+            throw StatusListError(message: "status list exhausted: all \(length) indices allocated")
+        }
+        next += 1
+        return next - 1
+    }
+
+    private func checkIndex(_ index: Int64) throws -> Int {
+        guard index >= 0, index < length else {
+            throw StatusListError(message: "index \(index) out of range [0, \(length))")
+        }
+        return Int(index)
+    }
+
+    public func setStatus(_ index: Int64, _ value: Bool = true) throws {
+        let i = try checkIndex(index)
+        let bit = UInt8(1) << (7 - i % 8)
+        if value { bits[i / 8] |= bit } else { bits[i / 8] &= ~bit }
+    }
+
+    public func getStatus(_ index: Int64) throws -> Bool {
+        let i = try checkIndex(index)
+        return bits[i / 8] & (UInt8(1) << (7 - i % 8)) != 0
+    }
+
+    public func revoke(_ index: Int64) throws { try setStatus(index, true) }
+
+    public func reinstate(_ index: Int64) throws { try setStatus(index, false) }
+
+    public func isSet(_ index: Int64) throws -> Bool { try getStatus(index) }
+
+    /// The encodedList text, the same in every language.
+    public func encode() throws -> String {
+        try statusRule([("op", .string("encode")), ("bits", .string(Data(bits).base64EncodedString()))])[
+            "encodedList"]?.string ?? ""
+    }
+
+    /// Everything needed to build this list again (JSON), the next index included.
+    public func toStateDict() throws -> String {
+        object([
+            ("version", .number("1")), ("status_list_id", .string(statusListId)),
+            ("status_purpose", .string(statusPurpose)), ("length", .number(String(length))),
+            ("next_index", .number(String(next))), ("encoded_list", .string(try encode())),
+        ]).text
+    }
+
+    /// A list from ``toStateDict()``.
+    public static func fromStateDict(_ stateJson: String) throws -> StatusList {
+        guard let state = readValue(stateJson), state.members != nil else {
+            throw StatusListError(message: "state must be a dict")
+        }
+        let missing = ["status_list_id", "status_purpose", "length", "next_index", "encoded_list"]
+            .filter { state[$0] == nil }.map { "'\($0)'" }
+        guard missing.isEmpty else {
+            throw StatusListError(message: "state dict missing required keys: [\(missing.joined(separator: ", "))]")
+        }
+        let list = try decode(
+            state["encoded_list"]?.string ?? "", statusListId: state["status_list_id"]?.string ?? "",
+            statusPurpose: state["status_purpose"]?.string ?? "")
+        let declared = state["length"] ?? .null
+        guard declared.whole == list.length else {
+            throw StatusListError(
+                message: "length mismatch: state declares \(declared.written), decoded bitstring has \(list.length)")
+        }
+        guard let n = state["next_index"]?.whole else { throw StatusListError(message: "next_index must be an integer") }
+        guard n >= 0, n <= list.length else {
+            throw StatusListError(message: "next_index \(n) out of range [0, \(list.length)]")
+        }
+        list.next = n
+        return list
+    }
+}
+
+/// The unsigned BitstringStatusListCredential (JSON) for `list`, to be signed
+/// with a Data Integrity proof. A nil `validFrom` is now.
+public func buildStatusListCredential(
+    issuerDid: String, statusList: StatusList, validSeconds: Int64 = 30 * 24 * 60 * 60, validFrom: Date? = nil,
+    credentialId: String? = nil
+) throws -> String {
+    guard validSeconds > 0 else {
+        throw StatusListError(message: "valid_seconds must be a whole number of seconds greater than zero")
+    }
+    let from = validFrom ?? Date()
+    guard Double(validSeconds) <= 253_402_300_799 - from.timeIntervalSince1970 else {
+        throw StatusListError(message: "date value out of range")
+    }
+    let id = credentialId.flatMap { $0.isEmpty ? nil : $0 } ?? statusList.statusListId
+    return object([
+        ("@context", texts(["https://www.w3.org/ns/credentials/v2"])),
+        ("id", .string(id)),
+        ("type", texts(["VerifiableCredential", "BitstringStatusListCredential"])),
+        ("issuer", .string(issuerDid)),
+        ("validFrom", .string(ProtocolTime.formatProtocolTime(from))),
+        ("validUntil", .string(ProtocolTime.formatProtocolTime(from.addingTimeInterval(Double(validSeconds))))),
+        (
+            "credentialSubject",
+            object([
+                ("id", .string(id + "#list")), ("type", .string("BitstringStatusList")),
+                ("statusPurpose", .string(statusList.statusPurpose)),
+                ("encodedList", .string(try statusList.encode())),
+            ])
+        ),
+    ]).text
+}
+
+/// The credentialStatus (JSON) of a credential that points at one bit of a
+/// published list.
+public func buildStatusListEntry(
+    statusListCredential: String, statusListIndex: Int64, statusPurpose: String = "revocation", entryId: String? = nil
+) throws -> String {
+    try checkPurpose(statusPurpose)
+    guard statusListIndex >= 0 else { throw StatusListError(message: "status_list_index must be non-negative") }
+    guard !statusListCredential.isEmpty else {
+        throw StatusListError(message: "status_list_credential URL is required")
+    }
+    let id = entryId.flatMap { $0.isEmpty ? nil : $0 } ?? "\(statusListCredential)#\(statusListIndex)"
+    return object([
+        ("id", .string(id)), ("type", .string("BitstringStatusListEntry")),
+        ("statusPurpose", .string(statusPurpose)), ("statusListIndex", .string(String(statusListIndex))),
+        ("statusListCredential", .string(statusListCredential)),
+    ]).text
+}
+
+// MARK: - Narrowing
+
+/// Check that each permission in a chain is no wider than the one before.
+public enum Attenuation {
+    /// What a chain is checked against.
+    public struct Options {
+        /// Nil: the caller anchors trust elsewhere. Empty: nobody.
+        public var trustedRoots: [String]?
+        public var revokedIndices: [Int64] = []
+        public var maxDepth: Int64?
+        public var maxCumulativeTtlSeconds: Int64?
+        public var nowIso: String = ""
+        public var clockSkewSeconds: Int64 = 30
+        public init() {}
+    }
+
+    /// `code` is such as scope_exceeds_parent, nil when valid. `json` is the whole verdict.
+    public struct Verdict {
+        public let valid: Bool
+        public let code: String?
+        public let dimension: String?
+        public let detail: String?
+        public let json: String?
+    }
+
+    /// The same verdict text every language gives for a request (see the vectors).
+    public static func validateChainJson(_ requestJson: String) -> String {
+        VouchCore.validateDelegationChain(requestJson: requestJson)
+    }
+
+    private static func malformed(_ detail: String) -> Verdict {
+        Verdict(valid: false, code: "malformed_delegation", dimension: nil, detail: "request json: \(detail)", json: nil)
+    }
+
+    /// Check a chain of links (each a JSON object), root first.
+    public static func validateChain(_ chain: [String], options: Options = Options()) -> Verdict {
+        var links: [Json] = []
+        for link in chain {
+            guard let value = readValue(link) else { return malformed("a link is not one JSON value") }
+            links.append(value)
+        }
+        var pairs: [(String, Json)] = [("chain", .array(links))]
+        if let roots = options.trustedRoots { pairs.append(("trustedRoots", texts(roots))) }
+        if !options.revokedIndices.isEmpty {
+            pairs.append(("revokedIndices", .array(options.revokedIndices.map { .number(String($0)) })))
+        }
+        if options.maxDepth != nil || options.maxCumulativeTtlSeconds != nil {
+            var budget: [(String, Json)] = []
+            if let depth = options.maxDepth { budget.append(("maxDepth", .number(String(depth)))) }
+            if let ttl = options.maxCumulativeTtlSeconds {
+                budget.append(("maxCumulativeTtlSeconds", .number(String(ttl))))
+            }
+            pairs.append(("budget", object(budget)))
+        }
+        pairs.append(("nowIso", .string(options.nowIso)))
+        pairs.append(("clockSkewSeconds", .number(String(options.clockSkewSeconds))))
+        let answer = validateChainJson(object(pairs).text)
+        guard let verdict = readValue(answer) else { return malformed("no verdict") }
+        return Verdict(
+            valid: verdict["valid"]?.bool == true, code: verdict["code"]?.string,
+            dimension: verdict["dimension"]?.string, detail: verdict["detail"]?.string, json: answer)
+    }
+}
+
+// MARK: - Session vouchers
+
+/// Verify session vouchers and work out how much trust is left in them.
+public enum SessionVoucher {
+    /// `reason` is "voucher_ok" when `ok`.
+    public struct Check: Equatable, Sendable {
+        public let ok: Bool
+        public let reason: String
+    }
+
+    public struct TrustEvaluation: Sendable {
+        public let trust: Double
+        public let threshold: Double
+        public let passed: Bool
+        public let elapsedSeconds: Double
+        public let initialTrust: Double
+        public let decayLambda: Double
+    }
+
+    private static let malformed = Check(ok: false, reason: "voucher_malformed:not plain JSON")
+
+    /// Check that a voucher is authentic and inside its window. The validator
+    /// key is a did:key, a Multikey or a JWK; nil means none was given.
+    public static func verify(
+        _ voucherJson: String, validatorKey: String?, at: Date? = nil, clockSkewSeconds: Int64 = 30,
+        allowSelfIssued: Bool = false, subjectPublicKey: String? = nil
+    ) throws -> Check {
+        let check = try ask(
+            [("validators", .string(validatorKey ?? "")), ("allowSelfIssued", .bool(allowSelfIssued))],
+            voucherJson, at, clockSkewSeconds, subjectPublicKey)
+        if validatorKey == nil, check.reason.hasPrefix("voucher_unverified:") {
+            return Check(ok: false, reason: "voucher_unverified:no validator key supplied")
+        }
+        return check
+    }
+
+    /// At least `threshold` of the validators (did:key DIDs) signed the voucher.
+    public static func verifyQuorum(
+        _ voucherJson: String, validators: [String], threshold: Int, at: Date? = nil, clockSkewSeconds: Int64 = 30,
+        subjectPublicKey: String? = nil
+    ) throws -> Check {
+        try quorum(
+            voucherJson, texts(validators), validators.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+    }
+
+    /// The same with a key for each validator DID.
+    public static func verifyQuorum(
+        _ voucherJson: String, validatorKeys: [String: String], threshold: Int, at: Date? = nil,
+        clockSkewSeconds: Int64 = 30, subjectPublicKey: String? = nil
+    ) throws -> Check {
+        let keys = object(validatorKeys.sorted { $0.key < $1.key }.map { ($0.key, .string($0.value)) })
+        return try quorum(voucherJson, keys, validatorKeys.count, threshold, at, clockSkewSeconds, subjectPublicKey)
+    }
+
+    /// How much trust is left in a voucher, against a threshold.
+    public static func evaluateTrust(_ voucherJson: String, threshold: Double, at: Date? = nil) throws
+        -> TrustEvaluation
+    {
+        guard threshold.isFinite else { throw TrustEntropyError(message: "the threshold is not a finite number") }
+        guard let voucher = readValue(voucherJson), voucher.members != nil else {
+            throw TrustEntropyError(message: "session_voucher must be a dict")
+        }
+        let request = object([
+            ("voucher", voucher), ("threshold", .number(String(threshold))), ("now", .string(micros(at ?? Date()))),
+        ])
+        let answer: Json
+        do {
+            answer = try askCore({ try VouchCore.evaluateTrust(requestJson: $0) }, request)
+        } catch {
+            throw TrustEntropyError(message: words(error))
+        }
+        func number(_ name: String) -> Double { answer[name]?.double ?? 0 }
+        return TrustEvaluation(
+            trust: number("trust"), threshold: threshold, passed: answer["passed"]?.bool == true,
+            elapsedSeconds: number("elapsedSeconds"), initialTrust: number("initialTrust"),
+            decayLambda: number("decayLambda"))
+    }
+
+    private static func quorum(
+        _ voucherJson: String, _ validators: Json, _ count: Int, _ threshold: Int, _ at: Date?, _ skew: Int64,
+        _ subject: String?
+    ) throws -> Check {
+        guard threshold >= 1, threshold <= count else {
+            throw TrustError(message: "threshold must be a whole number from 1 to \(count)")
+        }
+        return try ask(
+            [("validators", validators), ("threshold", .number(String(threshold)))], voucherJson, at, skew, subject)
+    }
+
+    private static func ask(
+        _ head: [(String, Json)], _ voucherJson: String, _ at: Date?, _ skew: Int64, _ subject: String?
+    ) throws -> Check {
+        try ProtocolTime.checkClockSkew(skew)
+        guard let voucher = readValue(voucherJson) else { return malformed }
+        var pairs = head
+        pairs.append(("voucher", voucher))
+        if let subject = subject { pairs.append(("subjectKey", .string(subject))) }
+        pairs.append(("now", .string(micros(at ?? Date()))))
+        pairs.append(("clockSkewSeconds", .number(String(skew))))
+        do {
+            let answer = try askCore({ try VouchCore.verifySessionVoucher(requestJson: $0) }, object(pairs))
+            return Check(ok: answer["ok"]?.bool == true, reason: answer["reason"]?.string ?? "")
+        } catch {
+            // A voucher the core cannot read is a refusal, never an error.
+            if coreMessage(error).hasPrefix("json:") { return malformed }
+            throw TrustError(message: words(error))
+        }
+    }
+}
+
+// MARK: - Root of trust
+
+/// Trust anchored in one pinned Vouch Protocol root: build the chain and walk it.
+public enum RootOfTrust {
+    public static let actionIssueAgentIdentity = "issueAgentIdentity"
+
+    /// When a trust credential starts and how long it lasts.
+    public struct BuildOptions {
+        /// Nil: the default for the kind of credential.
+        public var validSeconds: Int64?
+        public var validFrom: Date?
+        public var created: Date?
+        public var credentialStatusJson: String?
+        public var credentialId: String?
+        public init() {}
+    }
+
+    /// What a chain is checked with.
+    public struct ChainOptions {
+        public var actionCredential: String?
+        public var rootCredential: String?
+        public var requiredAction = RootOfTrust.actionIssueAgentIdentity
+        /// DID to Ed25519 public key: the keys you already hold.
+        public var pinnedKeys: [String: Data] = [:]
+        public var clockSkewSeconds: Int64 = 30
+        public var isRevoked: ((String) -> Bool)?
+        /// Where an accepted action is remembered. Nil: this process's.
+        public var replayStore: ReplayStore?
+        /// False to accept the same action credential again.
+        public var replay = true
+        public init() {}
+    }
+
+    public struct ChainResult {
+        public let ok: Bool
+        public let reason: String?
+        public let agentDid: String?
+        public let issuerDid: String?
+        public let rootDid: String?
+        public let attributesJson: String?
+        public let actionJson: String?
+
+        fileprivate static func refused(_ reason: String) -> ChainResult {
+            ChainResult(
+                ok: false, reason: reason, agentDid: nil, issuerDid: nil, rootDid: nil, attributesJson: nil,
+                actionJson: nil)
+        }
+    }
+
+    private static let used = MemoryReplayStore()
+
+    /// A fresh did:key identity.
+    public static func generateDidKeyIdentity() throws -> VouchAgent {
+        try VouchAgent.create()
+    }
+
+    /// The root's own credential. A nil scope is ["ai-agent", "robot"].
+    public static func buildRootOfTrust(
+        _ root: VouchAgent, name: String, scope: [String]? = nil, options: BuildOptions = BuildOptions()
+    ) throws -> String {
+        var pairs: [(String, Json)] = [("kind", .string("root")), ("name", .string(name))]
+        if let scope = scope { pairs.append(("scope", texts(scope))) }
+        return try build(root, pairs, options)
+    }
+
+    /// The root recognizes `issuerDid`. Nil actions is ["issueAgentIdentity"].
+    public static func buildRecognizedIssuer(
+        _ root: VouchAgent, issuerDid: String, recognizedActions: [String]? = nil,
+        options: BuildOptions = BuildOptions()
+    ) throws -> String {
+        var pairs: [(String, Json)] = [("kind", .string("recognizedIssuer")), ("subjectDid", .string(issuerDid))]
+        if let actions = recognizedActions { pairs.append(("recognizedActions", texts(actions))) }
+        return try build(root, pairs, options)
+    }
+
+    /// A recognized issuer binds an agent's DID to its attributes (a JSON object).
+    public static func buildAgentIdentity(
+        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
+    ) throws -> String {
+        guard let attributes = readValue(attributesJson) else {
+            throw TrustError(message: "attributes must be a non-empty dict")
+        }
+        return try build(
+            issuer,
+            [("kind", .string("agentIdentity")), ("subjectDid", .string(subjectDid)), ("attributes", attributes)],
+            options)
+    }
+
+    /// The same call under the name every Vouch Protocol SDK shares.
+    public static func buildAgentIdentityCredential(
+        _ issuer: VouchAgent, subjectDid: String, attributesJson: String, options: BuildOptions = BuildOptions()
+    ) throws -> String {
+        try buildAgentIdentity(issuer, subjectDid: subjectDid, attributesJson: attributesJson, options: options)
+    }
+
+    private static func rule(_ request: Json) throws -> Json {
+        do {
+            return try askCore({ try VouchCore.rootOfTrustRules(requestJson: $0) }, request)
+        } catch {
+            throw TrustError(message: words(error))
+        }
+    }
+
+    // Build the unsigned credential in the core, then sign it with one signature.
+    private static func build(_ signer: VouchAgent, _ head: [(String, Json)], _ options: BuildOptions) throws -> String {
+        var pairs = head
+        pairs.append(("op", .string("build")))
+        pairs.append(("issuerDid", .string(signer.did)))
+        pairs.append(
+            ("credentialId", .string(options.credentialId ?? "urn:uuid:\(UUID().uuidString.lowercased())")))
+        pairs.append(("validFrom", .string(ProtocolTime.formatProtocolTime(options.validFrom ?? Date()))))
+        if let seconds = options.validSeconds { pairs.append(("validSeconds", .number(String(seconds)))) }
+        if let status = options.credentialStatusJson {
+            guard let value = readValue(status) else { throw TrustError(message: "credential_status must be a dict") }
+            pairs.append(("credentialStatus", value))
+        }
+        guard let credential = try rule(object(pairs))["credential"] else {
+            throw TrustError(message: "no credential was built")
+        }
+        return try Vouch.sign(
+            credential.text, seed: signer.seedData, verificationMethod: VouchAgent.signerMethod(signer.did),
+            created: ProtocolTime.formatProtocolTime(options.created ?? Date()))
+    }
+
+    private struct Used {
+        let issuer: String
+        let key: String
+        let expiresAt: Double
+        let singleUse: Bool
+    }
+
+    /// Verify an agent identity against one pinned Vouch Protocol root: the root
+    /// recognizes the issuer, the issuer names the agent, and the action (when
+    /// given) is the agent's own.
+    public static func verifyIdentityChain(
+        identityCredential: String, recognizedIssuerCredential: String, trustedRoot: String,
+        options: ChainOptions = ChainOptions()
+    ) throws -> ChainResult {
+        try ProtocolTime.checkClockSkew(options.clockSkewSeconds)
+        guard let identity = readValue(identityCredential), let recognized = readValue(recognizedIssuerCredential) else {
+            return .refused("malformed_request")
+        }
+        var root: Json?
+        if let text = options.rootCredential {
+            guard let value = readValue(text) else { return .refused("malformed_request") }
+            root = value
+        }
+        var keys: [Json] = []
+        var revoked: [(String, Json)] = []
+        var verdict: Json?
+        var used: Used?
+        var result: Json?
+        for _ in 0..<16 where result == nil {
+            var pairs: [(String, Json)] = [
+                ("op", .string("verifyChain")), ("identity", identity), ("recognized", recognized),
+                ("trustedRoot", .string(trustedRoot)),
+                ("hasAction", .bool(options.actionCredential != nil)),
+                ("requiredAction", .string(options.requiredAction)),
+                ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
+                ("keys", .array(keys)), ("checkRevoked", .bool(options.isRevoked != nil)),
+                ("revoked", object(revoked)), ("now", .string(micros(Date()))),
+            ]
+            if let root = root { pairs.append(("root", root)) }
+            if let verdict = verdict { pairs.append(("action", verdict)) }
+            let answer = try rule(object(pairs))
+            if let done = answer["result"] {
+                result = done
+                break
+            }
+            let question = answer["ask"]
+            switch question?["kind"]?.string {
+            case "key":
+                let did = question?["did"]?.string ?? ""
+                let key = options.pinnedKeys[did] ?? VouchAgent.publicKeyForIssuer(did)
+                keys.append(
+                    object([
+                        ("did", .string(did)), ("vm", question?["vm"] ?? .null),
+                        ("publicKey", .text(key?.base64EncodedString())),
+                    ]))
+            case "revoked" where options.isRevoked != nil:
+                let which = question?["which"]?.string ?? ""
+                let text = which == "identity" ? identityCredential : recognizedIssuerCredential
+                revoked.append((which, .bool(options.isRevoked?(text) ?? false)))
+            case "action" where options.actionCredential != nil:
+                used = decideAction(options)
+                verdict = object([("valid", .bool(used != nil)), ("issuer", .text(used?.issuer))])
+            default:
+                return .refused("malformed_request")
+            }
+        }
+        guard let done = result else { return .refused("malformed_request") }
+        guard done["ok"]?.bool == true else { return .refused(done["reason"]?.string ?? "") }
+
+        // Answering took time: a credential that ended meanwhile no longer counts.
+        let held: [(String, Json?)] = [("recognized_issuer_", recognized), ("identity_", identity), ("root_", root)]
+        if let over = ended(held, options.clockSkewSeconds) { return .refused(over) }
+        if let used = used, used.singleUse, options.replay {
+            let store: ReplayStore = options.replayStore ?? RootOfTrust.used
+            let first: Bool
+            do {
+                first = try store.checkAndMark(
+                    key: used.key, expiresAt: Date(timeIntervalSince1970: used.expiresAt), now: Date())
+            } catch {
+                return .refused("the replay store could not answer")
+            }
+            guard first else { return .refused("this credential was already used") }
+            if let over = ended(held, options.clockSkewSeconds) { return .refused(over) }
+        }
+        return ChainResult(
+            ok: true, reason: nil, agentDid: done["agentDid"]?.string, issuerDid: done["issuerDid"]?.string,
+            rootDid: done["rootDid"]?.string, attributesJson: done["attributes"]?.text,
+            actionJson: options.actionCredential)
+    }
+
+    // The core's decision on the action credential, nil when it does not verify.
+    private static func decideAction(_ options: ChainOptions) -> Used? {
+        var pairs: [(String, Json)] = [
+            ("credential", .text(options.actionCredential)), ("now", .string(micros(Date()))),
+            ("clockSkewSeconds", .number(String(options.clockSkewSeconds))),
+            ("statusLists", object([])), ("checkStatus", .bool(true)),
+        ]
+        if !options.pinnedKeys.isEmpty {
+            let keys = options.pinnedKeys.sorted { $0.key < $1.key }.map { entry -> (String, Json) in
+                let x = entry.value.base64EncodedString()
+                    .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: "=", with: "")
+                return (entry.key, .string(object([("kty", .string("OKP")), ("crv", .string("Ed25519")), ("x", .string(x))]).text))
+            }
+            pairs.append(("trustedKeys", object(keys)))
+        }
+        guard let answer = try? askCore({ try VouchCore.verifyDecision(requestJson: $0) }, object(pairs)),
+            answer["valid"]?.bool == true,
+            let issuer = answer["passport"]?["iss"]?.string,
+            let replay = answer["replay"], let key = replay["key"]?.string,
+            let expires = replay["expiresAt"]?.double, let single = replay["singleUse"]?.bool
+        else { return nil }
+        return Used(issuer: issuer, key: key, expiresAt: expires, singleUse: single)
+    }
+
+    // The core's refusal for the first credential of the chain that has ended.
+    private static func ended(_ held: [(String, Json?)], _ skew: Int64) -> String? {
+        let now = Int64(Date().timeIntervalSince1970.rounded(.down))
+        for (prefix, credential) in held {
+            guard let credential = credential else { continue }
+            let until = credential["validUntil"]?.string.flatMap { try? ProtocolTime.parseProtocolTime($0) }
+            if until.map({ now - $0.epochSeconds > skew }) ?? true { return prefix + "expired" }
+        }
+        return nil
+    }
+}
+
+// MARK: - The rules alone
+
+public extension Policy {
+    /// What the rules alone say about one call.
+    public struct RuleDecision: Equatable, Sendable {
+        public let allow: Bool
+        public let reason: String?
+        public let ruleId: String?
+        public let tier: String?
+    }
+
+    /// Ask the rules alone whether a caller may do something. It checks no
+    /// credential, so it never says that a call may run: only a ``Guard`` says
+    /// that. `chain` is the DIDs of the caller's delegation chain, root first:
+    /// empty when it has none, nil when it is not known.
+    public func checkRules(did: String, action: String, target: String, resource: String, chain: [String]? = [])
+        -> RuleDecision
+    {
+        let request = object([
+            ("fn", .string("check")), ("policy", .string(text)), ("did", .string(did)), ("action", .string(action)),
+            ("target", .string(target)), ("resource", .string(resource)), ("chain", chain.map(texts) ?? .null),
+        ])
+        guard let answer = try? GuardCore().policyRules(request.text), let value = readValue(answer) else {
+            return RuleDecision(allow: false, reason: GuardReason.malformedRules, ruleId: nil, tier: nil)
+        }
+        return RuleDecision(
+            allow: value["allow"]?.bool == true, reason: value["reason"]?.string, ruleId: value["ruleId"]?.string,
+            tier: value["tier"]?.string)
+    }
+}
