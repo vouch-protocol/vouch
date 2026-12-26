@@ -1,0 +1,233 @@
+// The media, transport and tool vectors (mt-vec1, mt-vec2), and the functions.
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <sstream>
+
+#include "vouch_media.hpp"
+
+using vouch::Json;
+namespace media = vouch::media;
+namespace transport = vouch::transport;
+namespace tools = vouch::tools;
+
+#define CHECK(x)                                                              \
+  do {                                                                        \
+    if (!(x)) {                                                               \
+      std::cerr << "FAILED line " << __LINE__ << ": " #x << std::endl;         \
+      std::exit(1);                                                           \
+    }                                                                         \
+  } while (0)
+
+template <class F>
+bool throws(F run) {
+  try {
+    run();
+  } catch (const std::exception&) {
+    return true;
+  }
+  return false;
+}
+
+static std::vector<uint8_t> test_sound(int samples) {
+  std::vector<uint8_t> out;
+  for (int i = 0; i < samples; i++) {
+    const auto value = static_cast<uint16_t>(static_cast<int16_t>((i * 7919LL) % 20001 - 10000));
+    out.push_back(value & 0xff);
+    out.push_back(value >> 8);
+  }
+  return out;
+}
+
+// JSON equality that does not care about the order of members or how a number
+// is written.
+static bool same(const Json& a, const Json& b) {
+  const std::string x = a.dump(), y = b.dump();
+  if (x.empty() || y.empty()) return x == y;
+  if (x[0] != y[0]) return x == y;
+  if (x[0] == '{') {
+    if (a.names().size() != b.names().size()) return false;
+    for (const auto& name : a.names()) {
+      if (!b.find(name) || !same(a.at(name), b.at(name))) return false;
+    }
+    return true;
+  }
+  if (x[0] == '[') {
+    if (a.as_list().size() != b.as_list().size()) return false;
+    for (size_t i = 0; i < a.as_list().size(); i++) {
+      if (!same(a.as_list()[i], b.as_list()[i])) return false;
+    }
+    return true;
+  }
+  return x == y;
+}
+
+static std::vector<uint8_t> unb64(const std::string& text) {
+  const std::string table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::vector<uint8_t> out;
+  int bits = 0, value = 0;
+  for (char c : text) {
+    const auto at = table.find(c);
+    if (at == std::string::npos) continue;
+    value = ((value << 6) | static_cast<int>(at)) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) out.push_back((value >> (bits -= 8)) & 0xff);
+  }
+  return out;
+}
+
+static void vectors() {
+  int count = 0;
+  for (const char* name : {"media/mt-vec1", "transport/mt-vec2"}) {
+    std::ifstream file(std::string("../../../test-vectors/") + name + ".json");
+    CHECK(file.good());
+    std::stringstream text;
+    text << file.rdbuf();
+    const Json vector = Json::parse(text.str());
+    for (const Json& c : vector.at("cases").as_list()) {
+      count++;
+      const std::string rules = c.at("rules").as_text(), title = c.at("name").as_text();
+      const Json& request = c.at("request");
+      std::vector<uint8_t> data;
+      auto run = [&]() {
+        if (rules == "media") return vouch::detail::rule(vouch_media_rules, request);
+        if (rules == "transport") return vouch::detail::rule(vouch_transport_rules, request);
+        if (rules == "tool") return vouch::detail::rule(vouch_tool_rules, request);
+        if (const Json* b = c.find("dataB64")) {
+          data = unb64(b->as_text());
+        } else {
+          data = test_sound(static_cast<int>(c.at("sound").as_number()));
+        }
+        return vouch::detail::rule_bytes(request, data);
+      };
+      if (c.find("error")) {
+        if (!throws(run)) {
+          std::cerr << title << ": allowed" << std::endl;
+          std::exit(1);
+        }
+        continue;
+      }
+      const Json answer = run();
+      if (!same(answer, c.at("expect"))) {
+        std::cerr << title << ": " << answer.dump() << std::endl;
+        std::exit(1);
+      }
+      if (c.find("markFound")) {
+        Json ask = Json::object();
+        ask.set("sampleRate", request.at("sampleRate"));
+        CHECK(media::detect_watermark(data, ask).at("payloadHash").as_text() ==
+              answer.at("payloadHash").as_text());
+      }
+    }
+  }
+  CHECK(count == 81);
+}
+
+struct Fixed : transport::Transport {
+  Fixed(std::string n, std::optional<std::string> t) : n_(std::move(n)), to_(std::move(t)) {}
+  std::string name() const override { return n_; }
+  bool can_route(const std::string&) override { return true; }
+  std::optional<std::string> resolve(const std::string&) override { return to_; }
+  std::string send(const std::string&, const std::string& to) override {
+    if (to == "down") throw transport::TransportUnavailable("it is down");
+    return "ok";
+  }
+  std::string n_;
+  std::optional<std::string> to_;
+};
+
+static std::string replaced(std::string text, const std::string& from, const std::string& to) {
+  const auto at = text.find(from);
+  CHECK(at != std::string::npos);
+  return text.replace(at, from.size(), to);
+}
+
+static Json obj(std::initializer_list<std::pair<const char*, std::string>> members) {
+  Json out = Json::object();
+  for (const auto& [name, value] : members) out.set(name, Json::text(value));
+  return out;
+}
+
+static void adversarial() {
+  char* err = nullptr;
+  const std::string pair = vouch::detail::take(vouch_generate_ed25519(&err), err);
+  const std::string did = vouch::detail::json_string(pair, "did_key");
+  const std::string seed_b64 = vouch::detail::json_string(pair, "seed_b64");
+  const std::vector<uint8_t> seed = unb64(seed_b64), file = {'p', 'i', 'c'}, other_file = {'p'};
+  const std::string record = media::sign_image_native(file, seed, obj({{"did", did}, {"displayName", "Ana"}}))
+                                 .at("record")
+                                 .as_text();
+  auto valid = [](const Json& answer) { return answer.at("valid").as_boolean(); };
+  CHECK(valid(media::verify_image_native(file, record)));
+  CHECK(!valid(media::verify_image_native(other_file, record)));
+  CHECK(!valid(media::verify_image_native(file, "not a record")));
+  CHECK(!valid(media::verify_image_native(file, replaced(record, "Ana", "Eve"))));
+  CHECK(throws([&] {
+    media::sign_image_native(file, std::vector<uint8_t>(32, 1),
+                             obj({{"did", did}, {"displayName", "Ana"}}));
+  }));
+
+  const auto marked = media::embed_watermark(test_sound(220500), [] {
+    Json m = obj({{"did", "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd"}});
+    m.set("sampleRate", Json::integer(44100));
+    return m;
+  }());
+  Json rate = Json::object();
+  rate.set("sampleRate", Json::integer(44100));
+  CHECK(media::detect_watermark(marked.second, rate).at("valid").as_boolean());
+
+  const std::string wire =
+      transport::build_envelope(obj({{"from", "did:web:a.example"},
+                                     {"to", "did:web:b.example"},
+                                     {"payload", "{\"issuer\":\"did:web:a.example\"}"}}))
+          .at("wire")
+          .as_text();
+  transport::TransportManager manager(
+      {std::make_shared<Fixed>("udna", std::nullopt), std::make_shared<Fixed>("relay", "down"),
+       std::make_shared<Fixed>("http", "here")});
+  const auto delivered = manager.dispatch(wire);
+  CHECK(delivered.transport == "http" && delivered.attempts.size() == 3);
+  const std::string altered =
+      replaced(wire, "did:web:a.example\"}", "did:web:evil.example\"}");
+  bool integrity = false;
+  try {
+    manager.dispatch(altered);
+  } catch (const transport::PayloadIntegrityError&) {
+    integrity = true;
+  }
+  CHECK(integrity);
+  CHECK(throws([] { transport::TransportManager none({}); }));
+
+  const Json route = transport::build_route_record(
+      obj({{"seedB64", seed_b64}, {"did", did}, {"endpoint", "https://a.example/inbox"}}));
+  const std::string signed_route = route.at("record").as_text();
+  CHECK(valid(transport::verify_route_record(obj({{"record", signed_route}}))));
+  const std::string moved = replaced(signed_route, "a.example", "evil.example");
+  CHECK(!valid(transport::verify_route_record(obj({{"record", moved}}))));
+  Json replay = obj({{"record", signed_route}, {"did", did}});
+  replay.set("highestSeq", Json::integer(static_cast<int64_t>(route.at("seq").as_number()) + 1));
+  CHECK(transport::accept_route_record(replay).find("refused") != nullptr);
+
+  const std::string tool = "{\"name\":\"read\",\"description\":\"Reads.\"}";
+  const std::string signed_tool =
+      tools::sign_tool(obj({{"seedB64", seed_b64}, {"did", did}, {"tool", tool}})).at("tool").as_text();
+  auto allowed = [&](const std::string& text) {
+    Json publishers = Json::object();
+    publishers.set(did, Json::text(did));
+    Json ask = obj({{"tool", text}});
+    ask.set("publishers", publishers);
+    return tools::check_tool(ask).at("allowed").as_boolean();
+  };
+  CHECK(allowed(signed_tool));
+  CHECK(!allowed(replaced(signed_tool, "Reads.", "Sends.")));
+  CHECK(!allowed(tool));
+  CHECK(tools::scan_text("nothing").at("findings").as_list().empty());
+  CHECK(throws([] { media::covenant(obj({{"preset", "all"}})); }));
+}
+
+int main() {
+  vectors();
+  adversarial();
+  std::cout << "media, transport and tools: all passed" << std::endl;
+}

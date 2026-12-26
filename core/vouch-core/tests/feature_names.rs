@@ -29,6 +29,8 @@ use vouch_core::sdk::commit_intent as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::commit_outcome as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_image_native as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::verify_capability as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
@@ -58,6 +60,8 @@ use vouch_core::sdk::RevocationRegistry as _;
 use vouch_core::sdk::SpiffeBindings as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::StatusList as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::TransportManager as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::threshold::sign_share as _;

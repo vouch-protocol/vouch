@@ -29,10 +29,10 @@ test_guard_memory: $(GUARD_DEPS)
 test_guard_threads: $(GUARD_DEPS)
 	$(GUARD) -O1 -g -fsanitize=thread -o $@ $(LDFLAGS) -ldl -pthread
 
-guard: test_guard test_guard_memory test_guard_threads
+guard: test_guard test_guard_memory test_guard_threads test_media
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_guard_memory
-	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads test_media
 
 test_trust: test_trust.cpp ../include/vouch_trust.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_trust.cpp -o test_trust $(LDFLAGS)
@@ -49,7 +49,10 @@ test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 test_audit: test_audit.cpp ../include/vouch_audit.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) -Werror test_audit.cpp -o test_audit $(LDFLAGS)
 
-run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust
+test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch.hpp
+	$(CXX) $(CXXFLAGS) test_media.cpp -o test_media $(LDFLAGS)
+
+run: test_audit test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media
 	LD_LIBRARY_PATH=../lib ./test_audit
 	LD_LIBRARY_PATH=../lib ./test_trust
 	LD_LIBRARY_PATH=../lib ./test_agent
@@ -60,9 +63,10 @@ run: test_audit test_agent test_identity test_agent_verify test_robotics test_he
 	LD_LIBRARY_PATH=../lib ./test_robotics
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_robotics_names
+	LD_LIBRARY_PATH=../lib ./test_media
 
 clean:
-	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads
+	rm -f test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media
 
 .PHONY: run guard clean
 

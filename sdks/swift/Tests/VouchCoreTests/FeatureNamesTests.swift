@@ -44,6 +44,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = SessionVoucher.verify(_:validatorKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = SpiffeBindings.self
         _ = StatusList.self
+        _ = TransportManager.self
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
@@ -55,6 +56,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.verifyDidWebvhLog(_:)
         _ = VouchCredentials.Credential.self
         _ = VouchFleet.DeviceRegistry.self
+        _ = VouchMedia.signImageNative(_:seed:members:)
         _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)
         _ = verifyEquivocationProof(proofJson:publicKey:)

@@ -5,6 +5,7 @@
 #include "vouch_audit.hpp"
 #include "vouch_guard.hpp"
 #include "vouch_json.hpp"
+#include "vouch_media.hpp"
 #include "vouch_replay.hpp"
 #include "vouch_trust.hpp"
 
@@ -42,19 +43,21 @@ namespace name30 { using vouch::commit_intent; }
 namespace name31 { using vouch::commit_outcome; }
 namespace name32 { using vouch::did_key_from_ed25519_public; }
 namespace name33 { using vouch::help_for; }
-namespace name34 { using vouch::multikey::encode_ed25519_public; }
-namespace name35 { using vouch::parse_protocol_time; }
-namespace name36 { using vouch::recovery_split_identity; }
-namespace name37 { using vouch::robotics::mint_identity; }
-namespace name38 { using vouch::root_of_trust::verify_identity_chain; }
-namespace name39 { using vouch::sign_dual; }
-namespace name40 { using vouch::sign_reasoned_action; }
-namespace name41 { using vouch::slhdsa128_sign; }
-namespace name42 { using vouch::threshold_sign_share; }
-namespace name43 { using vouch::verify_authority_state_bound; }
-namespace name44 { using vouch::verify_capability; }
-namespace name45 { using vouch::verify_did_webvh_log; }
-namespace name46 { using vouch::verify_equivocation_proof; }
-namespace name47 { using vouch::verify_session_voucher; }
+namespace name34 { using vouch::media::sign_image_native; }
+namespace name35 { using vouch::multikey::encode_ed25519_public; }
+namespace name36 { using vouch::parse_protocol_time; }
+namespace name37 { using vouch::recovery_split_identity; }
+namespace name38 { using vouch::robotics::mint_identity; }
+namespace name39 { using vouch::root_of_trust::verify_identity_chain; }
+namespace name40 { using vouch::sign_dual; }
+namespace name41 { using vouch::sign_reasoned_action; }
+namespace name42 { using vouch::slhdsa128_sign; }
+namespace name43 { using vouch::threshold_sign_share; }
+namespace name44 { using vouch::transport::TransportManager; }
+namespace name45 { using vouch::verify_authority_state_bound; }
+namespace name46 { using vouch::verify_capability; }
+namespace name47 { using vouch::verify_did_webvh_log; }
+namespace name48 { using vouch::verify_equivocation_proof; }
+namespace name49 { using vouch::verify_session_voucher; }
 
 int main() { return 0; }

@@ -1117,3 +1117,7 @@ export { CallNotSent, callMcpTool, type McpCallOptions, type McpClient } from '.
 // The audit trail, outcomes, history, limits on a permission and actions that wait.
 export * from './accountability';
 export * from './reasoning';
+// Media, transport and tool checks (also at ./media, ./transport and ./tools).
+export * from './media';
+export * from './transport';
+export * from './tools';

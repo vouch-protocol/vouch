@@ -76,6 +76,7 @@ pub use outcomes::{
     accountability_pointer, attest_outcome, build_oversight, commit_outcome, timestamp_anchor,
     verify_attestation, verify_commitment, verify_export, verify_oversight,
 };
+pub use media::*;
 pub use policy::{DidList, Policy, PolicyError, RuleOptions, Rules};
 pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
@@ -84,6 +85,8 @@ pub use replay::{
 pub use trust::{
     build_status_list_credential, build_status_list_entry, StatusList, StatusListError,
 };
+pub use tools::*;
+pub use transport::*;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

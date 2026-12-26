@@ -62,6 +62,8 @@ let package = Package(
                 .process("Resources/attenuation.json"),
                 .process("Resources/root-of-trust.json"),
                 .process("Resources/status-list.json"),
+                .process("Resources/mt-vec1.json"),
+                .process("Resources/mt-vec2.json"),
             ]
         ),
     ]
