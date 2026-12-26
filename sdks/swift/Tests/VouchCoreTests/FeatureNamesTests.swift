@@ -10,6 +10,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.self
         _ = AgentIdentity.sign(action:target:resource:validSeconds:)
         _ = AgentIdentity.verify(_:)
+        _ = Guard.self
         _ = Guard.check(_:_:)
         _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
         _ = Guard.self

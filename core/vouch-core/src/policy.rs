@@ -80,6 +80,36 @@ pub struct CredentialPolicy {
     /// such rule.
     pub require_suites: Vec<String>,
     pub max_bytes: u64,
+    /// The longest a grant may last (`maxGrantLifetime`), in seconds, or
+    /// `None` for no limit. With it, every grant in a chain must end, and end
+    /// at most this long after it starts.
+    pub max_grant_lifetime: Option<u64>,
+}
+
+/// The bounds of `credential.maxGrantLifetime`, the longest a grant may last:
+/// one minute to 400 days. No default: without it, a grant may last any time.
+pub const MIN_GRANT_LIFETIME: u64 = 60;
+pub const MAX_GRANT_LIFETIME_LIMIT: u64 = 400 * DAY;
+
+/// Which grant breaks `credential.maxGrantLifetime`: the index of the first
+/// that lasts longer than `limit` seconds, or whose start or end is missing or
+/// not a protocol time, as then nobody can say how long it lasts. `windows`
+/// holds one `(validFrom, validUntil)` pair per grant, root first. A grant
+/// that lasts exactly `limit` keeps it. `None` when every grant keeps it, and
+/// always with no limit. The vectors in `test-vectors/grant-lifetime` hold
+/// every language to the same answers.
+pub fn grant_too_long(
+    windows: &[(Option<&str>, Option<&str>)],
+    limit: Option<u64>,
+) -> Option<usize> {
+    let most = i128::from(limit?) * 1_000_000_000;
+    let time = |text: Option<&str>| crate::time::parse_protocol_time_ns(text?).ok();
+    windows
+        .iter()
+        .position(|(from, until)| match (time(*from), time(*until)) {
+            (Some(from), Some(until)) => until - from > most,
+            _ => true,
+        })
 }
 
 impl Default for CredentialPolicy {
@@ -91,6 +121,7 @@ impl Default for CredentialPolicy {
             require_post_quantum: false,
             require_suites: Vec::new(),
             max_bytes: 262_144,
+            max_grant_lifetime: None,
         }
     }
 }
@@ -394,6 +425,9 @@ impl Policy {
             section["requireSuites"] = json!(credential.require_suites);
         }
         section["maxBytes"] = json!(credential.max_bytes);
+        if let Some(limit) = credential.max_grant_lifetime {
+            section["maxGrantLifetime"] = json!(human(limit));
+        }
         out.insert("credential".into(), section);
         let checks = &self.checks;
         let mut section = json!({
@@ -1179,6 +1213,7 @@ impl<'s> Reader<'s> {
                 "requirePostQuantum",
                 "requireSuites",
                 "maxBytes",
+                "maxGrantLifetime",
             ],
         );
         let d = CredentialPolicy::default();
@@ -1205,6 +1240,10 @@ impl<'s> Reader<'s> {
                 not_a_suite,
             )),
             max_bytes: self.integer(s, "maxBytes", at, d.max_bytes, (1024, 4_194_304)),
+            max_grant_lifetime: member(s, "maxGrantLifetime").is_some().then(|| {
+                let bounds = (MIN_GRANT_LIFETIME, MAX_GRANT_LIFETIME_LIMIT);
+                self.seconds(s, "maxGrantLifetime", at, MIN_GRANT_LIFETIME, bounds)
+            }),
         }
     }
 

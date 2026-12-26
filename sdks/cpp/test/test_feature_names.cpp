@@ -10,19 +10,19 @@ namespace name0 { using vouch::AgentIdentity; }
 struct Name1 : vouch::AgentIdentity { using vouch::AgentIdentity::sign; };
 struct Name2 : vouch::AgentIdentity { using vouch::AgentIdentity::verify; };
 namespace name3 { using vouch::Credential; }
-struct Name4 : vouch::Guard { using vouch::Guard::check; };
-struct Name5 : vouch::Guard { using vouch::Guard::check_tool_call; };
-namespace name6 { using vouch::MemoryReplayStore; }
-struct Name7 : vouch::Policy { using vouch::Policy::check; };
-struct Name8 : vouch::Policy { using vouch::Policy::load; };
-struct Name9 : vouch::Rules { using vouch::Rules::allow; };
-namespace name10 { using vouch::attenuation_rules; }
-namespace name11 { using vouch::build_proof; }
-namespace name12 { using vouch::canonicalize; }
-namespace name13 { using vouch::check_credential_status; }
-namespace name14 { using vouch::check_structure_only; }
-namespace name15 { using vouch::guard_authority_refusal; }
-namespace name16 { using vouch::guard_session_refusal; }
+namespace name4 { using vouch::Guard; }
+struct Name5 : vouch::Guard { using vouch::Guard::check; };
+struct Name6 : vouch::Guard { using vouch::Guard::check_tool_call; };
+namespace name7 { using vouch::GuardOptions; }
+namespace name8 { using vouch::MemoryReplayStore; }
+struct Name9 : vouch::Policy { using vouch::Policy::check; };
+struct Name10 : vouch::Policy { using vouch::Policy::load; };
+struct Name11 : vouch::Rules { using vouch::Rules::allow; };
+namespace name12 { using vouch::attenuation_rules; }
+namespace name13 { using vouch::build_proof; }
+namespace name14 { using vouch::canonicalize; }
+namespace name15 { using vouch::check_credential_status; }
+namespace name16 { using vouch::check_structure_only; }
 namespace name17 { using vouch::help_for; }
 namespace name18 { using vouch::issue_credential; }
 namespace name19 { using vouch::reasoning_rules; }

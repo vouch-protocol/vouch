@@ -9,7 +9,6 @@ use vouch_core::authority_state::verify as _;
 use vouch_core::credentials::sign_sub_grant as _;
 use vouch_core::credentials::sign_vouch_credential as _;
 use vouch_core::data_integrity::build_proof as _;
-use vouch_core::decision::decide as _;
 use vouch_core::decision::decide_json as _;
 use vouch_core::decision::passport as _;
 use vouch_core::decision::structure_only_json as _;
@@ -32,9 +31,13 @@ use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::Guard as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::Guard as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::MemoryReplayStore as _;
-use vouch_core::session_voucher::authority_refusal as _;
-use vouch_core::session_voucher::session_refusal as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::status_list::encode_bitstring as _;
@@ -43,8 +46,9 @@ use vouch_core::time::parse_protocol_time_ns as _;
 
 #[test]
 fn every_name_in_the_feature_list_exists() {
-    let _ = vouch_core::revoked_list::RevokedList::refuses;
     let _ = vouch_core::rules::RuleSet::check;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::verify;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]

@@ -9,7 +9,7 @@
     "onlyInC and onlyInUniffi: functions that one of the two bindings has and the other does not, each with the reason.",
     "After a change, run: python3 scripts/reference/check_features.py --write"
   ],
-  "mayBeMissing": 269,
+  "mayBeMissing": 253,
   "onlyInC": {
     "evaluate_authority_freshness": "UniFFI has it as evaluate_authority_freshness_json.",
     "robotics_verify_passport_json": "UniFFI has it as robotics_verify_passport.",
@@ -19,8 +19,6 @@
   "onlyInUniffi": {
     "decode_multikey": "In C, vouch_proof_rules does this with multikeyDecode.",
     "did_key_from_ed25519": "Planned for the C interface as well.",
-    "ed25519_from_did_key": "Planned for the C interface as well.",
-    "ed25519_sign": "Planned for the C interface as well.",
     "ed25519_verify": "In C, vouch_proof_rules does this with ed25519Verify.",
     "encode_ed25519_multikey": "In C, vouch_proof_rules does this with multikeyEncode.",
     "encode_slhdsa128_multikey": "In C, vouch_proof_rules does this with multikeyEncode.",
@@ -51,7 +49,7 @@
         "VouchCredentials", "keys::Ed25519KeyPair::generate", "New", "AgentIdentity.PublicKey",
         "AgentIdentity.Signer", "AgentIdentity::create_for_domain",
         "AgentIdentity::default_expiry_seconds", "AgentIdentity::seed", "LoadAgentIdentity",
-        "NewAgentIdentity"
+        "NewAgentIdentity", "identity_rules", "identity::rules_json", "identity::rules_json_text"
       ]
     },
     {
@@ -130,7 +128,7 @@
         "swift": {"missing": "planned", "today": "Vouch.issueCredential(_:)"}
       },
       "also": [
-        "vouch.keys.kms.*"
+        "vouch.keys.kms.*", "AgentIdentity.from_backend"
       ]
     },
     {
@@ -257,7 +255,8 @@
         "build_proof", "data_integrity::*", "hashData", "legacyProofDigest", "proof_json::*",
         "proof_json::rules_json", "proof_json::rules_json_text", "proof_rules",
         "proofNamesIssuer", "VerifyDataIntegrityProof", "verifyProof",
-        "vouch.crypto.data_integrity.*"
+        "vouch.crypto.data_integrity.*", "attach_proof", "ed25519_sign", "commit_check::*",
+        "integration_proof::*"
       ]
     },
     {
@@ -267,7 +266,7 @@
         "python": "vouch.agent.AgentIdentity.verify",
         "typescript": "AgentIdentity.verify",
         "go": "signer.VerifyWith",
-        "rust": {"missing": "planned", "today": "decision::decide"},
+        "rust": "sdk::AgentIdentity::verify",
         "cpp": "vouch::AgentIdentity::verify",
         "dotnet": "AgentIdentity.Verify",
         "java": "AgentIdentity.verify",
@@ -275,7 +274,8 @@
       },
       "also": [
         "AgentIdentity.trust", "AgentIdentity.verify", "AgentIdentity.verify_with",
-        "VerifyCredential"
+        "VerifyCredential", "CredentialPassport", "VerifyOptions", "VerifyOptions.*",
+        "VerifyOutcome.reason", "VerifyOutcome.valid"
       ]
     },
     {
@@ -302,7 +302,8 @@
         "VerifyWithOutcome", "VerifyWithReason", "vouch.trusted_roots.*", "vouch.verifier.*",
         "WithChainKeys", "WithChainOutsideRoots", "WithClockSkew", "WithCredentialText",
         "WithExpectedResource", "WithKeyResolver", "WithMaxDepth", "WithNow", "WithPublicKey",
-        "WithRequirePostQuantum", "WithRequireSuites", "WithTrustedRootKeys"
+        "WithRequirePostQuantum", "WithRequireSuites", "WithTrustedRootKeys", "TrustedRoot",
+        "TrustedRoot.*"
       ]
     },
     {
@@ -392,7 +393,7 @@
         "vouch.verifier.replay_window_too_long", "WithMaxReplayWindow", "WithoutReplayStore",
         "WithReplayStore", "AgentIdentity::replay_store", "MemoryReplayStore.size",
         "MemoryReplayStore::new", "MemoryReplayStore::with_capacity", "ReplayStore",
-        "ReplayStore.check_and_mark"
+        "ReplayStore.check_and_mark", "MemoryReplayStore", "check_clock", "MemoryNonceTracker"
       ]
     },
     {
@@ -411,7 +412,8 @@
       "also": [
         "NonceTrackerFactory.create_redis", "RedisNonceTracker.check_and_mark",
         "RedisNonceTracker.check_and_mark_sync", "RedisNonceTracker.cleanup_expired",
-        "RedisNonceTracker.is_used", "RedisNonceTracker.mark_used", "RedisNonceTracker.ping"
+        "RedisNonceTracker.is_used", "RedisNonceTracker.mark_used", "RedisNonceTracker.ping",
+        "RedisNonceTracker"
       ]
     },
     {
@@ -524,11 +526,11 @@
         "python": "vouch.guard.SESSION_VOUCHER_META_KEY",
         "typescript": "SESSION_VOUCHER_META_KEY",
         "go": "signer.WithGuardLastPulse",
-        "rust": {"missing": "planned", "today": "session_voucher::session_refusal"},
-        "cpp": {"missing": "planned", "today": "vouch::guard_session_refusal"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "rust": "sdk::GuardOptions::last_pulse",
+        "cpp": "vouch::GuardOptions",
+        "dotnet": "GuardOptions",
+        "java": "Guard.Options.lastPulse",
+        "swift": "Guard"
       },
       "also": [
         "guard_session_refusal"
@@ -541,11 +543,11 @@
         "python": "vouch.guard.AuthorityFacts",
         "typescript": "Guard",
         "go": {"missing": "planned"},
-        "rust": {"missing": "planned", "today": "session_voucher::authority_refusal"},
-        "cpp": {"missing": "planned", "today": "vouch::guard_authority_refusal"},
-        "dotnet": {"missing": "planned"},
-        "java": {"missing": "planned"},
-        "swift": {"missing": "planned"}
+        "rust": "sdk::GuardOptions::authority_source",
+        "cpp": "vouch::GuardOptions",
+        "dotnet": "GuardOptions",
+        "java": "Guard.Options.authoritySource",
+        "swift": "Guard"
       },
       "also": [
         "guard_authority_refusal"
@@ -587,7 +589,7 @@
         "PeerSpiffe.fromSocket", "PeerSpiffe.tryFromSocket", "peerSpiffeIdFromCertificate",
         "peerSpiffeIdFromSocket", "spiffe.*", "SpiffeBindings.add", "SpiffeBindings.refusal",
         "SpiffeBindings.spiffeIds", "verifyBinding", "vouch.identity.spiffe.*",
-        "WithGuardPeerCheck"
+        "WithGuardPeerCheck", "SpiffeBindings.refusal_until"
       ]
     },
     {
@@ -675,7 +677,10 @@
         "dotnet": "GuardReason",
         "java": "GuardReason",
         "swift": "GuardReason"
-      }
+      },
+      "also": [
+        "code_for", "code"
+      ]
     },
     {
       "id": "policy.load",
@@ -706,7 +711,8 @@
         "TierPolicy.authority_rule", "TierPolicy.default", "TrustPolicy",
         "TrustPolicy.chain_roots", "ValidatorPolicy", "vouch_dir", "load", "load_bytes",
         "Policy.from_json", "Policy.parse", "Policy.source", "Policy.target", "Policy.to_json",
-        "Policy::load_file", "TrustPolicy::delegates_accepted", "TrustPolicy::key", "policy_rules"
+        "Policy::load_file", "TrustPolicy::delegates_accepted", "TrustPolicy::key",
+        "policy_rules", "grant_too_long", "strict_problem"
       ]
     },
     {
@@ -754,10 +760,10 @@
         "RuleDecision::refused", "RuleSet::is_empty", "RuleSet::names", "RuleSet::to_json",
         "RuleSet::written", "load_blocks", "RuleSet.fence_hit", "RuleSet.fence_map",
         "block_did_problem", "except_list_problem", "normalize_except", "pattern_problem",
-        "url_text", "plain_problem", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote",
-        "IsURL", "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
+        "url_text", "RuleSet.fenceHit", "RuleSet.fenceMap", "Decision.FenceNote", "IsURL",
+        "LooksLikeURL", "RuleSet.CheckChain", "RuleSet.CoversEverythingUnderChain",
         "RuleSet.FenceHit", "RuleSet.FenceHitChain", "RuleSet.HasExcepts", "URLParts", "URLTail",
-        "RuleSet::fence_hit", "plain_call_problem", "PlainCallProblem"
+        "RuleSet::fence_hit"
       ]
     },
     {
@@ -767,11 +773,11 @@
         "python": "vouch.guard.Guard",
         "typescript": "Guard",
         "go": "policy.RevokedList.Check",
-        "rust": {"missing": "being built", "today": "revoked_list::RevokedList::refuses"},
-        "cpp": {"missing": "being built", "today": "vouch::verify_decision"},
-        "dotnet": {"missing": "being built", "today": "Vouch.VerifyDecision"},
-        "java": {"missing": "being built", "today": "Vouch.verifyDecision"},
-        "swift": {"missing": "being built", "today": "Vouch.verifyDecision(_:)"}
+        "rust": "sdk::Guard",
+        "cpp": "vouch::Guard",
+        "dotnet": "Guard",
+        "java": "Guard",
+        "swift": "Guard"
       },
       "also": [
         "Policy.RevokedList", "revoked_list::*", "RevokedList", "RevokedList.Path",
@@ -891,7 +897,8 @@
       "also": [
         "check_credential_status", "CheckCredentialStatusList", "decodeBitstring",
         "DecodeStatusList", "defaultStatusKeyResolver", "status_list::*", "verify_status",
-        "vouch.status.list.*", "WithStatusFetcher", "zdeflate::*"
+        "vouch.status.list.*", "WithStatusFetcher", "zdeflate::*", "StatusCheck", "StatusCheck.*",
+        "Verifier.check_keeping_list_ends"
       ]
     },
     {
@@ -956,7 +963,8 @@
         "HeartbeatValidator.session_evict_seconds", "HeartbeatValidator.session_idle_seconds",
         "HeartbeatValidator.session_state", "HeartbeatValidator.validate",
         "vouch.heartbeat.conformance.*", "vouch.heartbeat.quorum.*",
-        "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.validator.*"
+        "vouch.heartbeat.quorum.QuorumPolicy", "vouch.heartbeat.validator.*", "behavioral::*",
+        "heartbeat_rules", "heartbeat::rules_json"
       ]
     },
     {
@@ -973,7 +981,8 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*"
+        "vouch.crypto.merkle.*", "vouch.heartbeat.canary.*", "canary::*", "canary_commitment",
+        "canary_secret"
       ]
     },
     {
@@ -1051,7 +1060,10 @@
       "also": [
         "AuditTrail.append", "AuditTrail.from_flight_recorder", "AuditTrail.verify",
         "vouch.accountability.audit_trail.*", "vouch.accountability.flight_recorder.*",
-        "vouch.accountability.history.*", "vouch.accountability.transparency.*"
+        "vouch.accountability.history.*", "vouch.accountability.transparency.*", "audit_trail::*",
+        "merkle::*", "transparency::*", "accountability_rules", "trail_file",
+        "accountability_json::rules_json", "accountability_json::rules_json_text",
+        "trail_file::rules_json", "trail_file::rules_json_text", "flight_recorder::line"
       ]
     },
     {
@@ -1069,7 +1081,7 @@
       },
       "also": [
         "attest_outcome", "verify_attestation", "verify_commitment",
-        "vouch.accountability.outcomes.*"
+        "vouch.accountability.outcomes.*", "outcomes::*"
       ]
     },
     {
@@ -1112,7 +1124,7 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.profiles.reasoning.caveats.*"
+        "vouch.profiles.reasoning.caveats.*", "capability::*"
       ]
     },
     {
@@ -1129,7 +1141,7 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.profiles.reasoning.deliberation.*"
+        "vouch.profiles.reasoning.deliberation.*", "deliberation::*"
       ]
     },
     {
@@ -1190,7 +1202,7 @@
         "buildAgentIdentity", "buildRecognizedIssuer", "buildRootOfTrust", "BuildTrustCredential",
         "registerRecognizedIssuer", "root_of_trust::*", "root_of_trust::rules_json",
         "root_of_trust::rules_json_text", "root_of_trust_rules", "vouch.identity.root_of_trust.*",
-        "WalkRootOfTrust"
+        "WalkRootOfTrust", "build_agent_identity_credential"
       ]
     },
     {
@@ -1271,7 +1283,8 @@
         "mldsa44_verify", "MLDSA44KeysMatch", "mldsa_check::*", "pq::*", "proofSuites",
         "sign_dual", "signProofSet", "verify_dual", "VerifyCompositeJWS", "verifyDualProof",
         "verifyProofSet", "vouch.crypto.data_integrity_hybrid.*", "vouch.crypto.mldsa_check.*",
-        "WithMLDSA44KeyResolver", "WithMLDSA44PublicKey"
+        "WithMLDSA44KeyResolver", "WithMLDSA44PublicKey", "AgentIdentity.sign_post_quantum",
+        "AgentIdentity.add_post_quantum_key", "Signer.sign_post_quantum"
       ]
     },
     {
@@ -1392,7 +1405,7 @@
       },
       "also": [
         "disableTelemetry", "fixedReason", "showableAction", "telemetryEnabled",
-        "vouch.telemetry.*", "span::*"
+        "vouch.telemetry.*", "span::*", "log_digest"
       ]
     },
     {
@@ -1428,7 +1441,8 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.profiles.budgets.*"
+        "vouch.profiles.budgets.*", "vouch.limit_store.*", "limits_rules", "limits::rules_json",
+        "limits::rules_json_text"
       ]
     },
     {
@@ -1495,7 +1509,8 @@
         "vouch.profiles.governor.calls.tool_policy",
         "vouch.profiles.governor.grants.PolicyCompiler",
         "vouch.profiles.governor.inputs.input_policy",
-        "vouch.profiles.governor.records.policy_hash"
+        "vouch.profiles.governor.records.policy_hash", "tool_rules", "tool_rules::rules_json",
+        "tool_rules::rules_json_text"
       ]
     },
     {
@@ -1513,7 +1528,9 @@
       },
       "also": [
         "vouch.profiles.media.*", "vouch.profiles.media.audio.CovenantPolicy",
-        "vouch.profiles.media.provenance.check_replay"
+        "vouch.profiles.media.provenance.check_replay", "media_bytes", "media_rules",
+        "media_rules::bytes_json", "media_rules::bytes_json_text", "media_rules::rules_json",
+        "media_rules::rules_json_text"
       ]
     },
     {
@@ -1530,7 +1547,9 @@
         "swift": {"missing": "planned"}
       },
       "also": [
-        "vouch.profiles.transport.*"
+        "vouch.profiles.transport.*", "signed_tool::*", "trifecta::*", "transport_rules",
+        "transport_rules::rules_json", "transport_rules::rules_json_text",
+        "trifecta::default_rules"
       ]
     }
   ]

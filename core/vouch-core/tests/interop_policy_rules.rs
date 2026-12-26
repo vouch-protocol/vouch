@@ -13,7 +13,7 @@ use vouch_core::policy::{load, rules_json};
 use vouch_core::rules::{
     load_blocks, normalize_pattern, normalize_resource, RuleDecision, RuleSet, ALLOWED, ANY,
     REASON_INVALID_RESOURCE, REASON_MALFORMED_RULES, REASON_NO_MATCHING_RULE,
-    REASON_RESOURCE_OUTSIDE_SCOPE, REASON_UNKNOWN_DID,
+    REASON_RESOURCE_OUTSIDE_SCOPE, REASON_UNKNOWN_DID, STRICT_FORM,
 };
 
 /// What stands for half of a UTF-16 pair in a vector. Text in Rust never holds
@@ -117,10 +117,11 @@ fn every_case_gets_its_answer() {
         if want["allow"] != json!(got.allow) || want["reason"] != json!(got.reason) || !same_id {
             wrong.push(format!("{}: want {want}, got {got:?}", case["name"]));
         }
-        if let Some(why) = want.get("plain_problem") {
-            if *why != json!(got.plain_problem) {
+        if let Some(not_plain) = want.get("not_plain").and_then(Value::as_bool) {
+            let words = not_plain.then(|| text(&vectors, "strict_form").to_string());
+            if got.plain_problem != words {
                 wrong.push(format!(
-                    "{}: want plain_problem {why}, got {:?}",
+                    "{}: want not_plain {not_plain}, got {:?}",
                     case["name"], got.plain_problem
                 ));
             }
@@ -144,6 +145,12 @@ fn every_case_gets_its_answer() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+#[test]
+fn the_strict_form_words_are_the_shared_ones() {
+    let vectors = shared("test-vectors/policy-rules/cases.json");
+    assert_eq!(STRICT_FORM, text(&vectors, "strict_form"));
 }
 
 #[test]

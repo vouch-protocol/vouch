@@ -40,7 +40,7 @@ use crate::grant_chain::{
 };
 use crate::help::help_for;
 use crate::nesting::text_too_deep;
-use crate::policy::{self, ChainCheck, Policy, TierPolicy};
+use crate::policy::{self, grant_too_long, ChainCheck, Policy, TierPolicy};
 use crate::py_printable::is_printable;
 use crate::reasoning::{recheck_intent_freshness, FreshnessRequirement, TIER_CRITICAL, TIER_HIGH};
 use crate::revoked_list::RevokedList;
@@ -111,6 +111,8 @@ pub const DETAIL_GRANT_EXPIRED: &str = "a delegating grant has expired";
 pub const DETAIL_GRANT_NOT_YET_VALID: &str = "a delegating grant is not valid yet";
 pub const DETAIL_GRANT_WINDOW: &str = "validity window reaches outside the delegating grant's";
 pub const DETAIL_LIFETIME: &str = "validity window is longer than this server accepts";
+pub const DETAIL_GRANT_LIFETIME: &str =
+    "a grant in the chain lasts longer than this server accepts";
 pub const DETAIL_STORE_UNAVAILABLE: &str = "replay store unavailable";
 // Details under "credential does not match request".
 pub const DETAIL_GRANT: &str = "a delegation grant is not a call credential";
@@ -188,6 +190,7 @@ pub const DETAILS: &[&str] = &[
     DETAIL_GRANT_NOT_YET_VALID,
     DETAIL_GRANT_WINDOW,
     DETAIL_LIFETIME,
+    DETAIL_GRANT_LIFETIME,
     DETAIL_STORE_UNAVAILABLE,
     DETAIL_GRANT,
     DETAIL_NOT_CANONICAL,
@@ -1156,6 +1159,7 @@ impl<'a> Check<'a> {
         let links = links.map(Vec::as_slice).unwrap_or_default();
         let issuer = passport["iss"].as_str().unwrap_or_default();
         self.chain_rule(issuer, !links.is_empty())?;
+        self.grant_lifetime(links)?;
         let above = links.iter().rev().skip(1);
         if above.clone().any(|l| l["intent"].get(REPLICA_OF).is_some()) {
             return Err(Refusal::failed(Some(REASON_REPLICA_CHAIN_TOO_LONG)).into());
@@ -1339,6 +1343,19 @@ impl<'a> Check<'a> {
             return Err(Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_LIFETIME));
         }
         Ok(())
+    }
+
+    /// `credential.maxGrantLifetime`, on the verified grants: their windows
+    /// come from the signed grants, so a forged one has already failed.
+    fn grant_lifetime(&self, links: &[Value]) -> core::result::Result<(), Refusal> {
+        let windows: Vec<(Option<&str>, Option<&str>)> = links
+            .iter()
+            .map(|link| (link["validFrom"].as_str(), link["validUntil"].as_str()))
+            .collect();
+        match grant_too_long(&windows, self.policy.credential.max_grant_lifetime) {
+            Some(_) => Err(Refusal::new(REASON_DID_NOT_VERIFY).detail(DETAIL_GRANT_LIFETIME)),
+            None => Ok(()),
+        }
     }
 
     /// Refuses a credential without a chain where the policy wants one.
@@ -1848,8 +1865,7 @@ fn rules_refusal(rule: &RuleDecision) -> Refusal {
     // The caller is not told which entry left the resource out, nor why.
     let note = rule.fence.as_ref().map(|id| match &rule.plain_problem {
         Some(why) => format!(
-            "the resource is not written plain, which the except in rule {id} needs: {}",
-            shortened(why, 200)
+            "the resource is not in a strict form, which the except in rule {id} needs: {why}"
         ),
         None => format!("an except in rule {id}"),
     });

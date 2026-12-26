@@ -18,9 +18,9 @@ use crate::py_printable::is_printable;
 use crate::rule_request::object;
 use crate::web_address::{
     covers, decoded, find_mark, has_a_dot_part, has_control_chars, hides_a_climb, host_and_port,
-    ipv4, is_dot, is_space, is_url_like, label_fits, mark_at, match_segments, number_host_problem,
-    odd_host_in_name, own_port, piece_matches, schemes_in, shown, start_problem,
-    tail_has_a_dot_part, url_problem, url_start, Url,
+    ipv4, is_dot, is_space, is_url_like, label_fits, match_segments, odd_host_in_name, own_port,
+    piece_matches, schemes_in, shown, start_problem, tail_has_a_dot_part, url_problem, url_start,
+    Url,
 };
 
 /// The wildcard: a block for any caller, or a rule for any action or target.
@@ -61,9 +61,9 @@ pub struct RuleDecision {
     /// The id of the entry whose `except` refused the call. For the server's
     /// own log only, never for the caller.
     pub fence: Option<String>,
-    /// With `fence`, when the resource is refused because it is not written
-    /// plain: why, in a few words that start with "it" or "its" (see
-    /// [`plain_call_problem`]). For the server's own log and the owner only.
+    /// With `fence`, when the resource is refused because it is not in a
+    /// strict form, which that `except` needs: which forms are allowed
+    /// ([`STRICT_FORM`]). For the server's own log and the owner only.
     pub plain_problem: Option<String>,
 }
 
@@ -354,233 +354,165 @@ pub fn resource_matches(pattern: &str, resource: &str) -> bool {
 // Except lists
 // ---------------------------------------------------------------------------
 
-/// Whether a character is one of `/`, `:`, `?` and `#`, where a part starts.
-fn starts_a_part(byte: u8) -> bool {
-    matches!(byte, b'/' | b':' | b'?' | b'#')
+/// Why a call is refused where an `except` holds when its resource is not in
+/// one of the two strict forms (see [`strict_problem`]). The same words in
+/// every language: the shared vectors pin them (`strict_form` in
+/// `test-vectors/policy-rules/cases.json`).
+pub const STRICT_FORM: &str = "where an except holds, a resource must be a path such as \
+reports/q3.txt or /etc/hosts, its parts made only of letters, digits, \".\", \"_\" and \"-\", or \
+an https address with a host name, such as https://api.example/items?page=2 or GET \
+https://api.example/items";
+
+/// Why an `except` does not load when it is not in a strict form.
+const EXCEPT_FORM: &str = "must be a path whose parts hold only letters, digits, \".\", \"_\", \
+\"-\" and \"*\", or a web address scheme://host/path with such parts and a host that is a name, \
+an IPv4 address or \"*\", as the calls it covers must be written strictly";
+
+/// Whether a part of a path is in a strict form: made only of letters,
+/// digits, `.`, `_` and `-` (and `*` in an `except`), not `.` or `..`, and
+/// not ending in a `.`, which Windows drops, so `private.` there is
+/// `private`.
+fn strict_part(part: &str, pattern: bool) -> bool {
+    let allowed =
+        |b: u8| b.is_ascii_alphanumeric() || b"._-".contains(&b) || (pattern && b == b'*');
+    !part.is_empty() && part.bytes().all(allowed) && !part.ends_with('.')
 }
 
-/// The first sign a plain resource holds nowhere, or a pair some tools read in
-/// their own way: one of `%\;<>|^"'`[]{}`, or `:$`, `~` and a digit, or `(`
-/// after one of `$+@!:`. Searched left to right, each place in that order.
-fn odd_sign(text: &str) -> Option<&str> {
-    let raw = text.as_bytes();
-    (0..raw.len()).find_map(|at| {
-        let next = raw.get(at + 1).copied();
-        if b"%\\;<>|^\"'`[]{}".contains(&raw[at]) {
-            return Some(&text[at..at + 1]);
+/// Whether every part of a path is in a strict form (see [`strict_part`]).
+fn strict_parts<'a>(mut parts: impl Iterator<Item = &'a str>, pattern: bool) -> bool {
+    parts.all(|part| strict_part(part, pattern))
+}
+
+/// The first strict form: an optional `/`, then one or more parts (see
+/// [`strict_part`]) joined by single `/`, with no `/` at the end and no `-`
+/// at the start, which a tool reads as an option.
+fn strict_path(value: &str, pattern: bool) -> bool {
+    let body = value.strip_prefix('/').unwrap_or(value);
+    !body.is_empty() && !value.starts_with('-') && strict_parts(body.split('/'), pattern)
+}
+
+/// A label of a host name in the https form: `a-z`, `0-9` and `-`, not
+/// starting or ending with `-`.
+fn dns_label(label: &str) -> bool {
+    let raw = label.as_bytes();
+    let inner = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    match (raw.first(), raw.last()) {
+        (Some(first), Some(last)) => {
+            inner(first) && inner(last) && raw.iter().all(|b| inner(b) || *b == b'-')
         }
-        let pair = match (raw[at], next) {
-            (b':', Some(b'$')) => true,
-            (b'~', Some(digit)) => digit.is_ascii_digit(),
-            (sign, Some(b'(')) => b"$+@!:".contains(&sign),
-            _ => false,
-        };
-        pair.then(|| &text[at..at + 2])
+        _ => false,
+    }
+}
+
+/// A host in the https form: two or more labels (see [`dns_label`]), the last
+/// not all digits, so no IP address, no port and no user name.
+fn strict_host(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() > 1
+        && labels.iter().all(|label| dns_label(label))
+        && !all_digits(labels[labels.len() - 1])
+}
+
+/// The query of a web address in the https form: letters, digits,
+/// `. _ ~ = & -`, and `%` with two hex digits.
+fn strict_query(query: &str) -> bool {
+    let raw = query.as_bytes();
+    let mut at = 0;
+    while at < raw.len() {
+        match raw[at] {
+            b'%' if raw.len() > at + 2
+                && raw[at + 1].is_ascii_hexdigit()
+                && raw[at + 2].is_ascii_hexdigit() =>
+            {
+                at += 3;
+            }
+            b if b.is_ascii_alphanumeric() || b"._~=&-".contains(&b) => at += 1,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The digest of a request's body that a web guard writes after the address:
+/// `#sha256:` and 64 hex digits in lower case.
+fn body_digest(end: &str) -> bool {
+    end.strip_prefix("#sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
 
-/// What a shell reads in its own way: a variable, as in `$HOME`, `$1` or `$@`,
-/// and `&`.
-fn shell_sign(text: &str) -> Option<&str> {
-    let raw = text.as_bytes();
-    (0..raw.len()).find_map(|at| match raw[at] {
-        b'&' => Some(&text[at..at + 1]),
-        b'$' => raw
-            .get(at + 1)
-            .filter(|&&b| b.is_ascii_alphanumeric() || b"_@*#?!$-".contains(&b))
-            .map(|_| &text[at..at + 2]),
-        _ => None,
-    })
+/// A host a web guard read from the Host header, with `any_host`.
+fn guard_host(host: &str) -> bool {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b".:[]-".contains(&b);
+    !host.is_empty() && host.bytes().all(allowed)
 }
 
-/// Why a name whose first part, or an address whose host, has two or more `:`
-/// is not plain: a tool may read it as an IPv6 address written without its
-/// brackets.
-const TWO_COLONS: &str = "its first part or host holds two or more \":\", as an IPv6 address \
-                          does, and no call to one is allowed where an except holds";
+/// The text up to the first of `marks`, and the rest from it.
+fn up_to<'a>(text: &'a str, marks: &[char]) -> (&'a str, &'a str) {
+    text.split_at(text.find(marks).unwrap_or(text.len()))
+}
 
-/// Why a resource is not written plain, as an `except` needs a call to be, in
-/// a few words that start with "it" or "its", or `None` when it is plain. A
-/// server or the tool behind it may read one name in several ways; a plain
-/// name it reads in one. The checks run in the order the Python reference,
-/// `plain_problem` in `vouch/policy/rules.py`, runs them, so each names the
-/// same cause. With `pattern` it is an `except`, which may also hold `*`.
-pub fn plain_problem(resource: &str, pattern: bool) -> Option<String> {
-    let text = if pattern {
-        resource.replace('*', "x")
-    } else {
-        resource.to_string()
+/// The second strict form: an optional method word in upper case and one
+/// space, `https://`, a host (see [`strict_host`]), then an optional path of
+/// parts as in [`strict_part`] or `/` alone, an optional `?` and query (see
+/// [`strict_query`]), and, after a method word, an optional `#sha256:` and 64
+/// hex digits, as a web guard writes a request's body. With `any_host` (a web
+/// guard read the host from the Host header, so it counts for nothing) the
+/// scheme may also be `http` and the host any host and port.
+fn strict_url(value: &str, any_host: bool) -> bool {
+    let words = value.bytes().take_while(u8::is_ascii_uppercase).count();
+    let (method, rest) = match value.as_bytes().get(words) {
+        Some(b' ') if words > 0 => (true, &value[words + 1..]),
+        _ => (false, value),
     };
-    let raw = text.as_bytes();
-    let url = url_start(resource) > 0;
-    let head = if url {
-        &text[..text.find(['?', '#']).unwrap_or(text.len())]
+    let (rest, plain) = if let Some(rest) = rest.strip_prefix("https://") {
+        (rest, false)
+    } else if let Some(rest) = rest.strip_prefix("http://") {
+        (rest, true)
     } else {
-        &text[..]
+        return false;
     };
-    if raw.iter().any(|b| !(0x20..=0x7e).contains(b)) {
-        return Some("it holds a character that is not printable ASCII".into());
+    if plain && !any_host {
+        return false;
     }
-    if let Some(odd) = odd_sign(&text) {
-        if odd == "[" || odd == "]" {
-            return Some(format!(
-                "it holds \"{odd}\", as an IPv6 address does, and no call to one is allowed \
-                 where an except holds"
-            ));
+    let (host, rest) = up_to(rest, &['/', '?', '#']);
+    let (path, rest) = match rest.starts_with('/') {
+        true => up_to(rest, &['?', '#']),
+        false => ("", rest),
+    };
+    let (query, end) = match rest.strip_prefix('?') {
+        Some(rest) => {
+            let (query, end) = up_to(rest, &['#']);
+            (Some(query), end)
         }
-        return Some(format!("it holds \"{odd}\""));
-    }
-    if let Some(shell) = shell_sign(head) {
-        let does = if shell == "&" {
-            "ends a command in"
-        } else {
-            "is a variable to"
-        };
-        return Some(format!("it holds \"{shell}\", which {does} a shell"));
-    }
-    let after = |at: usize| at == 0 || starts_a_part(raw[at - 1]);
-    if (0..raw.len()).any(|at| matches!(raw[at], b' ' | b':') && after(at)) {
-        return Some("it has a part that starts with a space or a \":\"".into());
-    }
-    let ends = |at: usize| raw.get(at + 1).is_none_or(|&b| starts_a_part(b));
-    if (0..raw.len()).any(|at| matches!(raw[at], b'.' | b' ') && ends(at)) {
-        return Some("it has a part that ends in a dot or a space".into());
-    }
-    let head_raw = head.as_bytes();
-    let dollar = (0..head_raw.len())
-        .any(|at| head_raw[at] == b'$' && head_raw.get(at + 1).is_none_or(|&b| starts_a_part(b)));
-    if dollar {
-        return Some(
-            "it has a part that ends in \"$\", as in c$, which Windows reads as a whole drive"
-                .into(),
-        );
-    }
-    if !url {
-        return name_plain_problem(&text);
-    }
-    if head.contains('*') {
-        return Some("it holds a \"*\" in its path".into());
-    }
-    let url = Url::read(resource)?;
-    let (_method, scheme) = url.method_and_scheme();
-    if scheme.contains('+') {
-        return Some(
-            "its scheme holds a \"+\", as in git+https, which a tool reads as another scheme"
-                .into(),
-        );
-    }
-    if scheme.contains('.') {
-        return Some(
-            "its scheme holds a \".\", as in compress.zlib, which a tool reads as a file on this \
-             computer"
-                .into(),
-        );
-    }
-    if FILE_SCHEMES.contains(&scheme.as_str()) {
-        return Some(format!(
-            "its scheme {scheme} reads a file on this computer, whatever host it names"
-        ));
-    }
-    let host = without_user(url.host);
-    if host.matches(':').count() > 1 {
-        return Some(TWO_COLONS.into());
-    }
-    if scheme == "file" && host.contains('~') {
-        return Some("its host holds a \"~\", which a tool may read as a home folder".into());
-    }
-    let (name, _port) = host_and_port(host);
-    if name.starts_with('.') || name.contains("..") {
-        return Some("its host has an empty part, as in a..example".into());
-    }
-    number_host_problem(name, pattern)
+        None => (None, rest),
+    };
+    let host_ok = if any_host {
+        guard_host(host)
+    } else {
+        strict_host(host)
+    };
+    let path_ok = matches!(path, "" | "/") || strict_parts(path[1..].split('/'), false);
+    host_ok
+        && path_ok
+        && query.is_none_or(strict_query)
+        && (end.is_empty() || (method && body_digest(end)))
 }
 
-/// The part of [`plain_problem`] for a name that is not a web address.
-fn name_plain_problem(text: &str) -> Option<String> {
-    let raw = text.as_bytes();
-    let home = (0..raw.len())
-        .any(|at| raw[at] == b'~' && (at == 0 || matches!(raw[at - 1], b'/' | b':' | b' ' | b'=')));
-    if home {
-        return Some("it holds a \"~\", which a shell reads as a home folder".into());
+/// `None` when a call's resource is in one of the two strict forms an
+/// `except` needs (a path, [`strict_path`], or an https address,
+/// [`strict_url`]), else [`STRICT_FORM`]. Anything else, however a tool would
+/// read it, is refused where an `except` holds.
+pub fn strict_problem(resource: &str, any_host: bool) -> Option<&'static str> {
+    if strict_path(resource, false) || strict_url(resource, any_host) {
+        return None;
     }
-    if let Some(at) = text.find(['*', '?']) {
-        return Some(format!("it holds \"{}\"", &text[at..at + 1]));
-    }
-    if (1..raw.len()).any(|at| raw[at] == b'#' && raw[at - 1] != b'/') {
-        return Some("it holds a \"#\" inside a part".into());
-    }
-    if text.contains("://") {
-        return Some(
-            "it holds \"://\" after its start, so a tool may read an address there".into(),
-        );
-    }
-    let schemes = ["https:", "http:", "wss:", "ws:", "ftp:", "file:"];
-    let web_scheme = (0..raw.len()).any(|at| {
-        let free = at == 0 || !(raw[at - 1].is_ascii_alphanumeric() || raw[at - 1] == b'_');
-        free && mark_at(text, at, &schemes).is_some()
-    });
-    if web_scheme {
-        return Some(
-            "it holds a web scheme without its \"//\"; write a web address in full, as in \
-             https://host/path"
-                .into(),
-        );
-    }
-    let local = (0..raw.len()).any(|at| {
-        let free = at == 0 || !(raw[at - 1].is_ascii_alphanumeric() || raw[at - 1] == b'_');
-        free && raw[at..]
-            .get(..6)
-            .is_some_and(|word| word.eq_ignore_ascii_case(b"local:"))
-    });
-    if local {
-        return Some(
-            "it holds \"local:\", which a file tool reads as a file on this computer".into(),
-        );
-    }
-    let first = text.split('/').next().unwrap_or_default();
-    if first.matches(':').count() > 1 {
-        return Some(TWO_COLONS.into());
-    }
-    option_colon(text).then(|| {
-        "it starts with an option word and a \":\", as in /out:x or -Path:x, which a tool reads \
-         as the name after the \":\""
-            .into()
-    })
+    Some(STRICT_FORM)
 }
 
-/// Schemes that read a file on this computer whatever host they name, as PHP
-/// reads `phar://x/y` and `zip://x#y`, and fsspec reads `local://x/y` as the
-/// file `x/y`.
-const FILE_SCHEMES: [&str; 9] = [
-    "expect", "glob", "local", "netdoc", "ogg", "phar", "php", "rar", "zip",
-];
-
-/// Whether a name holds an option word and a `:`, as in `/out:x` or
-/// `-Path:x`, which a tool reads as the name after the `:`: at its start or
-/// after a space, `=` or `@`, one or more `-` or `/`, a letter or digit, then
-/// letters, digits, `_`, `.` and `-`, and a `:`, as in `-out_file:x`.
-fn option_colon(text: &str) -> bool {
-    let raw = text.as_bytes();
-    (0..raw.len()).any(|at| {
-        if !(at == 0 || matches!(raw[at - 1], b' ' | b'=' | b'@')) {
-            return false;
-        }
-        let mut end = at;
-        while end < raw.len() && matches!(raw[end], b'-' | b'/') {
-            end += 1;
-        }
-        if end == at || !raw.get(end).is_some_and(u8::is_ascii_alphanumeric) {
-            return false;
-        }
-        end += 1;
-        while end < raw.len() && (raw[end].is_ascii_alphanumeric() || b"_.-".contains(&raw[end])) {
-            end += 1;
-        }
-        raw.get(end) == Some(&b':')
-    })
-}
-
-/// A host without the user name before it.
 fn without_user(host: &str) -> &str {
     host.rsplit('@').next().unwrap_or(host)
 }
@@ -619,53 +551,14 @@ fn fence_parts(normalised: &str, pattern: bool) -> Vec<String> {
     parts
 }
 
-/// The host of a `file:` address, in lower case and without its port, or ""
-/// for anything else.
-fn file_host(normalised: &str) -> String {
-    let folded = normalised.to_ascii_lowercase();
-    match Url::read(&folded) {
-        Some(url) if url.method_and_scheme().1 == "file" => {
-            host_and_port(without_user(url.host)).0.to_string()
-        }
-        _ => String::new(),
-    }
-}
-
 /// The start of an address that names no scheme (see [`readings`]).
 const NO_SCHEME: &str = " ://";
-
-/// The same, for a reading that is surely an address, as it came after a `//`
-/// or a user name: a fence whose host is `*` covers any host there.
-const AN_ADDRESS: &str = " ?://";
 
 /// Whether a part is an address's start, `method scheme://`.
 fn is_start(part: &str) -> bool {
     part.ends_with("://")
 }
 
-/// Whether a name starts with a drive, as in `c:reports` or `c:/reports`.
-fn starts_with_drive(name: &str) -> bool {
-    matches!(name.as_bytes(), [letter, b':', ..] if letter.is_ascii_lowercase())
-}
-
-/// The text after the last space, and then after the last `@`.
-fn last_word_host(first: &str) -> &str {
-    without_user(first.rsplit(' ').next().unwrap_or(first))
-}
-
-/// Why a name is not plain when its port is written with a sign or a `_`.
-const SIGNED_PORT: &str =
-    "it has a port written with a sign or a \"_\", which some tools read as a number";
-
-/// Why a name is not plain when its port is out of range.
-const PORT_RANGE: &str = "its port is not a number from 1 to 65535";
-
-/// Why a name is not plain when its host is a number that tools read two ways.
-const ZERO_IN_FRONT: &str = "its host is an IP address with a 0 in front of a number, which \
-                             some tools read as octal and others as decimal; write it as four \
-                             numbers from 0 to 255 with no 0 in front";
-
-/// Whether a text is one or more ASCII digits.
 fn all_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
@@ -675,10 +568,6 @@ fn all_digits(text: &str) -> bool {
 /// this, so `0127.0.0.1` is `127.0.0.1` to them and `87.0.0.1` to a URL
 /// reader (see [`ipv4`]).
 fn decimal_ipv4(labels: &[&str]) -> Option<String> {
-    let labels = match labels {
-        [rest @ .., last] if !rest.is_empty() && last.is_empty() => rest,
-        _ => labels,
-    };
     if labels.is_empty() || !labels.iter().all(|label| all_digits(label)) {
         return None;
     }
@@ -692,85 +581,44 @@ fn decimal_ipv4(labels: &[&str]) -> Option<String> {
     ipv4(&decimal)
 }
 
-/// Why the first part of a name (or an `except`) cannot be read as an address
-/// with no scheme (see [`no_scheme`]), or `None`: its port is written with a
-/// sign or a `_`, as in `+8080` or `80_80`, which some readers take as 8080,
-/// or is not one from 1 to 65535, or its host is a number that a URL reader
-/// and a decimal reader take for two addresses (see [`decimal_ipv4`]).
-fn no_scheme_problem(first: &str) -> Option<&'static str> {
-    let (host, after) = partition_at(last_word_host(first), ':');
-    let number_like = {
-        let unsigned = after.strip_prefix(['+', '-']).unwrap_or(after);
-        unsigned.starts_with(|c: char| c.is_ascii_digit())
-            && unsigned.bytes().all(|b| b.is_ascii_digit() || b == b'_')
-    };
-    if number_like && !all_digits(after) {
-        return Some(SIGNED_PORT);
-    }
-    if all_digits(after) {
-        let digits = after.trim_start_matches('0');
-        let fits = !digits.is_empty()
-            && digits.len() <= 5
-            && digits.parse::<u32>().is_ok_and(|port| port <= 65535);
-        if !fits {
-            return Some(PORT_RANGE);
+/// The hosts a tool reads the first part of a path as when it takes the path
+/// for an address with no scheme, as curl reads `api.example/x`: the part
+/// itself, or, for a number, the IPv4 address a URL reader takes it for
+/// (`0251.0376.0251.0376` is `169.254.169.254`) and the one a reader that
+/// takes every number as decimal does.
+fn hosts_of(first: &str) -> Vec<String> {
+    let labels: Vec<&str> = first.split('.').collect();
+    let mut out: Vec<String> = Vec::new();
+    for host in [ipv4(&labels), decimal_ipv4(&labels)].into_iter().flatten() {
+        if !out.contains(&host) {
+            out.push(host);
         }
     }
-    let labels: Vec<&str> = host.split('.').collect();
-    match decimal_ipv4(&labels) {
-        Some(decimal) if Some(&decimal) != ipv4(&labels).as_ref() => Some(ZERO_IN_FRONT),
-        _ => None,
+    if out.is_empty() {
+        out.push(first.to_string());
     }
+    out
 }
 
-/// The first part of a name (or an `except`) read as an address with no
-/// scheme, as curl reads `api.example:8443/x` and git reads
-/// `git@h.example:org/x`: its host, an IPv4 address in its one form, with its
-/// port as a URL reader takes it (`08443` is 8443), or else what follows the
-/// `:`. `None` when [`no_scheme_problem`] names a problem.
-fn no_scheme(first: &str) -> Option<Vec<String>> {
-    if no_scheme_problem(first).is_some() {
-        return None;
+/// A call in a strict form (from [`fence_parts`]), and what else a tool may
+/// read it as. A web address is read only as itself. A path is also a `file:`
+/// address, as `/etc/x` is `file:///etc/x`, and an address with no scheme
+/// whose host is its first part (see [`hosts_of`]), as curl reads
+/// `api.example/x`.
+fn readings(call: Vec<String>) -> Vec<Vec<String>> {
+    if is_start(&call[0]) {
+        return vec![call];
     }
-    let (host, after) = partition_at(last_word_host(first), ':');
-    let labels: Vec<&str> = host.split('.').collect();
-    let host = ipv4(&labels).unwrap_or_else(|| host.into());
-    if !all_digits(after) {
-        return Some(if after.is_empty() {
-            vec![host]
-        } else {
-            vec![host, after.into()]
-        });
+    let mut out = Vec::new();
+    let mut file = vec![" file://".to_string(), String::new()];
+    file.extend_from_slice(&call);
+    for host in hosts_of(&call[0]) {
+        let mut address = vec![NO_SCHEME.to_string(), host];
+        address.extend_from_slice(&call[1..]);
+        out.push(address);
     }
-    Some(vec![format!("{host}:{}", after.trim_start_matches('0'))])
-}
-
-/// Whether a host name (with no port, in lower case) is this computer: empty,
-/// `localhost`, `localhost.localdomain`, a name that ends in `.localhost`, or
-/// a number a URL reader takes for `0.0.0.0` or an address from `127.0.0.0`
-/// to `127.255.255.255`.
-fn is_local(name: &str) -> bool {
-    if matches!(name, "" | "localhost" | "localhost.localdomain") || name.ends_with(".localhost") {
-        return true;
-    }
-    let labels: Vec<&str> = name.split('.').collect();
-    ipv4(&labels).is_some_and(|address| address == "0.0.0.0" || address.starts_with("127."))
-}
-
-/// An address on this computer (see [`is_local`]) read as the name of its path
-/// and as a `file:` address, with and without a first part that starts with
-/// `~`, as ssh reads `localhost/~/x` as `x` in the home folder.
-fn local_paths(path: &[String]) -> Vec<Vec<String>> {
-    let mut paths = vec![path.to_vec()];
-    if path.first().is_some_and(|first| first.starts_with('~')) {
-        paths.push(path[1..].to_vec());
-    }
-    let mut out = with_drives(paths.clone());
-    for one in paths {
-        let mut file = vec![" file://".to_string(), String::new()];
-        file.extend(one);
-        out.push(file);
-    }
+    out.insert(0, file);
+    out.insert(0, call);
     out
 }
 
@@ -779,251 +627,14 @@ fn partition_at(text: &str, mark: char) -> (&str, &str) {
     text.split_once(mark).unwrap_or((text, ""))
 }
 
-/// Whether the first part of an `except` that is a name looks like a host:
-/// two or more labels between dots, none empty, as in `admin.corp.example` or
-/// `169.254.169.254`, `localhost`, or a number a URL reader takes for an IPv4
-/// address, as in `2852039166`.
+/// Whether the first part of a path looks like a host: two or more labels
+/// between dots, none empty, as in `admin.corp.example`, `localhost`, or a
+/// number a URL reader takes for an IPv4 address, as in `2852039166`.
 fn host_like(first: &str) -> bool {
-    let host = partition_at(last_word_host(first), ':').0;
-    let labels: Vec<&str> = host.split('.').collect();
-    if host == "localhost" || (!host.is_empty() && ipv4(&labels).is_some()) {
-        return true;
-    }
-    labels.len() > 1 && labels.iter().all(|label| !label.is_empty())
-}
-
-/// The names, and each one that starts with a drive also without it and with
-/// the drive as a part of its own: `c:reports/x` is also `reports/x` and
-/// `c:/reports/x`, as Windows reads it on the drive's current folder.
-fn with_drives(names: Vec<Vec<String>>) -> Vec<Vec<String>> {
-    let mut out = names.clone();
-    for name in &names {
-        if name.first().is_some_and(|first| starts_with_drive(first)) {
-            let rest = &name[0][2..];
-            let mut without = Vec::new();
-            if !rest.is_empty() {
-                without.push(rest.to_string());
-            }
-            without.extend_from_slice(&name[1..]);
-            out.push(without);
-            if !rest.is_empty() {
-                let mut apart = vec![name[0][..2].to_string(), rest.to_string()];
-                apart.extend_from_slice(&name[1..]);
-                out.push(apart);
-            }
-        }
-    }
-    out
-}
-
-/// The most forms a word may give (see [`named_by`]).
-const MAX_FORMS: usize = 64;
-
-/// Why a name is not plain when a word in it gives too many names.
-const TOO_MANY_OPTIONS: &str = "it has a group of more than 64 short options";
-const TOO_MANY_FORMS: &str = "it can be read as more than 64 names";
-
-/// Why a name is not plain when it names a Windows web folder.
-const A_WEB_FOLDER: &str = "it names a Windows web folder, as in host@SSL or host@8080, which \
-                            Windows reaches over the web";
-
-/// A word without what some tools read before the name it gives: an option up
-/// to its last `=`, as in `--file=x` or `if=x`, and a leading `@` or `-`, as
-/// in `@x`. A group of short options is also read from each place inside it,
-/// without any `@` there, as `-T/etc/x` names `/etc/x`, `-xf/etc/x` names
-/// `/etc/x` and `-d@x` names `x`. Each form is read the same way again, as in
-/// `x=-x169.254.169.254`. Each one differs from the word. `Err` says why the
-/// word is not plain: a group of short options is longer than 64 signs or
-/// there are more than 64 forms, as no call written plain has that many.
-fn named_by(word: &str) -> core::result::Result<Vec<String>, &'static str> {
-    let mut out: Vec<String> = Vec::new();
-    let mut todo = vec![word.to_string()];
-    while let Some(next) = todo.pop() {
-        let value = next.rsplit('=').next().unwrap_or_default();
-        let mut forms = vec![value.trim_start_matches(['@', '-']).to_string()];
-        let options = value.trim_start_matches('@');
-        let raw = options.as_bytes();
-        let short = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-        if raw.first() == Some(&b'-') && raw.get(1).is_some_and(short) {
-            let end = 1 + raw[1..].iter().take_while(|b| short(b)).count();
-            if end > MAX_FORMS {
-                return Err(TOO_MANY_OPTIONS);
-            }
-            forms.extend((2..=end).map(|at| options[at..].trim_start_matches('@').to_string()));
-        }
-        for form in forms {
-            if form != word && !out.contains(&form) {
-                if out.len() == MAX_FORMS {
-                    return Err(TOO_MANY_FORMS);
-                }
-                out.push(form.clone());
-                todo.push(form);
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// The part of a network path that is a web folder's root, as in
-/// `//host/DavWWWRoot/x`, which is `x` on that host.
-const WEB_ROOT: &str = "davwwwroot";
-
-/// An address with no scheme, and the same without a first part that is a web
-/// folder's root, as Windows reads `//host/DavWWWRoot/x` as `x` on that host.
-fn without_web_root(reading: Vec<String>) -> Vec<Vec<String>> {
-    if reading.get(2).is_some_and(|part| part == WEB_ROOT) {
-        let mut without = reading[..2].to_vec();
-        without.extend_from_slice(&reading[3..]);
-        return vec![reading, without];
-    }
-    vec![reading]
-}
-
-/// Whether a host names a web folder as Windows does in a network path:
-/// `host@SSL`, `host@8080` or `host@SSL@8443`, which it reaches over HTTP or
-/// HTTPS. The text is in lower case.
-fn web_folder(first: &str) -> bool {
-    let raw = first.as_bytes();
-    (0..raw.len()).filter(|&at| raw[at] == b'@').any(|at| {
-        let rest = &raw[at + 1..];
-        let end = if rest.starts_with(b"ssl") {
-            3
-        } else {
-            rest.iter().take_while(|b| b.is_ascii_digit()).count()
-        };
-        end > 0 && rest.get(end).is_none_or(|&b| b == b'@' || b == b':')
-    })
-}
-
-/// A call (from [`fence_parts`]), and what else a tool may read it as, or why
-/// it is not plain, as a tool may read it as an address no rule can name.
-/// A name may be a path on this computer, as `/etc/x` is `file:///etc/x`, a
-/// name after a method word, an option sign or a drive (see [`named_by`] and
-/// [`with_drives`]), or an address without its scheme (see [`no_scheme`]). A
-/// `file:` address may be the name of its path, with or without its host and
-/// its drive, and one with a host other than `localhost` is also an address
-/// with no scheme, as Windows reads `file://host/share/x` as a network path. A
-/// web address on another scheme, and an address with no scheme, whose host
-/// is this computer (see [`is_local`]) is also the name of its path (see
-/// [`local_paths`]), as scp reads `u@localhost:/etc/x` as `/etc/x`. A web
-/// address whose path starts with a `~` part is also read without it. An
-/// empty reading is the root, which everything is under.
-fn readings(
-    call: Vec<String>,
-    file_host: &str,
-) -> core::result::Result<Vec<Vec<String>>, &'static str> {
-    if is_start(&call[0]) {
-        let mut out = vec![call.clone()];
-        if call.get(2).is_some_and(|part| part.starts_with('~')) {
-            let mut without = call[..2].to_vec();
-            without.extend_from_slice(&call[3..]);
-            out.push(without);
-        }
-        let path = call[2..].to_vec();
-        if !call[0].ends_with(" file://") {
-            if is_local(host_and_port(&call[1]).0) {
-                out.extend(local_paths(&path));
-            }
-            return Ok(out);
-        }
-        let mut names = vec![path.clone()];
-        if !file_host.is_empty() {
-            let mut hosted = vec![file_host.to_string()];
-            hosted.extend_from_slice(&path);
-            names.push(hosted);
-        }
-        out.extend(with_drives(names));
-        if !matches!(file_host, "" | "localhost") {
-            let labels: Vec<&str> = file_host.split('.').collect();
-            let host = ipv4(&labels).unwrap_or_else(|| file_host.into());
-            let mut address = vec![AN_ADDRESS.to_string(), host];
-            address.extend(path);
-            out.extend(without_web_root(address));
-        }
-        return Ok(out);
-    }
-    let mut names = vec![call.clone()];
-    let word = call[0].rsplit(' ').next().unwrap_or_default().to_string();
-    if word != call[0] {
-        let mut name = vec![word.clone()];
-        name.extend_from_slice(&call[1..]);
-        names.push(name);
-    }
-    let forms = named_by(&word)?;
-    // What follows an option sign and an empty value, as in --url=//host/x,
-    // is surely an address.
-    let bare = word
-        .rsplit('=')
-        .next()
-        .unwrap_or_default()
-        .trim_start_matches(['@', '-'])
-        .is_empty();
-    let mut starts = vec![(call.clone(), false)];
-    for named in forms {
-        let empty = named.is_empty();
-        let mut name = Vec::new();
-        if !empty {
-            name.push(named);
-        }
-        name.extend_from_slice(&call[1..]);
-        if !name.is_empty() {
-            starts.push((name.clone(), bare && empty));
-        }
-        names.push(name);
-    }
-    let mut addresses = Vec::new();
-    for (start, sure) in &starts {
-        let first = start[0].rsplit(' ').next().unwrap_or_default();
-        if let Some(problem) = no_scheme_problem(first) {
-            return Err(problem);
-        }
-        if web_folder(first) {
-            return Err(A_WEB_FOLDER);
-        }
-        let address = no_scheme(first).unwrap_or_default();
-        let local = address
-            .first()
-            .is_some_and(|host| is_local(host_and_port(host).0));
-        let mut path = address.get(1..).unwrap_or_default().to_vec();
-        path.extend_from_slice(&start[1..]);
-        let user = first.rfind('@').is_some_and(|at| at > 0);
-        let mark = if *sure || user { AN_ADDRESS } else { NO_SCHEME };
-        let mut reading = vec![mark.to_string()];
-        reading.extend(address);
-        reading.extend_from_slice(&start[1..]);
-        addresses.extend(without_web_root(reading));
-        if local {
-            addresses.extend(local_paths(&path));
-        }
-    }
-    let mut out = with_drives(names);
-    let mut file = vec![" file://".to_string(), String::new()];
-    file.extend(call);
-    out.push(file);
-    out.extend(addresses);
-    Ok(out)
-}
-
-/// A call's resource as [`readings`] reads it, from the resource as sent: its
-/// readings, or why it is not plain.
-fn call_readings(resource: &str) -> core::result::Result<Vec<Vec<String>>, String> {
-    let Some(normalised) = normalize_resource(resource) else {
-        return Err("it is not a resource the rules can read".into());
-    };
-    if let Some(problem) =
-        plain_problem(resource, false).or_else(|| plain_problem(&normalised, false))
-    {
-        return Err(problem);
-    }
-    readings(fence_parts(&normalised, false), &file_host(&normalised)).map_err(Into::into)
-}
-
-/// Why a call's resource is not written plain, as an `except` needs it to be,
-/// in a few words that start with "it" or "its", or `None` when it is plain.
-/// These are the words for the server's log and for the owner. A caller is
-/// told only `resource outside scope`.
-pub fn plain_call_problem(resource: &str) -> Option<String> {
-    call_readings(resource).err()
+    let labels: Vec<&str> = first.split('.').collect();
+    first == "localhost"
+        || ipv4(&labels).is_some()
+        || (labels.len() > 1 && labels.iter().all(|label| !label.is_empty()))
 }
 
 /// Whether a fence's scheme (`scheme://`) fits a call's: every scheme fits
@@ -1037,28 +648,34 @@ fn method_and_scheme_of(start: &str) -> (&str, &str) {
     start.split_once(' ').unwrap_or(("", start))
 }
 
+/// Whether a server may run a call with method `theirs` as `method`: many
+/// answer `HEAD` with their `GET` handler, and many run a `POST` as the
+/// method it names in a `_method` field or an override header.
+fn runs_as(method: &str, theirs: &str) -> bool {
+    theirs == "post" || (method, theirs) == ("get", "head")
+}
+
 /// Whether one part of a fence covers one part of a call (both from
 /// [`fence_parts`]). Where the two leave something open, it does:
 ///
-/// - a method word that only one of them has does not count, and `GET` covers
-///   `HEAD`, which many servers answer with their GET handler;
-/// - a scheme fits every scheme but `file`, which fits only itself; a fence or
-///   a call with no scheme fits every scheme;
+/// - a method word that only one of them has does not count, and a method
+///   also covers what a server may run as it (see [`runs_as`]);
+/// - a scheme fits every scheme but `file`, which fits only itself, as many
+///   clients answer one server and path on several schemes; a fence or a call
+///   with no scheme (see [`readings`]) fits every scheme;
 /// - an `except` with no port covers every port, and one with a port also a
 ///   call with none, when the scheme's own port is not known;
-/// - a `*` that is a host name's first label covers one label or more;
-/// - a part of a name or path counts whole and up to each `:` in it, so
-///   `reports/a.txt` covers `reports/a.txt:notes`.
+/// - a `*` that is a host name's first label covers one label or more.
 fn fence_fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
     if url && place == 0 && is_start(pattern) {
         let (method, scheme) = method_and_scheme_of(pattern);
         let (theirs, their_scheme) = method_and_scheme_of(segment);
-        let unnamed = |start: &str| start == NO_SCHEME || start == AN_ADDRESS;
-        let same = schemes_fit(scheme, their_scheme) || unnamed(pattern) || unnamed(segment);
+        let same =
+            schemes_fit(scheme, their_scheme) || pattern == NO_SCHEME || segment == NO_SCHEME;
         let method_fits = matches!(method, "" | "*" | "**")
             || method == theirs
             || theirs.is_empty()
-            || (method, theirs) == ("get", "head");
+            || runs_as(method, theirs);
         return same && method_fits;
     }
     if url && place == 1 {
@@ -1081,37 +698,36 @@ fn fence_fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
             && mine.iter().zip(labels).all(|(m, t)| label_fits(m, t));
     }
     piece_matches(pattern, segment)
-        || segment.contains(':') && piece_matches(&format!("{pattern}:*"), segment)
 }
 
-/// Whether a fence's host (with its port) can cover the host of a call read as
-/// an address with no scheme. A fence with no host (a `file:` address) cannot.
-/// A fence whose host is `*` alone covers one that has a port or looks like a
-/// host (see [`host_like`]), but a plain name such as `reports/admin` is no
-/// host.
-fn names_host(fence_host: &str, call_host: &str, sure: bool) -> bool {
+/// Whether a fence's host (with its port) can cover the host of a path read
+/// as an address with no scheme. A fence with no host (a `file:` address)
+/// cannot. A fence whose host is `*` alone covers one that looks like a host
+/// (see [`host_like`]), as in `x.example/admin` or `169.254.169.254/admin`,
+/// but a plain name such as `reports/admin` is no host.
+fn names_host(fence_host: &str, call_host: &str) -> bool {
     match host_and_port(fence_host).0 {
         "" => false,
-        "*" => sure || host_and_port(call_host).1.is_some() || host_like(call_host),
+        "*" => host_like(call_host),
         _ => true,
     }
 }
 
 /// Whether an `except` covers a call: a name the `except` matches, or
 /// anything under one. With `under`, also whether it covers something under
-/// the call's resource. `fence` is from [`fences`] and `call` from
-/// [`readings`]; an empty call is the root, and everything is under it.
-fn fence_covers(fence: &[String], call: &[String], under: bool) -> bool {
-    if call.is_empty() {
-        return under;
-    }
+/// the call's resource: some first parts of the `except` match the resource
+/// whole, and what is left can match what lies below. `fence` is from
+/// [`fences`] and `call` from [`readings`]. With `any_host` a web address's
+/// host and port count for nothing, as a web guard reads them from the Host
+/// header.
+fn fence_covers(fence: &[String], call: &[String], under: bool, any_host: bool) -> bool {
     let url = is_start(&call[0]);
-    let unnamed = call[0] == NO_SCHEME || call[0] == AN_ADDRESS;
-    if unnamed && !names_host(&fence[1], &call[1], call[0] == AN_ADDRESS) {
+    if call[0] == NO_SCHEME && !names_host(&fence[1], &call[1]) {
         return false;
     }
-    let fits =
-        |pattern: &str, segment: &str, place: usize| fence_fits(pattern, segment, url, place);
+    let fits = |pattern: &str, segment: &str, place: usize| {
+        (any_host && url && place == 1) || fence_fits(pattern, segment, url, place)
+    };
     let theirs: Vec<&str> = call.iter().map(String::as_str).collect();
     let mine: Vec<&str> = fence.iter().map(String::as_str).collect();
     let mut whole = mine.clone();
@@ -1123,28 +739,20 @@ fn fence_covers(fence: &[String], call: &[String], under: bool) -> bool {
 }
 
 /// An `except` as a fence compares it (see [`fence_parts`]). One written as a
-/// name whose first part looks like a host (see [`host_like`]) is also read as
-/// an address with no scheme, so `169.254.169.254` covers
-/// `http://169.254.169.254/x` on every scheme and port. One that starts with a
-/// drive and names more is also read without it, so `c:/reports` covers
-/// `/reports`, which Windows reads on the current drive.
+/// path whose first part looks like a host (see [`host_like`]) is also read
+/// as an address with no scheme on that host (see [`hosts_of`]), so
+/// `169.254.169.254` covers `http://169.254.169.254/x` on every scheme and
+/// port, as a path is read that way too.
 fn fences(pattern: &str) -> Vec<Vec<String>> {
     let fence = fence_parts(pattern, true);
-    if is_start(&fence[0]) {
+    if is_start(&fence[0]) || !host_like(&fence[0]) {
         return vec![fence];
     }
     let mut out = vec![fence.clone()];
-    let drive = fence[0].len() == 2 && starts_with_drive(&fence[0]);
-    if drive && fence.len() > 1 {
-        out.push(fence[1..].to_vec());
-    }
-    if host_like(&fence[0]) {
-        if let Some(address) = no_scheme(&fence[0]) {
-            let mut read = vec![NO_SCHEME.to_string()];
-            read.extend(address);
-            read.extend_from_slice(&fence[1..]);
-            out.push(read);
-        }
+    for host in hosts_of(&fence[0]) {
+        let mut read = vec![NO_SCHEME.to_string(), host];
+        read.extend_from_slice(&fence[1..]);
+        out.push(read);
     }
     out
 }
@@ -1163,9 +771,7 @@ fn entry_fits(pattern: &str, segment: &str, url: bool, place: usize) -> bool {
         let (theirs, their_scheme) = method_and_scheme_of(segment);
         let open = |method: &str| matches!(method, "" | "*" | "**");
         return (schemes_fit(scheme, their_scheme) || pattern == NO_SCHEME)
-            && (open(method)
-                || (method == theirs && !open(theirs))
-                || (method, theirs) == ("get", "head"));
+            && (open(method) || (method == theirs && !open(theirs)) || runs_as(method, theirs));
     }
     fence_fits(pattern, segment, url, place)
 }
@@ -1193,22 +799,67 @@ fn covers_entry(pattern: &str, resource: &str) -> bool {
     })
 }
 
-/// What is wrong with the first part of an `except` that is a name, in the
-/// words of [`plain_problem`], or `None`: a drive with a name right after it,
-/// as in `c:secret`, which Windows reads in the drive's current folder, and a
-/// host that [`no_scheme_problem`] finds a problem with.
-fn first_part_problem(first: &str) -> Option<String> {
-    let folded = first.to_ascii_lowercase();
-    if starts_with_drive(&folded) && first.chars().count() > 2 {
-        let (drive, rest) = first.split_at(2);
-        return Some(format!(
-            "it names a drive with no / after it; write {drive}/{rest}"
-        ));
-    }
-    if host_like(&folded) {
-        return no_scheme_problem(&folded).map(Into::into);
-    }
-    None
+/// The start of an `except` written as a web address: an optional method
+/// word in upper case, or `*` or `**`, and one space, then a scheme of
+/// lower-case letters and digits that starts with a letter, and `://`. The
+/// scheme and the length of the start, or `None`.
+fn except_start(normalised: &str) -> Option<(&str, usize)> {
+    let raw = normalised.as_bytes();
+    let words = raw.iter().take_while(|b| b.is_ascii_uppercase()).count();
+    let stars = raw.iter().take_while(|b| **b == b'*').count();
+    let word = if words > 0 { words } else { stars };
+    let from = match raw.get(word) {
+        Some(b' ') if word > 0 && (words > 0 || stars <= 2) => word + 1,
+        _ => 0,
+    };
+    let rest = &normalised[from..];
+    let (scheme, _) = rest.split_once("://")?;
+    let mut letters = scheme.bytes();
+    let first = letters.next()?;
+    let in_scheme = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (first.is_ascii_lowercase() && letters.all(in_scheme))
+        .then_some((scheme, from + scheme.len() + "://".len()))
+}
+
+/// The name of an `except`'s host when it is `**` or labels of letters,
+/// digits, `-` and `*` between single dots, with an optional port of digits
+/// or `*`; else `None`.
+fn except_host(host: &str) -> Option<&str> {
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (host, None),
+    };
+    let port_ok = port.is_none_or(|port| port == "*" || all_digits(port));
+    let in_label = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'*';
+    let label_ok = |label: &str| !label.is_empty() && label.bytes().all(in_label);
+    let name_ok = name == "**" || name.split('.').all(label_ok);
+    (port_ok && name_ok).then_some(name)
+}
+
+/// Whether an `except`, normalised, is in a strict form: a path as
+/// [`strict_path`] says, with `*` allowed in its parts, or a web address with
+/// an optional method word, a scheme of lower-case letters and digits, a host
+/// of labels of letters, digits, `-` and `*` (or `**`), a number only as four
+/// decimal numbers, with an optional port, or none for `file:`, and a path of
+/// such parts. No user name, query or fragment.
+fn except_in_form(normalised: &str) -> bool {
+    let Some((scheme, end)) = except_start(normalised) else {
+        return strict_path(normalised, true);
+    };
+    let (host, path) = match normalised[end..].split_once('/') {
+        Some((host, path)) => (host, Some(path)),
+        None => (&normalised[end..], None),
+    };
+    let named = match except_host(host) {
+        None => host.is_empty() && scheme == "file",
+        // A number host only as four decimal numbers, the form a path's
+        // first part is read in (see hosts_of).
+        Some(name) => {
+            let labels: Vec<&str> = name.split('.').collect();
+            ipv4(&labels).is_none_or(|read| read == name)
+        }
+    };
+    named && path.is_none_or(|path| path.is_empty() || strict_parts(path.split('/'), true))
 }
 
 /// One `except` pattern, normalised, or what is wrong with it. It covers every
@@ -1228,16 +879,8 @@ fn normalize_except(value: &Value, resource: Option<&str>) -> core::result::Resu
                 .into(),
         );
     }
-    // Also in its one form: a policy written back out holds that form, and
-    // must load again.
-    let mut problem = plain_problem(value, true).or_else(|| plain_problem(&normalised, true));
-    if problem.is_none() && url_start(&normalised) == 0 {
-        problem = first_part_problem(normalised.split('/').next().unwrap_or_default());
-    }
-    if let Some(problem) = problem {
-        return Err(format!(
-            "must be written plain, as a call it covers must be, but {problem}"
-        ));
+    if !except_in_form(&normalised) {
+        return Err(EXCEPT_FORM.into());
     }
     if let Some(resource) = resource {
         if covers_entry(&normalised, resource) {
@@ -1469,15 +1112,16 @@ impl RuleSet {
     /// `(entry id, not plain)` for an entry whose `except` covers the
     /// resource, or `None`. With `under`, also one that covers anything under
     /// it, for a grant that would cover all of it. `not plain` is true when
-    /// the resource is refused because it is not written plain, which that
-    /// entry's `except` needs, and false when the `except` covers it.
+    /// the resource is refused because it is not in a strict form (see
+    /// [`strict_problem`]), which that entry's `except` needs, and false when
+    /// the `except` covers it.
     ///
     /// An `except` holds in the caller's block, the `"*"` block and the block
     /// of every DID in `chain`, for a call the entry's own action and target
     /// cover. With no chain known (`None`) every block's hold: the caller's
     /// and `"*"` first, then the rest by DID, so the same entry is named in
-    /// every language. Where one holds, the resource as sent and in its one
-    /// form must be plain; one that is not, or is not usable, counts as fenced.
+    /// every language. Where one holds, the resource as sent must be in a
+    /// strict form; one that is not counts as fenced.
     pub fn fence_hit(
         &self,
         did: &str,
@@ -1487,12 +1131,15 @@ impl RuleSet {
         chain: Option<&[String]>,
         under: bool,
     ) -> Option<(String, bool)> {
-        self.fence_hit_why(did, action, target, resource, chain, under)
+        self.fence_hit_why(did, action, target, resource, chain, under, false)
             .map(|(id, why)| (id, why.is_some()))
     }
 
     /// [`RuleSet::fence_hit`] as `(entry id, why not plain)`, the second
-    /// `None` when the `except` covers the call.
+    /// `None` when the `except` covers the call. With `any_host` the caller
+    /// picked the web address's host, as a web guard reads it from the Host
+    /// header, so an `except` covers its path on every host.
+    #[allow(clippy::too_many_arguments)]
     fn fence_hit_why(
         &self,
         did: &str,
@@ -1501,6 +1148,7 @@ impl RuleSet {
         resource: &str,
         chain: Option<&[String]>,
         under: bool,
+        any_host: bool,
     ) -> Option<(String, Option<String>)> {
         let mut names: Vec<&str> = vec![did, ANY];
         match chain {
@@ -1519,29 +1167,28 @@ impl RuleSet {
             .filter(|rule| !rule.excepts.is_empty() && rule.matches_act(action, target))
             .collect();
         let first = entries.first()?;
-        let readings = match call_readings(resource) {
-            Ok(readings) => readings,
-            Err(problem) => return Some((first.id.clone(), Some(problem))),
+        let normalised = match strict_problem(resource, any_host) {
+            None => normalize_resource(resource),
+            Some(_) => None,
         };
+        let Some(normalised) = normalised else {
+            return Some((first.id.clone(), Some(STRICT_FORM.to_string())));
+        };
+        let readings = readings(fence_parts(&normalised, false));
         let (call, others) = readings.split_first()?;
         for rule in entries {
             for pattern in &rule.excepts {
                 for fence in fences(pattern) {
-                    // A name's other readings are addresses, and an address's
-                    // a name. An empty reading is a name: the root.
+                    // A path's other readings are addresses: an address fence
+                    // is held against those. A web guard picks the host of
+                    // the call itself only, so any_host holds for it alone.
                     let address = is_start(&fence[0]);
-                    let kind = |reading: &&Vec<String>| match reading.first() {
-                        Some(start) => is_start(start) == address,
-                        None => !address,
-                    };
-                    let mut read: Vec<&Vec<String>> = others
-                        .iter()
-                        .filter(|r| !r.is_empty())
-                        .filter(kind)
-                        .collect();
-                    read.extend(others.iter().filter(|r| r.is_empty()).filter(kind));
-                    let covered = |reading: &&Vec<String>| fence_covers(&fence, reading, under);
-                    if [call].iter().chain(read.iter()).any(covered) {
+                    let covered = fence_covers(&fence, call, under, any_host)
+                        || others
+                            .iter()
+                            .filter(|reading| is_start(&reading[0]) == address)
+                            .any(|reading| fence_covers(&fence, reading, under, false));
+                    if covered {
                         return Some((rule.id.clone(), None));
                     }
                 }
@@ -1630,7 +1277,8 @@ impl RuleSet {
         let Some(rule) = acts.find(|rule| resource_matches(&rule.resource, &normalised)) else {
             return RuleDecision::refused(REASON_RESOURCE_OUTSIDE_SCOPE);
         };
-        if let Some((fence, why)) = self.fence_hit_why(did, action, target, resource, chain, false)
+        if let Some((fence, why)) =
+            self.fence_hit_why(did, action, target, resource, chain, false, false)
         {
             return RuleDecision {
                 fence: Some(fence),
