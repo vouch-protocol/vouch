@@ -124,28 +124,63 @@ Agent SDK have their own `sign_tools` under `vouch.integrations`. See
 
 ## Python: sign a single credential by hand
 
-Use this when you want to see each step: make keys, sign one intent, verify it.
+Use this when you want to see each step: make an identity, sign one intent,
+verify it. An `Agent` holds the identity and signs with it, so one object does
+both.
 
 ```python
-from vouch import generate_identity, Signer, Verifier
+from vouch import Agent
 
-keys = generate_identity("agent.example.com")  # returns a KeyPair
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+agent = Agent(persist=False)  # a new did:key identity, kept in memory only
 
 # sign takes the intent directly (action, target, resource required).
-signed = signer.sign(intent={
-    "action": "submit_claim",
-    "target": "claim:HC-001",
-    "resource": "https://insurance.example.com/claims/HC-001",
-})
+signed = agent.sign(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
+)
 
-# verify returns a (is_valid, passport) tuple.
-outcome = Verifier.verify(signed, public_key=keys.public_key_jwk)
+# verify returns a (is_valid, passport) tuple. The agent knows its own key.
+outcome = agent.verify(signed)
 is_valid, passport = outcome
 assert is_valid
 # When it is not valid, outcome.reason says why, for example "this credential
 # was already used" on a second check of the same credential.
 ```
+
+The lower-level way, with `generate_identity` and `Signer`, is in
+`python-sdk.md`.
+
+## Python: your first protected MCP server
+
+`docs/lessons/first-protected-mcp-server.md` in the repository builds one in
+about ten minutes, and runs as a Colab notebook beside it. The short version:
+
+1. `pip install "vouch-protocol[mcp]"`. `[mcp]` is an extra that also installs
+   the MCP software a server needs. Without it the server stops with
+   `No module named 'mcp'`.
+2. Make the owner's identity with `Agent(store=EncryptedFileKeyStore())`
+   (`from vouch.keys.store import EncryptedFileKeyStore`), so it is saved.
+3. Write the rules with one command:
+   `vouch policy init --root <owner DID> --target customers --action read_customer --resource customers`.
+4. In the server, `from vouch.guard.mcp import FastMCP` takes the place of the
+   MCP SDK's server, and `@mcp.tool(resource="customers/{customer_id}")` says
+   what each call acts on.
+5. The client signs each call with `owner.sign(action=<tool>, target="customers", resource="customers/42")`
+   and sends it in the call's `meta` under `com.vouch-protocol/credential`.
+6. `owner.delegate(action=..., target=..., resource="customers/42", to=helper.did)`
+   shares a smaller permission. The helper signs with `parent_credential=grant`.
+
+Two things beginners trip on:
+
+- The rules are an allow-list for every caller, roots included. A root says
+  whose signature counts. It does not lift the allow-list, and a grant can only
+  make a permission smaller.
+- The server reads the rules only when it starts. Restart it after a change.
+
+A refusal names its reason: `no credential` (no signature), `no matching rule`
+(signed, but the rules do not allow it), `untrusted issuer` (no grant from a
+root), `credential does not match request` (signed for another call).
 
 ## TypeScript
 
@@ -293,7 +328,7 @@ Swift (iOS and macOS), JVM (Java and Kotlin) and C/C++ are also available. See
 
 ## Next steps
 
-- New to this? Run the first lesson, a notebook: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
+- With Vouch Protocol 4.5.0 or newer, you can also run the notebook lesson: [01-first-guarded-server.ipynb](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb). It starts a guarded server, signs a call and shares a smaller permission with a second agent.
 - Read `language-sdks.md` for every platform and its install command.
 - Read `credential-format.md` to understand the wire format.
 - Read `delegation.md` to chain credentials across principals.

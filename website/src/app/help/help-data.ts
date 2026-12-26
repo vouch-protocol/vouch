@@ -48,7 +48,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         body: `
 This guide gets you from nothing to a signed and checked credential in Python. Use it when you want to try Vouch Protocol on your laptop before you put anything online.
 
-New to this? The first lesson is a notebook you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent. [Open the first lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb).
+With Vouch Protocol 4.5.0 or newer, there is also a notebook lesson you can run: start a guarded server, sign a call, see a wrong call refused, then share a smaller permission with a second agent. [Open the notebook lesson](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb).
 
 ## Install
 
@@ -73,63 +73,58 @@ Not ready to write code yet? Two shortcuts:
 
 ## Step 1 - Sign and verify locally
 
-Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process:
+Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process. An \`Agent\` holds an identity and signs with it, so one object does both:
 
 \`\`\`python
-from vouch.keys import generate_identity
-from vouch.signer import Signer
-from vouch.verifier import Verifier
+from vouch import Agent
 
-# Generate an in-memory identity. The "domain" string is just a label
-# inside the DID; nothing is published anywhere yet.
-identity = generate_identity(domain="localhost")
-
-signer = Signer(
-    private_key=identity.private_key_jwk,
-    did=identity.did,
-)
+# A new identity (a did:key), kept in memory only. Nothing is published anywhere.
+agent = Agent(persist=False)
 
 # sign takes the intent directly (action, target, resource required).
-signed = signer.sign(
-    intent={
-        "action": "submit_claim",
-        "target": "claim:HC-001",
-        "resource": "https://insurance.example.com/claims/HC-001",
-    },
-    valid_seconds=300,
+signed = agent.sign(
+    action="submit_claim",
+    target="claim:HC-001",
+    resource="https://insurance.example.com/claims/HC-001",
 )
 
-# Pass the public key for this local check. In production the verifier
-# finds the key in the issuer's DID document instead.
-ok, passport = Verifier.verify(signed, public_key=identity.public_key_jwk)
+# The agent knows its own key, so it can check its own credential right here.
+# In production the verifier finds the key from the issuer's DID instead.
+ok, passport = agent.verify(signed)
 assert ok
 print("verified intent:", passport.intent)
 \`\`\`
 
-That's the whole round trip: a key pair, a signed W3C Verifiable Credential with a Data Integrity proof (\`eddsa-jcs-2022\`), and a check of it. All in your own process, with no web server, no public DNS and no .well-known path.
+\`persist=False\` keeps the key in memory, and the agent prints a note saying so. That is what you want for a first try.
 
-A verifier never says "valid" without checking the proof. If it has no key and can't find one, the answer is \`False\`. The result also says why: run \`outcome = Verifier.verify(signed)\`, then read \`outcome.reason\` (here, "no key to check the signature with").
+That's the whole round trip: an identity, a signed W3C Verifiable Credential with a Data Integrity proof (\`eddsa-jcs-2022\`), and a check of it. All in your own process, with no web server, no public DNS and no .well-known path.
+
+A verifier never says "valid" without checking the proof. If it has no key and can't find one, the answer is \`False\`. The result also says why: run \`outcome = vouch.verify(signed)\`, then read \`outcome.reason\` (here, that the issuer is a did:key nobody pinned or listed).
 
 A verifier accepts a credential that is valid for 12 hours or less only once, so nobody can copy it and send it again. Checking the same credential a second time returns \`(False, None)\` with the reason "this credential was already used". To check one credential twice in a demo, pass \`replay_store=False\`.
 
-For post-quantum signing, call \`signer.sign_post_quantum(...)\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`). The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. So the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
+Protecting an MCP server? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds one in about ten minutes, from install to a helper agent with a smaller permission.
+
+For post-quantum signing, call \`agent.signer.sign_post_quantum(...)\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`, which still works). The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. So the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
 
 \`\`\`python
-signed = signer.sign_post_quantum(
+from vouch.verifier import Verifier
+
+signed = agent.signer.sign_post_quantum(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
 ok, passport = Verifier.verify(
     signed,
-    public_key=identity.public_key_jwk,
-    mldsa44_public_key=signer.public_key_mldsa44(),
+    public_key=agent.public_key_jwk,
+    mldsa44_public_key=agent.signer.public_key_mldsa44(),
 )
 \`\`\`
 
 In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document --post-quantum\` writes that version.
 
-An \`Agent\` signs post-quantum with the key its saved identity holds, so it is the same key on every run: \`agent.signer.sign_hybrid(...)\`. A new \`Agent\` holds one from the start.
+A saved \`Agent\` signs post-quantum with the key its identity holds, so it is the same key on every run. A new \`Agent\` holds one from the start.
 
 ## Step 2 - When you are ready to publish
 
@@ -3408,11 +3403,15 @@ An MCP server built this way won't run a tool unless the call comes with a Vouch
 - allows that exact call
 - passes your rules
 
+New to this? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected server in about ten minutes, one small step at a time. It also runs as a notebook in Colab.
+
 ## Install
 
 \`\`\`bash
 pip install "vouch-protocol[mcp]"
 \`\`\`
+
+\`[mcp]\` is an optional part of the package, called an extra. It also installs the MCP software a server needs. Without it, the server stops and says the MCP package is missing.
 
 ## Change one import
 
@@ -3478,6 +3477,14 @@ One file, \`vouch-policy.json\`, says who may call and what each caller may do. 
 \`\`\`
 
 In a resource pattern, \`*\` matches exactly one part of a path, and \`**\` matches any number. So \`reports/**\` covers \`reports/q3.txt\` and \`reports/2026/q3.txt\`, but not \`secrets/keys.txt\`. Paths are tidied first, so \`reports/../etc/passwd\` can't slip through.
+
+Who may call, and what they may do, are two separate parts:
+
+- \`trust.issuers\` lists identities that may call on their own. \`trust.roots\` lists identities whose signature counts and who may give others a grant.
+- \`rules\` is the allow-list, for every caller. \`"did": "*"\` means the rule is for everyone, not that everything is allowed.
+- The allow-list limits roots too. Being a root does not lift it, and a grant can only make a permission smaller.
+
+The server reads the policy when it starts. After you change the file, restart the server.
 
 ## Run it
 
