@@ -1,0 +1,19 @@
+{
+ "revocations": [
+  {
+   "did": "did:key:z6MkoJsuN2huLfkaKM4PiSXLYzNGEDzxbuibwpv8xYUx9WPa",
+   "effective_from": null,
+   "reason": "key copied",
+   "revoked_at": 1764590400,
+   "revoked_by": "did:key:z6Mkuaij6pVu2TUZndkdngJsmP2tejJ9f84ycFW5Bo6xSzwG"
+  },
+  {
+   "did": "did:key:z6MktzcB84drQPfdyogGo6NGKCHtTio4u1DnKDxbwmEe4pXH",
+   "effective_from": null,
+   "reason": "other",
+   "revoked_at": 1764590400,
+   "revoked_by": null
+  }
+ ],
+ "version": 1
+}

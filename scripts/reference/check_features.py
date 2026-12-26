@@ -19,7 +19,7 @@ import subprocess
 import sys
 import textwrap
 from fnmatch import fnmatchcase
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from public_names import REPO, Names, public_names, source_files, uniffi_names
 
@@ -273,6 +273,11 @@ def _only_its_type(name: str, folder: str, ending: str) -> bool:
     return any(re.search(generic, text) for _, text in source_files(folder, ending))
 
 
+def _rustfmt_order(name: str) -> List[Tuple[bool, str]]:
+    """The order rustfmt keeps: small letters come before capitals."""
+    return [(part[:1].isupper(), part) for part in name.split("::")]
+
+
 def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str]:
     """Rust, C++ and Swift cannot look a name up while running, so these files
     compile only when every name in the list exists."""
@@ -280,7 +285,7 @@ def made_tests(listed: Dict[str, Any], found: Dict[str, Names]) -> Dict[str, str
     rust = [f"//! {note}", "//! It compiles only when every name exists.", ""]
     rust += ['#![cfg(feature = "std")]', "#![allow(unused_imports)]", ""]
     methods = []
-    for name in _used_names(listed, "rust"):
+    for name in sorted(_used_names(listed, "rust"), key=_rustfmt_order):
         only = '#[cfg(feature = "sdk")]\n' if name.startswith("sdk::") else ""
         is_method = name.split("::")[-2][0].isupper()
         if is_method and _only_its_type(name, "core/vouch-core/src", ".rs"):

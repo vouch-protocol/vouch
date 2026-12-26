@@ -6323,6 +6323,28 @@ pub extern "C" fn vouch_identity_rules(
     secret_json_entry(request_json, err_out, vouch_core::identity::rules_json_text)
 }
 
+/// The saved identity on this machine (vouch_core::identity_store), one JSON
+/// request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
+/// "passphrase"?, "keyDir"?}) and "grant" ({"did"}). Each takes "env", a map
+/// of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
+/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+///
+/// This one reads and writes files. It answers {"keys": K}, {"location":
+/// text}, {"parentCredential": x} or {"refusal": text}. The request and the
+/// answer may hold keys: the library wipes its copies, and vouch_string_free
+/// wipes the answer. NULL (with *err_out set) on a request it cannot read.
+#[no_mangle]
+pub extern "C" fn vouch_identity_store(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::identity_store::rules_json_text,
+    )
+}
+
 /// The rules of every limit (vouch_core::limits::rules_json), one JSON
 /// request with the rule's name in "fn":
 ///
