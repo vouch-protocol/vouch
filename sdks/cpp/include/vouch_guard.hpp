@@ -561,6 +561,7 @@ class Policy {
 
  private:
   friend class Guard;
+  friend class HasuraWebhook;
   friend class Rules;
 
   static std::string where(const std::string& path) {
@@ -734,6 +735,8 @@ struct Call {
   std::optional<std::string> resource_as_sent;  // a second text for the same call that counts too
   std::optional<std::string> resource_error;    // why there is no resource: the call is refused
   std::optional<std::string> peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
+  std::optional<std::string> spiffe_binding;    // a VouchSpiffeBinding that came with the call, as JSON
+  bool peer_read = false;                       // your server looked which workload calls, whatever it found
   std::optional<std::string> log_resource;      // what the log line shows in place of the resource
 };
 
@@ -823,6 +826,228 @@ class RefusedError : public VouchError {
       : VouchError(decision.reason().empty() ? "refused" : decision.reason()) {}
 };
 
+// -- what a guard can be told to check beside the policy -------------------------
+
+// DIDs you revoked, and the lists that domains publish about their own agents.
+// Give it to a guard as
+//   options.revocation_registry = [registry](const std::string& did) { return registry->is_revoked(did); };
+class RevocationRegistry {
+ public:
+  // Gets one domain's list: the HTTP status and the body. Use https only, follow
+  // no redirect, and limit the time and the size. It throws when it cannot.
+  using Fetch = std::function<std::pair<int, std::string>(const std::string& url)>;
+  using Clock = std::function<std::chrono::system_clock::time_point()>;
+
+  // With `domain_lists`, the domain of a did:web or did:webvh is asked too, for
+  // /.well-known/did-revocations.json.
+  explicit RevocationRegistry(Fetch domain_lists = nullptr, Clock clock = nullptr)
+      : fetch_(std::move(domain_lists)), clock_(std::move(clock)) {}
+
+  // Revoke a DID, at once or from a time (seconds since 1970).
+  void revoke(const std::string& did, std::optional<int64_t> effective_from = std::nullopt) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    own_[did] = effective_from;
+  }
+
+  // Take a DID off your own list. A domain's list is not changed.
+  void reinstate(const std::string& did) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    own_.erase(did);
+  }
+
+  // Whether `did` is revoked. It throws when nobody knows.
+  bool is_revoked(const std::string& did) const try {
+    using guard_detail::Json;
+    const auto now = clock_ ? clock_() : std::chrono::system_clock::now();
+    const auto seconds = std::chrono::floor<std::chrono::seconds>(now.time_since_epoch()).count();
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto own = own_.find(did);
+      if (own != own_.end() && (!own->second || seconds >= *own->second)) return true;
+    }
+    if (!fetch_) return false;
+    Json where = Json::object();
+    where.set("did", Json::text(did));
+    const Json address = guard_detail::ask_core(vouch_guard_rules, "registryAddress", std::move(where));
+    const Json& url = address.at("url");
+    if (url.is_null()) return false;
+    const std::pair<int, std::string> got = fetch_(url.as_text());
+    Json body = Json::object();
+    body.set("b64", Json::text(detail::base64_encode(std::vector<uint8_t>(got.second.begin(), got.second.end()))));
+    Json request = Json::object();
+    request.set("did", Json::text(did));
+    request.set("status", Json::integer(got.first));
+    request.set("body", std::move(body));
+    request.set("now", Json::text(guard_detail::protocol_time(now)));
+    return guard_detail::ask_core(vouch_guard_rules, "registryRead", std::move(request)).at("revoked").as_boolean();
+  } catch (const JsonError&) {
+    throw VouchError("the revocation list cannot be used");
+  }
+
+ private:
+  Fetch fetch_;
+  Clock clock_;
+  mutable std::mutex mutex_;
+  std::map<std::string, std::optional<int64_t>> own_;  // by DID, when the revocation counts
+};
+
+// The highest authority epoch verified for each DID, from the AuthorityStates
+// its trusted authorities publish. Give it to a guard as authority_epochs: each
+// grant of a chain must then hold its delegate's current epoch.
+class AuthorityEpochs {
+ public:
+  // `trusted_json` is {authority DID: base64 Ed25519 key, or null for a
+  // did:key}, or a list of did:key DIDs.
+  explicit AuthorityEpochs(const std::string& trusted_json) try
+      : trusted_(guard_detail::Json::parse(trusted_json)) {
+    bool empty;
+    try {
+      empty = trusted_.names().empty();
+    } catch (const JsonError&) {
+      empty = trusted_.as_list().empty();
+    }
+    if (empty) throw VouchError("trustedAuthorities is empty");
+  } catch (const JsonError&) {
+    throw VouchError("trustedAuthorities cannot be read");
+  }
+
+  // Verify a state (JSON text) under a trusted authority and keep its epoch. The
+  // answer is its subject's highest epoch, which never goes down.
+  int64_t publish(const std::string& state_json) {
+    using guard_detail::Json;
+    const char* refused = "the authority state does not verify under a trusted authority";
+    try {
+      Json::parse(state_json);  // one reading only: no name twice
+      if (state_json.find('\0') != std::string::npos) throw VouchError(refused);
+      Json request = Json::object();
+      request.set("trustedAuthorities", trusted_);
+      request.set("nowIso", Json::text(guard_detail::protocol_time(std::chrono::system_clock::now())));
+      request.set("clockSkewSeconds", Json::integer(30));
+      const Json answer = Json::parse(verify_authority_state_bound(state_json, request.dump()));
+      if (!answer.at("valid").as_boolean()) throw VouchError(refused);
+      const Json& passport = answer.at("passport");
+      const std::string& subject = passport.at("subjectDid").as_text();
+      const std::string& issuer = passport.at("issuerDid").as_text();
+      const auto epoch = static_cast<int64_t>(passport.at("authorityEpoch").as_number());
+      std::lock_guard<std::mutex> lock(mutex_);
+      std::map<std::string, int64_t>& said = highest_[subject];
+      const auto at = said.emplace(issuer, epoch).first;
+      at->second = std::max(at->second, epoch);
+      return highest_of(said);
+    } catch (const JsonError&) {
+      throw VouchError(refused);
+    }
+  }
+
+  // The highest epoch verified for `did`, or nothing when none was.
+  std::optional<int64_t> epoch(const std::string& did) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto said = highest_.find(did);
+    if (said == highest_.end()) return std::nullopt;
+    return highest_of(said->second);
+  }
+
+ private:
+  friend class Guard;
+
+  static int64_t highest_of(const std::map<std::string, int64_t>& said) {
+    int64_t out = 0;
+    for (const auto& [by, epoch] : said) out = std::max(out, epoch);
+    return out;
+  }
+
+  // What each authority said of `did`, as the core takes it.
+  guard_detail::Json said(const std::string& did) const {
+    using guard_detail::Json;
+    Json by = Json::object();
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto found = highest_.find(did);
+    if (found != highest_.end()) {
+      for (const auto& [who, epoch] : found->second) by.set(who, Json::integer(epoch));
+    }
+    Json out = Json::object();
+    out.set("by", std::move(by));
+    return out;
+  }
+
+  guard_detail::Json trusted_;
+  mutable std::mutex mutex_;
+  std::map<std::string, std::map<std::string, int64_t>> highest_;  // subject, then authority
+};
+
+// The SPIFFE bindings a guard accepts. Give it to a guard as spiffe, and set
+// peer_spiffe_id on each call.
+class SpiffeBindings {
+ public:
+  SpiffeBindings() = default;
+  // The binding credentials themselves, each as JSON.
+  explicit SpiffeBindings(std::vector<std::string> bindings_json) : bindings_(std::move(bindings_json)) {}
+  // The file that `vouch bind` writes. It is read at every check.
+  static SpiffeBindings from_file(std::string path) {
+    SpiffeBindings out;
+    out.file_ = std::move(path);
+    return out;
+  }
+
+  std::optional<std::vector<std::string>> trust_domains;  // the only ones accepted; nothing: any
+  bool accept_presented = false;                          // a binding that comes with the call counts too
+  uint64_t clock_skew_seconds = 30;                       // allowed clock drift for a binding's window
+
+ private:
+  friend class Guard;
+  static constexpr size_t kMaxFile = 8 * 1024 * 1024;
+
+  // As the core takes them. It throws for a binding that is not JSON.
+  guard_detail::Json to_json() const {
+    using guard_detail::Json;
+    Json bindings = Json::array();
+    for (const std::string& one : bindings_) bindings.push(Json::parse(one));
+    if (!file_.empty()) {
+      // While the file cannot be used, nothing in it counts.
+      for (Json& one : read_file()) bindings.push(std::move(one));
+    }
+    Json out = Json::object();
+    out.set("bindings", std::move(bindings));
+    Json domains;
+    if (trust_domains) {
+      domains = Json::array();
+      for (const std::string& one : *trust_domains) domains.push(Json::text(one));
+    }
+    out.set("trustDomains", std::move(domains));
+    out.set("acceptPresented", Json::boolean(accept_presented));
+    out.set("clockSkewSeconds", Json::integer(static_cast<int64_t>(clock_skew_seconds)));
+    return out;
+  }
+
+  std::vector<guard_detail::Json> read_file() const {
+    using guard_detail::Json;
+    try {
+      std::error_code problem;
+      if (!std::filesystem::is_regular_file(file_, problem)) return {};
+      std::ifstream in(file_, std::ios::binary);
+      if (!in) return {};
+      std::string text(kMaxFile + 1, '\0');
+      in.read(&text[0], static_cast<std::streamsize>(text.size()));
+      if (in.bad()) return {};
+      text.resize(static_cast<size_t>(in.gcount()));
+      if (text.size() > kMaxFile) return {};
+      while (text.rfind("\xef\xbb\xbf", 0) == 0) text.erase(0, 3);
+      const Json read = Json::parse(text);
+      try {
+        return read.as_list();
+      } catch (const JsonError&) {
+        read.names();  // one binding alone, which is an object
+        return {read};
+      }
+    } catch (const std::exception&) {
+      return {};
+    }
+  }
+
+  std::vector<std::string> bindings_;
+  std::string file_;
+};
+
 // Everything here is optional. The guard calls these functions from every
 // thread that asks it something. One that throws counts as no answer.
 struct GuardOptions {
@@ -846,6 +1071,18 @@ struct GuardOptions {
   // {"by": {"did:web:authority.example": 7}}.
   std::function<std::string(const std::string& did)> epochs;
   std::string escrow_key;  // the escrow's Ed25519 public key (a Multikey), for sealed reasons
+  // Is this DID on a revocation registry? The guard asks about the signer, and
+  // about who gave and who got each grant. To throw is to say that nobody knows,
+  // and the call is refused. See RevocationRegistry.
+  std::function<bool(const std::string& did)> revocation_registry;
+  // Check each grant of a chain against these. It takes the place of `epochs`.
+  std::shared_ptr<const AuthorityEpochs> authority_epochs;
+  // Check which workload calls, against these bindings.
+  std::optional<SpiffeBindings> spiffe;
+  // Gets one span for each decision, to put on your tracer, as JSON:
+  // {"name", "attributes", "events"}. A span never changes a decision.
+  std::function<void(const std::string& span_json)> on_span;
+  std::vector<std::string> span_partners;  // refused issuers a span may name
 
   // The time now. Default: the system clock.
   std::function<std::chrono::system_clock::time_point()> clock;
@@ -874,7 +1111,8 @@ class Guard {
     if (options_.fetch_status_list) can_.push_back("statusLists");
     if (options_.authority_source) can_.push_back("authority");
     if (options_.last_pulse) can_.push_back("lastPulse");
-    if (options_.epochs) can_.push_back("epochs");
+    if (options_.epochs || options_.authority_epochs) can_.push_back("epochs");
+    if (options_.revocation_registry) can_.push_back("registry");
     const Json& trust = policy_.effective_.at("trust");
     for (const char* name : {"roots", "issuers"}) {
       const Json* dids = trust.find(name);
@@ -895,6 +1133,8 @@ class Guard {
     const std::optional<std::string> listed = policy_.revoked_.read();
     request.set("revokedList", listed ? Json::text(*listed) : Json());
     request.set("can", can());
+    const Json bound = workspace();
+    if (!bound.is_null()) request.set("workspace", bound);
     std::vector<std::string> errors =
         guard_detail::error_lines(guard_detail::ask_core(vouch_guard_rules, "start", std::move(request)));
     if (!errors.empty()) throw PolicyError(std::move(errors));
@@ -909,22 +1149,57 @@ class Guard {
   // May this call run? `credential` is the text as it was received, and empty
   // when there was none.
   Decision check(const std::string& credential, const Call& call) const {
+    return checked(credential, call, nullptr);
+  }
+
+  // check() for a call whose amount only your tool can say. `amount` is asked
+  // once every other check passed, so a refused call asks for nothing. Nothing,
+  // or a throw, refuses the call. call.amount is not used.
+  Decision check_with_amount(const std::string& credential, const Call& call,
+                             const std::function<std::optional<double>()>& amount) const {
+    Call without = call;
+    without.amount.reset();
+    return checked(credential, without, amount ? amount : [] { return std::optional<double>(); });
+  }
+
+  // Whether the credential of an A2A agent card is good for the card. `card` is
+  // the text you received. A card is shown to many, so its credential is not
+  // used up, unless `single_use` is true.
+  Decision check_agent_card(const std::string& card, bool single_use = false) const {
     using guard_detail::Json;
-    return decided([&]() -> Decision {
-      if (!guard_detail::is_utf8(credential)) {
-        return Decision::refused(REASON_NOT_READABLE, DETAIL_NOT_JSON, "the credential is not UTF-8");
+    Json named = Json::object();
+    named.set("action", Json::text("operate"));
+    return spanned("a2a", named, decided([&]() -> Decision {
+      Json input = Json::object();
+      input.set("card", Json::text(card));
+      input.set("singleUse", Json::boolean(single_use));
+      return ask(input, single_use);
+    }));
+  }
+
+  // Whether a tool call an OpenAI model asked for may run. `tool_call` is the
+  // call as JSON text, and `credential` came beside it. `resource` and `amount`
+  // are as in check_tool_call. On a yes, run decision.tool() with
+  // decision.arguments_json().
+  Decision check_openai_tool_call(const std::string& tool_call, const std::string& credential,
+                                  const std::string& resource = std::string(),
+                                  const std::string& amount = std::string()) const {
+    using guard_detail::Json;
+    return spanned("openai", Json::object(), decided([&]() -> Decision {
+      Json request = Json::object();
+      request.set("toolCall", Json::text(tool_call));
+      request.set("resource", Json::text_or_null(resource));
+      request.set("amount", Json::text_or_null(amount));
+      const Json read = guard_detail::ask_core(vouch_guard_rules, "openaiCall", std::move(request));
+      const Json& call = read.at("call");
+      const std::string tool = call.at("action").as_text();
+      Decision out = ask(input_of(Json::text_or_null(credential), call), consumes(call));
+      if (out.allowed()) {
+        out.tool_ = tool;
+        out.arguments_ = read.at("arguments").dump();
       }
-      if (call.amount && !std::isfinite(*call.amount)) {
-        return Decision::refused(REASON_MISMATCH, DETAIL_CALL_AMOUNT, "the amount is not a number");
-      }
-      Json asked;
-      try {
-        asked = json_of(call);
-      } catch (const JsonError&) {
-        return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
-      }
-      return ask(Json::text_or_null(credential), asked, call.consume);
-    });
+      return out;
+    }));
   }
 
   // Run `work` when the call is allowed, and give back what it gives back. Else
@@ -948,7 +1223,7 @@ class Guard {
                            const std::string& amount = std::string(),
                            const std::string& input_schema = std::string()) const {
     using guard_detail::Json;
-    return decided([&]() -> Decision {
+    return spanned("mcp", Json::object(), decided([&]() -> Decision {
       Json request = Json::object();
       try {
         request.set("params", Json::parse(params_json));
@@ -964,18 +1239,95 @@ class Guard {
       if (!credential.is_null() && !credential.is_text()) throw JsonError("the credential is not text");
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
-      Decision out = ask(credential, read.at("call"), true);
+      Decision out = ask(input_of(credential, read.at("call")), true);
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = arguments;
       }
       return out;
-    });
+    }));
   }
 
  private:
+  friend class HasuraWebhook;
   using Json = guard_detail::Json;
   using Clock = std::chrono::steady_clock;
+  using Amount = std::function<std::optional<double>()>;
+
+  Decision checked(const std::string& credential, const Call& call, const Amount& amount) const {
+    Json named = Json::object();
+    try {
+      named.set("action", Json::text(call.action));
+      if (call.tier) named.set("tier", Json::text(*call.tier));
+    } catch (const JsonError&) {
+      // The check refuses it below. The span does without.
+    }
+    return spanned("function", named, decided([&]() -> Decision {
+      if (!guard_detail::is_utf8(credential)) {
+        return Decision::refused(REASON_NOT_READABLE, DETAIL_NOT_JSON, "the credential is not UTF-8");
+      }
+      if (call.amount && !std::isfinite(*call.amount)) {
+        return Decision::refused(REASON_MISMATCH, DETAIL_CALL_AMOUNT, "the amount is not a number");
+      }
+      Json asked;
+      try {
+        asked = json_of(call);
+      } catch (const JsonError&) {
+        return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
+      }
+      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount);
+    }));
+  }
+
+  // What says which call a step is about.
+  static Json input_of(const Json& credential, const Json& call) {
+    Json out = Json::object();
+    out.set("credential", credential);
+    out.set("call", call);
+    return out;
+  }
+
+  // A credential is used up unless the call says "consume": false.
+  static bool consumes(const Json& call) {
+    const Json* said = call.find("consume");
+    return said == nullptr || said->dump() != "false";
+  }
+
+  // The bindings as the core takes them, or null. A file is read now.
+  Json workspace() const { return options_.spiffe ? options_.spiffe->to_json() : Json(); }
+
+  // Put the decision on a span, and give it back unchanged.
+  Decision spanned(const char* transport, const Json& call, Decision out) const {
+    if (!options_.on_span) return out;
+    try {
+      const auto said = [](const std::string& text) { return Json::text_or_null(text); };
+      Json named = Json::object();
+      for (const char* name : {"action", "tier"}) {
+        const Json* found = call.find(name);
+        named.set(name, found != nullptr ? *found : Json());
+      }
+      Json decision = Json::object();
+      decision.set("allowed", Json::boolean(out.allowed_));
+      decision.set("reason", said(out.reason_));
+      decision.set("detail", said(out.detail_));
+      decision.set("issuer", said(out.issuer_));
+      decision.set("ruleId", said(out.rule_id_));
+      decision.set("tier", said(out.tier_));
+      decision.set("passport", out.passport_.empty() ? Json() : Json::parse(out.passport_));
+      Json partners = Json::array();
+      for (const std::string& did : options_.span_partners) partners.push(Json::text(did));
+      Json request = Json::object();
+      request.set("kind", Json::text("guard"));
+      request.set("transport", Json::text(transport));
+      request.set("recordRefusedIssuers", std::move(partners));
+      request.set("call", std::move(named));
+      request.set("decision", std::move(decision));
+      options_.on_span(guard_detail::ask_core(vouch_guard_rules, "span", std::move(request)).dump());
+    } catch (...) {
+      // A span never changes a decision.
+    }
+    return out;
+  }
 
   static constexpr int kMaxRounds = 64;
 
@@ -1020,6 +1372,8 @@ class Guard {
     optional("resourceAsSent", call.resource_as_sent);
     optional("resourceError", call.resource_error);
     optional("peerSpiffeId", call.peer_spiffe_id);
+    if (call.spiffe_binding) out.set("spiffeBinding", voucher(*call.spiffe_binding));
+    if (call.peer_read) out.set("peerRead", Json::boolean(true));
     optional("logResource", call.log_resource);
     return out;
   }
@@ -1039,16 +1393,20 @@ class Guard {
   }
 
   // The rounds of one decision. The core says what to do next, and sees all of
-  // it again in each round: the same call, and every answer so far.
-  Decision ask(const Json& credential, const Json& call, bool consume) const {
+  // it again in each round: the same call, and every answer so far. `input` says
+  // which call: credential and call, or card and singleUse.
+  Decision ask(const Json& input, bool consume, const Amount& amount = nullptr) const {
     auto moment = now();
     const Clock::time_point deadline = Clock::now() + fetch_budget_;
     Json request = Json::object();
     request.set("policy", Json::text(policy_.text_));
-    request.set("credential", credential);
-    request.set("call", call);
+    for (const std::string& name : input.names()) request.set(name, input.at(name));
     request.set("revokedList", revoked_list());  // read once, for all of this call
-    request.set("can", can());
+    Json asked_for = can();
+    if (amount) asked_for.push(Json::text("amount"));
+    request.set("can", std::move(asked_for));
+    const Json bound = workspace();
+    if (!bound.is_null()) request.set("workspace", bound);
     if (!options_.escrow_key.empty()) request.set("escrowKey", Json::text(options_.escrow_key));
     Json answers = Json::object();
     for (int round = 1; round <= kMaxRounds; round++) {
@@ -1058,7 +1416,7 @@ class Guard {
       const Json step = guard_detail::ask_core(vouch_guard_rules, "step", request);
       const std::string& next = step.at("next").as_text();
       if (next == "fetch") {
-        fetch(step.at("fetch"), answers, deadline);
+        fetch(step.at("fetch"), answers, deadline, amount);
         continue;
       }
       if (next != "mark" && next != "done") throw VouchError("the core named a step the guard does not know");
@@ -1099,7 +1457,12 @@ class Guard {
     } catch (...) {
       // The store could not say. That is not a first use.
     }
-    if (first) still_good();  // a slow store may forget an ended key while it answers
+    if (first) {
+      const double answered = still_good();  // a slow store may forget an ended key while it answers
+      // A binding may end while the store is asked.
+      const Json* until = step.find("bindingUntil");
+      if (until != nullptr && answered > until->as_number()) return Decision(step.at("ifBindingEnded"), false);
+    }
     return Decision(step.at(answer), first);
   }
 
@@ -1111,9 +1474,24 @@ class Guard {
 
   // Get what the core asked for, into `answers`. What cannot be had is null,
   // and is never left out. The core asks for each thing once.
-  void fetch(const Json& asked, Json& answers, Clock::time_point deadline) const {
+  void fetch(const Json& asked, Json& answers, Clock::time_point deadline, const Amount& amount) const {
     bool anything = false;
     for (const std::string& kind : asked.names()) {
+      if (kind == "amount" && amount) {
+        if (answers.find(kind) != nullptr) throw VouchError("the core asked for the same thing twice");
+        anything = true;
+        Json said;
+        try {
+          const std::optional<double> spends = amount();
+          if (spends) said = Json::number(*spends);  // throws for what is no number
+        } catch (...) {
+          // No answer: it stays null.
+        }
+        Json one = Json::object();
+        one.set("call", std::move(said));
+        answers.set(kind, std::move(one));
+        continue;
+      }
       const std::string source = kind == "freshStatusLists" ? "statusLists" : kind;
       const Json* old = answers.find(kind);
       Json found = old != nullptr ? *old : Json::object();
@@ -1151,7 +1529,11 @@ class Guard {
       return out;
     }
     if (kind == "authority") return Json::parse(options_.authority_source(name));
-    if (kind == "epochs") return Json::parse(options_.epochs(name));
+    if (kind == "epochs") {
+      if (options_.authority_epochs) return options_.authority_epochs->said(name);
+      return Json::parse(options_.epochs(name));
+    }
+    if (kind == "registry") return Json::boolean(options_.revocation_registry(name));
     Json out = Json::object();
     if (kind == "lastPulse") {
       out.set("at", Json::text_or_null(options_.last_pulse(name)));
@@ -1178,6 +1560,105 @@ class Guard {
   GuardOptions options_;
   std::vector<std::string> can_;  // what the core may ask this guard for
   std::chrono::seconds fetch_budget_{0};
+};
+
+// -- the Hasura webhook ----------------------------------------------------------
+
+// What the webhook answers a request with.
+struct HasuraResponse {
+  bool allowed = false;
+  int status = 401;  // 200 or 401
+  std::string content_type = "application/json";
+  std::string body;  // the session variables, or {"error": reason}
+};
+
+// The auth webhook Hasura GraphQL Engine calls for each request. Serve
+// authenticate() with the server of your choice.
+class HasuraWebhook {
+ public:
+  // `resource` is the GraphQL endpoint URL the agents sign for. `roles_json`
+  // says which signer has which Hasura role: {"didRoles", "orgRoles",
+  // "orgPrefixRoles", "defaultRole", "delegatedRole"}; empty text for none.
+  HasuraWebhook(Guard guard, std::string resource, const std::string& roles_json = std::string()) try
+      : guard_(std::move(guard)), resource_(std::move(resource)) {
+    using guard_detail::Json;
+    if (resource_.empty()) {
+      throw PolicyError("HasuraWebhook needs resource: the GraphQL endpoint URL agents sign for");
+    }
+    const Json* target = guard_.policy_.effective_.find("target");
+    if (target == nullptr || target->as_text_or_empty().empty()) {
+      throw PolicyError("the policy has no target, the name callers sign for");
+    }
+    if (!roles_json.empty()) roles_ = Json::parse(roles_json);
+    // Roles that cannot be read are found now, not at the first request.
+    Json refused = Json::object();
+    refused.set("allowed", Json::boolean(false));
+    refused.set("reason", Json());
+    session(std::move(refused));
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // The request header that carries the credential, when it is not
+  // Vouch-Credential.
+  HasuraWebhook& header(std::string name) {
+    header_ = std::move(name);
+    return *this;
+  }
+
+  // Decide one request from its header lines, one pair for each line.
+  HasuraResponse authenticate(const std::vector<std::pair<std::string, std::string>>& headers) const try {
+    using guard_detail::Json;
+    Json lines = Json::array();
+    for (const auto& [name, value] : headers) {
+      Json& line = lines.push(Json::array());
+      line.push(Json::text(name));
+      line.push(Json::text(value));
+    }
+    Json request = Json::object();
+    request.set("headers", std::move(lines));
+    request.set("resource", Json::text(resource_));
+    if (!header_.empty()) request.set("header", Json::text(header_));
+    const Json read = guard_detail::ask_core(vouch_guard_rules, "hasuraCall", std::move(request));
+    const Json& call = read.at("call");
+    const Decision decision = guard_.spanned("hasura", call, guard_.decided([&]() -> Decision {
+      const Json& credential = read.at("credential");
+      return guard_.ask(Guard::input_of(credential, call), Guard::consumes(call));
+    }));
+    Json said = Json::object();
+    said.set("allowed", Json::boolean(decision.allowed()));
+    said.set("reason", Json::text_or_null(decision.reason()));
+    const std::string& passport = decision.passport_json();
+    said.set("passport", passport.empty() ? Json() : Json::parse(passport));
+    const Json answer = session(std::move(said));
+    if (answer.at("allowed").as_boolean() != decision.allowed()) return refused();
+    HasuraResponse out;
+    out.status = static_cast<int>(answer.at("status").as_number());
+    out.body = answer.at("body").as_text();
+    out.allowed = decision.allowed();
+    return out;
+  } catch (const std::exception&) {
+    return refused();
+  }
+
+ private:
+  guard_detail::Json session(guard_detail::Json decision) const {
+    guard_detail::Json request = guard_detail::Json::object();
+    request.set("decision", std::move(decision));
+    request.set("roles", roles_);
+    return guard_detail::ask_core(vouch_guard_rules, "hasuraSession", std::move(request));
+  }
+
+  static HasuraResponse refused() {
+    HasuraResponse out;
+    out.body = std::string("{\"error\":\"") + REASON_DID_NOT_VERIFY + "\"}";
+    return out;
+  }
+
+  Guard guard_;
+  std::string resource_;
+  std::string header_;
+  guard_detail::Json roles_;
 };
 
 }  // namespace vouch

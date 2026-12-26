@@ -68,6 +68,8 @@ String row = gate.run(credential, new Call("read_customer", "customers/7"), () -
 
 A guard remembers used credentials in memory. If you run several servers, give them one store that they share: `new Guard(policy, new Guard.Options().replayStore(...))`. Anything that goes wrong is a no.
 
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
+
 ## Check a credential with your agent
 
 ```java

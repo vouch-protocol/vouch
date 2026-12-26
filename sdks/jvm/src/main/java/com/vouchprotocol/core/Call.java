@@ -22,6 +22,8 @@ public final class Call {
     private Double amount;
     private boolean consume = true;
     private String sessionVoucher;
+    private String peerSpiffeId;
+    private String spiffeBinding;
 
     /**
      * A call.
@@ -93,6 +95,29 @@ public final class Call {
         return this;
     }
 
+    /**
+     * The caller's workload, as your server read it from its mTLS certificate.
+     * A guard with no {@link SpiffeBindings} refuses a call that has one.
+     *
+     * @param id the SPIFFE ID
+     * @return this call
+     */
+    public Call peerSpiffeId(String id) {
+        this.peerSpiffeId = id;
+        return this;
+    }
+
+    /**
+     * A {@code VouchSpiffeBinding} that came with the call.
+     *
+     * @param bindingJson the binding as JSON text
+     * @return this call
+     */
+    public Call spiffeBinding(String bindingJson) {
+        this.spiffeBinding = bindingJson;
+        return this;
+    }
+
     String action() {
         return action;
     }
@@ -108,6 +133,9 @@ public final class Call {
         call.put("consume", consume);
         String voucher = sessionVoucher;
         if (voucher != null) call.put("sessionVoucher", JsonReader.parseStrict(voucher));
+        putGiven(call, "peerSpiffeId", peerSpiffeId);
+        String binding = spiffeBinding;
+        if (binding != null) call.put("spiffeBinding", JsonReader.parseStrict(binding));
         return call;
     }
 

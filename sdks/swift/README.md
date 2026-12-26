@@ -91,6 +91,8 @@ A refusal throws a `RefusedError`. Its `help` says what the caller can do next. 
 - The guard fetches nothing by itself. To accept callers whose keys are on the web, pass `fetchDocument:`, `fetchDidLog:` and `fetchStatusList:`. A call that needs something nobody can fetch is refused.
 - Each decision is one line on standard error. Pass `log:` to send it to your own log.
 
+The guard also takes a revocation registry, authority epochs, SPIFFE bindings and a span hook, and checks agent cards (`checkAgentCard`), OpenAI tool calls (`checkOpenAIToolCall`) and Hasura requests (`HasuraWebhook`).
+
 ## Names shared with the other SDKs
 
 The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.

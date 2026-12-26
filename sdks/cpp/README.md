@@ -81,6 +81,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 - For an MCP server, call `gate.check_tool_call(params_json, "customers/{id}")`. On a yes, run `tool()` with `arguments_json()`. Give it the tool's input schema too, as the last argument, when the tool has one.
 - With more than one server, write a `vouch::ReplayStore` that they share, and give it as `GuardOptions::replay_store`.
 - To accept a `did:web` or `did:webvh` caller, or to check a status list, give the guard your own `fetch_document`, `fetch_did_log` and `fetch_status_list` functions. The C++ package has no HTTP client.
+- The guard can also check a revocation list (`RevocationRegistry`), authority epochs (`AuthorityEpochs`), the calling workload (`SpiffeBindings`), agent cards (`check_agent_card`), OpenAI tool calls (`check_openai_tool_call`) and Hasura requests (`HasuraWebhook`), and hand each decision to your tracer (`GuardOptions::on_span`).
 
 ## Names shared with the other SDKs
 

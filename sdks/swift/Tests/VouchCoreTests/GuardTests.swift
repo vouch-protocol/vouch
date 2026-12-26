@@ -3,6 +3,28 @@ import XCTest
 
 @testable import VouchCore
 
+/// Every member of the decision against the vector's, letter for letter.
+func difference(_ got: Decision, _ line: String, _ want: Json, freeNote: Bool, coreHelp: Bool = true) throws -> [String] {
+    var wrong: [String] = []
+    guard case .bool(let allowed)? = want["allowed"] else { return ["the vector does not say"] }
+    if got.allowed != allowed { wrong.append("allowed \(got.allowed)") }
+    var members = [
+        ("reason", got.reason), ("detail", got.detail), ("issuer", got.issuer),
+        ("ruleId", got.ruleId), ("tier", got.tier), ("code", got.code),
+    ]
+    // The help is not in the vector: it comes from the shared table.
+    let table = got.allowed ? nil : got.reason.flatMap { helpFor(reason: $0, detail: got.detail) }
+    if coreHelp && got.help != table { wrong.append("help: \(got.help ?? "nil"), the shared table says \(table ?? "nil")") }
+    if !freeNote { members += [("note", got.note), ("log", line)] }
+    for (name, value) in members where value != want[name]?.string {
+        wrong.append("\(name): \(value ?? "nil"), not \(want[name]?.text ?? "nothing")")
+    }
+    if try !VJ.same(got.passport.map(VJ.parse), VJ.parse(want["passport"]?.text ?? "null"), 0) {
+        wrong.append("passport: \(got.passport ?? "nil")")
+    }
+    return wrong
+}
+
 /// The guard, tried with answers it must not take for a yes. The tests at the end
 /// run the shared vectors on the real core.
 final class GuardTests: XCTestCase {
@@ -603,28 +625,6 @@ final class GuardTests: XCTestCase {
 
     private func vector(_ name: String) throws -> Json {
         try JsonReader.read(sharedVector("guard-decision/\(name)"))
-    }
-
-    /// Every member of the decision against the vector's, letter for letter.
-    private func difference(_ got: Decision, _ line: String, _ want: Json, freeNote: Bool, coreHelp: Bool = true) throws -> [String] {
-        var wrong: [String] = []
-        guard case .bool(let allowed)? = want["allowed"] else { return ["the vector does not say"] }
-        if got.allowed != allowed { wrong.append("allowed \(got.allowed)") }
-        var members = [
-            ("reason", got.reason), ("detail", got.detail), ("issuer", got.issuer),
-            ("ruleId", got.ruleId), ("tier", got.tier), ("code", got.code),
-        ]
-        // The help is not in the vector: it comes from the shared table.
-        let table = got.allowed ? nil : got.reason.flatMap { helpFor(reason: $0, detail: got.detail) }
-        if coreHelp && got.help != table { wrong.append("help: \(got.help ?? "nil"), the shared table says \(table ?? "nil")") }
-        if !freeNote { members += [("note", got.note), ("log", line)] }
-        for (name, value) in members where value != want[name]?.string {
-            wrong.append("\(name): \(value ?? "nil"), not \(want[name]?.text ?? "nothing")")
-        }
-        if try !VJ.same(got.passport.map(VJ.parse), VJ.parse(want["passport"]?.text ?? "null"), 0) {
-            wrong.append("passport: \(got.passport ?? "nil")")
-        }
-        return wrong
     }
 
     /// The rounds alone: the guard asks with the answers it has, and ends with the

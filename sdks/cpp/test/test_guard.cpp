@@ -1105,11 +1105,13 @@ struct CaseHost : vouch::ReplayStore {
     replay = Json::object();
     replay.set("key", Json::text(key));
     replay.set("expiresAt", Json::number(expires_at));
-    if (given_.at("store").as_text() == "error") throw std::runtime_error("no answer");
-    return given_.at("store").as_text() == "first";
+    const std::string store = given_.find("store") != nullptr ? given_.at("store").as_text() : "first";
+    if (store == "error") throw std::runtime_error("no answer");
+    return store == "first";
   }
   const Json* answer(const char* kind, const std::string& name) const {
-    const Json* all = given_.at("answers").find(kind);
+    const Json* answers = given_.find("answers");
+    const Json* all = answers != nullptr ? answers->find(kind) : nullptr;
     const Json* found = all != nullptr ? all->find(name) : nullptr;
     return found == nullptr || found->is_null() ? nullptr : found;
   }
@@ -1127,13 +1129,16 @@ struct CaseHost : vouch::ReplayStore {
   const Json& given_;
   Json replay;
   std::map<std::string, std::set<std::string>> asked;
+  std::vector<std::string> registry_asked;  // in the order they were asked
 };
 
 static vouch::GuardOptions options_for(const Json& given, const std::shared_ptr<CaseHost>& host) {
   vouch::GuardOptions out;
   CaseHost* h = host.get();
   out.replay_store = host;
-  for (const Json& each : given.at("can").as_list()) {
+  const Json none = Json::array();
+  const Json* can = given.find("can");
+  for (const Json& each : (can != nullptr ? *can : none).as_list()) {
     const std::string& kind = each.as_text();
     if (kind == "documents") out.fetch_document = [h](const std::string& n) { return h->body("documents", n); };
     if (kind == "logs") {
@@ -1154,6 +1159,28 @@ static vouch::GuardOptions options_for(const Json& given, const std::shared_ptr<
       out.last_pulse = [h](const std::string& n) { return h->get("lastPulse", n).at("at").as_text_or_empty(); };
     }
     if (kind == "epochs") out.epochs = [h](const std::string& n) { return h->body("epochs", n); };
+    if (kind == "registry") {
+      out.revocation_registry = [h](const std::string& n) {
+        h->registry_asked.push_back(n);
+        const Json* found = h->answer("registry", n);
+        if (found == nullptr) throw std::runtime_error("nobody knows");
+        return found->as_boolean();
+      };
+    }
+  }
+  if (const Json* workspace = given.find("workspace")) {
+    if (!workspace->is_null()) {
+      std::vector<std::string> bindings;
+      for (const Json& each : workspace->at("bindings").as_list()) bindings.push_back(each.dump());
+      vouch::SpiffeBindings spiffe(bindings);
+      if (!workspace->at("trustDomains").is_null()) {
+        spiffe.trust_domains.emplace();
+        for (const Json& each : workspace->at("trustDomains").as_list()) spiffe.trust_domains->push_back(each.as_text());
+      }
+      spiffe.accept_presented = workspace->at("acceptPresented").as_boolean();
+      spiffe.clock_skew_seconds = static_cast<uint64_t>(workspace->at("clockSkewSeconds").as_number());
+      out.spiffe = spiffe;
+    }
   }
   out.escrow_key = text_member(given, "escrowKey");
   if (given.find("now") != nullptr) {
@@ -1165,7 +1192,11 @@ static vouch::GuardOptions options_for(const Json& given, const std::shared_ptr<
   return out;
 }
 
-static vouch::Decision check_case(const vouch::Guard& gate, const Json& given) {
+static vouch::Decision check_case(const vouch::Guard& gate, const Json& given,
+                                  const std::shared_ptr<CaseHost>& host = nullptr) {
+  if (const Json* card = given.find("card")) {
+    return gate.check_agent_card(card->as_text(), given.at("singleUse").as_boolean());
+  }
   const Json& call = given.at("call");
   vouch::Call out(call.at("action").as_text(), call.at("resource").as_text_or_empty());
   out.target = optional_member(call, "target");
@@ -1176,10 +1207,29 @@ static vouch::Decision check_case(const vouch::Guard& gate, const Json& given) {
   if (const Json* voucher = call.find("sessionVoucher")) out.session_voucher = voucher->dump();
   if (const Json* consume = call.find("consume")) out.consume = consume->as_boolean();
   if (const Json* amount = call.find("amount")) out.amount = amount->as_number();
+  if (const Json* binding = call.find("spiffeBinding")) {
+    if (!binding->is_null()) out.spiffe_binding = binding->dump();
+  }
+  if (const Json* read = call.find("peerRead")) out.peer_read = read->as_boolean();
+  const Json* can = given.find("can");
+  bool by_tool = false;
+  if (can != nullptr) {
+    for (const Json& each : can->as_list()) by_tool = by_tool || each.as_text() == "amount";
+  }
+  if (by_tool && host != nullptr) {
+    return gate.check_with_amount(given.at("credential").as_text_or_empty(), out, [&]() -> std::optional<double> {
+      return host->get("amount", "call").as_number();
+    });
+  }
   return gate.check(given.at("credential").as_text_or_empty(), out);
 }
 
 static bool for_cpp(const Json& given) {
+  if (const Json* not_yet = given.find("notYet")) {
+    for (const Json& each : not_yet->as_list()) {
+      if (each.as_text() == "cpp") return false;
+    }
+  }
   const Json* languages = given.find("languages");
   if (languages == nullptr || languages->is_null()) return true;
   for (const Json& each : languages->as_list()) {
@@ -1214,7 +1264,21 @@ static void same_decision(const std::string& name, const Json& given, const vouc
   for (const std::string& kind : given.at("asked").names()) {
     for (const Json& each : given.at("asked").at(kind).as_list()) asked[kind].insert(each.as_text());
   }
-  check(asked == host.asked, name + ": what is asked for");
+  std::map<std::string, std::set<std::string>> heard = host.asked;
+  if (!host.registry_asked.empty() || asked.count("registry") != 0) {
+    // All are asked at once, so what the vector names comes first.
+    std::vector<std::string> first;
+    if (given.at("asked").find("registry") != nullptr) {
+      for (const Json& each : given.at("asked").at("registry").as_list()) first.push_back(each.as_text());
+    }
+    check(first.size() <= host.registry_asked.size() &&
+              std::equal(first.begin(), first.end(), host.registry_asked.begin()) &&
+              first.empty() == host.registry_asked.empty(),
+          name + ": who the registry is asked about");
+    asked.erase("registry");
+    heard.erase("registry");
+  }
+  check(asked == heard, name + ": what is asked for");
   const Json* seen = given.find("seen");
   if (seen == nullptr) return;
   for (const std::string& did : seen->names()) {
@@ -1317,12 +1381,13 @@ static void test_steps(const Json& vector, const Json& steps) {
     std::string log;
     vouch::GuardOptions options = options_for(given, host);
     options.log = [&](const std::string& line) { log = line; };
-    const vouch::Decision d = check_case(vouch::Guard(vouch::Policy::from_json("{}"), options), given);
+    const vouch::Decision d = check_case(vouch::Guard(vouch::Policy::from_json("{}"), options), given, host);
     check(round == rounds.size(), name + ": every round is played");
     // The core's replies in steps.json leave out the help, which the core
     // adds from the shared table: the whole cases check it.
     same_decision(name, given, d, log, *host, false);
   }
+  if (steps.find("badReplies") == nullptr) return;
   const Json good = case_named(vector, "a good credential");
   for (const Json& each : steps.at("badReplies").as_list()) {
     guard_script = core_saying(each.at("reply").as_text());
@@ -1354,14 +1419,17 @@ static void test_decisions(const Json& vector) {
     options.log = [&](const std::string& line) { log = line; };
     try {
       const vouch::Guard gate(vouch::Policy::load(policy), options);
-      const Json& listed = given.at("revokedList");
-      if (listed.is_text()) folder.write("vouch-revoked.json", listed.as_text(), listed.as_text().empty() ? 0666 : 0600);
-      const vouch::Decision d = check_case(gate, given);
+      const Json* listed = given.find("revokedList");
+      if (listed != nullptr && listed->is_text()) {
+        folder.write("vouch-revoked.json", listed->as_text(), listed->as_text().empty() ? 0666 : 0600);
+      }
+      const vouch::Decision d = check_case(gate, given, host);
       same_decision(name, given, d, log, *host);
     } catch (const std::exception& e) {
       check(false, name + ": " + e.what());
     }
   }
+  if (vector.find("start") == nullptr) return;
   for (const Json& given : vector.at("start").as_list()) {
     const std::string name = "start: " + given.at("name").as_text();
     if (!for_cpp(given)) {
@@ -1548,6 +1616,281 @@ static void test_real_guard() {
   check(filled && Json::parse(filled.arguments_json()).at("limit").as_number() == 5, "the tool's default is filled in");
 }
 
+// -- the extras, by the real core ------------------------------------------------
+
+// A case of other-calls or agent-card, with a guard from its policy.
+struct Made {
+  explicit Made(const Json& given) : host(std::make_shared<CaseHost>(given)), options(options_for(given, host)) {
+    std::string* line = &log;
+    options.log = [line](const std::string& text) { *line = text; };
+  }
+  vouch::Guard guard(const Json& given) const {
+    return vouch::Guard(vouch::Policy::from_json(given.at("policy").as_text()), options);
+  }
+  std::shared_ptr<CaseHost> host;
+  std::string log;
+  vouch::GuardOptions options;
+};
+
+static void test_unreadable_cards(const Json& vector) {
+  for (const Json& given : vector.at("unreadable").as_list()) {
+    const Made made(given);
+    const vouch::Decision d = made.guard(given).check_agent_card(given.at("card").as_text());
+    check(!d.allowed() && !d.reason().empty(), "unreadable card: " + given.at("name").as_text());
+    check(made.host->replay.is_null(), "unreadable card marks nothing: " + given.at("name").as_text());
+  }
+}
+
+static void test_other_calls(const Json& vector) {
+  policy_script = guard_script = nullptr;
+  int ran = 0;
+  for (const Json& given : vector.at("openai").as_list()) {
+    const std::string name = "openai: " + given.at("name").as_text();
+    if (!for_cpp(given)) {
+      skip(name, "not for C++");
+      continue;
+    }
+    ran++;
+    const Made made(given);
+    const vouch::Decision d = made.guard(given).check_openai_tool_call(
+        given.at("toolCall").dump(), given.at("credential").as_text_or_empty(), text_member(given, "resource"),
+        text_member(given, "amount"));
+    same_decision(name, given, d, made.log, *made.host);
+    check(d.allowed() ? canonical(d.arguments_json()) == canonical(given.at("arguments").dump())
+                      : d.arguments_json().empty(),
+          name + ": arguments, got: " + d.arguments_json());
+  }
+  for (const Json& given : vector.at("noFunction").as_list()) {
+    const Made made(given);
+    const vouch::Decision d = made.guard(given).check_openai_tool_call(given.at("toolCall").dump(),
+                                                                      given.at("credential").as_text());
+    check(!d.allowed() && d.arguments_json().empty() && made.host->replay.is_null(),
+          "no function: " + given.at("name").as_text());
+  }
+  for (const Json& given : vector.at("hasura").as_list()) {
+    const std::string name = "hasura: " + given.at("name").as_text();
+    if (!for_cpp(given)) {
+      skip(name, "not for C++");
+      continue;
+    }
+    ran++;
+    const Made made(given);
+    vouch::HasuraWebhook webhook(made.guard(given), given.at("resource").as_text(),
+                                 given.at("roles").is_null() ? std::string() : given.at("roles").dump());
+    webhook.header(given.at("header").as_text());
+    std::vector<std::pair<std::string, std::string>> headers;
+    for (const Json& line : given.at("headers").as_list()) {
+      headers.emplace_back(line.as_list().at(0).as_text(), line.as_list().at(1).as_text());
+    }
+    const vouch::HasuraResponse got = webhook.authenticate(headers);
+    const Json& want = given.at("expect");
+    check(got.allowed == want.at("allowed").as_boolean() && got.status == given.at("status").as_number(),
+          name + ": allowed and status, got: " + got.body);
+    check(canonical(got.body) == canonical(given.at("body").dump()), name + ": body, got: " + got.body);
+    check(made.log == want.at("log").as_text(), name + ": log, got: " + made.log);
+    check(canonical(made.host->replay.dump()) == canonical(given.at("replay").dump()), name + ": what is marked");
+  }
+  check(ran > 70, "the other calls ran: " + std::to_string(ran));
+}
+
+static std::string decoded(const std::string& base64) {
+  static const std::string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  unsigned bits = 0, held = 0;
+  for (const char c : base64) {
+    const size_t at = letters.find(c);
+    if (at == std::string::npos) continue;
+    held = held << 6 | static_cast<unsigned>(at);
+    if ((bits += 6) >= 8) out += static_cast<char>(held >> (bits -= 8) & 0xff);
+  }
+  return out;
+}
+
+static void test_registry_vector(const Json& vector) {
+  policy_script = guard_script = nullptr;
+  const auto at = [](const std::string& now) {
+    std::tm utc{};
+    const char* rest = strptime(now.c_str(), "%Y-%m-%dT%H:%M:%S", &utc);
+    if (rest == nullptr) std::abort();
+    const std::chrono::duration<double> fraction(*rest == '.' ? std::atof(rest) : 0);
+    const auto when = std::chrono::system_clock::from_time_t(timegm(&utc)) +
+                      std::chrono::duration_cast<std::chrono::system_clock::duration>(fraction);
+    return [when] { return when; };
+  };
+  // The yes, no, or "nobody knows" (null) of one question.
+  const auto said = [](const vouch::RevocationRegistry& registry, const std::string& did) -> std::string {
+    try {
+      return registry.is_revoked(did) ? "true" : "false";
+    } catch (const vouch::VouchError&) {
+      return "null";
+    } catch (const std::runtime_error&) {
+      return "null";
+    }
+  };
+  for (const Json& given : vector.at("lists").as_list()) {
+    const std::string name = "list: " + given.at("name").as_text();
+    if (!for_cpp(given)) {
+      skip(name, "not for C++");
+      continue;
+    }
+    const vouch::RevocationRegistry registry(
+        [&](const std::string&) -> std::pair<int, std::string> {
+          const std::string how = given.at("fetched").as_text();
+          if (how == "failed") throw std::runtime_error("no answer");
+          if (how == "notFound") return {404, ""};
+          const Json& list = given.at("list");
+          if (const Json* b64 = list.find("b64")) {
+            return {200, decoded(b64->as_text())};
+          }
+          std::string text = list.at("text").as_text();
+          if (const Json* pad = list.find("padTo")) {
+            text.resize(static_cast<size_t>(pad->as_number()), ' ');
+          }
+          return {200, text};
+        },
+        at(given.at("now").as_text()));
+    const std::string got = said(registry, given.at("did").as_text());
+    check(got == given.at("revoked").dump(), name + ", got: " + got);
+  }
+  for (const Json& given : vector.at("together").as_list()) {
+    const Json &own = given.at("own"), &domain = given.at("domain");
+    // This registry keeps its own list, which always answers yes or no.
+    const std::string mine = own.dump();
+    if ((mine != "true" && mine != "false") || (!domain.is_null() && domain.dump() != "true" && domain.dump() != "false")) {
+      continue;
+    }
+    bool asked = false;
+    const std::string did = "did:web:agent.example";
+    vouch::RevocationRegistry registry([&](const std::string&) -> std::pair<int, std::string> {
+      asked = true;
+      if (domain.is_null()) throw std::runtime_error("no answer");
+      return {200, "{\"revocations\":[" +
+                       std::string(domain.as_boolean() ? "{\"did\":\"" + did + "\",\"revoked_at\":1796119200,\"reason\":\"lost\"}" : "") +
+                       "],\"updated_at\":1796119200}"};
+    });
+    if (mine == "true") registry.revoke(did);
+    const std::string got = said(registry, did);
+    const std::string name = "together: " + given.at("name").as_text();
+    check(got == given.at("revoked").dump(), name + ", got: " + got);
+    check(asked == (given.at("asked").as_list().size() == 2), name + ": whether the domain is asked");
+  }
+}
+
+// What the extras must refuse.
+static void test_extras() {
+  policy_script = guard_script = nullptr;
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
+  const vouch::Rules rules = vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**");
+  const vouch::Call call("read_customer", "customers/7");
+  const auto signed_now = [&] { return agent.sign("read_customer", "crm", "customers/7"); };
+
+  const auto registry = std::make_shared<vouch::RevocationRegistry>();
+  vouch::GuardOptions options;
+  options.revocation_registry = [registry](const std::string& did) { return registry->is_revoked(did); };
+  std::vector<std::string> spans;
+  options.on_span = [&](const std::string& span) { spans.push_back(span); };
+  const vouch::Guard gate(rules, options);
+  check(gate.check(signed_now(), call).allowed(), "not revoked");
+  registry->revoke(agent.did(), int64_t{4000000000});
+  check(gate.check(signed_now(), call).allowed(), "revoked from a time that has not come");
+  registry->revoke(agent.did());
+  check(gate.check(signed_now(), call).reason() == vouch::REASON_REVOKED, "revoked");
+  registry->reinstate(agent.did());
+  check(gate.check(signed_now(), call).allowed(), "reinstated");
+  check(spans.size() == 4 && Json::parse(spans[0]).find("attributes") != nullptr, "one span for each decision");
+  vouch::GuardOptions loud;
+  loud.on_span = [](const std::string&) { throw std::runtime_error("the tracer is down"); };
+  check(vouch::Guard(rules, loud).check(signed_now(), call).allowed(), "a span never changes a decision");
+  loud.revocation_registry = [](const std::string&) -> bool { throw std::runtime_error("down"); };
+  check(vouch::Guard(rules, loud).check(signed_now(), call).reason() == vouch::REASON_STATUS_UNAVAILABLE,
+        "not knowing is not a no");
+
+  // The amount is asked only when all else passed.
+  const vouch::Guard plain(rules);
+  int asked = 0;
+  const auto amount = [&]() -> std::optional<double> { return asked++, std::nullopt; };
+  check(!plain.check_with_amount("", call, amount) && asked == 0, "a refused call asks for nothing");
+  check(plain.check_with_amount(signed_now(), call, amount).reason() == vouch::REASON_MISMATCH && asked == 1,
+        "no amount is no");
+  check(!plain.check_with_amount(signed_now(), call, [] { return std::optional<double>(std::nan("")); }), "NaN");
+  check(!plain.check_with_amount(signed_now(), call, nullptr), "no function for the amount");
+
+  // Cards: tampered, from a stranger, not a card.
+  check(!plain.check_agent_card("{}") && !plain.check_agent_card("not json") && !plain.check_agent_card(""),
+        "no card");
+
+  // OpenAI and Hasura: replay, tamper, wrong key, two headers, malformed.
+  const std::string tool = "{\"function\":{\"name\":\"read_customer\",\"arguments\":\"{\\\"id\\\":7}\"}}";
+  const std::string one = agent.sign("read_customer", "crm", "customers/7");
+  check(plain.check_openai_tool_call(tool, one, "customers/{id}").allowed(), "an openai call");
+  check(plain.check_openai_tool_call(tool, one, "customers/{id}").reason() == vouch::REASON_ALREADY_USED, "replayed");
+  check(!plain.check_openai_tool_call("[", signed_now()) && !plain.check_openai_tool_call("\"x\"", signed_now()),
+        "not a tool call");
+  check(!plain.check_openai_tool_call(tool, stranger.sign("read_customer", "crm", "customers/7"), "customers/{id}"),
+        "another key");
+
+  const vouch::Rules graph = vouch::Rules("crm").issuers({agent.did()}).allow("hasura.request", "graphql/orders");
+  const vouch::HasuraWebhook webhook(vouch::Guard(graph), "graphql/orders");
+  const std::string good = agent.sign("hasura.request", "crm", "graphql/orders");
+  std::string changed = good;
+  replace(changed, "graphql/orders", "graphql/others");
+  check(webhook.authenticate({{"Vouch-Credential", changed}}).status == 401, "changed after it was signed");
+  check(!webhook.authenticate({{"Vouch-Credential", good}, {"vouch-credential", good}}).allowed, "two headers");
+  check(!webhook.authenticate({{"Vouch-Credential", "\xff"}}).allowed, "a header that is not UTF-8");
+  check(webhook.authenticate({{"Vouch-Credential", good}}).status == 200, "a good one");
+  check(webhook.authenticate({{"Vouch-Credential", good}}).status == 401, "the same one again");
+  check(!thrown<vouch::PolicyError>([&] { vouch::HasuraWebhook w(vouch::Guard(graph), ""); }).empty(), "no resource");
+  check(!thrown<vouch::VouchError>([&] { vouch::HasuraWebhook w(vouch::Guard(graph), "r", "{\"admins\":1}"); }).empty(),
+        "roles that cannot be read");
+
+  // Authority epochs: who may say one, and it never goes down.
+  const auto key = [] {
+    char* err = nullptr;
+    const std::string made = vouch::detail::take(vouch_generate_ed25519(&err), err);
+    return Json::parse(made);
+  };
+  const Json authority = key(), other = key();
+  vouch::AuthorityEpochs epochs("[\"" + authority.at("did_key").as_text() + "\"]");
+  const auto state = [&](const Json& by, int epoch) {
+    const std::string did = by.at("did_key").as_text();
+    const std::string now = vouch::detail::iso_now();
+    Json request = Json::object();
+    request.set("issuerDid", Json::text(did));
+    request.set("seed", by.at("seed_b64"));
+    request.set("verificationMethod", Json::text(vouch::detail::signer_method(did)));
+    request.set("created", Json::text(now));
+    request.set("credentialId", Json::text("urn:uuid:state-" + std::to_string(epoch)));
+    request.set("authorityEpoch", Json::integer(epoch));
+    request.set("status", Json::text("active"));
+    request.set("subjectDid", Json::text(stranger.did()));
+    request.set("validFrom", Json::text(now));
+    request.set("validUntil", Json::text(vouch::detail::iso_now(3600)));
+    char* err = nullptr;
+    return vouch::detail::take(vouch_sign_authority_state(request.dump().c_str(), &err), err);
+  };
+  check(!epochs.epoch(stranger.did()).has_value(), "none yet");
+  const std::string three = state(authority, 3);
+  check(epochs.publish(three) == 3 && epochs.publish(state(authority, 2)) == 3, "it never goes down");
+  check(!thrown<vouch::VouchError>([&] { epochs.publish(state(other, 9)); }).empty(), "not a trusted authority");
+  std::string forged = three;
+  replace(forged, "\"authorityEpoch\":3", "\"authorityEpoch\":9");
+  check(forged != three && !thrown<vouch::VouchError>([&] { epochs.publish(forged); }).empty(), "changed");
+  check(!thrown<vouch::VouchError>([&] { epochs.publish("{"); }).empty() && epochs.epoch(stranger.did()) == 3,
+        "not JSON");
+  for (const char* none : {"[]", "{}", "7", "x"}) {
+    check(!thrown<vouch::VouchError>([&] { vouch::AuthorityEpochs e(none); }).empty(), "nobody trusted");
+  }
+
+  // Workspaces: a caller with no binding, and a file that cannot be used.
+  vouch::GuardOptions bound;
+  bound.spiffe = vouch::SpiffeBindings::from_file("/nonexistent/bindings.json");
+  vouch::Call peer = call;
+  peer.peer_spiffe_id = "spiffe://example.org/agent";
+  check(vouch::Guard(rules, bound).check(signed_now(), peer).reason() == vouch::REASON_UNTRUSTED_ISSUER,
+        "no binding for this workload");
+  check(!plain.check(signed_now(), peer), "a guard that cannot check the workload refuses");
+}
+
 int main(int argc, char** argv) {
   const std::string vectors = argc > 1 ? argv[1] : "../../../test-vectors";
   unsetenv("VOUCH_POLICY");
@@ -1603,6 +1946,22 @@ int main(int argc, char** argv) {
       test_decisions(vector);
     } else {
       skip("the decisions of guard-decision", "the vectors are not in " + folder);
+    }
+    test_extras();
+    Json late, late_steps, cards, others, lists;
+    check(load_vector(vectors + "/guard-late/vector.json", late) &&
+              load_vector(vectors + "/guard-late/steps.json", late_steps) &&
+              load_vector(vectors + "/agent-card/vector.json", cards) &&
+              load_vector(vectors + "/other-calls/vector.json", others) &&
+              load_vector(vectors + "/did-registry/vector.json", lists),
+          "the vectors of the extras are there");
+    if (failures == 0 || !lists.is_null()) {
+      test_steps(late, late_steps);
+      test_decisions(late);
+      test_decisions(cards);
+      test_unreadable_cards(cards);
+      test_other_calls(others);
+      test_registry_vector(lists);
     }
     Json tools, effective;
     if (load_vector(vectors + "/resource-template/tool-call.json", tools)) {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -31,14 +32,23 @@ public sealed record Call(string Action, string Resource)
     /// <summary>The session voucher that came with the call, as JSON.</summary>
     public string? SessionVoucher { get; init; }
 
-    internal void Write(Utf8JsonWriter writer)
+    /// <summary>The caller's workload, as your server read it from its mTLS certificate. A guard that cannot check it refuses the call.</summary>
+    public string? PeerSpiffeId { get; init; }
+
+    /// <summary>A <c>VouchSpiffeBinding</c> that came with the call, as JSON.</summary>
+    public string? SpiffeBinding { get; init; }
+
+    /// <summary>Your server looked which workload calls, whatever it found.</summary>
+    public bool PeerRead { get; init; }
+
+    internal void Write(Utf8JsonWriter writer, bool withAmount = true)
     {
         writer.WriteStartObject("call");
         writer.WriteText("action", Action);
         writer.WriteText("resource", Resource);
         if (Target is not null) writer.WriteText("target", Target);
         if (Tier is not null) writer.WriteText("tier", Tier);
-        if (Amount is double amount)
+        if (withAmount && Amount is double amount)
         {
             // JSON has no word for NaN or infinity. Text in this place makes the core refuse the call.
             if (double.IsFinite(amount)) writer.WriteNumber("amount", amount);
@@ -46,6 +56,9 @@ public sealed record Call(string Action, string Resource)
         }
         writer.WriteBoolean("consume", Consume);
         if (SessionVoucher is not null) writer.WriteJson("sessionVoucher", SessionVoucher);
+        if (PeerSpiffeId is not null) writer.WriteText("peerSpiffeId", PeerSpiffeId);
+        if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
+        if (PeerRead) writer.WriteBoolean("peerRead", true);
         writer.WriteEndObject();
     }
 }
@@ -207,6 +220,25 @@ public sealed class GuardOptions
     /// <summary>The Ed25519 public key (Multikey text) of the escrow that seals intents, for a tier that sets intentSealMaxAge.</summary>
     public string? EscrowKey { get; init; }
 
+    /// <summary>
+    /// Whether a DID is on a revocation registry. The guard asks about the signer, and about who gave
+    /// and who got each grant. Throwing says that nobody knows, and the call is refused. See
+    /// <see cref="Core.RevocationRegistry"/>.
+    /// </summary>
+    public Func<string, bool>? RevocationRegistry { get; init; }
+
+    /// <summary>Check each grant of a chain against these authority epochs. It takes the place of <see cref="Epochs"/>.</summary>
+    public AuthorityEpochs? AuthorityEpochs { get; init; }
+
+    /// <summary>Check which workload calls, against these bindings.</summary>
+    public SpiffeBindings? Spiffe { get; init; }
+
+    /// <summary>Takes one span for each decision, as JSON <c>{"name", "attributes", "events"}</c>, to put on your tracer. A span never changes a decision.</summary>
+    public Action<string>? OnSpan { get; init; }
+
+    /// <summary>The refused issuers a span may name.</summary>
+    public IReadOnlyList<string>? SpanPartners { get; init; }
+
     /// <summary>The time now. Leave it out for the computer's clock.</summary>
     public Func<DateTimeOffset>? Clock { get; init; }
 
@@ -244,6 +276,9 @@ public sealed class Guard
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<string> _log;
     private readonly SeenVersions _seen;
+    private readonly SpiffeBindings? _spiffe;
+    private readonly Action<string>? _onSpan;
+    private readonly string[] _partners;
     // What this guard can be asked for, by the name the core uses. Each is handed the name of what is asked, and the call's session voucher.
     private readonly Dictionary<string, Func<string, string?, JsonNode?>> _fetch = new(StringComparer.Ordinal);
 
@@ -275,6 +310,10 @@ public sealed class Guard
         _clock = options.Clock ?? (() => DateTimeOffset.UtcNow);
         _log = options.Log ?? (line => Console.Error.WriteLine(line));
         _seen = seen ?? SeenVersions.Shared;
+        _spiffe = options.Spiffe;
+        _onSpan = options.OnSpan;
+        _partners = options.SpanPartners?.ToArray() ?? Array.Empty<string>();
+        Target = policy.Target;
         foreach (string root in policy.Roots) _seen.KeepRoot(root);
         if (options.FetchDocument is { } document) _fetch["documents"] = (did, _) => Text(document(did));
         if (options.FetchDidLog is { } didLog)
@@ -284,7 +323,9 @@ public sealed class Guard
             _fetch["authority"] = (did, voucher) => authority(did, voucher) is string facts ? JsonNode.Parse(facts) : null;
         if (options.LastPulse is { } pulse)
             _fetch["lastPulse"] = (did, _) => new JsonObject { ["at"] = pulse(did) is DateTimeOffset at ? Time(at) : null };
-        if (options.Epochs is { } epochs)
+        if (options.RevocationRegistry is { } registry) _fetch["registry"] = (did, _) => JsonValue.Create(registry(did));
+        Func<string, IReadOnlyDictionary<string, long>?>? said = options.AuthorityEpochs is { } kept ? kept.Said : options.Epochs;
+        if (said is { } epochs)
             _fetch["epochs"] = (did, _) =>
             {
                 var by = new JsonObject();
@@ -299,6 +340,7 @@ public sealed class Guard
             w.WriteString("policy", _policy);
             w.WriteText("revokedList", listed);
             w.WriteTexts("can", _fetch.Keys);
+            if (_spiffe is not null) w.WriteJson("workspace", _spiffe.ToJson());
         }))).Errors();
         if (errors.Count > 0) throw new PolicyException(errors);
     }
@@ -310,11 +352,113 @@ public sealed class Guard
     /// <param name="credential">The credential exactly as it was received, or null when none came.</param>
     /// <param name="call">What is about to run.</param>
     public Decision Check(string? credential, Call call)
-        => Answer(call?.Action, () =>
+        => Spanned("function", call?.Action, call?.Tier, () => Answer(call?.Action, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(credential, call.Write, call.SessionVoucher, call.Consume, default);
-        });
+            return Decide(Input(credential, w => call.Write(w)), call.SessionVoucher, call.Consume, default);
+        }));
+
+    /// <summary>
+    /// <see cref="Check"/> for a call whose amount only your tool can say. <paramref name="amount"/> is
+    /// asked once every other check passed, so a refused call asks for nothing. Null, or a throw,
+    /// refuses the call. <see cref="Call.Amount"/> is not used.
+    /// </summary>
+    public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)
+        => Spanned("function", call?.Action, call?.Tier, () => Answer(call?.Action, () =>
+        {
+            ArgumentNullException.ThrowIfNull(call);
+            ArgumentNullException.ThrowIfNull(amount);
+            return Decide(Input(credential, w => call.Write(w, withAmount: false)), call.SessionVoucher, call.Consume, default, amount);
+        }));
+
+    /// <summary>
+    /// Whether the credential of an A2A agent card is good for the card. A card is shown to many, so its
+    /// credential is not used up, unless <paramref name="singleUse"/> is true.
+    /// </summary>
+    /// <param name="card">The card, as the text you received.</param>
+    /// <param name="singleUse">The credential counts once, and is held to the shorter lifetime.</param>
+    public Decision CheckAgentCard(string card, bool singleUse = false)
+        => Spanned("a2a", "operate", null, () => Answer("operate", () => Decide(w =>
+        {
+            w.WriteText("card", card ?? throw new ArgumentNullException(nameof(card)));
+            w.WriteBoolean("singleUse", singleUse);
+        }, null, singleUse, default)));
+
+    /// <summary>
+    /// Whether a tool call an OpenAI model asked for may run. Run the function with
+    /// <see cref="Decision.Arguments"/>, which is what was checked.
+    /// </summary>
+    /// <param name="toolCall">The tool call, as JSON text.</param>
+    /// <param name="credential">The credential that came beside it.</param>
+    /// <param name="resource">As in <see cref="CheckToolCall"/>.</param>
+    /// <param name="amount">As in <see cref="CheckToolCall"/>.</param>
+    public Decision CheckOpenAIToolCall(string toolCall, string? credential, string? resource = null, string? amount = null)
+        => Spanned("openai", null, null, () => Answer(null, () =>
+        {
+            JsonElement read = GuardNative.Parse(_core(GuardNative.Request("openaiCall", w =>
+            {
+                w.WriteText("toolCall", toolCall);
+                w.WriteText("resource", resource);
+                w.WriteText("amount", amount);
+            })));
+            JsonElement call = read.GetProperty("call");
+            if (call.ValueKind != JsonValueKind.Object) throw new JsonException("the tool call cannot be read");
+            return DecideRaw(credential, call.GetRawText(), read.GetProperty("arguments"));
+        }));
+
+    /// <summary>The call a Hasura request stands for, decided, logged and on a span.</summary>
+    internal Decision DecideHasura(string? credential, JsonElement call)
+    {
+        string? action = call.Text("action");
+        return Spanned("hasura", action, call.Text("tier"), () => Answer(action, () => DecideRaw(credential, call.GetRawText(), default)));
+    }
+
+    internal CoreRules Core => _core;
+
+    /// <summary>The policy's target.</summary>
+    internal string? Target { get; }
+
+    private static Action<Utf8JsonWriter> Input(string? credential, Action<Utf8JsonWriter> call) => w =>
+    {
+        w.WriteText("credential", credential);
+        call(w);
+    };
+
+    /// <summary>Put the decision on a span, and give it back unchanged.</summary>
+    private Decision Spanned(string transport, string? action, string? tier, Func<Decision> decide)
+    {
+        Decision d = decide();
+        if (_onSpan is null) return d;
+        try
+        {
+            _onSpan(_core(GuardNative.Request("span", w =>
+            {
+                w.WriteString("kind", "guard");
+                w.WriteString("transport", transport);
+                w.WriteTexts("recordRefusedIssuers", _partners);
+                w.WriteStartObject("call");
+                w.WriteText("action", action);
+                w.WriteText("tier", tier);
+                w.WriteEndObject();
+                w.WriteStartObject("decision");
+                w.WriteBoolean("allowed", d.Allowed);
+                w.WriteText("reason", d.Reason);
+                w.WriteText("detail", d.Detail);
+                w.WriteText("issuer", d.Issuer);
+                w.WriteText("ruleId", d.RuleId);
+                w.WriteText("tier", d.Tier);
+                w.WritePropertyName("passport");
+                if (d.Passport.ValueKind == JsonValueKind.Undefined) w.WriteNullValue();
+                else d.Passport.WriteTo(w);
+                w.WriteEndObject();
+            })));
+        }
+        catch (Exception)
+        {
+            // A span never changes a decision.
+        }
+        return d;
+    }
 
     /// <summary>
     /// Decide one MCP <c>tools/call</c>. The credential is read from the call itself.
@@ -325,7 +469,7 @@ public sealed class Guard
     /// <param name="amount">The argument that holds what the call spends, such as "cost".</param>
     /// <param name="inputSchema">The tool's input schema, as JSON text. Its defaults are filled in for arguments the caller left out, and <paramref name="resource"/> and <paramref name="amount"/> can then name only arguments the tool has.</param>
     public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)
-        => Answer("tools/call", () =>
+        => Spanned("mcp", null, null, () => Answer("tools/call", () =>
         {
             JsonElement read = GuardNative.Parse(_core(GuardNative.Request("toolCall", w =>
             {
@@ -338,7 +482,7 @@ public sealed class Guard
             JsonElement arguments = read.GetProperty("arguments");
             if (arguments.ValueKind != JsonValueKind.Object) throw new JsonException("the answer has no arguments");
             return DecideRaw(credential, read.GetProperty("call").GetRawText(), arguments);
-        });
+        }));
 
     /// <summary>Check a call, and run <paramref name="body"/> only on a yes.</summary>
     /// <exception cref="RefusedException">The call was refused, and nothing ran.</exception>
@@ -407,18 +551,23 @@ public sealed class Guard
     /// <summary>Decide a call the core has written, handed back to it exactly as it came. Its credential is good for one call.</summary>
     internal Decision DecideRaw(string? credential, string callJson, JsonElement arguments)
     {
-        string? voucher = GuardNative.Parse(callJson).TryGetProperty("sessionVoucher", out JsonElement sent) ? sent.GetRawText() : null;
-        return Decide(credential, w => w.WriteJson("call", callJson), voucher, true, arguments);
+        JsonElement call = GuardNative.Parse(callJson);
+        string? voucher = call.TryGetProperty("sessionVoucher", out JsonElement sent) ? sent.GetRawText() : null;
+        bool consume = !call.TryGetProperty("consume", out JsonElement said) || said.ValueKind != JsonValueKind.False;
+        return Decide(Input(credential, w => w.WriteJson("call", callJson)), voucher, consume, arguments);
     }
 
     /// <summary>
     /// Ask the core until it is done. The core keeps the order of the checks. This
     /// only fetches what it asks for, and marks the credential used when it says so.
     /// </summary>
-    private Decision Decide(string? credential, Action<Utf8JsonWriter> call, string? voucher, bool consume, JsonElement arguments)
+    /// <param name="input">Says which call: "credential" and "call", or "card" and "singleUse".</param>
+    private Decision Decide(Action<Utf8JsonWriter> input, string? voucher, bool consume, JsonElement arguments, Func<double?>? amount = null)
     {
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
+        string? bound = _spiffe?.ToJson();
+        string[] can = amount is null ? _fetch.Keys.ToArray() : _fetch.Keys.Append("amount").ToArray();
         var answers = new JsonObject();
         var spent = Stopwatch.StartNew();
         DateTimeOffset now = DateTimeOffset.MinValue;
@@ -428,11 +577,11 @@ public sealed class Guard
             JsonElement answer = GuardNative.Parse(_core(GuardNative.Request("step", w =>
             {
                 w.WriteString("policy", _policy);
-                w.WriteText("credential", credential);
-                call(w);
+                input(w);
                 w.WriteString("now", Time(now));
                 w.WriteText("revokedList", listed);
-                w.WriteTexts("can", _fetch.Keys);
+                w.WriteTexts("can", can);
+                if (bound is not null) w.WriteJson("workspace", bound);
                 w.WritePropertyName("answers");
                 answers.WriteTo(w);
                 if (_escrowKey is not null) w.WriteText("escrowKey", _escrowKey);
@@ -440,7 +589,7 @@ public sealed class Guard
             switch (answer.Text("next"))
             {
                 case "fetch":
-                    Fetch(answer.GetProperty("fetch"), voucher, answers, spent);
+                    Fetch(answer.GetProperty("fetch"), voucher, answers, spent, amount);
                     break;
                 case "mark":
                     if (!KeepSeen(answer)) throw new InvalidOperationException(OldLog);
@@ -459,11 +608,27 @@ public sealed class Guard
     }
 
     /// <summary>Get what the core asks for. What cannot be had is null, never left out, and the core refuses a call that needs it.</summary>
-    private void Fetch(JsonElement wanted, string? voucher, JsonObject answers, Stopwatch spent)
+    private void Fetch(JsonElement wanted, string? voucher, JsonObject answers, Stopwatch spent, Func<double?>? amount)
     {
         bool anything = false;
         foreach (JsonProperty kind in wanted.EnumerateObject())
         {
+            if (amount is not null && kind.Name == "amount")
+            {
+                if (answers.ContainsKey(kind.Name)) throw new JsonException("a fetch that names nothing new");
+                JsonNode? spends = null;
+                try
+                {
+                    if (amount() is double value && double.IsFinite(value)) spends = JsonValue.Create(value);
+                }
+                catch (Exception)
+                {
+                    // No answer: it stays null.
+                }
+                answers[kind.Name] = new JsonObject { ["call"] = spends };
+                anything = true;
+                continue;
+            }
             if (answers[kind.Name] is not JsonObject found) answers[kind.Name] = found = new JsonObject();
             foreach (JsonElement item in kind.Value.EnumerateArray())
             {
@@ -531,6 +696,13 @@ public sealed class Guard
         }
         if (!firstUse) return used;
         if (Later(now) > expiresAt) throw new InvalidOperationException(Ended);
+        // A binding may end while the store is asked.
+        if (answer.TryGetProperty("bindingUntil", out JsonElement until) && (Later(now) - DateTimeOffset.UnixEpoch).TotalSeconds > until.GetDouble())
+        {
+            Decision ended = Decision.Read(answer.GetProperty("ifBindingEnded"));
+            if (ended.Allowed) throw new JsonException("an answer that cannot be used");
+            return ended;
+        }
         return first;
     }
 
@@ -542,6 +714,6 @@ public sealed class Guard
     }
 
     /// <summary>A time as the protocol writes it, whatever the language of this computer.</summary>
-    private static string Time(DateTimeOffset time)
+    internal static string Time(DateTimeOffset time)
         => time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);
 }
