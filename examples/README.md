@@ -16,7 +16,7 @@ examples:
 pip install "vouch-protocol[media]" numpy scipy requests
 ```
 
-Every example uses an in-memory `did:key` identity (`vouch.AgentIdentity(persist=False)`), so
+Every example uses an in-memory `did:key` identity (`vouch.AgentIdentity(persist=False)`) (new in 4.5.0; on 4.4.1 use `Agent`), so
 nothing needs to be hosted and nothing is written to your keystore. Each credential is
 accepted once per verifier (replay protection); the examples that verify the same
 credential twice pass `replay_store=False` and say so.

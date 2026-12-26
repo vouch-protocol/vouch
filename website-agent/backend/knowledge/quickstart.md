@@ -84,6 +84,8 @@ now. Only the computer's admin account can let such calls run unsigned (see `vou
   identity failed (...)". The next look comes two seconds later.
 - `current_credential()` is `None` after a call that couldn't be signed.
 
+(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
+
 ```python
 from vouch import sign_tools, verify, current_credential
 

@@ -118,7 +118,7 @@ func TestVerifyDecisionVector(t *testing.T) {
 				t.Fatalf("answered %s, want error %s", answer, wantErr)
 			}
 			got := decodeNumbers(t, answer).(map[string]any)
-			for _, k := range []string{"valid", "reason", "cause", "passport"} {
+			for _, k := range []string{"valid", "reason", "cause", "windowTime", "passport"} {
 				if !sameJSON(got[k], c.Expect[k]) {
 					t.Fatalf("%s = %v, want %v", k, got[k], c.Expect[k])
 				}

@@ -145,7 +145,7 @@ agent = AgentIdentity(persist=False)
 
 In TypeScript, use \`import { AgentIdentity } from '@vouch-protocol-official/sdk'\`.
 
-An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one (its earlier name, \`build_agent_identity\`, still works); it does not make an \`AgentIdentity\` object.`,
+An \`AgentIdentityCredential\` is a different thing: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one (new in 4.5.0; on 4.4.1 use \`build_agent_identity\`); it does not make an \`AgentIdentity\` object.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
         ],
@@ -260,6 +260,8 @@ New to this and want to learn by doing? [The first lesson](https://github.com/vo
         q: 'How do I use the identity I saved, the next time my Python program runs?',
         a: `One line opens it:
 
+(new in 4.5.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
+
 \`\`\`python
 from vouch import AgentIdentity
 
@@ -282,7 +284,7 @@ Now every tool call is signed before it runs. The identity comes from the keysto
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
-On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` checks a credential from an agent you name. Or a guard checks it for you.`,
+On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`) checks a credential from an agent you name. Or a guard checks it for you.`,
         helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
       },
       {
@@ -311,7 +313,7 @@ It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several
       },
       {
         q: 'Is a thing called the same in every language?',
-        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go, and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
+        a: `Yes. Each SDK spells it its own way, but it is the same word. The roots you trust are \`trusted_root\` in Python, \`trustedRoot\` in TypeScript, \`WithTrustedRoot\` in Go (new in 4.5.0, and in the next TypeScript release; before that they are \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`), and the \`trustedRoot\` option of \`verifyWithKeys\` in C++, .NET, Java and Swift.
 
 The earlier names keep working and give the same answer. For example, \`trusted_roots\` and \`sign_hybrid\` still work in Python. Give one name or the other in a call, not both: a call with both is refused before anything is checked. An empty list of roots trusts nobody.
 
@@ -399,6 +401,8 @@ Unknown or duplicate keys are refused, and \`vouch policy check\` points at each
         q: 'Can I write the rules in Python instead of JSON?',
         a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
 
+(\`Rules\` is new in 4.5.0; on 4.4.1 write the rules in a policy file.)
+
 \`\`\`python
 from vouch.policy import Rules
 
@@ -459,6 +463,8 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
       {
         q: 'How do I let an agent into a folder but keep a few files out?',
         a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
+
+(\`except\` and \`--except\` are new in 4.5.0; not in 4.4.1.)
 
 \`\`\`json
 {
@@ -524,7 +530,7 @@ The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default 
       },
       {
         q: 'Can my server limit how long a grant may last?',
-        a: `Yes. Add \`maxGrantLifetime\` to the credential section of the server's policy:
+        a: `Yes. Add \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) to the credential section of the server's policy:
 
 \`"credential": { "maxGrantLifetime": "30d" }\`
 
@@ -857,6 +863,8 @@ In TypeScript, \`@vouch-protocol-official/mcp-guard\` works with both lines too.
         q: 'How do I call a protected MCP tool from my own Python code?',
         a: `One line signs the call and sends it:
 
+(new in 4.5.0: \`AgentIdentity\` and \`call\`; on 4.4.1 use \`Agent\`, and there is no \`call\`)
+
 \`\`\`python
 result = await agent_id.call(session, "read_customer", id=1, target="crm")
 \`\`\`
@@ -895,7 +903,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
 
-**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\`, with the file's full path.
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 4.5.0; not in 4.4.1), with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -1242,7 +1250,7 @@ You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \
       },
       {
         q: 'How do I turn it on?',
-        a: `In Python, call \`sign_post_quantum\` instead of \`sign\`. There's nothing extra to install.
+        a: `In Python, call \`sign_post_quantum\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`). There's nothing extra to install.
 
 \`\`\`python
 from vouch import Signer, generate_identity
@@ -1664,7 +1672,7 @@ Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.jso
         a: `Look at the guard's log line. It ends with the cause:
 
 - \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
-- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_post_quantum\` for a grant (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`), \`sign_status_list(lst, post_quantum=True)\` for a list.
 
 Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
         helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
@@ -1675,7 +1683,7 @@ Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof o
 
 A did:key carries its own key, so anyone can make one in a second. A verifier given no key source no longer trusts a did:key just because its signature checks out. It refuses with "the issuer is a did:key that was not pinned or listed".
 
-So say which issuer you trust. List it, \`vouch.verify(credential, trusted_root=[issuer_did])\`, or pass its key (\`public_key=\`). A policy that names the issuer works too.
+So say which issuer you trust. List it, \`vouch.verify(credential, trusted_root=[issuer_did])\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`), or pass its key (\`public_key=\`). A policy that names the issuer works too.
 
 On the command line, \`vouch verify\` accepts your own saved identities, and takes \`--trust <DID>\` or \`--key\` for any other.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],

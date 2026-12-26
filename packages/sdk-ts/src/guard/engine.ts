@@ -35,7 +35,7 @@ import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
-import { codeFor, helpFor, type RefusalCode } from '../help';
+import { codeFor, helpFor, verifierHelpCase, type RefusalCode } from '../help';
 import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
@@ -155,6 +155,9 @@ const NOTE_ENDED = 'the credential ended while it was being checked';
 const NOTE_LIST_ENDED = 'a status list stopped counting while the call was being checked';
 /** What the verifier says when a credential, a proof or a grant has ended. */
 const END_REASONS = new Set(['the credential expired', 'a proof expired', 'delegation_expired']);
+// The verifier's causes for a refusal over the validity window: whether the
+// signature holds. A credential that ended during the check keeps its own note.
+const WINDOW_CAUSES = new Set(['the signature holds', 'the signature does not hold']);
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
@@ -347,6 +350,19 @@ export interface Decision {
    * It is a hidden key: JSON.stringify and a spread of the decision leave it out.
    */
   code?: RefusalCode;
+  /**
+   * The case of the help, when the guard or its adapter knows more than the
+   * reason and detail say, such as which check failed or that the tool is in
+   * the list the caller sees. It only picks the help, from the same table:
+   * `refusalPayload` sends `helpFor(reason, detail, helpCase)`. The guard sets
+   * it as a hidden key, as `code` is.
+   */
+  helpCase?: string;
+  /**
+   * A time the help of `helpCase` names, such as when the request stopped being
+   * valid: only a time from a signature that holds. A hidden key, as `code` is.
+   */
+  helpTime?: string;
 }
 
 /**
@@ -436,7 +452,7 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
   const code = codeFor(decision.reason, decision.detail);
   if (code !== undefined) out.code = code;
   // Last, so every existing key keeps its place. Fixed text, never built from the call.
-  const help = helpFor(decision.reason, decision.detail);
+  const help = helpFor(decision.reason, decision.detail, decision.helpCase, decision.helpTime);
   if (help !== undefined) out.help = help;
   return out;
 }
@@ -534,9 +550,15 @@ export function argsDigest(args: Record<string, unknown>): string {
 // The exact code is kept as a hidden key, so `decision.code` reads it, while
 // JSON.stringify or a spread of the decision leaves it out (as in Python). A
 // decision sent whole to a caller then says no more than its reason and detail.
-function withCode(out: Decision, code: RefusalCode | undefined): Decision {
+function withCode(out: Decision, code: RefusalCode | undefined, helpCase?: string, helpTime?: string): Decision {
   if (code !== undefined) {
     Object.defineProperty(out, 'code', { value: code, enumerable: false, writable: true, configurable: true });
+  }
+  if (typeof helpCase === 'string') {
+    Object.defineProperty(out, 'helpCase', { value: helpCase, enumerable: false, writable: true, configurable: true });
+    if (typeof helpTime === 'string') {
+      Object.defineProperty(out, 'helpTime', { value: helpTime, enumerable: false, writable: true, configurable: true });
+    }
   }
   return out;
 }
@@ -574,21 +596,22 @@ function fenceNotes(rules: RuleSet): Set<string> {
 }
 
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
-  const { code, ...rest } = extra;
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
-  return withCode({ ...out, ...rest }, code);
+  return withCode({ ...out, ...rest }, code, helpCase, helpTime);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
-  const { code, ...rest } = extra;
+  const { code, helpCase, helpTime, ...rest } = extra;
   const out = { ...decision };
   for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && (out as Record<string, unknown>)[key] === undefined) {
       (out as Record<string, unknown>)[key] = value;
     }
   }
-  return withCode(out, decision.code ?? code);
+  const kept = decision.helpCase !== undefined;
+  return withCode(out, decision.code ?? code, kept ? decision.helpCase : helpCase, kept ? decision.helpTime : helpTime);
 }
 
 /**
@@ -746,7 +769,10 @@ export class Guard {
     if (!decision.allowed) {
       const { reason, detail } = decision;
       // A code from the verifier is the exact one, and is kept.
-      decision = withExtra(decision, { help: helpFor(reason, detail), code: codeFor(reason, detail) });
+      decision = withExtra(decision, {
+        help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
+        code: codeFor(reason, detail),
+      });
     }
     this.log(decision, call);
     return decision;
@@ -1114,10 +1140,15 @@ export class Guard {
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
       // The log says it ended during the check only when that is why it was refused.
-      if (note === undefined && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
         note = NOTE_ENDED;
       }
-      return [withExtra(refusal, { note, code: result.code }), undefined, undefined];
+      // The help says which check failed when the verifier's answer shows it
+      // (a window refusal only when the signature was checked too).
+      const helpCase = verifierHelpCase(result.error, result.cause);
+      // The signed time, which the core gives only when the signature holds.
+      const helpTime = result.windowTime;
+      return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -1523,6 +1554,9 @@ const FIXED_NOTES = new Set([
   // Which proof of a grant was refused (the core's causes).
   'a proof whose key is not known',
   'a post-quantum proof is missing',
+  // Whether the signature of a credential refused for its time window holds (the core's causes).
+  'the signature holds',
+  'the signature does not hold',
 ]);
 
 /** The policy errors a guard is built against. */

@@ -11,6 +11,7 @@
 package help
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -161,6 +162,61 @@ func For(reason, detail string) (string, bool) {
 		}
 	}
 	return lookupPair(reasonRows, key)
+}
+
+// ForCase is For, with the help for one case of the reason, such as which
+// check failed, when the caller knows the case (VerifierCase). The case's help
+// is used when the table has it for this exact reason and detail; otherwise
+// the case changes nothing.
+func ForCase(reason, detail, name string) (string, bool) {
+	return ForCaseAt(reason, detail, name, "")
+}
+
+// timeForm is the only form of time a case's time sentence takes.
+var timeForm = regexp.MustCompile(`^(?:` + timePattern + `)$`)
+
+// ForCaseAt is ForCase, with a time the case's help may name, such as when a
+// request stopped being valid. The table's sentence for it is added only after
+// the case's own help, and only when time is written exactly as UTC ISO 8601
+// with Z. A caller hands over only a time it has checked: one from a signature
+// that holds.
+func ForCaseAt(reason, detail, name, time string) (string, bool) {
+	if name != "" && !strings.ContainsRune(reason, 0) {
+		for _, r := range caseRows {
+			if r.reason == reason && r.name == name && (r.detail == "" || r.detail == detail) {
+				return timed(reason, name, r.help, time), true
+			}
+		}
+	}
+	return For(reason, detail)
+}
+
+// timed is text with the case's time sentence, when the case has one and
+// time is written exactly as UTC ISO 8601 with Z; else text.
+func timed(reason, name, text, time string) string {
+	if !timeForm.MatchString(time) {
+		return text
+	}
+	for _, t := range caseTimeRows {
+		if t.reason == reason && t.name == name {
+			return text + " " + t.before + time + t.after
+		}
+	}
+	return text
+}
+
+// VerifierCase is the case of "credential did not verify" that fits what the
+// verifier found: its refusal text, and its cause (for the log) when it gave
+// one. It reports false when no case fits, so the general help stays. A
+// refusal for the validity window has a case only when the signature was
+// checked too, because only then are the times the signer's.
+func VerifierCase(reason, cause string) (string, bool) {
+	for _, r := range verifierCaseRows {
+		if r.reason == reason && r.cause == cause {
+			return r.name, true
+		}
+	}
+	return "", false
 }
 
 // CodeFor is the fixed code for a refusal reason, and its detail when there is

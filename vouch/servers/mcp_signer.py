@@ -109,10 +109,9 @@ except ImportError:
 
         _MCP_SDK_V2 = False
     except ImportError as exc:  # pragma: no cover
-        raise ImportError(
-            'the MCP signer server needs the MCP SDK: pip install "vouch-protocol[mcp-signer]"'
-            f" (import error: {exc})"
-        ) from exc
+        from vouch._extras import missing
+
+        raise missing("mcp-signer", "The MCP signer server", "mcp", exc)
 
 from pydantic import BeforeValidator
 

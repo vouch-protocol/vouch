@@ -227,6 +227,10 @@ class VerifyOutcome(tuple):
     issuer_key: Optional[Ed25519PublicKey]
     limit: Optional[str]
     cause: Optional[str]
+    #: For a refusal over the validity window whose signature holds: the
+    #: signed end time (expired) or start time (not yet valid), in UTC ISO
+    #: 8601 with ``Z``. None otherwise, since unsigned times could be changed.
+    window_time: Optional[str]
     revoked_entry: Optional[str]
     key_not_listed: bool
 
@@ -239,12 +243,14 @@ class VerifyOutcome(tuple):
         limit: Optional[str] = None,
         cause: Optional[str] = None,
         revoked_entry: Optional[str] = None,
+        window_time: Optional[str] = None,
     ) -> "VerifyOutcome":
         outcome = tuple.__new__(cls, (bool(valid), passport))
         outcome.reason = reason
         outcome.issuer_key = issuer_key
         outcome.limit = limit
         outcome.cause = cause
+        outcome.window_time = window_time
         outcome.revoked_entry = revoked_entry
         outcome.key_not_listed = False
         return outcome
@@ -289,12 +295,22 @@ def _refuse(
     limit: Optional[str] = None,
     cause: Optional[str] = None,
     revoked_entry: Optional[str] = None,
+    window_time: Optional[str] = None,
 ) -> VerifyOutcome:
     """A refusal; ``limit`` names the verifier budget limit reached (for
     ``verifier_budget_exceeded``), ``cause`` which proof a grant or a status
-    list was refused over, ``revoked_entry`` what the revoked list names."""
+    list was refused over, ``revoked_entry`` what the revoked list names, and
+    ``window_time`` the signed time of a window refusal whose signature holds."""
     logger.debug("Credential refused: %s%s", reason, f" ({cause})" if cause else "")
-    return VerifyOutcome(False, None, reason, limit=limit, cause=cause, revoked_entry=revoked_entry)
+    return VerifyOutcome(
+        False,
+        None,
+        reason,
+        limit=limit,
+        cause=cause,
+        revoked_entry=revoked_entry,
+        window_time=window_time,
+    )
 
 
 def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
@@ -305,7 +321,9 @@ def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
         value = answer.get(member)
         return value if isinstance(value, str) else None
 
-    return _refuse(reason, named("limit"), named("cause"), named("revokedEntry"))
+    return _refuse(
+        reason, named("limit"), named("cause"), named("revokedEntry"), named("windowTime")
+    )
 
 
 @dataclass
