@@ -468,6 +468,8 @@
       "expect": {
         "valid": false,
         "reason": "the credential expired",
+        "cause": "the signature holds",
+        "windowTime": "2026-05-01T12:04:00Z",
         "passport": null,
         "replay": null
       }
@@ -580,6 +582,8 @@
       "expect": {
         "valid": false,
         "reason": "the credential is not yet valid",
+        "cause": "the signature holds",
+        "windowTime": "2026-05-01T11:59:00Z",
         "passport": null,
         "replay": null
       }
@@ -10059,6 +10063,8 @@
       "expect": {
         "valid": false,
         "reason": "the credential expired",
+        "cause": "the signature holds",
+        "windowTime": "2026-05-01T12:04:00Z",
         "passport": null,
         "replay": null
       }
@@ -10107,6 +10113,8 @@
       "expect": {
         "valid": false,
         "reason": "the credential is not yet valid",
+        "cause": "the signature holds",
+        "windowTime": "2026-05-01T11:59:00Z",
         "passport": null,
         "replay": null
       }

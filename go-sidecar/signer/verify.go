@@ -217,6 +217,7 @@ type verifyConfig struct {
 	maxDepth          *int
 	limitOut          *string
 	causeOut          *string
+	windowTimeOut     *string
 	keyOut            *string
 	revokedList       *string
 	revokedOut        *string
@@ -628,6 +629,11 @@ type VerifyOutcome struct {
 	// over, "a proof whose key is not known" or "a post-quantum proof is
 	// missing". Reason is the same with and without it.
 	Cause string
+	// WindowTime is, for a refusal over the validity window whose signature
+	// holds, the signed end time (expired) or start time (not yet valid), in
+	// UTC ISO 8601 with Z. "" otherwise, since unsigned times could have been
+	// changed.
+	WindowTime string
 	// IssuerKey is the Ed25519 key a valid credential was checked with (a
 	// Multikey).
 	IssuerKey string
@@ -645,21 +651,22 @@ type VerifyOutcome struct {
 // VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
 // also names the budget limit a refusal reached. err is as for VerifyWith.
 func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
-	var limit, cause, key, entry string
+	var limit, cause, key, entry, windowTime string
 	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) {
 		c.limitOut, c.causeOut, c.keyOut, c.revokedOut = &limit, &cause, &key, &entry
+		c.windowTimeOut = &windowTime
 	})
 	ok, passport, reason, err := VerifyWithReason(credential, all...)
 	code := ""
 	if ok {
-		limit, cause = "", ""
+		limit, cause, windowTime = "", "", ""
 	} else {
 		key = ""
 		code, _ = help.CodeFor(reason, "")
 	}
 	return VerifyOutcome{
 		Valid: ok, Passport: passport, Reason: reason, Limit: limit, Cause: cause,
-		IssuerKey: key, RevokedEntry: entry, Code: code,
+		WindowTime: windowTime, IssuerKey: key, RevokedEntry: entry, Code: code,
 	}, err
 }
 
@@ -825,6 +832,7 @@ type coreDecision struct {
 	Reason   *string         `json:"reason"`
 	Limit    string          `json:"limit"`
 	Cause    string          `json:"cause"`
+	Window   string          `json:"windowTime"`
 	Revoked  string          `json:"revokedEntry"`
 	Passport json.RawMessage `json:"passport"`
 	Key      string          `json:"issuerKey"`
@@ -840,6 +848,7 @@ type corePlan struct {
 	Refusal     *string  `json:"refusal"`
 	Limit       string   `json:"limit"`
 	Cause       string   `json:"cause"`
+	WindowTime  string   `json:"windowTime"`
 	DIDs        []string `json:"dids"`
 	StatusLists []string `json:"statusLists"`
 }
@@ -1012,12 +1021,17 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 
 	issuer := credentialIssuerDID(credential)
 	documents := cfg.documentSource()
-	verdict := func(reason, limit, cause string) (bool, *CredentialPassport, string, error) {
+	// windowTime is the signed time of a window refusal, which the core
+	// gives only when the signature holds.
+	verdict := func(reason, limit, cause string, windowTime ...string) (bool, *CredentialPassport, string, error) {
 		if cfg.limitOut != nil && reason == ReasonBudgetExceeded {
 			*cfg.limitOut = limit
 		}
 		if cfg.causeOut != nil {
 			*cfg.causeOut = cause
+		}
+		if cfg.windowTimeOut != nil && len(windowTime) > 0 {
+			*cfg.windowTimeOut = windowTime[0]
 		}
 		switch {
 		// An issuer whose document the caller's fetcher gets, and which lists
@@ -1045,7 +1059,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	delete(request, "phase")
 	if plan.Refusal != nil {
-		return verdict(*plan.Refusal, plan.Limit, plan.Cause)
+		return verdict(*plan.Refusal, plan.Limit, plan.Cause, plan.WindowTime)
 	}
 
 	// 2. The keys, from the trusted root down: first the grant issuers of the
@@ -1165,7 +1179,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if cfg.revokedOut != nil {
 			*cfg.revokedOut = decision.Revoked
 		}
-		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
+		return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause, decision.Window)
 	}
 	// A did:key carries its own key, so anyone can make one: it is accepted
 	// only when the caller pinned or listed it. Named trusted roots do not
@@ -1187,7 +1201,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 		delete(request, "phase")
 		if lists.Refusal != nil {
-			return verdict(*lists.Refusal, lists.Limit, lists.Cause)
+			return verdict(*lists.Refusal, lists.Limit, lists.Cause, lists.WindowTime)
 		}
 		statusLists := map[string]any{}
 		for _, url := range lists.StatusLists {
@@ -1223,7 +1237,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			return failed(err)
 		}
 		if !decision.Valid {
-			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause)
+			return verdict(reasonText(decision.Reason), decision.Limit, decision.Cause, decision.Window)
 		}
 		ends = statusEnds(statusLists, cfg.skew)
 		if cfg.listEnds != nil {

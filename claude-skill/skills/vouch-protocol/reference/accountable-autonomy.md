@@ -179,7 +179,7 @@ It also checks the action itself:
 - The context must name every `action`, `target` and `resource` the chain limits
   (`context_missing:<dimension>` otherwise).
 - Each one must sit inside the chain's effective attenuation.
-- The chain needs a trusted starting point, `root_issuer=` or `trusted_root=`,
+- The chain needs a trusted starting point, `root_issuer=` or `trusted_root=` (new in 4.5.0; on 4.4.1 use `trusted_roots=`),
   and its first link must be issued by it.
 - A later link's caveat is kept even when it reuses an earlier caveat's id or has
   no id, so every collected caveat is checked.

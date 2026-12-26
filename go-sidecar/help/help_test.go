@@ -16,6 +16,27 @@ type casesFile struct {
 		Code   *string `json:"code"`
 		Why    string  `json:"why"`
 	} `json:"reasons"`
+	CaseLookups []struct {
+		Reason any     `json:"reason"`
+		Detail any     `json:"detail"`
+		Case   any     `json:"case"`
+		Help   *string `json:"help"`
+		Why    string  `json:"why"`
+	} `json:"caseLookups"`
+	CaseTimeLookups []struct {
+		Reason any     `json:"reason"`
+		Detail any     `json:"detail"`
+		Case   any     `json:"case"`
+		Time   any     `json:"time"`
+		Help   *string `json:"help"`
+		Why    string  `json:"why"`
+	} `json:"caseTimeLookups"`
+	VerifierCases []struct {
+		Reason any     `json:"reason"`
+		Cause  *string `json:"cause"`
+		Case   *string `json:"case"`
+		Why    string  `json:"why"`
+	} `json:"verifierCases"`
 	Messages []struct {
 		Message any     `json:"message"`
 		Exit    *int    `json:"exit"`
@@ -189,6 +210,63 @@ func TestLongTextIsFastAndHelpless(t *testing.T) {
 	}
 }
 
+func TestSharedCaseLookups(t *testing.T) {
+	c := loadCases(t)
+	if len(c.CaseLookups) < len(caseRows) || len(c.VerifierCases) < len(verifierCaseRows) {
+		t.Fatalf("too few shared cases: %d, %d", len(c.CaseLookups), len(c.VerifierCases))
+	}
+	for _, tc := range c.CaseLookups {
+		reason, ok := tc.Reason.(string)
+		if !ok {
+			continue
+		}
+		detail, _ := tc.Detail.(string)
+		name, _ := tc.Case.(string) // a case that is not text is no case
+		got, found := ForCase(reason, detail, name)
+		want := ""
+		if tc.Help != nil {
+			want = *tc.Help
+		}
+		if found != (tc.Help != nil) || got != want {
+			t.Errorf("%q %q case %v (%s): got %q, want %q", reason, detail, tc.Case, tc.Why, got, want)
+		}
+	}
+	if len(c.CaseTimeLookups) < 2*len(caseTimeRows) {
+		t.Fatalf("too few shared time cases: %d", len(c.CaseTimeLookups))
+	}
+	for _, tc := range c.CaseTimeLookups {
+		reason, ok := tc.Reason.(string)
+		if !ok {
+			continue
+		}
+		detail, _ := tc.Detail.(string)
+		name, _ := tc.Case.(string)
+		at, _ := tc.Time.(string) // a time that is not text is no time
+		got, found := ForCaseAt(reason, detail, name, at)
+		want := ""
+		if tc.Help != nil {
+			want = *tc.Help
+		}
+		if found != (tc.Help != nil) || got != want {
+			t.Errorf("%q case %v time %v (%s): got %q, want %q", reason, tc.Case, tc.Time, tc.Why, got, want)
+		}
+	}
+	for _, tc := range c.VerifierCases {
+		reason, ok := tc.Reason.(string)
+		if !ok {
+			continue
+		}
+		cause := ""
+		if tc.Cause != nil {
+			cause = *tc.Cause
+		}
+		got, found := VerifierCase(reason, cause)
+		if found != (tc.Case != nil) || (found && got != *tc.Case) {
+			t.Errorf("%q %q (%s): got %q %v, want %v", reason, cause, tc.Why, got, found, tc.Case)
+		}
+	}
+}
+
 func TestEveryTableTextIsPlainAndOneLine(t *testing.T) {
 	check := func(h string) {
 		if strings.ContainsAny(h, "\r\n") {
@@ -200,5 +278,8 @@ func TestEveryTableTextIsPlainAndOneLine(t *testing.T) {
 	}
 	for _, g := range groupRows {
 		check(g.help)
+	}
+	for _, r := range caseRows {
+		check(r.help)
 	}
 }

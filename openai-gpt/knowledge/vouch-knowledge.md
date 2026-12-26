@@ -275,6 +275,8 @@ now. Only the computer's admin account can let such calls run unsigned (see `vou
   identity failed (...)". The next look comes two seconds later.
 - `current_credential()` is `None` after a call that couldn't be signed.
 
+(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
+
 ```python
 from vouch import sign_tools, verify, current_credential
 
@@ -829,7 +831,7 @@ The resource is a plain prefix, not a pattern. `--resource orders` covers `order
 
 A grant ends after an hour unless you say otherwise: `--valid-for 8h` for a work day, `--valid-for 30d` for a month. The command prints when it ends. If the agent spends money, `--max-spend 100` says the most one action may spend.
 
-A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
+A server can also limit how long a grant may last. With `"credential": {"maxGrantLifetime": "30d"}` (new in 4.5.0; not in 4.4.1) in its policy, a call is refused when any grant in its chain lasts longer than 30 days or has no end date, even when the last grant is short. The limit can be from `1m` to `400d`. Leave it out and a grant may last as long as its issuer chose.
 
 2. The agent passes a narrower part on to a worker. `--parent` is the grant the agent holds. The file written is the grant chain for the worker:
 
@@ -855,6 +857,8 @@ Without the `vouch trust` line, the check is refused. The message says the chain
 A worker that tries to sign for a resource outside its grant (here, `orders/HC-002`) is refused while signing. So is a worker whose grant was changed after the company signed it.
 
 The same flow in one Python file, with three in-memory identities:
+
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 import vouch
@@ -1121,7 +1125,7 @@ vouch verify credential.json
 Where the trusted roots come from:
 
 - `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json` (or `$VOUCH_DIR/policy.json`). It prints the file it changed. `--policy FILE` names another.
-- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot`; the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+- The Python and TypeScript libraries read only what you hand them. Pass `trusted_root=` (TypeScript `trustedRoot`, Go `WithTrustedRoot` (new in 4.5.0, and in the next TypeScript release); the earlier names `trusted_roots`, `trustedRoots` and `WithTrustedRoots` still work), or a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
 - Services keep `trust.roots` in their `vouch-policy.json`.
 - `vouch verify` also takes `--trust ROOT` and `--policy FILE`. It uses a policy the way a server does: the keys the policy pins, the proofs it requires, its limits on a call and on a grant, its rules for a call, the status-list age of the rule's tier, the checks `vouch.verify` makes on a grant with `as_grant=True` (on each grant of a grant chain too), and look-ups only where `network` lets them go. The policy in your home folder sets no limits or rules on a call.
 
@@ -1280,7 +1284,7 @@ Set `validUntil` on the delegation link to the expiry you want. Even if the agen
 #### Single-use delegation
 Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
 
-If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore`).
+If you run more than one server, give them one shared store. Pass it as `replay_store=` (`vouch.replay.RedisReplayStore` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`)).
 
 ### End every grant an agent holds, at once (grant epochs)
 
@@ -1409,7 +1413,7 @@ A recognized issuer issues this. Here the issuer is different from the subject. 
 
 This is the piece that turns an agent DID that only speaks for itself into an identity a third party vouches for.
 
-An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity_credential` makes one (earlier name `build_agent_identity`, which still works); it does not make an `AgentIdentity` object. It carries one signature (Ed25519).
+An `AgentIdentityCredential` is different: it is a credential an authority signs about an agent identity. `build_agent_identity_credential` makes one (new in 4.5.0; on 4.4.1 use `build_agent_identity`); it does not make an `AgentIdentity` object (new in 4.5.0; on 4.4.1 use `Agent`). It carries one signature (Ed25519).
 
 Required shape:
 
@@ -1695,6 +1699,8 @@ did:key identities, with nothing hosted.
 2. A `DeviceRegistry` remembers the devices you revoke.
 3. `verify_delegated_chain` then refuses every chain issued by, or delegated
    to, a revoked device.
+
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity
@@ -3080,10 +3086,10 @@ vouch did-document --did did:web:agent.example.com --post-quantum
 2. The second command prints the DID document with `#key-2` and `#key-3`
    listed for assertions.
 
-`sign_post_quantum` always makes the Ed25519 proof and the ML-DSA-44 proof. A
+`sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) always makes the Ed25519 proof and the ML-DSA-44 proof. A
 signer that holds an SLH-DSA key adds the third proof, SLH-DSA, by itself. Its
 earlier name, `sign_hybrid`, still works and makes the same proofs. You can also
-choose the post-quantum proofs by name with `post_quantum_suites=` (earlier
+choose the post-quantum proofs by name with `post_quantum_suites=` (new in 4.5.0; on 4.4.1 use `suites=`) (earlier
 name `suites=`):
 
 ```python
@@ -3959,7 +3965,7 @@ per-capability API and worked examples.
 
 ### Verifying in the native wrappers
 
-`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in
+`VouchAgent.Verify` in .NET (`verify` on the JVM and in Swift, `AgentIdentity::verify` in (new in 4.5.0; on 4.4.1 use `Agent::verify`)
 C++) checks a credential. The decision is made on the Rust core.
 
 `VouchAgent` is what the Python and TypeScript SDKs call `AgentIdentity` (or `Agent`). Every language has the name `AgentIdentity`: `vouch::AgentIdentity` in C++ (the same type as `vouch::Agent`), `sdk::AgentIdentity` in Rust, `signer.NewAgentIdentity` in Go, and `AgentIdentity` in .NET, Java and Swift. In .NET and Java it is a small class on top of `VouchAgent`, and in Swift another name for `VouchAgent`, so `VouchAgent` keeps working there.
@@ -4010,11 +4016,11 @@ build would fail.
 
 ### One name in every language
 
-Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript), but it is the same word.
+Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (`trusted_root` in Python, `trustedRoot` in TypeScript) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots` and `trustedRoots`), but it is the same word.
 
 The earlier names keep working. They give the same answer as the new ones, for a good credential and for a bad one. Nothing about the credentials changes: the same bytes, the same checks, the same reasons. You can move to the new names whenever it suits you.
 
-The new names come with the next release of each SDK.
+The new names in the tables here are new in 4.5.0 (TypeScript: the next release). On 4.4.1 (SDK 5.4.1) use the name after "was". For `vouch.CredentialPassport`, import it from `vouch.verifier`.
 
 #### Three rules for every pair
 
@@ -4481,6 +4487,8 @@ Offline examples for each are `examples/05_integrations/11_agent_framework.py` t
 
 Verification is one line too. It's the other half of `sign_tools`.
 
+(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
+
 ```python
 import vouch
 
@@ -4503,7 +4511,7 @@ vouch policy check
 
 - `vouch policy init --root yourcompany.com` writes a policy that works as it is. Any agent holding a grant from that root may call, and may do what its grant allows.
 - `--action read_file` and `--resource reports` narrow it. A web service also needs `--target api.example.com`, the name callers sign for. An MCP server uses its own name.
-- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below).
+- `--except reports/private` keeps one part of `--resource` closed. Give it more than once to keep more parts closed (see "Keep part of it out" below). (`except` and `--except` are new in 4.5.0; not in 4.4.1)
 - `vouch trust partner.com` adds another root to the policy in use, and `vouch untrust partner.com` takes it out. Both change only the lines they must, in JSON and in YAML, and keep your comments. Restart a running server afterwards.
 - `vouch policy check [FILE]` loads the file and lists every problem with its place in the file. `--show` also prints the policy as it was read.
 
@@ -4547,6 +4555,8 @@ Unknown keys, duplicate keys, `NaN` and a file other users can write to are refu
 - How fresh a caller's authority must be is set in the policy's `freshness` section (tiers `routine`, `sensitive` and `critical`), with the trusted validators in `heartbeat.trustedValidators` and `heartbeat.quorum`.
 
 #### Guard a plain function
+
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 import json
@@ -4658,6 +4668,8 @@ A person or supervisor (the principal) grants an agent narrow authority. Every a
 
 The protocol makes sure a worker can only narrow the authority, never widen it. A call outside the grant doesn't run: it raises `SigningRefusedError`.
 
+(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
+
 ```python
 import vouch
 
@@ -4719,6 +4731,8 @@ Anything that doesn't match a rule is refused, and so is a policy file that does
 #### Keep part of it out
 
 An entry can leave part of what it allows out, with an `except` list. Say an agent may read the `reports` folder, but two files in it hold salaries and passwords:
+
+(`except` and `--except` are new in 4.5.0; not in 4.4.1.)
 
 ```json
 {
@@ -4863,6 +4877,8 @@ The client then states the same amount: `sign_intent("pay", ..., amount=50)`. So
 
 In Python, one line signs a call and sends it:
 
+(new in 4.5.0: `AgentIdentity` and `call`; on 4.4.1 use `Agent`, and there is no `call`)
+
 ```python
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
 ```
@@ -4918,7 +4934,7 @@ A server reads these settings from the policy file:
 | `checks.chain` | `"auto"` (the default) or `"required"`. |
 | `checks.revocation` | `false` skips status-list lookups. Default: on. |
 | `credential.maxLifetime` | Longest validity a credential may have. Default 1 hour, never more than 12. |
-| `credential.maxGrantLifetime` | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
+| `credential.maxGrantLifetime` (new in 4.5.0; not in 4.4.1) | Longest a grant may last, from 1 minute to 400 days. Every grant in a call's chain is checked, and a grant with no end date is refused. Not set by default. |
 | `network.replayStore` | `"memory"`, or a `redis://...` address that shares the replay store between replicas. It's checked once at start, and the server refuses to start when it doesn't answer. If the store can't answer during a call, the call is refused with `replay store unavailable`. Needs the `redis` extra. |
 
 Each credential works once. That memory is per process unless you set `network.replayStore` (or `VOUCH_REPLAY_STORE`). So run several replicas with a shared store.
@@ -5241,6 +5257,8 @@ What moves between devices is authority (a signed grant), never key material.
 Think of a company credit card. The company never hands out its master account. Each employee gets their own card with their own limit, and one lost card can be cancelled on its own.
 
 ### Enroll a device
+
+(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity
@@ -5677,6 +5695,8 @@ The validators you trust go in `heartbeat.trustedValidators`, with
 comes from an authority source you give the guard. That's a function that returns
 `AuthorityFacts` (`last_seen_epoch`, `current_status`, or the attached `state`
 with `trusted_authorities`).
+
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator, generate_identity
@@ -7075,7 +7095,7 @@ It also checks the action itself:
 - The context must name every `action`, `target` and `resource` the chain limits
   (`context_missing:<dimension>` otherwise).
 - Each one must sit inside the chain's effective attenuation.
-- The chain needs a trusted starting point, `root_issuer=` or `trusted_root=`,
+- The chain needs a trusted starting point, `root_issuer=` or `trusted_root=` (new in 4.5.0; on 4.4.1 use `trusted_roots=`),
   and its first link must be issued by it.
 - A later link's caveat is kept even when it reuses an earlier caveat's id or has
   no id, so every collected caveat is checked.
@@ -7555,7 +7575,7 @@ What to know:
   memory serves the whole process, and it ends with the process. It is for one
   process. To keep the totals over a restart, or to share them between
   processes on one computer, pass
-  `store=FileLimitStore("/var/lib/myapp/limits.db")` (from
+  `store=FileLimitStore("/var/lib/myapp/limits.db")` (new in 4.5.0; not in 4.4.1) (from
   `vouch.limit_store`). For several computers, write your own store. It has
   two methods, `read` and `swap`. A payment is allowed only once it is
   counted. When the store can't answer, the payment is refused
@@ -8074,7 +8094,7 @@ is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 ```
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. Those verify with `vouch.verify(credential, trusted_root=["vouch-protocol.com"])`.
+Badges issued after the project root's grants are re-minted carry a chain back to the root. Those verify with `vouch.verify(credential, trusted_root=["vouch-protocol.com"])` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
 
 Until then, badges are issued without the chain. They verify against the contributor issuer's DID, as above.
 
@@ -8546,6 +8566,8 @@ Where you find the code:
 - `@signed` and the framework helpers: `.code` on `SigningRefusedError`.
 - C++, .NET, JVM and Swift: a `code` on the error. In C, `vouch_code_for` gives the code of a reason.
 
+(The `code` and `help` values, and `code_for`, are new in 4.5.0; not in 4.4.1.)
+
 To get the code of a reason you already have, use `code_for` from `vouch.refusals`
 in Python, `codeFor` in TypeScript and the JVM, `help.CodeFor` in Go,
 `help::code_for` in Rust, `Vouch.CodeFor` in .NET, `Vouch.code(forReason:)` in
@@ -8743,7 +8765,7 @@ different clock skew.
 - Your own code verified the same credential twice with two verifiers. Reuse one
   verifier, or pass `replay_store=False` to the inner check.
 - Several servers each kept their own store. Give them one shared store
-  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`).
+  (`replay_store=RedisReplayStore(...)`, from `vouch.replay`) (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`).
 
 "the replay store could not answer" means the store failed, so the credential was
 refused. The in-memory store also says it for a while when a server's clock jumps
@@ -8810,7 +8832,7 @@ the server already trusts. Do not add a root yourself to get past a refusal.
 If you own the server, deciding on purpose to trust that starting point, pick
 the one that fits:
 
-- In code, pass `trusted_root=[<root DID>]`.
+- In code, pass `trusted_root=[<root DID>]` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
 - For a service or the command-line tools, run `vouch trust <root DID>` once, in
   the folder the service starts from. Restart a service that is running.
 
@@ -8901,7 +8923,7 @@ guard's log line ends with the cause:
   post-quantum proof, and the issuer does not publish that key. Sign it with
   Ed25519 alone: `sign` for a grant, `sign_status_list(lst)` for a list.
 - `[a post-quantum proof is missing]`: the issuer publishes a post-quantum key.
-  Sign with it too: `sign_post_quantum` for a grant,
+  Sign with it too: `sign_post_quantum` for a grant (new in 4.5.0; on 4.4.1 use `sign_hybrid`),
   `sign_status_list(lst, post_quantum=True)` for a list.
 
 ### "credential does not match request" or "credential already used"
@@ -9126,7 +9148,7 @@ verifier given no key source accepts a did:key issuer only once you name it.
 **Fix.** Any one of these:
 
 - pass `trusted_root=[issuer_did]` (TypeScript `trustedRoot`, Go
-  `WithTrustedRoot`)
+  `WithTrustedRoot`) (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`)
 - pass its key
 - use a policy that names the issuer
 
@@ -9191,6 +9213,8 @@ answer.
 The `eddsa-jcs-2022` signing input is 64 bytes: the SHA-256 of the canonical
 proof configuration, then the SHA-256 of the canonical credential without its
 proof.
+
+(new in 4.5.0: `AgentIdentity`; on 4.4.1 use `Agent`)
 
 ```python
 from vouch import AgentIdentity
@@ -12189,7 +12213,7 @@ vouch trust did:webvh:QmXhVjFG6EBTosDastaaHMRypm2qSv4SMGctADsx878Yux:example.com
 Where the root goes:
 
 - **Command line and services:** `vouch trust` writes the root into `trust.roots` of the policy in use: the file `VOUCH_POLICY` names, then `./vouch-policy.json`, then your own `~/.vouch/policy.json`. It prints the file it changed.
-- **A library call:** passes it as `trusted_root=[...]`.
+- **A library call:** passes it as `trusted_root=[...]` (new in 4.5.0; on 4.4.1 use `trusted_roots=`).
 
 `vouch.resolve_did(did)` returns the DID document of a did:key (offline), did:web or did:webvh DID.
 
@@ -12784,7 +12808,7 @@ A refused request's span shows the action as `<action>` and `vouch.refusal.reaso
 
 The Python SDK (`vouch-protocol` on PyPI) is how you sign, verify and guard agent actions from Python. It's the reference implementation: it has the most complete set of features, and the other languages copy its API.
 
-`import vouch` gives you the 44 names most programs need (`AgentIdentity`, `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
+`import vouch` gives you the 44 names most programs need (`AgentIdentity` (new in 4.5.0; on 4.4.1 use `Agent`), `Signer`, `Verifier`, `sign`, `verify`, `sign_tools`, `delegate`, `grant_chain`, `Guard`, `Call`, `Decision`, `Policy`, `load_policy`, `StatusList`, `RevocationRegistry`, `HeartbeatSession`, `AuditTrail` and a few more). Everything else is imported from its module.
 
 The code is laid out by job:
 
@@ -12850,7 +12874,7 @@ signer = Signer(private_key=stored_private_key_jwk, did="did:web:agent.example.c
 For everyday use, `AgentIdentity` keeps the identity for you:
 
 - `AgentIdentity()` makes an identity and saves it to the most secure store available. `AgentIdentity(persist=False)` keeps it in memory.
-- `AgentIdentity.load()` opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
+- `AgentIdentity.load()` (new in 4.5.0; on 4.4.1, `sign_tools` already finds the identity `vouch init` saved) opens the identity `vouch init` saved on this computer, the one `sign_tools` signs as. With several saved, name one: `AgentIdentity.load(did=...)` or `VOUCH_DID`. `AgentIdentity.load(private_key_jwk, did)` opens a key you hold.
 - Signing outside a grant raises `ValueError` (`SigningRefusedError` from `sign_tools`). The message starts with the rule's own sentence, as before (`Delegation violates resource-narrowing rule: ...`), then says it in plain words: `You asked to sign for 'payroll/q3', and the grant you sign under covers only 'reports'. Sign for a resource inside the grant, or ask whoever gave you the grant for a wider one`. The code is `scope_exceeds_parent`.
 - `agent.sign(action=..., target=..., resource=...)` signs. `amount=` states what the action spends, when a grant caps spending.
 - `vouch.open_keystore()` opens the keystore at `~/.vouch/keys` (`$VOUCH_DIR/keys`).
@@ -12888,7 +12912,7 @@ signed = signer.sign(
 
 ### Post-quantum issuance
 
-Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
+Post-quantum signing adds signatures that future quantum computers can't forge. `sign_post_quantum` (new in 4.5.0; on 4.4.1 use `sign_hybrid`) makes Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. Its earlier name, `sign_hybrid`, still works:
 
 ```python
 keys_pq = generate_identity("agent.example.com", post_quantum=True)
@@ -12948,9 +12972,9 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_root=`, or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_root=` (new in 4.5.0; on 4.4.1 use `trusted_roots=`), or the `trust.roots` of a policy you pass as `policy=`). `trusted_root=` takes one DID, a list of DIDs, or a map from DID to key. Its earlier name, `trusted_roots=`, still works; giving both is refused. An empty list (`trusted_root=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
-  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))`. The earlier name, `RedisNonceTracker`, still works.
+  - If you run more than one server, give them one shared store: `replay_store=RedisReplayStore(redis.Redis.from_url("redis://cache:6379"))` (new in 4.5.0; on 4.4.1 use `RedisNonceTracker`). The earlier name, `RedisNonceTracker`, still works.
   - Turn it off for one check with `replay_store=False`.
   - Single use covers credentials valid for 12 hours or less. A longer-lived one, such as a badge, is meant to be shown many times and isn't remembered (`max_replay_window=` moves that line).
 
@@ -12984,7 +13008,7 @@ By default, every guard keeps a credential to one hour, binds it to the exact ca
 
 To sign a list of tools in one line, use `vouch.sign_tools([...])`.
 
-To write the rules in Python, with no JSON, use `vouch.policy.Rules`:
+To write the rules in Python, with no JSON, use `vouch.policy.Rules` (new in 4.5.0; on 4.4.1 write a policy file):
 
 ```python
 from vouch.policy import Rules
@@ -13198,6 +13222,8 @@ You can put a spending cap in a grant, and every call under it must state its am
 - `vouch.delegate(..., max_spend=100)`, `agent.delegate(..., max_spend=100)` and `vouch delegate --max-spend 100` write a spend cap into the grant (`policy.maxSpend`).
 - The signing wrappers take `amount=`: the name of the argument that holds the amount, or a function of the arguments. It's signed as `intent.amount`. An argument the call leaves out counts with the function's own default. A decorator that fills in the amount from inside its body can't be seen, so let the call pass it.
 - Under a capped grant, a call that states no amount, or one over the cap, doesn't run.
+
+(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 tools = vouch.sign_tools([charge], signer=agent, parent_credential=grant,
@@ -13464,7 +13490,7 @@ const signed = await signer.sign({
 ### Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. `signPostQuantum` gives the credential the usual Ed25519 proof and an
+computers. `signPostQuantum` (new in the next release; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
 ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
 earlier name, `signHybrid`, still works.
 
@@ -13514,7 +13540,7 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoot`: one DID, a list
+- A credential carrying a delegation chain needs `trustedRoot` (new in the next release; on 5.4.1 use `trustedRoots`): one DID, a list
   of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
   works; giving both is refused. A library verifier reads only what it's given.
 - It accepts each credential once.
@@ -13633,6 +13659,8 @@ const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 
 A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
+
+(`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`)
 
 ```ts
 import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
@@ -14809,6 +14837,7 @@ Demo: https://vouch-protocol.org/demos/identity/ . Example file: `examples/demos
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
+# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain

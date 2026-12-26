@@ -80,6 +80,7 @@ describe('verify-decision vector, through the core', () => {
       expect(got.valid).toBe(c.expect.valid);
       expect(got.reason).toBe(c.expect.reason);
       expect(got.cause).toBe(c.expect.cause);
+      expect(got.windowTime).toBe(c.expect.windowTime);
       expect(got.passport).toEqual(c.expect.passport);
       const replay = got.replay as Obj | null;
       const want = c.expect.replay as Obj | null;

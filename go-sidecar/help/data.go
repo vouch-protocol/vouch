@@ -830,3 +830,43 @@ var detailCodeRows = []detailCode{
 	{"credential did not verify", "a delegating grant is not valid yet", "outside_validity_window"},
 	{"credential did not verify", "validity window reaches outside the delegating grant's", "scope_exceeds_parent"},
 }
+
+// caseRow is help for one case of a reason. detail is the exact detail it
+// is for, "" for any.
+type caseRow struct{ reason, name, detail, help string }
+
+var caseRows = []caseRow{
+	{"credential did not verify", "signature", "signature, issuer binding, or validity window failed", "This request was changed after it was signed, or was not signed with this signer's key. Sign it again with your current key, and send it unchanged."},
+	{"credential did not verify", "expired", "signature, issuer binding, or validity window failed", "This request has expired: the end time it was signed with has passed by this server's clock. Sign a new one for this call."},
+	{"credential did not verify", "not_yet_valid", "signature, issuer binding, or validity window failed", "This request is not valid yet: the start time it was signed with is still ahead by this server's clock. Check the clock on the signing machine, then sign it again."},
+	{"credential did not verify", "key_not_signers", "signature, issuer binding, or validity window failed", "The key this request says it was signed with does not belong to the signer it names. Sign it again with the signer's own key."},
+	{"no matching rule", "tool_listed", "", "This tool exists, but the server's policy does not allow this identity to use it on this target. Ask the owner of this server whether it should be allowed."},
+}
+
+// caseTime is the sentence a case adds when it is handed a time: the text
+// before the time and the text after it.
+type caseTime struct{ reason, name, before, after string }
+
+var caseTimeRows = []caseTime{
+	{"credential did not verify", "expired", "It was valid until ", "."},
+	{"credential did not verify", "not_yet_valid", "It is valid from ", "."},
+}
+
+// timePattern is the only form of time a case sentence takes: UTC ISO 8601 with Z.
+const timePattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z"
+
+// verifierReason is the reason whose case verifierCaseRows picks.
+const verifierReason = "credential did not verify"
+
+// verifierCase is the case that fits what the verifier found: its refusal
+// text and its cause ("" for none).
+type verifierCase struct{ reason, cause, name string }
+
+var verifierCaseRows = []verifierCase{
+	{"the signature does not verify", "", "signature"},
+	{"a proof's verificationMethod does not belong to the issuer", "", "key_not_signers"},
+	{"the credential expired", "the signature holds", "expired"},
+	{"the credential expired", "the signature does not hold", "signature"},
+	{"the credential is not yet valid", "the signature holds", "not_yet_valid"},
+	{"the credential is not yet valid", "the signature does not hold", "signature"},
+}

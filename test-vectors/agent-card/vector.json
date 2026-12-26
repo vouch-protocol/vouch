@@ -1337,8 +1337,8 @@
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": null,
-    "note": null,
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential did not verify (signature, issuer binding, or validity window failed)",
+    "note": "the signature holds",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:2c29d39181de8f85  sha256:ea1b69bfe15c6c8c  credential did not verify (signature, issuer binding, or validity window failed) [the signature holds]",
     "code": null,
     "passport": null
    },
