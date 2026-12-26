@@ -34,7 +34,11 @@ final class GuardRevokeTests: XCTestCase {
     private func folder() throws -> String {
         let made = (NSTemporaryDirectory() as NSString).appendingPathComponent("vouch-revoke-\(UUID().uuidString)")
         try files.createDirectory(atPath: made, withIntermediateDirectories: true)
-        let real = URL(fileURLWithPath: made).resolvingSymlinksInPath().path
+        // The core names the real path. On macOS the temp folder sits under /var, a link to
+        // /private/var, and Foundation's resolvingSymlinksInPath turns /private/var back into /var.
+        guard let resolved = realpath(made, nil) else { return made }
+        let real = String(cString: resolved)
+        free(resolved)
         folders.append(real)
         return real
     }
