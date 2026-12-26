@@ -675,7 +675,36 @@
     "host": "vouch-sidecar",
     "port": 8877,
     "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg==",
+    "privateOnly": true
+   }
+  },
+  {
+   "name": "a token over https to a one-word service name is sent to any address",
+   "url": "https://vouch-sidecar:8877",
+   "token": "t0k3n",
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": true,
     "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KQXV0aG9yaXphdGlvbjogQmVhcmVyIHQwazNuDQoNCg=="
+   }
+  },
+  {
+   "name": "no token over plain http to a one-word service name may go to any address",
+   "url": "http://vouch-sidecar:8877",
+   "token": null,
+   "method": "GET",
+   "path": "/health",
+   "body": null,
+   "expect": {
+    "host": "vouch-sidecar",
+    "port": 8877,
+    "tls": false,
+    "bytesB64": "R0VUIC9oZWFsdGggSFRUUC8xLjENCkhvc3Q6IHZvdWNoLXNpZGVjYXI6ODg3Nw0KQWNjZXB0LUVuY29kaW5nOiBpZGVudGl0eQ0KQWNjZXB0OiBhcHBsaWNhdGlvbi9qc29uDQpDb25uZWN0aW9uOiBjbG9zZQ0KDQo="
    }
   },
   {

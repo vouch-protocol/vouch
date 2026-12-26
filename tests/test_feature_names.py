@@ -41,6 +41,8 @@ def _look_up(name):
 
 @pytest.mark.parametrize("name", _names())
 def test_the_name_exists(name):
+    if name.startswith("vouch.guard.mcp."):
+        pytest.importorskip("mcp")  # vouch.guard.mcp needs the MCP SDK
     assert _look_up(name) is not None
 
 

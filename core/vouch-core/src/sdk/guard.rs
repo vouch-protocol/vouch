@@ -599,7 +599,14 @@ impl Guard {
                 }
                 Some("done") => {
                     self.keep_seen(&step)?;
-                    return Decision::read(step.get("decision"));
+                    let answer = Decision::read(step.get("decision"))?;
+                    // A call that uses its credential up is allowed by "mark"
+                    // and never here. A missing "consume" is true, as the
+                    // core reads it.
+                    if answer.0.allowed && call["consume"] != false {
+                        Err("a yes that did not go through the replay store")?;
+                    }
+                    return Ok(answer);
                 }
                 _ => Err("the core gave an unknown answer")?,
             }
@@ -725,8 +732,14 @@ mod tests {
         json!({"next": "fetch", "fetch": what})
     }
 
+    /// A call whose credential may be shown many times, so that a plain
+    /// "done" can allow it.
     fn check(gate: &Guard) -> Decision {
-        gate.check("a credential", &Call::new("read", "reports/7"))
+        let call = Call {
+            consume: false,
+            ..Call::new("read", "reports/7")
+        };
+        gate.check("a credential", &call)
     }
 
     /// The guard's own refusal, with this note.
@@ -737,6 +750,24 @@ mod tests {
         assert_eq!(decision.note.as_deref(), Some(note));
         assert!(decision.help.is_some());
         assert!(decision.passport.is_none() && decision.arguments.is_none());
+    }
+
+    #[test]
+    fn a_yes_that_did_not_mark_the_credential_used_is_a_no() {
+        // A call that uses its credential up is allowed by "mark" only.
+        let used_up = Call::new("read", "reports/7");
+        let call_without_consume = json!({"action": "read", "resource": "reports/7"});
+        let (gate, _) = gate(alone(), vec![done(yes()), done(yes()), done(no("no"))]);
+        let note = "a yes that did not go through the replay store";
+        assert_no_answer(gate.check("a credential", &used_up), note);
+        // A call that does not say counts as one that uses it up.
+        let answer = gate.answer(|| gate.decide("a credential", &call_without_consume));
+        assert_no_answer(answer, note);
+        // A no stays the core's own no.
+        assert_eq!(
+            gate.check("a credential", &used_up).reason.as_deref(),
+            Some("no")
+        );
     }
 
     #[test]
@@ -853,7 +884,7 @@ mod tests {
                 "fn": "step",
                 "policy": "the policy",
                 "credential": "a credential",
-                "call": {"action": "read", "resource": "reports/7", "consume": true},
+                "call": {"action": "read", "resource": "reports/7", "consume": false},
                 "now": "1970-01-01T00:00:01Z",
                 "revokedList": null,
                 "can": ["documents"],
@@ -1133,6 +1164,7 @@ mod tests {
         // The call goes back to the core as it came, whatever it holds.
         let call = json!({
             "action": "read", "resource": null, "resourceError": "KeyError", "laterRound": true,
+            "consume": false,
         });
         let asked_tool = json!({"credential": "c", "call": call, "arguments": {"id": 7}});
         let replies = vec![
