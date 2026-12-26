@@ -15,6 +15,7 @@ on:
       - 'vouch/**'
       - 'pyproject.toml'
       - '.github/workflows/examples.yml'
+      - "!**/*.md"
 
 # A newer push to the same pull request cancels the older run, so stale
 # checks do not hold runners. Other runs each get their own group, so runs

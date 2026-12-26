@@ -21,6 +21,7 @@ on:
       - "test-vectors/**"
       - ".github/workflows/fuzz.yml"
       - ".github/actions/**"
+      - "!**/*.md"
   push:
     branches: [main]
   schedule:
