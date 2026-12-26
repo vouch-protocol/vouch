@@ -445,6 +445,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_help_for_message(RustBuffer text, Ru
 RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_IDENTITY_STORE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_IDENTITY_STORE
+RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_store(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ISSUE_CREDENTIAL
 RustBuffer uniffi_vouch_core_uniffi_fn_func_issue_credential(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -2267,6 +2272,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_help_for_message(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_identity_rules(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_STORE
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_IDENTITY_STORE
+uint16_t uniffi_vouch_core_uniffi_checksum_func_identity_store(void
     
 );
 #endif

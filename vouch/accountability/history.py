@@ -171,6 +171,17 @@ def _read(path: str, *, trail: bool = False) -> bytes:
     return data
 
 
+def _loads(text: str) -> Any:
+    """JSON read as the core reads it: a name given twice, or NaN or
+    Infinity, is not JSON, because readers differ on which copy wins."""
+    from vouch.keys import _unique_members
+
+    def _no_constant(name: str) -> Any:
+        raise ValueError(f"{name} is not a JSON number")
+
+    return json.loads(text, object_pairs_hook=_unique_members, parse_constant=_no_constant)
+
+
 def _json_items(path: str) -> List[Tuple[str, Any]]:
     """A JSON file of one object, a JSON list, or JSON lines: (ref, item)."""
     data = _read(path).decode("utf-8", errors="replace")
@@ -178,7 +189,7 @@ def _json_items(path: str) -> List[Tuple[str, Any]]:
     if not stripped:
         return []
     try:
-        whole = json.loads(stripped)
+        whole = _loads(stripped)
     except ValueError:
         whole = None
     else:
@@ -190,7 +201,7 @@ def _json_items(path: str) -> List[Tuple[str, Any]]:
         if not line.strip():
             continue
         try:
-            out.append((f"{path}:{number}", json.loads(line)))
+            out.append((f"{path}:{number}", _loads(line)))
         except ValueError:
             out.append((f"{path}:{number}", _Unreadable()))
     return out
@@ -390,7 +401,7 @@ def _head_document(head: Any) -> Any:
     """A signed head: as given (a dict), or read from a JSON file."""
     if isinstance(head, Mapping):
         return dict(head)
-    return json.loads(_read(str(head)).decode("utf-8"))
+    return _loads(_read(str(head)).decode("utf-8"))
 
 
 def _raw_key(key: Any) -> Optional[bytes]:
@@ -756,7 +767,7 @@ def _revocations(did: str, directory: str) -> List[HistoryRecord]:
     if not os.path.isfile(path):
         return []
     try:
-        data = json.loads(_read(path).decode("utf-8"))
+        data = _loads(_read(path).decode("utf-8"))
         items = data.get("revocations") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ValueError("no revocations list")
@@ -845,7 +856,7 @@ def _lineage(did: str, directory: str, keys: _Keys) -> List[HistoryRecord]:
                 )
             else:
                 try:
-                    opening = json.loads(text)
+                    opening = _loads(text)
                 except ValueError:
                     opening = None
                 if not isinstance(opening, dict):

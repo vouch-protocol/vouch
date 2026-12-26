@@ -369,6 +369,23 @@ pub fn read_entry(
 // Keys and proofs
 // ---------------------------------------------------------------------------
 
+/// A trail line on its own: its members (without `entry_hash`), the hash it
+/// carries and the hash its members give. None when it is not a line a
+/// writer writes. For a reader that judges each link itself.
+pub(crate) fn parse_entry(line: &str) -> Option<(Map<String, Value>, String, String)> {
+    let read = parse_line(line)?;
+    let computed = content_hash(&read.content);
+    match read.content {
+        Value::Object(content) => Some((content, read.entry_hash, computed)),
+        _ => None,
+    }
+}
+
+/// True when `document` is one `party` signed with `key`.
+pub(crate) fn proof_holds_for(document: &Value, party: Option<&Value>, key: &[u8; 32]) -> bool {
+    proof_reasons(document, party, Some(key), "").is_empty()
+}
+
 /// An Ed25519 public key in any form a request may give it: Multikey text, a
 /// JWK (object or text), or the 32 raw bytes in standard base64.
 pub use crate::signed_record::public_key;

@@ -152,10 +152,18 @@ type Config struct {
 
 	// DefaultExpirySeconds sets the default token validity (default: 300).
 	DefaultExpirySeconds int
+
+	// UseSaved makes LoadAgentIdentity open the identity this computer saved
+	// ("vouch init"), as AgentIdentity.load() does in Python. DID picks one
+	// when several are saved; leave Ed25519Seed empty. New refuses it.
+	UseSaved bool
 }
 
 // New creates a Signer from the provided configuration.
 func New(cfg Config) (*Signer, error) {
+	if cfg.UseSaved {
+		return nil, errors.New("vouch: UseSaved is for LoadAgentIdentity")
+	}
 	if cfg.DID == "" {
 		return nil, errors.New("vouch: DID is required")
 	}
@@ -296,6 +304,10 @@ type compositeJWS struct {
 func (s *Signer) SignToken(req SignRequest) ([]byte, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: the composite JWS Sign needs the raw key and is not available for a backend Signer")
+	}
+	if s.mldsaPrivate == nil {
+		return nil, errors.New("vouch: the composite JWS Sign needs an ML-DSA-65 key, and this identity holds none. " +
+			"Use Sign, or SignPostQuantum with a saved ML-DSA-44 key")
 	}
 	// 1. Build the composite JWS
 	jwsBytes, err := s.buildCompositeJWS(req)
