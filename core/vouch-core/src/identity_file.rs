@@ -1462,6 +1462,53 @@ fn sealed_box(nonce: &[u8; NONCE_LEN], sealed: &[u8]) -> J {
     ])
 }
 
+/// The text of an identity file with no passphrase, as the reference writes
+/// it: the private keys are in the clear.
+pub(crate) fn plain_text(keys: &Keys) -> Result<Zeroizing<String>> {
+    let (private_jwk, public_jwk) = ed25519_jwks(&keys.seed, &keys.public);
+    let mut list: Vec<J> = Vec::new();
+    for (alg, slot, found) in [
+        (MLDSA44, MLDSA44_SLOT, keys.mldsa44.as_ref()),
+        (SLHDSA128, SLHDSA128_SLOT, keys.slhdsa128.as_ref()),
+    ] {
+        let Some((public, secret)) = found else {
+            continue;
+        };
+        let public_key = if alg == MLDSA44 {
+            crate::multikey::encode_mldsa44_public(public)?
+        } else {
+            crate::multikey::encode_slhdsa128_public(public)?
+        };
+        list.push(members(vec![
+            ("id", plain(slot)),
+            ("alg", plain(alg)),
+            ("public_key", plain(&public_key)),
+            ("private_key", plain(&STANDARD.encode(&secret[..]))),
+            ("private_key_sha256", plain(&hex(&Sha256::digest(&secret[..])))),
+        ]));
+    }
+    list.extend(keys.other.iter().map(from_value));
+    let mut file = vec![
+        ("v", J::Int(if list.is_empty() { "1" } else { "2" }.into())),
+        ("id", plain(&keys.did)),
+        ("algo", plain("Ed25519")),
+        ("public_key", plain(&public_jwk)),
+        ("encrypted", J::Bool(false)),
+        ("private_key", plain(&private_jwk)),
+    ];
+    if !list.is_empty() {
+        file.push(("keys", J::Arr(list)));
+    }
+    let mut text = Zeroizing::new(String::new());
+    write_json(&members(file), Some(2), &mut text);
+    Ok(text)
+}
+
+/// [`seal_keys`], for the host module that writes the file.
+pub(crate) fn sealed_text(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
+    seal_keys(keys, passphrase)
+}
+
 /// The text of a locked identity file, as the reference writes it.
 fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     let fail = || CoreError::Crypto("the identity could not be locked".into());
