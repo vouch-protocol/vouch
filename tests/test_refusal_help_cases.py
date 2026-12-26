@@ -262,6 +262,7 @@ async def _call(client: Any, agent: Agent, name: str) -> Dict[str, Any]:
 
 
 async def test_fastmcp_a_listed_tool_and_no_such_tool(caplog):
+    pytest.importorskip("mcp")
     from tests._mcp_kit import connect
     from vouch.guard.mcp import FastMCP
 
@@ -302,6 +303,7 @@ async def test_fastmcp_a_listed_tool_and_no_such_tool(caplog):
 
 
 async def test_guard_server_a_tool_the_list_hides():
+    pytest.importorskip("mcp")
     import mcp.types as types
 
     from tests._mcp_kit import connect, lowlevel_server
@@ -352,6 +354,7 @@ SCHEMA = {"type": "object", "properties": {"path": {"type": "string"}}}
 
 
 async def test_the_tool_list_is_asked_once_for_refusals_in_a_row():
+    pytest.importorskip("mcp")
     import mcp.types as types
 
     from tests._mcp_kit import connect
@@ -378,6 +381,7 @@ async def test_the_tool_list_is_asked_once_for_refusals_in_a_row():
 
 @pytest.mark.parametrize("how", ["raise", "hang"])
 async def test_a_tool_list_that_fails_or_hangs_keeps_the_general_help(monkeypatch, how):
+    pytest.importorskip("mcp")
     import anyio
     import mcp.types as types
 
@@ -404,3 +408,21 @@ async def test_a_tool_list_that_fails_or_hangs_keeps_the_general_help(monkeypatc
             answer = await _call(client, agent, "delete")
     assert answer["reason"] == "no matching rule"
     assert answer["help"] == GENERAL
+
+
+def test_callers_over_http_are_told_apart_by_their_own_headers():
+    pytest.importorskip("mcp")
+    from types import SimpleNamespace
+
+    from vouch.guard.mcp import _caller_key
+
+    def asked(**headers: str) -> Any:
+        return SimpleNamespace(request=SimpleNamespace(headers=headers), session=object())
+
+    # Each request may have a session of its own, so the headers tell the caller.
+    alice = _caller_key(None, asked(authorization="Bearer a"))
+    assert alice == _caller_key(None, asked(authorization="Bearer a"))
+    assert alice != _caller_key(None, asked(authorization="Bearer b"))
+    assert alice != _caller_key(None, asked(authorization="Bearer a", **{"mcp-session-id": "s1"}))
+    # The key holds no header text.
+    assert "Bearer" not in repr(alice)

@@ -472,23 +472,52 @@ _LIST_KEPT_SECONDS = 5.0
 #: The most callers whose listed names are kept, per server.
 _LIST_KEPT_CALLERS = 256
 
-#: The tool names each caller was shown, per server: id of the caller ->
-#: (until, names, a weak reference to the caller, so a new caller that gets
-#: the same id never reads another caller's names).
-_SEEN: "weakref.WeakKeyDictionary[Any, Dict[int, Tuple[float, frozenset, Any]]]" = (
+#: The tool names each caller was shown, per server: caller key -> (until,
+#: names, a weak reference to the caller's session or None). A key made from
+#: a session's id is only read back while that same session is alive, so a
+#: new session that gets the same id never reads another caller's names.
+_SEEN: "weakref.WeakKeyDictionary[Any, Dict[Any, Tuple[float, frozenset, Any]]]" = (
     weakref.WeakKeyDictionary()
 )
 
 
-def _caller_of(lowlevel: Any, context: Any) -> Any:
-    """The session of the caller of this request, or None."""
-    session = getattr(context, "session", None)
-    if session is None and lowlevel is not None:
+def _caller_key(lowlevel: Any, context: Any) -> Tuple[Any, Any]:
+    """Who asked, for keeping the tool names they were shown: (key, the
+    session to hold weakly, or None). (None, None) when it is not known.
+
+    - Over HTTP, the caller is told by its own headers: its Authorization
+      header and its Mcp-Session-Id, both hashed. With the 2026-07-28
+      revision of MCP each request has a session of its own, so the session
+      object cannot say it.
+    - Over stdio or in memory on mcp 2.x, one client talks to the server.
+    - Otherwise (mcp 1.x with no HTTP request), the caller's session.
+    """
+    import hashlib
+
+    request = getattr(context, "request", None) if context is not None else None
+    inside = None
+    if lowlevel is not None:
         try:
-            session = getattr(lowlevel.request_context, "session", None)
+            inside = lowlevel.request_context
         except (LookupError, AttributeError):
-            session = None
-    return session
+            inside = None
+    if request is None and inside is not None:
+        request = getattr(inside, "request", None)
+    headers = getattr(request, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        try:
+            said = "\n".join(
+                str(headers.get(name) or "") for name in ("authorization", "mcp-session-id")
+            )
+        except Exception:  # noqa: BLE001 - headers that cannot be read: not known
+            return None, None
+        return ("http", hashlib.sha256(said.encode("utf-8", "replace")).hexdigest()), None
+    if _by_method(lowlevel):
+        return ("local",), None
+    session = getattr(context, "session", None) or getattr(inside, "session", None)
+    if session is None:
+        return None, None
+    return ("session", id(session)), session
 
 
 async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
@@ -499,15 +528,15 @@ async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
     list that takes too long, or no handler: False."""
     import time
 
-    caller = _caller_of(lowlevel, context)
+    key, session = _caller_key(lowlevel, context)
     now = time.monotonic()
     try:
         kept = _SEEN.setdefault(lowlevel, {}) if lowlevel is not None else None
     except TypeError:  # a server that cannot be weakly referenced keeps nothing
         kept = None
-    if kept is not None and caller is not None:
-        held = kept.get(id(caller))
-        if held is not None and held[0] > now and held[2]() is caller:
+    if kept is not None and key is not None:
+        held = kept.get(key)
+        if held is not None and held[0] > now and (session is None or held[2]() is session):
             return name in held[1]
     import anyio
 
@@ -516,16 +545,22 @@ async def _listed(lowlevel: Any, name: str, context: Any) -> bool:
         names = await _listed_names(lowlevel, context)
     if names is None:
         return False
-    if kept is not None and caller is not None:
-        try:
-            ref = weakref.ref(caller)
-        except TypeError:  # a caller that cannot be weakly referenced is not kept
-            return name in names
+    if kept is not None and key is not None:
+        ref: Any = None
+        if session is not None:
+            try:
+                ref = weakref.ref(session)
+            except TypeError:  # a session that cannot be weakly referenced is not kept
+                return name in names
         if len(kept) >= _LIST_KEPT_CALLERS:
-            stale = [k for k, held in kept.items() if held[0] <= now or held[2]() is None]
-            for key in stale or list(kept)[:1]:
-                kept.pop(key, None)
-        kept[id(caller)] = (now + _LIST_KEPT_SECONDS, names, ref)
+            stale = [
+                k
+                for k, held in kept.items()
+                if held[0] <= now or (held[2] is not None and held[2]() is None)
+            ]
+            for old in stale or list(kept)[:1]:
+                kept.pop(old, None)
+        kept[key] = (now + _LIST_KEPT_SECONDS, names, ref)
     return name in names
 
 
