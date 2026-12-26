@@ -1,0 +1,513 @@
+{
+  "description": "What Python's sign_tools signs for one call. See README.md.",
+  "cases": [
+    {
+      "name": "no argument names either",
+      "tool": "run_report",
+      "arguments": {
+        "a": 1,
+        "b": "x"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "no arguments",
+      "tool": "run_report",
+      "arguments": {},
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from target",
+      "tool": "run_report",
+      "arguments": {
+        "target": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from url",
+      "tool": "run_report",
+      "arguments": {
+        "url": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from endpoint",
+      "tool": "run_report",
+      "arguments": {
+        "endpoint": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from to",
+      "tool": "run_report",
+      "arguments": {
+        "to": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from host",
+      "tool": "run_report",
+      "arguments": {
+        "host": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the target from service",
+      "tool": "run_report",
+      "arguments": {
+        "service": "api.example"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "api.example",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the first target wins",
+      "tool": "run_report",
+      "arguments": {
+        "service": "s",
+        "url": "u",
+        "to": "t"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "u",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "a target that is not text is passed over",
+      "tool": "run_report",
+      "arguments": {
+        "url": 5,
+        "host": "h"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "h",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "an empty target text ends the search",
+      "tool": "run_report",
+      "arguments": {
+        "target": "",
+        "url": "u"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "the resource from resource",
+      "tool": "run_report",
+      "arguments": {
+        "resource": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the resource from path",
+      "tool": "run_report",
+      "arguments": {
+        "path": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the resource from id",
+      "tool": "run_report",
+      "arguments": {
+        "id": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the resource from invoice_id",
+      "tool": "run_report",
+      "arguments": {
+        "invoice_id": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the resource from query",
+      "tool": "run_report",
+      "arguments": {
+        "query": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the resource from table",
+      "tool": "run_report",
+      "arguments": {
+        "table": "r/1"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "r/1"
+      }
+    },
+    {
+      "name": "the first resource wins",
+      "tool": "run_report",
+      "arguments": {
+        "table": "t",
+        "path": "p",
+        "id": 3
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "p"
+      }
+    },
+    {
+      "name": "a null resource is passed over",
+      "tool": "run_report",
+      "arguments": {
+        "resource": null,
+        "id": 7
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "7"
+      }
+    },
+    {
+      "name": "a number",
+      "tool": "run_report",
+      "arguments": {
+        "id": 42
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "42"
+      }
+    },
+    {
+      "name": "a negative number",
+      "tool": "run_report",
+      "arguments": {
+        "id": -3
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "-3"
+      }
+    },
+    {
+      "name": "zero",
+      "tool": "run_report",
+      "arguments": {
+        "id": 0
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "0"
+      }
+    },
+    {
+      "name": "yes",
+      "tool": "run_report",
+      "arguments": {
+        "id": true
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "True"
+      }
+    },
+    {
+      "name": "no",
+      "tool": "run_report",
+      "arguments": {
+        "query": false
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "False"
+      }
+    },
+    {
+      "name": "a float",
+      "tool": "run_report",
+      "arguments": {
+        "id": 1.5
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "1.5"
+      }
+    },
+    {
+      "name": "a small float",
+      "tool": "run_report",
+      "arguments": {
+        "id": 1.5e-07
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "1.5e-07"
+      }
+    },
+    {
+      "name": "a whole float",
+      "tool": "run_report",
+      "arguments": {
+        "id": 2.0
+      },
+      "floatText": true,
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "2.0"
+      }
+    },
+    {
+      "name": "minus zero",
+      "tool": "run_report",
+      "arguments": {
+        "id": -0.0
+      },
+      "floatText": true,
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "-0.0"
+      }
+    },
+    {
+      "name": "a list",
+      "tool": "run_report",
+      "arguments": {
+        "id": [
+          "a",
+          1,
+          null,
+          true
+        ]
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "['a', 1, None, True]"
+      }
+    },
+    {
+      "name": "an object keeps its order",
+      "tool": "run_report",
+      "arguments": {
+        "query": {
+          "z": "it's",
+          "a": [
+            1,
+            {
+              "b": null
+            }
+          ]
+        }
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "{'z': \"it's\", 'a': [1, {'b': None}]}"
+      }
+    },
+    {
+      "name": "text with quotes and a line break",
+      "tool": "run_report",
+      "arguments": {
+        "id": [
+          "a'b\"c\nd\\"
+        ]
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "['a\\'b\"c\\nd\\\\']"
+      }
+    },
+    {
+      "name": "an empty list is text",
+      "tool": "run_report",
+      "arguments": {
+        "id": []
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "[]"
+      }
+    },
+    {
+      "name": "text that is not plain ASCII",
+      "tool": "run_report",
+      "arguments": {
+        "path": "café/☃"
+      },
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "café/☃"
+      }
+    },
+    {
+      "name": "an empty resource is refused",
+      "tool": "run_report",
+      "arguments": {
+        "id": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a resource template",
+      "tool": "run_report",
+      "arguments": {
+        "invoice": "42",
+        "id": "other"
+      },
+      "resource": "invoices/{invoice}",
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "invoices/42"
+      }
+    },
+    {
+      "name": "a target template",
+      "tool": "run_report",
+      "arguments": {
+        "region": "eu",
+        "url": "u",
+        "id": 1
+      },
+      "target": "api/{region}",
+      "expect": {
+        "action": "run_report",
+        "target": "api/eu",
+        "resource": "1"
+      }
+    },
+    {
+      "name": "a fixed target",
+      "tool": "run_report",
+      "arguments": {
+        "url": "u"
+      },
+      "target": "billing-api",
+      "expect": {
+        "action": "run_report",
+        "target": "billing-api",
+        "resource": "run_report"
+      }
+    },
+    {
+      "name": "an amount",
+      "tool": "run_report",
+      "arguments": {
+        "id": "a",
+        "cost": 5
+      },
+      "amount": "cost",
+      "expect": {
+        "action": "run_report",
+        "target": "agent:tool-call",
+        "resource": "a",
+        "amount": 5
+      }
+    },
+    {
+      "name": "an amount that is missing",
+      "tool": "run_report",
+      "arguments": {
+        "id": "a"
+      },
+      "amount": "cost",
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a template that names a missing argument",
+      "tool": "run_report",
+      "arguments": {
+        "id": "a"
+      },
+      "resource": "x/{nope}",
+      "expect": {
+        "refused": true
+      }
+    }
+  ]
+}

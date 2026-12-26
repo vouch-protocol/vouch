@@ -252,10 +252,10 @@ public partial class VouchAgent
 /// <summary>What <see cref="VouchTools.SignTools"/> signs each call for.</summary>
 public sealed class SignToolsOptions
 {
-    /// <summary>A template for the target. Left out, it is the grant's target, else agent:tool-call.</summary>
+    /// <summary>A template for the target. Left out, it is the grant's target, else the first of the arguments target, url, endpoint, to, host and service that is text, else agent:tool-call.</summary>
     public string? Target { get; init; }
 
-    /// <summary>A template for the resource, such as "invoices/{invoice_id}". Left out, it is every argument in canonical JSON.</summary>
+    /// <summary>A template for the resource, such as "invoices/{invoice_id}". Left out, it is the first of the arguments resource, path, id, invoice_id, query and table that is not null, else the function's name.</summary>
     public string? Resource { get; init; }
 
     /// <summary>The argument that holds what a call spends.</summary>

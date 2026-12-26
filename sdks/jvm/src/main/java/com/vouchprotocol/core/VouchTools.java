@@ -19,13 +19,19 @@ public final class VouchTools {
         private Integer validSeconds;
         private BiConsumer<String, String> onSigned;
 
-        /** A template for the target. Left out, it is the grant's target, else agent:tool-call. */
+        /**
+         * A template for the target. Left out, it is the grant's target, else the first of the arguments
+         * target, url, endpoint, to, host and service that is text, else agent:tool-call.
+         */
         public SignToolsOptions target(String value) {
             target = value;
             return this;
         }
 
-        /** A template for the resource. Left out, it is every argument in canonical JSON. */
+        /**
+         * A template for the resource. Left out, it is the first of the arguments resource, path, id,
+         * invoice_id, query and table that is not null, else the function's name.
+         */
         public SignToolsOptions resource(String value) {
             resource = value;
             return this;

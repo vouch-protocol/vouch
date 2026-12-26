@@ -233,6 +233,42 @@ void signed_tools() {
   check(throws<std::invalid_argument>([&] { vouch::sign_tools(agent, {{"x", nullptr}}); }), "no function");
 }
 
+// What Python's sign_tools signs (test-vectors/sign-tools).
+void sign_tools_vector(const std::string& folder) {
+  std::ifstream file(folder + "/sign-tools/vector.json");
+  const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  const Json doc = Json::parse(text);
+  const Agent agent = Agent::create();
+  for (const Json& one : doc.at("cases").as_list()) {
+    const std::string name = one.at("name").as_text(), tool = one.at("tool").as_text();
+    vouch::SignToolsOptions options;
+    if (const Json* v = one.find("target")) options.target = v->as_text();
+    if (const Json* v = one.find("resource")) options.resource = v->as_text();
+    if (const Json* v = one.find("amount")) options.amount = v->as_text();
+    std::string credential;
+    options.on_signed = [&credential](const std::string& signed_credential, const std::string&) {
+      credential = signed_credential;
+    };
+    const auto tools = vouch::sign_tools(
+        agent, {{tool, [](const std::string&, const std::string&) { return std::string(); }}}, options);
+    const Json& expect = one.at("expect");
+    bool refused = false;
+    try {
+      tools.at(tool)(one.at("arguments").dump());
+    } catch (const vouch::SigningRefused&) {
+      refused = true;
+    }
+    check(refused == (expect.find("refused") != nullptr), name + ": refused");
+    if (refused || expect.find("refused") != nullptr) continue;
+    const Json intent = Json::parse(credential).at("credentialSubject").at("intent");
+    for (const char* key : {"action", "target", "resource", "amount"}) {
+      const Json* want = expect.find(key);
+      const Json* got = intent.find(key);
+      check((want == nullptr) == (got == nullptr) && (want == nullptr || same(*want, *got)), name + ": " + key);
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -240,6 +276,7 @@ int main(int argc, char** argv) {
   vectors(argc > 1 ? argv[1] : "../../../test-vectors");
   rounds_and_grant();
   signed_tools();
+  sign_tools_vector(argc > 1 ? argv[1] : "../../../test-vectors");
   if (failures == 0) std::cout << "all call tests passed\n";
   return failures == 0 ? 0 : 1;
 }

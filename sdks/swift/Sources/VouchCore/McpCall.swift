@@ -56,9 +56,11 @@ public final class McpSession {
 
 /// What ``VouchTools/signTools(_:_:options:)`` signs each call for.
 public struct SignToolsOptions {
-    /// A template for the target. Left out, it is the grant's target, else agent:tool-call.
+    /// A template for the target. Left out, it is the grant's target, else the first of the arguments
+    /// target, url, endpoint, to, host and service that is text, else agent:tool-call.
     public var target: String?
-    /// A template for the resource. Left out, it is every argument in canonical JSON.
+    /// A template for the resource. Left out, it is the first of the arguments resource, path, id,
+    /// invoice_id, query and table that is not null, else the function's name.
     public var resource: String?
     /// The argument that holds what a call spends.
     public var amount: String?

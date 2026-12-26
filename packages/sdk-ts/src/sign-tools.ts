@@ -5,18 +5,43 @@
  * functions that are not AI SDK tool objects.
  */
 
-import { AiSdkSigningRefused, signToolRecord, type AiSdkSignOptions } from './integrations/ai-sdk';
+import { AiSdkSigningRefused, signToolRecord, type AiSdkSignOptions, type CallDefaults } from './integrations/ai-sdk';
+import { pyRepr } from './pycompat';
 
 /** A function an agent runs as a tool: its arguments, and the credential of this call. */
 export type SignableTool = (args: any, context: { vouchCredential?: unknown }) => unknown;
+
+// Mirrors _derive_target and _derive_resource in vouch/autosign.py.
+const DEFAULTS: CallDefaults = {
+  target: (input) => {
+    const found = ['target', 'url', 'endpoint', 'to', 'host', 'service']
+      .map((key) => (Object.hasOwn(input, key) ? input[key] : undefined))
+      .find((value) => typeof value === 'string');
+    return (found as string | undefined) || undefined;
+  },
+  resource: (input, action) => {
+    const key = ['resource', 'path', 'id', 'invoice_id', 'query', 'table'].find(
+      (name) => Object.hasOwn(input, name) && input[name] !== null && input[name] !== undefined,
+    );
+    if (key === undefined) return action;
+    const value = input[key];
+    const text = typeof value === 'string' ? value : pyRepr(value);
+    if (!text) throw new Error("its resource must be a non-empty string, not ''");
+    return text;
+  },
+};
 
 /**
  * Wrap each function so that every call is signed before it runs. A call that
  * cannot be signed is not run: the returned promise rejects with
  * {@link AiSdkSigningRefused}, which says why.
  *
- * Left out, the target is the grant's (else `agent:tool-call`) and the
- * resource is every argument in its canonical JSON form.
+ * Left out, the target is the grant's, else the first of the arguments
+ * `target`, `url`, `endpoint`, `to`, `host` and `service` that is text, else
+ * `agent:tool-call`. The resource is the first of `resource`, `path`, `id`,
+ * `invoice_id`, `query` and `table` that is not null, else the action. These
+ * are the defaults of Python's `sign_tools`. A number is written as Python
+ * writes it, except that JavaScript cannot tell `1.0` from `1`.
  *
  * @example
  * ```ts
@@ -39,7 +64,7 @@ export function signTools<T extends Record<string, SignableTool>>(
     if (typeof run !== 'function') throw new TypeError(`signTools cannot sign ${name}: it is not a function`);
     records[name] = { execute: run };
   }
-  const signed = signToolRecord(records, { ...options, onRefused: 'throw' }, 'agent:tool-call') as unknown as Record<
+  const signed = signToolRecord(records, { ...options, onRefused: 'throw' }, 'agent:tool-call', DEFAULTS) as unknown as Record<
     string,
     { execute: (args: unknown, context?: Record<string, unknown>) => Promise<unknown> }
   >;

@@ -31,10 +31,13 @@ type SignedToolFunc func(ctx context.Context, arguments map[string]any) (any, er
 // SignToolsOptions says what each call is signed for.
 type SignToolsOptions struct {
 	// Target is a template, such as "billing-api". Left out, it is the grant's
-	// target, else "agent:tool-call".
+	// target, else the first of the arguments "target", "url", "endpoint",
+	// "to", "host" and "service" that is text, else "agent:tool-call".
 	Target string
 	// Resource is a template, such as "invoices/{invoice_id}". Left out, it is
-	// every argument in its canonical JSON form.
+	// the first of the arguments "resource", "path", "id", "invoice_id",
+	// "query" and "table" that is not null, else the function's name, as
+	// Python's sign_tools derives it.
 	Resource string
 	// Amount is the name of the argument that holds what a call spends.
 	Amount string

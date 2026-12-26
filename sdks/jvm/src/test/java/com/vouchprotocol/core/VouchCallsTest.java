@@ -201,6 +201,40 @@ class VouchCallsTest {
         assertEquals(1, ran.size());
     }
 
+    // What Python's sign_tools signs (test-vectors/sign-tools).
+    @SuppressWarnings("unchecked")
+    @Test
+    void signToolsMatchesThePythonVector() throws IOException {
+        VouchAgent agent = VouchAgent.create((String) null);
+        for (Object each : (List<Object>) GuardTest.vectors("sign-tools/vector.json").get("cases")) {
+            Map<String, Object> one = (Map<String, Object>) each;
+            String name = (String) one.get("name");
+            String tool = (String) one.get("tool");
+            List<String> signed = new ArrayList<>();
+            Map<String, BiFunction<String, String, String>> tools = new LinkedHashMap<>();
+            tools.put(tool, (arguments, credential) -> {
+                signed.add(credential);
+                return arguments;
+            });
+            Function<String, String> run = VouchTools.signTools(agent, tools, new VouchTools.SignToolsOptions()
+                    .target((String) one.get("target")).resource((String) one.get("resource"))
+                    .amount((String) one.get("amount"))).get(tool);
+            Map<String, Object> expect = (Map<String, Object>) one.get("expect");
+            String arguments = GuardNative.write(one.get("arguments"));
+            if (expect.containsKey("refused")) {
+                assertThrows(SigningRefusedException.class, () -> run.apply(arguments), name);
+                continue;
+            }
+            run.apply(arguments);
+            Map<String, Object> intent = (Map<String, Object>) ((Map<String, Object>) JsonReader
+                    .objectStrict(signed.get(0)).get("credentialSubject")).get("intent");
+            for (String key : new String[] {"action", "target", "resource", "amount"}) {
+                assertTrue(same(expect.get(key), intent.get(key)),
+                        name + ": " + key + " is " + intent.get(key) + ", Python signs " + expect.get(key));
+            }
+        }
+    }
+
     // A small server that records each request and answers with what it is told.
     private static final class Server implements AutoCloseable {
         final ServerSocket listener;

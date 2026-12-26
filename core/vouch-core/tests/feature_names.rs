@@ -25,6 +25,10 @@ use vouch_core::recovery::split_identity as _;
 use vouch_core::robotics::mint_robot_identity as _;
 use vouch_core::root_of_trust::verify_identity_chain as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::safe_fetch_json as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::sign_tools as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
@@ -40,10 +44,6 @@ use vouch_core::sdk::GuardOptions as _;
 use vouch_core::sdk::MemoryReplayStore as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::SidecarClient as _;
-#[cfg(feature = "sdk")]
-use vouch_core::sdk::safe_fetch_json as _;
-#[cfg(feature = "sdk")]
-use vouch_core::sdk::sign_tools as _;
 use vouch_core::session_voucher::verify_session_voucher as _;
 use vouch_core::status_list::check_credential_status as _;
 use vouch_core::status_list::encode_bitstring as _;

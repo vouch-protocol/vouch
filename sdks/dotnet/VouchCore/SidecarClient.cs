@@ -172,7 +172,8 @@ public sealed class SidecarClient
             throw new SidecarException(e.Status, why);
         }
         catch (OperationCanceledException) { throw Unreachable($"it did not answer within {_timeoutSeconds} seconds"); }
-        catch (Exception e) when (e is SafeFetchException or IOException or SocketException or VouchException or System.Security.Authentication.AuthenticationException)
+        // ArgumentException: a host name TLS cannot write.
+        catch (Exception e) when (e is SafeFetchException or IOException or SocketException or VouchException or ArgumentException or System.Security.Authentication.AuthenticationException)
         {
             throw Unreachable(e.Message);
         }

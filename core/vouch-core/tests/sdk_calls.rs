@@ -421,3 +421,38 @@ fn nearby_addresses_and_the_saved_token() {
         .unwrap()
         .contains("private network"));
 }
+
+// What Python's `sign_tools` signs (test-vectors/sign-tools).
+#[test]
+fn sign_tools_matches_the_python_vector() {
+    let agent = AgentIdentity::create().unwrap();
+    for case in vector("sign-tools")["cases"].as_array().unwrap() {
+        let seen = RefCell::new(None);
+        let keep = |credential: &str| *seen.borrow_mut() = Some(credential.to_string());
+        let name = case["tool"].as_str().unwrap();
+        let run: Tool = Box::new(|_, _| Ok(Value::Null));
+        let tools = sign_tools(
+            &agent,
+            vec![(name, run)],
+            SignToolsOptions {
+                target: case["target"].as_str(),
+                resource: case["resource"].as_str(),
+                amount: case["amount"].as_str(),
+                on_signed: Some(&keep),
+                ..Default::default()
+            },
+        );
+        let answer = tools[name].run(&case["arguments"]);
+        let label = &case["name"];
+        if case["expect"]["refused"] == true {
+            assert!(answer.is_err(), "{label}");
+            continue;
+        }
+        assert!(answer.is_ok(), "{label}");
+        let credential: Value = serde_json::from_str(seen.borrow().as_ref().unwrap()).unwrap();
+        let intent = &credential["credentialSubject"]["intent"];
+        for key in ["action", "target", "resource", "amount"] {
+            assert_eq!(intent.get(key), case["expect"].get(key), "{label}: {key}");
+        }
+    }
+}

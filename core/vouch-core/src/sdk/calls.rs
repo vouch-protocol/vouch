@@ -312,10 +312,14 @@ pub type Tool<'a> = Box<dyn Fn(&Value, &str) -> Result<Value, BoxError> + 'a>;
 #[derive(Default, Clone, Copy)]
 pub struct SignToolsOptions<'a> {
     /// A template for the target, such as `"billing-api"`. Left out, it is the
-    /// grant's target, else `agent:tool-call`.
+    /// grant's target, else the first of the arguments `target`, `url`,
+    /// `endpoint`, `to`, `host` and `service` that is text, else
+    /// `agent:tool-call`.
     pub target: Option<&'a str>,
     /// A template for the resource, such as `"invoices/{invoice_id}"`. Left
-    /// out, it is every argument, in its canonical JSON form.
+    /// out, it is the first of the arguments `resource`, `path`, `id`,
+    /// `invoice_id`, `query` and `table` that is not null, else the function's
+    /// name, as Python's `sign_tools` derives it.
     pub resource: Option<&'a str>,
     /// The argument that holds what a call spends.
     pub amount: Option<&'a str>,

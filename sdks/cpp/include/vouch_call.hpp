@@ -64,8 +64,10 @@ struct CallOptions {
 
 // What sign_tools signs each call for. Empty means left out.
 struct SignToolsOptions {
-  std::string target;    // a template; else the grant's target, else agent:tool-call
-  std::string resource;  // a template; else every argument in canonical JSON
+  std::string target;    // a template; else the grant's target, else the first of the arguments
+                         // target, url, endpoint, to, host and service that is text, else agent:tool-call
+  std::string resource;  // a template; else the first of the arguments resource, path, id,
+                         // invoice_id, query and table that is not null, else the function's name
   std::string amount;    // the argument that holds what a call spends
   std::string parent_credential;
   int64_t valid_seconds = 0;

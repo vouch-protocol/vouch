@@ -1,4 +1,8 @@
 import Foundation
+#if canImport(Network)
+import Network
+import Security
+#endif
 #if canImport(Glibc)
 import Glibc
 #else
@@ -29,10 +33,17 @@ public protocol VouchStream: AnyObject {
 }
 
 /// How names are looked up and connections are made. Left as it is, it uses the
-/// system's and speaks plain TCP. The Swift standard library has no TLS of its
-/// own that can be tied to a checked address, so an https fetch needs `tls`:
-/// your function that runs TLS over an open stream and checks the certificate
-/// for the host.
+/// system's.
+///
+/// On Apple platforms https works as it is: the system's TLS (the Network
+/// framework) connects to the address that was checked, uses no proxy, and
+/// checks the certificate for the host. `connect` is then not used for https.
+/// URLSession is not used, because it looks the name up again by itself and so
+/// could connect to an address nobody checked.
+///
+/// On Linux, Swift has no TLS of its own here, so https needs `tls`: your
+/// function that runs TLS over an open stream and checks the certificate for
+/// the host.
 public struct VouchNetwork {
     public var resolve: (String) throws -> [String] = SocketStream.resolve
     /// Only ever given an address that has passed the checks.
@@ -47,8 +58,16 @@ public struct VouchNetwork {
         var last: Error = SafeFetchError("no address was found")
         for ip in addresses {
             let plain: VouchStream
+            let secured: Bool
             do {
-                plain = try connect(ip, port, try left(deadline))
+                #if canImport(Network)
+                secured = secure && tls == nil
+                #else
+                secured = false
+                #endif
+                plain = secured
+                    ? try systemTLS(ip, port, host, try left(deadline))
+                    : try connect(ip, port, try left(deadline))
             } catch {
                 last = error
                 continue
@@ -56,7 +75,7 @@ public struct VouchNetwork {
             defer { plain.close() }
             var stream = plain
             stream.setTimeout(try left(deadline))
-            if secure {
+            if secure, !secured {
                 guard let tls = tls else {
                     throw SafeFetchError("https needs a TLS connector: set VouchNetwork.tls")
                 }
@@ -66,6 +85,15 @@ public struct VouchNetwork {
             return try read(stream, kind, deadline)
         }
         throw last
+    }
+
+    // Only reached where the system has TLS.
+    private func systemTLS(_ ip: String, _ port: Int, _ host: String, _ timeout: Double) throws -> VouchStream {
+        #if canImport(Network)
+        return try SystemTLSStream(ip: ip, port: port, host: host, timeout: timeout)
+        #else
+        throw SafeFetchError("https needs a TLS connector: set VouchNetwork.tls")
+        #endif
     }
 
     // The core reads the answer as it comes.
@@ -207,6 +235,93 @@ final class SocketStream: VouchStream {
         }
     }
 }
+
+#if canImport(Network)
+/// TLS from the system, to an address that has passed the checks. The
+/// certificate is checked for `host`, and no proxy is used.
+final class SystemTLSStream: VouchStream {
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "com.vouch-protocol.fetch")
+    private var limit: Double
+    private var ended = false
+
+    init(ip: String, port: Int, host: String, timeout: Double) throws {
+        guard let number = UInt16(exactly: port), let at = NWEndpoint.Port(rawValue: number) else {
+            throw SafeFetchError("no connection could be opened")
+        }
+        let options = NWProtocolTLS.Options()
+        sec_protocol_options_set_tls_server_name(options.securityProtocolOptions, host)
+        sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions, .TLSv12)
+        let parameters = NWParameters(tls: options)
+        parameters.preferNoProxies = true
+        connection = NWConnection(host: NWEndpoint.Host(ip), port: at, using: parameters)
+        limit = timeout
+        let settled = DispatchSemaphore(value: 0)
+        var ready = false
+        var failure: NWError?
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                ready = true
+                settled.signal()
+            case .failed(let error), .waiting(let error):
+                failure = error
+                settled.signal()
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+        try wait(settled)
+        if !ready {
+            connection.cancel()
+            throw SafeFetchError("could not connect to \(ip): \(failure.map { "\($0)" } ?? "it was closed")")
+        }
+    }
+
+    deinit { close() }
+
+    private func wait(_ done: DispatchSemaphore) throws {
+        if done.wait(timeout: .now() + min(limit, 1e9)) == .timedOut {
+            connection.cancel()
+            throw SafeFetchError("it did not answer in time")
+        }
+    }
+
+    func setTimeout(_ seconds: Double) { limit = seconds }
+
+    func send(_ bytes: Data) throws {
+        let done = DispatchSemaphore(value: 0)
+        var failure: NWError?
+        connection.send(content: bytes, completion: .contentProcessed { error in
+            failure = error
+            done.signal()
+        })
+        try wait(done)
+        if failure != nil { throw SafeFetchError("the connection was lost") }
+    }
+
+    func receive() throws -> Data {
+        while !ended {
+            let done = DispatchSemaphore(value: 0)
+            var got = Data()
+            var failure: NWError?
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
+                got = data ?? Data()
+                if complete { self.ended = true }
+                failure = error
+                done.signal()
+            }
+            try wait(done)
+            if !got.isEmpty { return got }
+            if failure != nil, !ended { throw SafeFetchError("the connection was lost") }
+        }
+        return Data()
+    }
+
+    func close() { connection.cancel() }
+}
+#endif
 
 /// Gets DID documents, did:webvh logs and status lists from the web safely:
 /// https only, public addresses only, one look-up whose addresses are all

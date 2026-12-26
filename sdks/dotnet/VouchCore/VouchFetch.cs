@@ -171,7 +171,7 @@ public static class VouchFetch
                 throw new SafeFetchException("it did not answer in time");
             }
         }
-        catch (Exception e) when (e is IOException or SocketException or VouchException or System.Security.Authentication.AuthenticationException)
+        catch (Exception e) when (e is IOException or SocketException or VouchException or ArgumentException or System.Security.Authentication.AuthenticationException)
         {
             throw new SafeFetchException(e.Message);
         }

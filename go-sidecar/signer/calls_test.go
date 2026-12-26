@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -420,5 +421,58 @@ func TestSafeFetch(t *testing.T) {
 	}
 	if _, err := signer.SafeFetchDIDDocument(ctx, "did:web:status.example", []string{"else.example"}, network("93.184.216.34")); err == nil {
 		t.Fatal("a host that is not listed")
+	}
+}
+
+// What Python's sign_tools signs (test-vectors/sign-tools).
+func TestSignToolsAgainstThePythonVector(t *testing.T) {
+	t.Setenv("VOUCH_GRANT", "")
+	os.Unsetenv("VOUCH_GRANT")
+	agent, err := signer.NewAgentIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Cases []struct {
+			Name, Tool, Target, Resource, Amount string
+			// Kept as written: 2.0 stays 2.0.
+			Arguments map[string]json.RawMessage
+			Expect    map[string]any
+		}
+	}
+	if err := json.Unmarshal(readVector(t, "sign-tools", "vector.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range doc.Cases {
+		var intent map[string]any
+		tools, err := signer.SignTools(agent, map[string]signer.ToolFunc{
+			c.Tool: func(context.Context, map[string]any, map[string]any) (any, error) { return nil, nil },
+		}, signer.SignToolsOptions{Target: c.Target, Resource: c.Resource, Amount: c.Amount,
+			OnSigned: func(credential map[string]any, _ string) {
+				intent = credential["credentialSubject"].(map[string]any)["intent"].(map[string]any)
+			}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arguments := map[string]any{}
+		for key, value := range c.Arguments {
+			arguments[key] = value
+		}
+		_, err = tools[c.Tool](context.Background(), arguments)
+		if c.Expect["refused"] == true {
+			if err == nil {
+				t.Errorf("%s: it ran", c.Name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		for _, key := range []string{"action", "target", "resource", "amount"} {
+			if fmt.Sprint(intent[key]) != fmt.Sprint(c.Expect[key]) {
+				t.Errorf("%s: %s is %v, Python signs %v", c.Name, key, intent[key], c.Expect[key])
+			}
+		}
 	}
 }

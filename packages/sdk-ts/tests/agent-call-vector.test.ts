@@ -144,11 +144,39 @@ describe('signTools', () => {
       { signer: agent, target: 'reports', onSigned: (c: Obj) => seen.push(c) },
     );
     await expect(tools.read({ id: 3 })).resolves.toBe('report 3');
-    expect(seen[0].credentialSubject.intent).toMatchObject({ action: 'read', target: 'reports', resource: '{"id":3}' });
+    expect(seen[0].credentialSubject.intent).toMatchObject({ action: 'read', target: 'reports', resource: '3' });
     let ran = false;
     const paid = signTools({ pay: () => (ran = true) }, { signer: agent, amount: 'cost' });
     await expect(paid.pay({})).rejects.toThrow(/was not run/);
     expect(ran).toBe(false);
     expect(() => signTools({ nope: 'x' as never }, { signer: agent })).toThrow(TypeError);
+  });
+});
+
+// What Python's `sign_tools` signs (test-vectors/sign-tools).
+describe('signTools against the Python vector', () => {
+  const cases: Obj[] = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'sign-tools', 'vector.json'), 'utf8'),
+  ).cases;
+
+  // JavaScript cannot tell 1.0 from 1, so those cases cannot be asked here.
+  it.each(cases.filter((c) => !c.floatText))('$name', async (c) => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const seen: Obj[] = [];
+    const tools = signTools(
+      { [c.tool]: () => null },
+      { signer: agent, target: c.target, resource: c.resource, amount: c.amount, onSigned: (s: Obj) => seen.push(s) },
+    );
+    const run = tools[c.tool](c.arguments);
+    if (c.expect.refused) {
+      await expect(run).rejects.toThrow(/was not run/);
+      return;
+    }
+    await run;
+    const intent = seen[0].credentialSubject.intent;
+    const got = Object.fromEntries(
+      ['action', 'target', 'resource', 'amount'].filter((k) => k in intent).map((k) => [k, intent[k]]),
+    );
+    expect(got).toEqual(c.expect);
   });
 });

@@ -4,9 +4,12 @@
 //! look-up whose addresses are all checked, no proxy, no redirect, one
 //! deadline and a size limit. This module makes the connection.
 //!
-//! The Rust standard library has no TLS, and this crate adds no dependency for
-//! it, so you give [`Network::tls`] a function that wraps a connection in TLS
-//! for a host name. Everything else is done for you.
+//! **https does not work by itself in Rust.** Rust's standard library has no
+//! TLS, and this crate does not add a library for it. You give [`Network::tls`]
+//! a function that runs TLS over an open connection and checks the certificate
+//! for the host name, with the TLS library your program already uses. Without
+//! it, every safe fetch and every https sidecar address is refused. A sidecar on
+//! this machine over plain http works as it is.
 //!
 //! ```no_run
 //! use vouch_core::sdk::fetch::{safe_fetch_json, Network};

@@ -60,7 +60,6 @@ pub mod validator;
 pub use crate::rules::RuleDecision;
 pub use calls::{sign_tools, McpSession, SignToolsOptions, SignedTool};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
-pub use sidecar::SidecarClient;
 pub use guard::{Call, Decision, Guard, GuardOptions, Refused, ToolOptions};
 pub use identity::{
     grant_chain, AgentIdentity, DelegateOptions, SignFunction, SignOptions, VerifyOptions,
@@ -71,6 +70,7 @@ pub use replay::{
     default_replay_store, MemoryReplayStore, ReplayStore, ReplayStoreFullError,
     DEFAULT_REPLAY_CAPACITY,
 };
+pub use sidecar::SidecarClient;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};

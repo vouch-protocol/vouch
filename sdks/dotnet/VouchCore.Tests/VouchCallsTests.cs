@@ -16,7 +16,7 @@ using Xunit;
 
 namespace VouchCore.Tests;
 
-public class VouchCallsTests
+public partial class VouchCallsTests
 {
     private static string Vector(string name)
     {
@@ -164,6 +164,37 @@ public class VouchCallsTests
         foreach (string bad in new[] { "{\"invoice\":\"42\"}", "{\"invoice\":\"42\",\"cost\":-1}", "{\"cost\":1}", "{\"invoice\":\"*\",\"cost\":1}", "nonsense" })
             await Assert.ThrowsAsync<SigningRefusedException>(() => tools["pay"](bad));
         Assert.Equal(1, ran);
+    }
+
+    // What Python's sign_tools signs (test-vectors/sign-tools).
+    [Fact]
+    public async Task SignToolsMatchesThePythonVector()
+    {
+        Environment.SetEnvironmentVariable("VOUCH_GRANT", null);
+        var agent = VouchAgent.Create();
+        foreach (JsonNode? one in (JsonArray)JsonNode.Parse(Vector("sign-tools"))!["cases"]!)
+        {
+            string name = one!["name"]!.GetValue<string>(), tool = one["tool"]!.GetValue<string>();
+            string? credential = null;
+            var tools = VouchTools.SignTools(agent, new Dictionary<string, Func<string, string, Task<string>>>
+            {
+                [tool] = (arguments, signed) => { credential = signed; return Task.FromResult(arguments); },
+            }, new SignToolsOptions
+            {
+                Target = one["target"]?.GetValue<string>(), Resource = one["resource"]?.GetValue<string>(),
+                Amount = one["amount"]?.GetValue<string>(),
+            });
+            var expect = (JsonObject)one["expect"]!;
+            if (expect.ContainsKey("refused"))
+            {
+                await Assert.ThrowsAsync<SigningRefusedException>(() => tools[tool](one["arguments"]!.ToJsonString()));
+                continue;
+            }
+            await tools[tool](one["arguments"]!.ToJsonString());
+            var intent = (JsonObject)JsonNode.Parse(credential!)!["credentialSubject"]!["intent"]!;
+            foreach (string key in new[] { "action", "target", "resource", "amount" })
+                Assert.True(Same(expect[key], intent[key]), $"{name}: {key} is {intent[key]}, Python signs {expect[key]}");
+        }
     }
 
     // A small server that records each request and answers with what it is told.

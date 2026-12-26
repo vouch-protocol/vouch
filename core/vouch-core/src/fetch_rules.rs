@@ -867,6 +867,9 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
             at.host
         )));
     }
+    if !(at.host.contains(':') || parse_v4(&at.host).is_some() || is_plain_name(&at.host, true)) {
+        return Ok(refusal(not_a_sidecar(url)));
+    }
     if token.is_some_and(|t| !t.bytes().all(|b| (0x20..=0x7e).contains(&b))) {
         return Ok(refusal(
             "the sidecar token holds a character that cannot be sent, such as a line break",
@@ -999,16 +1002,13 @@ struct SidecarAt {
 /// digits, hyphens, underscores and dots, an IPv4 address, or an IPv6
 /// address in brackets), an optional port from 1 to 65535, and an optional
 /// path. One with a user name or a password is refused without being shown.
+/// The host itself is checked by the caller, after the token rule, so a token
+/// that may not go there is refused in the token rule's words.
 fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
     const USER_INFO: &str = "the sidecar's address holds a user name or a password, so it is \
                              not used: leave them out, and pass the token as token or \
                              VOUCH_SIDECAR_TOKEN";
-    let not_one = || {
-        format!(
-            "this is not the address of a sidecar: it is http:// or https:// with a host, such \
-             as {DEFAULT_SIDECAR}"
-        )
-    };
+    let not_one = || not_a_sidecar(url);
     let base = url.trim_end_matches('/');
     let parts = base.split_once("://").and_then(|(scheme, rest)| {
         let tls = match scheme.to_ascii_lowercase().as_str() {
@@ -1029,11 +1029,10 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
     // Python takes an empty port ("host:") for the scheme's own.
     let authority = authority.strip_suffix(':').unwrap_or(authority);
     let (host, port) = split_authority(authority).ok_or_else(not_one)?;
-    let host_ok = host.contains(':') || parse_v4(&host).is_some() || is_plain_name(&host, true);
     let prefix_ok = prefix
         .bytes()
         .all(|b| (0x21..=0x7e).contains(&b) && b != b'?' && b != b'#');
-    if !host_ok || !prefix_ok {
+    if !prefix_ok {
         return Err(not_one());
     }
     Ok(SidecarAt {
@@ -1042,6 +1041,14 @@ fn sidecar_address(url: &str) -> core::result::Result<SidecarAt, String> {
         port: port.unwrap_or(if tls { 443 } else { 80 }),
         prefix: prefix.to_string(),
     })
+}
+
+fn not_a_sidecar(url: &str) -> String {
+    format!(
+        "{} is not the address of a sidecar: it is http:// or https:// with a host, such as \
+         {DEFAULT_SIDECAR}",
+        crate::grant_chain::py_repr_str(url)
+    )
 }
 
 /// The deepest a sidecar request's body may nest. Python's `json.dumps`

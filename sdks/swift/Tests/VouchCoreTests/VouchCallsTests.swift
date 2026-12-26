@@ -185,6 +185,34 @@ final class VouchCallsTests: XCTestCase {
         XCTAssertEqual(ran.count, 1)
     }
 
+    // What Python's sign_tools signs (test-vectors/sign-tools).
+    func testSignToolsMatchesThePythonVector() throws {
+        let agent = try VouchAgent.create()
+        for one in list(try vectors("sign-tools/vector.json")["cases"]) {
+            let name = one["name"]!.string!
+            let tool = one["tool"]!.string!
+            var signed: [String] = []
+            let tools = VouchTools.signTools(
+                agent,
+                [tool: { arguments, credential in
+                    signed.append(credential)
+                    return arguments
+                }],
+                options: SignToolsOptions(target: one["target"]?.string, resource: one["resource"]?.string,
+                                          amount: one["amount"]?.string))
+            let expect = one["expect"]!
+            if expect["refused"] != nil {
+                XCTAssertThrowsError(try tools[tool]!(one["arguments"]!.text), name)
+                continue
+            }
+            _ = try tools[tool]!(one["arguments"]!.text)
+            let intent = try JsonReader.read(signed[0])["credentialSubject"]!["intent"]!
+            for key in ["action", "target", "resource", "amount"] {
+                XCTAssertEqual(intent[key]?.text, expect[key]?.text, "\(name): \(key)")
+            }
+        }
+    }
+
     // A connection that answers with what it is told and keeps what was sent.
     private final class Scripted: VouchStream {
         var answer: Data
@@ -341,11 +369,13 @@ final class VouchCallsTests: XCTestCase {
         XCTAssertThrowsError(try VouchFetch.safeFetchDidDocument(
             "did:web:status.example", hosts: ["else.example"], network: good))
         XCTAssertTrue(wire.dialed.isEmpty)
-        // No TLS connector, no https.
+        // Without system TLS, no TLS connector means no https.
+        #if !canImport(Network)
         var plain = network(wire, ["93.184.216.34"], "")
         plain.tls = nil
         XCTAssertThrowsError(try VouchFetch.safeFetchJson("https://status.example/list", network: plain)) {
             XCTAssertTrue("\($0)".contains("TLS"), "\($0)")
         }
+        #endif
     }
 }
