@@ -719,3 +719,13 @@ def test_a_fetched_document_holds_so_many_values_and_no_more():
         did_web._parse_document(document(MAX_DOCUMENT_VALUES // 2 + 10))
     # A long text is one value.
     assert len(_fetcher(lambda url: b'{"x": "%s"}' % (b"a" * 4_000_000)).get(URL)["x"]) == 4_000_000
+
+
+@pytest.mark.parametrize("declared", [131072.0, True, "131072", None])
+def test_saved_state_length_must_be_a_whole_number(declared):
+    """A saved list whose length is 131072.0, true or text is refused, as in every SDK."""
+    state = StatusList(status_list_id="https://issuer.example/status/1").to_state_dict()
+    assert StatusList.from_state_dict(state).length == 131072
+    state["length"] = declared
+    with pytest.raises(StatusListError, match="length mismatch: state declares"):
+        StatusList.from_state_dict(state)

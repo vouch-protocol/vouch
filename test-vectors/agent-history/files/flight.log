@@ -1,0 +1,3 @@
+{"timestamp": "2026-12-26T11:00:49.732141Z", "event": "ALLOWED", "did": "did:key:z6MkoJsuN2huLfkaKM4PiSXLYzNGEDzxbuibwpv8xYUx9WPa", "tool": "send_email", "args": {"password": "hunter2"}}
+{"timestamp": "2026-12-26T11:00:49.732475Z", "event": "BLOCKED", "did": "did:key:z6MkoJsuN2huLfkaKM4PiSXLYzNGEDzxbuibwpv8xYUx9WPa", "tool": "delete_repo", "args": {"repo": "secret-repo"}, "reason": "not allowed"}
+{"timestamp": "2026-12-26T11:00:49.732755Z", "event": "ALLOWED", "did": "did:key:z6MktzcB84drQPfdyogGo6NGKCHtTio4u1DnKDxbwmEe4pXH", "tool": "send_email", "args": {}}

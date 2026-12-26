@@ -99,6 +99,26 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>did-webvh-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/trust-wrappers/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>trust-wrappers-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/time/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>time-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/delegation-attenuation/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>attenuation-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/root-of-trust/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>root-of-trust-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/bitstring-status-list/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>status-list-vector.json</Link>
+    </None>
   </ItemGroup>
 
 </Project>

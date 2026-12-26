@@ -45,7 +45,10 @@ std = [
 # The Rust SDK (src/sdk): an identity, a guard, a policy file and a replay
 # store. Off by default. It reads files, so the language bindings never turn it
 # on.
-sdk = ["std", "trail-file"]
+sdk = ["std", "trail-file", "identity-store"]
+# Finding, opening and saving the identity on this machine
+# (src/identity_store.rs). For native builds.
+identity-store = ["std"]
 # Writing an audit trail to a file (src/trail_file.rs). For native builds. The
 # browser build leaves it off.
 trail-file = ["std"]
