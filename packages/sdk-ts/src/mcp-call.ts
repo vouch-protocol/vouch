@@ -30,6 +30,7 @@ import { CREDENTIAL_ARG, CREDENTIAL_META_KEY, INTENT_META_KEY, callResource } fr
 import { helpFor } from './help';
 import { canonicalizeToString } from './jcs';
 import { grantFor, grantedIntent, signChecked, type Under } from './operator-grant';
+import { isPrintableChar } from './pycompat';
 import { checkResource, fillTemplate } from './template';
 import type { SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -396,6 +397,8 @@ function readEntry(said: unknown, schema: unknown): Listed | string {
       const why = messageOf(error).replace("tool '': ", '').replace('the resource template ', 'the template ');
       return `the server's resource template is unclear: ${why}`;
     }
+    const problem = fixedTextProblem(resource);
+    if (problem) return `the server's resource template is unclear: ${problem}`;
   }
   if (own(said, 'amount') && (typeof amount !== 'string' || !names.has(amount))) {
     return `the server says what a call spends is in ${JSON.stringify(amount)}, which is not one of the tool's arguments`;
@@ -414,6 +417,38 @@ function readEntry(said: unknown, schema: unknown): Listed | string {
     required,
     defaults: Object.fromEntries(defaults),
   };
+}
+
+/**
+ * Why the template's own text, the part around its fields, cannot be signed as
+ * it is: the same checks a value put in a field gets. Mirrors vouch/_mcp_sign.py.
+ */
+function fixedTextProblem(template: string): string | undefined {
+  const pieces = template.split(/\{[A-Za-z_][A-Za-z0-9_]*\}/);
+  const shown = JSON.stringify(template.length > 57 ? `${template.slice(0, 57)}...` : template);
+  if (pieces.some((piece) => piece.includes('*'))) {
+    return `the template ${shown} has '*' in its own text, which a rule reads as a pattern for many names`;
+  }
+  for (const piece of pieces) {
+    let what: string;
+    if (![...piece].every(isPrintableChar)) {
+      what =
+        'has a character in its own text that cannot be seen (a control character, a line break or an invisible ' +
+        'mark), so it may not be read as it looks';
+    } else if (piece.normalize('NFC') !== piece) {
+      what =
+        'writes a letter and its accent as two characters in its own text. Unicode also writes them as one (NFC), ' +
+        'so the same word could be two different texts';
+    } else if (piece.normalize('NFKC') !== piece) {
+      what =
+        'has a character in its own text that Unicode reads as another one (such as a full-width / or . or a ' +
+        'ligature), so it may be read as something else';
+    } else {
+      continue;
+    }
+    return `the template ${shown} ${what}`;
+  }
+  return undefined;
 }
 
 // -- what to sign -------------------------------------------------------------------

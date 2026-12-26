@@ -1064,6 +1064,7 @@ export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integra
 // Mastra tools, signed before they run (`@mastra/core` is an optional peer
 // dependency; this module never imports it).
 export { signMastraTools } from './integrations/mastra';
+export { signTools, type SignableTool } from './sign-tools';
 export type { MastraSignOptions } from './integrations/mastra';
 
 // VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.

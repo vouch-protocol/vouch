@@ -403,7 +403,7 @@ impl AgentIdentity {
     }
 
     /// The grant to sign under: the one given, else the one `VOUCH_GRANT` names.
-    fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
+    pub(super) fn parent_of(&self, given: Option<&str>) -> Result<Option<Value>> {
         if let Some(grant) = given {
             return Ok(Some(read(grant, "parent_credential")?));
         }
@@ -468,7 +468,7 @@ impl AgentIdentity {
         }
     }
 
-    fn issue(
+    pub(super) fn issue(
         &self,
         intent: Value,
         valid_seconds: Option<i64>,

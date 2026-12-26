@@ -45,6 +45,7 @@ import {
 import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { encodeMLDSA44Public } from './multikey';
+import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import { grantFor, signChecked } from './operator-grant';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
@@ -288,6 +289,21 @@ export class Agent {
         'raw key, create the Agent with allowKeyExport: true.'
       );
     }
+  }
+
+  /**
+   * Call a tool on a guarded MCP server: sign exactly what the server
+   * publishes for it, then send it. The same as {@link callMcpTool}.
+   *
+   * @throws CallNotSent the call was not sent; the message says why.
+   */
+  call<C extends McpClient>(
+    client: C,
+    tool: string,
+    args: Record<string, unknown> = {},
+    options: McpCallOptions = {},
+  ): Promise<Awaited<ReturnType<C['callTool']>>> {
+    return callMcpTool(this, client, tool, args, options);
   }
 
   /**

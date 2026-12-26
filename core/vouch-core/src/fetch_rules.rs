@@ -937,6 +937,53 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     Ok(Value::Object(answer))
 }
 
+/// `{"ips": [address], "host": name}` to `{"ips": [address]}`: the addresses a
+/// one-word name stands for that a token may reach over plain http, which is
+/// this machine and private or link-local addresses. `{"refusal": why}` when
+/// none is left. Used when [`sidecar_request_json`] answers `privateOnly`.
+pub(crate) fn nearby_addresses_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let members = object(request, &["fn", "ips", "host"])?;
+    let not_a_list = || CoreError::Json("\"ips\" must be a list of addresses".into());
+    let host = text_member(members, "host")?;
+    let ips: Vec<&str> = members
+        .get("ips")
+        .and_then(Value::as_array)
+        .ok_or_else(not_a_list)?
+        .iter()
+        .map(|ip| ip.as_str().ok_or_else(not_a_list))
+        .collect::<Result<_>>()?;
+    let nearby: Vec<&str> = ips
+        .into_iter()
+        .filter(|ip| is_private_address(ip))
+        .collect();
+    if nearby.is_empty() {
+        return Ok(refusal(format!(
+            "the token is not sent to {host} over plain http: the name stands for no address \
+             on this machine or a private network. Give the sidecar an https address, or \
+             leave the token out when it needs none"
+        )));
+    }
+    Ok(json!({ "ips": nearby }))
+}
+
+/// Whether an address a name lookup gave is this machine or on a private
+/// network. A zone (`%eth0`) is not part of the address.
+fn is_private_address(text: &str) -> bool {
+    let text = text.split('%').next().unwrap_or_default();
+    if let Some([a, b, _, _]) = parse_v4(text) {
+        return a == 127
+            || a == 10
+            || (a == 172 && (16..=31).contains(&b))
+            || (a == 192 && b == 168)
+            || (a == 169 && b == 254);
+    }
+    match parse_v6(text) {
+        Some(v6) => v6 == 1 || v6 >> 121 == 0xfc >> 1 || v6 >> 118 == 0xfe80 >> 6,
+        None => false,
+    }
+}
+
 /// A sidecar's address, taken apart.
 struct SidecarAt {
     tls: bool,

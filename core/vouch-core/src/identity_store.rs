@@ -1072,6 +1072,37 @@ fn grant(env: &Env, did: &str) -> Said<Value> {
     }
 }
 
+/// The token the signing sidecar saved in `~/.vouch/sidecar-token`, or null
+/// when there is none. It is a secret: it is read only when it is this user's
+/// own and nobody else can read or change it, checked on the opened file.
+fn sidecar_token(env: &Env) -> Said<Value> {
+    let home = env.expand("~");
+    if !std::path::Path::new(&home).is_absolute() {
+        return Ok(Value::Null);
+    }
+    let path = join(&join(&home, ".vouch"), "sidecar-token");
+    let refused = |why: String| format!("~/.vouch/sidecar-token is not used: {why}");
+    link_owner(&path).map_err(refused)?;
+    let Ok(file) = open_nonblocking(&path, true) else {
+        return Ok(Value::Null);
+    };
+    let meta = match file.metadata() {
+        Ok(meta) if meta.is_file() => meta,
+        _ => return Ok(Value::Null),
+    };
+    owner_rule(&meta).map_err(refused)?;
+    let Ok(raw) = read_up_to(file, 4096) else {
+        return Ok(Value::Null);
+    };
+    let token = core::str::from_utf8(&raw[..raw.len().min(4096)])
+        .map(str::trim)
+        .unwrap_or_default();
+    Ok(match token {
+        "" => Value::Null,
+        token => Value::String(token.into()),
+    })
+}
+
 fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
     match members.get(name) {
         None | Some(Value::Null) => Ok(None),
@@ -1082,7 +1113,7 @@ fn text<'a>(members: &'a Map<String, Value>, name: &str) -> Result<Option<&'a st
 
 /// Every rule of this area as one JSON request, with the rule's name in `fn`:
 /// `load` ({"did"?}), `save` ({"keys", "passphrase"?, "keyDir"?}) and `grant`
-/// ({"did"}). Each takes `env`, a map of the variables it reads, or reads this
+/// ({"did"}) and `sidecarToken`. Each takes `env`, a map of the variables it reads, or reads this
 /// process's when there is none.
 pub fn rules_json_text(request: String) -> Result<Value> {
     crate::rule_request::with_secrets(request, rules)
@@ -1121,9 +1152,10 @@ fn rules(request: &Value) -> Result<Value> {
             grant(&env, text(members, "did")?.unwrap_or_default()),
             "parentCredential",
         ),
+        Some("sidecarToken") => said(sidecar_token(&env), "token"),
         _ => {
             return Err(CoreError::Json(
-                "fn is \"load\", \"save\" or \"grant\"".into(),
+                "fn is \"load\", \"save\", \"grant\" or \"sidecarToken\"".into(),
             ))
         }
     })
