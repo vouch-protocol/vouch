@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
@@ -131,9 +132,21 @@ public class VouchAgent {
         String validFrom = iso(now);
         String validUntil = iso(now.plusSeconds(validSeconds));
         String credentialId = "urn:uuid:" + UUID.randomUUID();
-        String unsigned = VouchCredentials.build(
-                did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, seedB64, signerMethod(did), validFrom);
+        String signed = null;
+        try {
+            String unsigned = VouchCredentials.build(
+                    did, action, target, resource, validFrom, validUntil, credentialId);
+            signed = Vouch.sign(unsigned, seedB64, signerMethod(did), validFrom);
+            return signed;
+        } finally {
+            if (Telemetry.enabled()) {
+                Map<String, Object> intent = new LinkedHashMap<>();
+                intent.put("action", action);
+                intent.put("target", target);
+                intent.put("resource", resource);
+                Telemetry.signed(did, intent, signed);
+            }
+        }
     }
 
     /**
@@ -189,9 +202,21 @@ public class VouchAgent {
         try {
             answer = Vouch.verifyDecision(request);
         } catch (RuntimeException e) {
-            return VerifyOutcome.refused(e.getMessage());
+            return spanned(VerifyOutcome.refused(e.getMessage()), null, credentialJson);
         }
-        return accept(answer);
+        return spanned(accept(answer), answer, credentialJson);
+    }
+
+    // Put the outcome on a span, and give it back unchanged.
+    private static VerifyOutcome spanned(VerifyOutcome outcome, String answer, String credential) {
+        if (Telemetry.enabled()) {
+            Object passport = null;
+            if (outcome.valid()) {
+                passport = JsonReader.member(JsonReader.parse(answer), "passport");
+            }
+            Telemetry.verified(outcome.valid(), outcome.reason(), passport, credential);
+        }
+        return outcome;
     }
 
     // The statusLists object of a request, as JSON text. A list that cannot be

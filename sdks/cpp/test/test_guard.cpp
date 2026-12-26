@@ -1752,28 +1752,113 @@ static void test_registry_vector(const Json& vector) {
     const std::string got = said(registry, given.at("did").as_text());
     check(got == given.at("revoked").dump(), name + ", got: " + got);
   }
-  for (const Json& given : vector.at("together").as_list()) {
-    const Json &own = given.at("own"), &domain = given.at("domain");
-    // This registry keeps its own list, which always answers yes or no.
-    const std::string mine = own.dump();
-    if ((mine != "true" && mine != "false") || (!domain.is_null() && domain.dump() != "true" && domain.dump() != "false")) {
-      continue;
+  // Your own store, then the domain: each question answered as the case says.
+  struct Said : vouch::RevocationStore {
+    const Json& says;
+    std::vector<std::string>& asked;
+    Said(const Json& says, std::vector<std::string>& asked) : says(says), asked(asked) {}
+    bool is_revoked(const std::string&) override {
+      asked.push_back("own");
+      if (says.dump() != "true" && says.dump() != "false") throw std::runtime_error("no answer");
+      return says.as_boolean();
     }
-    bool asked = false;
+    void revoke(const std::string&, std::optional<int64_t>) override {}
+    void reinstate(const std::string&) override {}
+  };
+  for (const Json& given : vector.at("together").as_list()) {
+    const Json& domain = given.at("domain");
     const std::string did = "did:web:agent.example";
-    vouch::RevocationRegistry registry([&](const std::string&) -> std::pair<int, std::string> {
-      asked = true;
-      if (domain.is_null()) throw std::runtime_error("no answer");
-      return {200, "{\"revocations\":[" +
-                       std::string(domain.as_boolean() ? "{\"did\":\"" + did + "\",\"revoked_at\":1796119200,\"reason\":\"lost\"}" : "") +
-                       "],\"updated_at\":1796119200}"};
-    });
-    if (mine == "true") registry.revoke(did);
+    std::vector<std::string> asked;
+    const vouch::RevocationRegistry registry(
+        [&](const std::string&) -> std::pair<int, std::string> {
+          asked.push_back("domain");
+          if (domain.dump() == "false") return {404, ""};
+          if (domain.dump() != "true") throw std::runtime_error("no answer");
+          return {200, "{\"revocations\":[{\"did\":\"" + did +
+                           "\",\"revoked_at\":1796119200,\"reason\":\"lost\"}],\"updated_at\":1796119200}"};
+        },
+        nullptr, std::make_shared<Said>(given.at("own"), asked));
     const std::string got = said(registry, did);
     const std::string name = "together: " + given.at("name").as_text();
     check(got == given.at("revoked").dump(), name + ", got: " + got);
-    check(asked == (given.at("asked").as_list().size() == 2), name + ": whether the domain is asked");
+    std::vector<std::string> wanted;
+    for (const Json& each : given.at("asked").as_list()) wanted.push_back(each.as_text());
+    check(asked == wanted, name + ": who is asked");
   }
+}
+
+static bool same_json(const Json& a, const Json& b) {
+  if (a.is_text() || b.is_text()) return a.is_text() && b.is_text() && a.as_text() == b.as_text();
+  try {
+    if (a.names().size() != b.names().size()) return false;
+    for (const std::string& name : a.names()) {
+      if (b.find(name) == nullptr || !same_json(a.at(name), b.at(name))) return false;
+    }
+    return true;
+  } catch (const vouch::JsonError&) {
+  }
+  if (a.as_list().size() != b.as_list().size()) return false;
+  for (size_t i = 0; i < a.as_list().size(); i++) {
+    if (!same_json(a.as_list()[i], b.as_list()[i])) return false;
+  }
+  return true;
+}
+
+// The spans of signing, checking a credential and checking a session voucher.
+static void test_telemetry_vector(const Json& vector) {
+  std::vector<std::string> spans;
+  vouch::telemetry::enable([&](const std::string& span) { spans.push_back(span); });
+  int ran = 0;
+  for (const Json& given : vector.at("spans").as_list()) {
+    const std::string kind = given.at("kind").as_text(), name = "span: " + given.at("name").as_text();
+    spans.clear();
+    if (kind == "sign") {
+      const Json& intent = given.at("intent");
+      const Json* credential = given.find("credential");
+      const std::string text = credential != nullptr && !credential->is_null() ? credential->dump() : std::string();
+      vouch::detail::signed_span(given.at("did").as_text(), intent.at("action").as_text(),
+                                              intent.at("target").as_text(), intent.at("resource").as_text(),
+                                              text.empty() ? nullptr : &text);
+    } else if (kind == "verify") {
+      Json request = Json::object();
+      request.set("credential", given.at("credential"));
+      request.set("now", given.at("now"));
+      const Json* roots = given.find("trustedRoots");
+      if (roots != nullptr && !roots->is_null()) request.set("trustedRoots", *roots);
+      const std::string answer = vouch::verify_decision(request.dump());
+      const Json said = Json::parse(answer);
+      std::string decision = answer;
+      if (!said.at("valid").as_boolean()) {
+        Json refused = Json::object();
+        refused.set("valid", Json::parse("false"));
+        refused.set("reason", said.at("reason"));
+        decision = refused.dump();
+      }
+      vouch::detail::verified_span(decision, given.at("credential").as_text());
+    } else if (kind == "voucher.verify") {
+      Json request = Json::object();
+      request.set("voucher", given.at("voucher"));
+      request.set("validators", given.at("validatorKey"));
+      request.set("now", given.at("now"));
+      request.set("clockSkewSeconds", Json::integer(30));
+      vouch::verify_session_voucher(request.dump());
+    } else {
+      continue;  // guard spans are checked through the guard; C++ has no delegate call
+    }
+    ran++;
+    check(spans.size() == 1 && same_json(Json::parse(spans[0]), given.at("span")),
+          name + ", got: " + (spans.empty() ? std::string("none") : spans[0]));
+  }
+  check(ran > 14, "the spans of the vector ran");
+  spans.clear();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+  check(agent.verify(agent.sign("read", "files", "reports")), "a signed call");
+  check(spans.size() == 2 && Json::parse(spans[0]).at("name").as_text() == "vouch.sign" &&
+            Json::parse(spans[1]).at("name").as_text() == "vouch.verify",
+        "sign and verify give a span each");
+  vouch::telemetry::disable();
+  agent.sign("read", "files", "reports");
+  check(spans.size() == 2, "no span once they are off");
 }
 
 // What the extras must refuse.
@@ -1948,6 +2033,9 @@ int main(int argc, char** argv) {
       skip("the decisions of guard-decision", "the vectors are not in " + folder);
     }
     test_extras();
+    Json spans_vector;
+    check(load_vector(vectors + "/telemetry-span/vector.json", spans_vector), "the telemetry vector is read");
+    test_telemetry_vector(spans_vector);
     Json late, late_steps, cards, others, lists;
     check(load_vector(vectors + "/guard-late/vector.json", late) &&
               load_vector(vectors + "/guard-late/steps.json", late_steps) &&

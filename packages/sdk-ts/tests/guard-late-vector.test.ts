@@ -22,18 +22,13 @@ async function decide(given: Obj): Promise<Obj> {
     const got = await checkAgentCard(made.guard, JSON.parse(given.card), { singleUse: given.singleUse });
     return seen(given, made, got);
   }
-  const { peerRead: _looked, ...call } = given.call;
+  const call = { ...given.call };
   if (given.can.includes('amount')) call.amount = () => made.answer('amount', 'call');
   return seen(given, made, await made.guard.check(given.credential, call as Call));
 }
 
 describe('the last checks of a guard', () => {
   for (const given of vector.cases as Obj[]) {
-    // A case some SDKs cannot give says which can, and why.
-    if (given.languages && !given.languages.includes('typescript')) {
-      test.skip(`${given.name} (${given.why})`, () => {});
-      continue;
-    }
     test(given.name, async () => expect(await decide(given)).toEqual(expected(given)));
   }
 });

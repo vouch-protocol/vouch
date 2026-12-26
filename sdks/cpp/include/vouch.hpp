@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "vouch_core.h"
+#include "vouch_json.hpp"
 
 namespace vouch {
 
@@ -507,6 +508,98 @@ class Credential {
   std::string json_;
 };
 
+// Trace spans for signing and checking, for your own tracer. Off by default.
+// The names and fields are those of the Python SDK. A guard gives its own spans
+// to GuardOptions::on_span.
+namespace telemetry {
+
+// Gets one span as JSON: {"name", "attributes", "events"}.
+using Hook = std::function<void(const std::string& span_json)>;
+
+}  // namespace telemetry
+
+namespace detail {
+
+struct SpanState {
+  std::mutex mutex;
+  telemetry::Hook hook;
+};
+inline SpanState& span_state() {
+  static SpanState kept;
+  return kept;
+}
+inline telemetry::Hook span_hook() {
+  std::lock_guard<std::mutex> lock(span_state().mutex);
+  return span_state().hook;
+}
+
+// Ask the core what may go on the span, and hand it over. A span, and a tracer
+// that fails, change nothing.
+inline void emit_span(const telemetry::Hook& to, const std::string& request) noexcept {
+  try {
+    char* err = nullptr;
+    const std::string span = take(vouch_guard_rules(cstr(request), &err), err);
+    to(span);
+  } catch (...) {
+  }
+}
+
+// The span of a signing. A null credential is one that was refused, and then no
+// text the caller chose goes on it.
+inline void signed_span(const std::string& did, const std::string& action, const std::string& target,
+                        const std::string& resource, const std::string* credential) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    std::string request = "{\"fn\":\"span\",\"kind\":\"sign\",\"did\":\"" + json_escape(did) +
+                          "\",\"intent\":{\"action\":\"" +
+                          json_escape(credential ? action : std::string("<action>")) + "\",\"target\":\"" +
+                          json_escape(target) + "\",\"resource\":\"" + json_escape(resource) + "\"}";
+    if (credential) request += ",\"credential\":\"" + json_escape(*credential) + "\"";
+    emit_span(to, request + "}");
+  } catch (...) {
+  }
+}
+
+// `decision` is the core's answer as JSON, or {"valid":false,"reason":...}.
+inline void verified_span(const std::string& decision, const std::string& credential) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    emit_span(to, "{\"fn\":\"span\",\"kind\":\"verify\",\"decision\":" + decision + ",\"credential\":\"" +
+                 json_escape(credential) + "\"}");
+  } catch (...) {
+  }
+}
+
+inline void voucher_span(const std::string& request_json, const std::string& answer) noexcept {
+  const telemetry::Hook to = span_hook();
+  if (!to) return;
+  try {
+    const auto asked = Json::parse(request_json);
+    const auto* voucher = asked.find("voucher");
+    emit_span(to, "{\"fn\":\"span\",\"kind\":\"voucher.verify\",\"decision\":" + answer +
+                 (voucher ? ",\"voucher\":" + voucher->dump() : std::string()) + "}");
+  } catch (...) {
+  }
+}
+
+}  // namespace detail
+
+namespace telemetry {
+
+// Give each span of a sign, verify or session voucher check in this process to
+// `hook`.
+inline void enable(Hook hook) {
+  std::lock_guard<std::mutex> lock(detail::span_state().mutex);
+  detail::span_state().hook = std::move(hook);
+}
+
+// Turn the spans off again.
+inline void disable() { enable(nullptr); }
+
+}  // namespace telemetry
+
 // What Agent::verify answers: good or not, and why not.
 struct VerifyOutcome {
   VerifyOutcome(bool is_valid, std::string why) : valid(is_valid), reason(std::move(why)) {}
@@ -640,10 +733,18 @@ class Agent {
         build_credential(did_, action, target, resource, valid_from, valid_until, credential_id);
     std::string vm = detail::signer_method(did_);
     char* err = nullptr;
-    return detail::take(
-        vouch_sign(detail::cstr(unsigned_cred), detail::cstr(seed_b64_), detail::cstr(vm),
-                              detail::cstr(valid_from), &err),
-        err);
+    std::string signed_cred;
+    try {
+      signed_cred = detail::take(
+          vouch_sign(detail::cstr(unsigned_cred), detail::cstr(seed_b64_), detail::cstr(vm),
+                     detail::cstr(valid_from), &err),
+          err);
+    } catch (...) {
+      detail::signed_span(did_, action, target, resource, nullptr);
+      throw;
+    }
+    detail::signed_span(did_, action, target, resource, &signed_cred);
+    return signed_cred;
   }
 
   // Trust another issuer: its DID and its Ed25519 public key (base64). Only
@@ -705,11 +806,22 @@ class Agent {
     try {
       answer = detail::take(vouch_verify_decision(detail::cstr(request), &err), err);
     } catch (const VouchError& e) {
-      return {false, e.what()};
+      answer.clear();
+      return spanned({false, e.what()}, answer, credential_json);
     }
-    return detail::accept_answer(answer, *seen_, *mutex_);
+    return spanned(detail::accept_answer(answer, *seen_, *mutex_), answer, credential_json);
   }
 
+ private:
+  // Put the outcome on a span, and give it back unchanged.
+  static VerifyOutcome spanned(VerifyOutcome out, const std::string& answer, const std::string& credential) {
+    if (!detail::span_hook()) return out;
+    detail::verified_span(
+        out.valid ? answer : "{\"valid\":false,\"reason\":\"" + detail::json_escape(out.reason) + "\"}", credential);
+    return out;
+  }
+
+ public:
   // Check a credential's signature and validity window under one key, with
   // no issuer check, no replay memory and no look at a status list. Prefer
   // verify(), which pins the issuer.
@@ -1068,7 +1180,9 @@ inline std::string verify_delegation_chain_request(const std::string& request_js
 
 // A SessionVoucher (one validator, or M of N): {"ok", "reason"}.
 inline std::string verify_session_voucher(const std::string& request_json) {
-  return detail::json_call(vouch_verify_session_voucher, request_json);
+  std::string answer = detail::json_call(vouch_verify_session_voucher, request_json);
+  detail::voucher_span(request_json, answer);
+  return answer;
 }
 
 // The core version.

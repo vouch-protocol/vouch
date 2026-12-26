@@ -114,24 +114,77 @@ public partial class GuardVectorTests
         }
         foreach (JsonObject one in Cases(vector, "together"))
         {
-            // This registry keeps its own list, which always answers yes or no.
-            if (one["own"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False)) continue;
-            if (one["domain"] is JsonNode d && d.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False)) continue;
             const string did = "did:web:agent.example";
-            bool asked = false;
+            var asked = new List<string>();
             var registry = new RevocationRegistry(_ =>
             {
-                asked = true;
-                if (one["domain"] is null) throw new TimeoutException();
-                string entry = one["domain"]!.GetValue<bool>() ? $"{{\"did\":\"{did}\",\"revoked_at\":1796119200,\"reason\":\"lost\"}}" : "";
-                return (200, System.Text.Encoding.UTF8.GetBytes($"{{\"revocations\":[{entry}],\"updated_at\":1796119200}}"));
-            });
-            if (one["own"]!.GetValue<bool>()) registry.Revoke(did);
+                asked.Add("domain");
+                if (one["domain"]?.GetValueKind() == JsonValueKind.False) return (404, Array.Empty<byte>());
+                if (one["domain"]?.GetValueKind() != JsonValueKind.True) throw new TimeoutException();
+                return (200, System.Text.Encoding.UTF8.GetBytes(
+                    $"{{\"revocations\":[{{\"did\":\"{did}\",\"revoked_at\":1796119200,\"reason\":\"lost\"}}],\"updated_at\":1796119200}}"));
+            }, store: new SaidStore(one["own"], asked));
             string got = Said(registry, did);
-            if (got != (one["revoked"]?.ToJsonString() ?? "null") || asked != (one["asked"]!.AsArray().Count == 2))
-                wrong.Add($"{Name(one)}: {got}, domain asked {asked}");
+            if (got != (one["revoked"]?.ToJsonString() ?? "null") || !asked.SequenceEqual(one["asked"]!.AsArray().Select(a => a!.GetValue<string>())))
+                wrong.Add($"{Name(one)}: {got}, asked {string.Join(",", asked)}");
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    /// <summary>Your own store, answering as the case says.</summary>
+    private sealed class SaidStore(JsonNode? says, List<string> asked) : IRevocationStore
+    {
+        public bool IsRevoked(string did)
+        {
+            asked.Add("own");
+            return says?.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? says.GetValue<bool>() : throw new TimeoutException();
+        }
+
+        public void Revoke(string did, DateTimeOffset? effectiveFrom) { }
+
+        public void Reinstate(string did) { }
+    }
+
+    [Fact]
+    public void SpansOfSigningAndCheckingAsTheVectorSays()
+    {
+        var spans = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Telemetry.Enable(spans.Enqueue);
+        try
+        {
+            var wrong = new List<string>();
+            int ran = 0;
+            foreach (JsonObject one in Cases(Vector("telemetry-span/vector.json"), "spans"))
+            {
+                string kind = one["kind"]!.GetValue<string>();
+                spans.Clear();
+                if (kind == "sign")
+                {
+                    JsonNode intent = one["intent"]!;
+                    Telemetry.Signed(one["did"]!.GetValue<string>(), intent["action"]!.GetValue<string>(), intent["target"]!.GetValue<string>(),
+                        intent["resource"]!.GetValue<string>(), one["credential"]?.ToJsonString());
+                }
+                else if (kind == "verify")
+                {
+                    var request = new JsonObject { ["credential"] = one["credential"]!.DeepClone(), ["now"] = one["now"]!.DeepClone() };
+                    if (one["trustedRoots"] is JsonNode roots) request["trustedRoots"] = roots.DeepClone();
+                    string answer = Vouch.VerifyDecision(request.ToJsonString());
+                    JsonNode said = JsonNode.Parse(answer)!;
+                    bool valid = said["valid"]!.GetValue<bool>();
+                    Telemetry.Verified(valid ? answer : null, said["reason"]?.GetValue<string>(), one["credential"]!.GetValue<string>());
+                }
+                else continue; // guard spans are checked through the guard; no delegate or voucher call here
+                ran++;
+                // Tests that run at the same time may add spans of their own.
+                if (!spans.ToArray().Any(s => Same(JsonNode.Parse(s), one["span"]))) wrong.Add($"{Name(one)}: {string.Join(" | ", spans)}");
+            }
+            Assert.True(ran > 10, ran.ToString());
+            Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        }
+        finally
+        {
+            Telemetry.Disable();
+        }
     }
 
     // What the extras must refuse.

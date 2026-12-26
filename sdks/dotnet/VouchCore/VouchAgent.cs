@@ -104,9 +104,17 @@ public class VouchAgent
         string validFrom = Iso(now);
         string validUntil = Iso(now.AddSeconds(validSeconds ?? _defaultExpiry));
         string credentialId = "urn:uuid:" + Guid.NewGuid();
-        string unsigned = VouchCredentials.Build(
-            _did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.Sign(unsigned, _seedB64, SignerMethod(_did), validFrom);
+        string? signed = null;
+        try
+        {
+            string unsigned = VouchCredentials.Build(
+                _did, action, target, resource, validFrom, validUntil, credentialId);
+            return signed = Vouch.Sign(unsigned, _seedB64, SignerMethod(_did), validFrom);
+        }
+        finally
+        {
+            Telemetry.Signed(_did, action, target, resource, signed);
+        }
     }
 
     /// <summary>
@@ -170,9 +178,12 @@ public class VouchAgent
         }
         catch (VouchException e)
         {
+            Telemetry.Verified(null, e.Message, credentialJson);
             return VerifyOutcome.Refused(e.Message);
         }
-        return Accept(answer);
+        VerifyOutcome outcome = Accept(answer);
+        Telemetry.Verified(outcome.Valid ? answer : null, outcome.Reason, credentialJson);
+        return outcome;
     }
 
     // The statusLists object of a request, as JSON text. A list that cannot be

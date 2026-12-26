@@ -274,6 +274,82 @@ class GuardExtrasTest {
         assertTrue(ran > 80);
     }
 
+    @Test
+    void yourOwnStoreAndTheDomainTogether() throws Exception {
+        String did = "did:web:agent.example";
+        for (Map<String, Object> c : list(vectors("did-registry/vector.json").get("together"))) {
+            List<String> asked = new ArrayList<>();
+            RevocationStore own = new RevocationStore() {
+                @Override
+                public boolean isRevoked(String who) throws Exception {
+                    asked.add("own");
+                    if (c.get("own") instanceof Boolean) return (Boolean) c.get("own");
+                    throw new IOException("no answer");
+                }
+
+                @Override
+                public void revoke(String who, Instant from) { }
+
+                @Override
+                public void reinstate(String who) { }
+            };
+            RevocationRegistry registry = new RevocationRegistry(url -> {
+                asked.add("domain");
+                if (Boolean.FALSE.equals(c.get("domain"))) return new RevocationRegistry.ListResponse(404, new byte[0]);
+                if (!Boolean.TRUE.equals(c.get("domain"))) throw new IOException("no answer");
+                String body = "{\"revocations\":[{\"did\":\"" + did
+                        + "\",\"revoked_at\":1796119200,\"reason\":\"lost\"}],\"updated_at\":1796119200}";
+                return new RevocationRegistry.ListResponse(200, body.getBytes(StandardCharsets.UTF_8));
+            }, own);
+            Object got;
+            try {
+                got = registry.isRevoked(did);
+            } catch (Exception e) {
+                got = null;
+            }
+            assertEquals(c.get("revoked"), got, (String) c.get("name"));
+            assertEquals(c.get("asked"), asked, (String) c.get("name"));
+        }
+    }
+
+    @Test
+    void spansOfSigningAndCheckingAsTheVectorSays() throws Exception {
+        List<Map<String, Object>> spans = new ArrayList<>();
+        Telemetry.enable(spans::add);
+        try {
+            int ran = 0;
+            for (Map<String, Object> c : list(vectors("telemetry-span/vector.json").get("spans"))) {
+                String kind = (String) c.get("kind");
+                spans.clear();
+                if ("sign".equals(kind) || "delegate".equals(kind)) {
+                    Telemetry.signed((String) c.get("did"), GuardNative.object(c.get("intent")),
+                            c.get("credential") == null ? null : GuardNative.write(c.get("credential")));
+                } else if ("verify".equals(kind)) {
+                    Map<String, Object> request = new LinkedHashMap<>();
+                    request.put("credential", c.get("credential"));
+                    request.put("now", c.get("now"));
+                    if (c.get("trustedRoots") != null) request.put("trustedRoots", c.get("trustedRoots"));
+                    Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
+                    Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
+                            JsonReader.member(said, "passport"), (String) c.get("credential"));
+                } else {
+                    continue; // guard spans are checked through the guard; no voucher call here
+                }
+                ran++;
+                assertEquals(1, spans.size(), (String) c.get("name"));
+                assertEquals(plain(c.get("span")), plain(spans.get(0)), (String) c.get("name"));
+            }
+            assertTrue(ran > 14);
+            spans.clear();
+            VouchAgent agent = VouchAgent.create("agent.example");
+            assertTrue(agent.verify(agent.sign("read", "files", "reports")));
+            assertEquals(Arrays.asList("vouch.sign", "vouch.verify"),
+                    Arrays.asList(spans.get(0).get("name"), spans.get(1).get("name")));
+        } finally {
+            Telemetry.disable();
+        }
+    }
+
     // -- ways round, on the real core -----------------------------------------
 
     private static Guard.Options quiet() {

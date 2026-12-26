@@ -322,6 +322,8 @@ export interface Call {
    * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
    */
   peerSpiffeId?: string;
+  /** True when your server read the caller's certificate, whether or not it held a SPIFFE ID. */
+  peerRead?: boolean;
   /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
   spiffeBinding?: unknown;
   /**
@@ -1016,7 +1018,7 @@ export class Guard {
         detail = spiffe.refusal(passport.issuer as string, call.peerSpiffeId, { ...asked, now: this.now() });
       }
       if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
-    } else if (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null) {
+    } else if (call.peerRead === true || (call.peerSpiffeId !== undefined && call.peerSpiffeId !== null)) {
       // The server read the caller's workspace, and nothing here checks it.
       return deny(REASON_UNTRUSTED_ISSUER, DETAIL_NO_WORKSPACE_CHECK, {
         issuer: shown,

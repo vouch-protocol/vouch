@@ -9,6 +9,50 @@ import Musl
 /// The guard's extras: a revocation registry, authority epochs, SPIFFE
 /// bindings and the Hasura webhook.
 
+/// Where your own revocations are kept. ``MemoryRevocationStore`` keeps them in
+/// this process. Write your own over Redis or a database to share them between
+/// servers, or to keep them over a restart.
+public protocol RevocationStore: Sendable {
+    /// Whether a DID is revoked now. Throw when the store cannot say: the guard
+    /// then refuses the call.
+    func isRevoked(_ did: String) throws -> Bool
+    /// Revoke a DID, at once or from a time on.
+    func revoke(_ did: String, effectiveFrom: Date?) throws
+    /// Take a DID off the list.
+    func reinstate(_ did: String) throws
+}
+
+/// Revocations kept in this process. They are gone after a restart.
+public final class MemoryRevocationStore: RevocationStore, @unchecked Sendable {
+    private let lock = NSLock()
+    /// By DID, the time from which the revocation counts.
+    private var own: [[UInt8]: Date] = [:]
+    private let clock: () -> Date
+
+    public convenience init() { self.init(clock: { Date() }) }
+
+    init(clock: @escaping () -> Date) { self.clock = clock }
+
+    public func isRevoked(_ did: String) -> Bool {
+        let now = Date(timeIntervalSince1970: clock().timeIntervalSince1970.rounded(.down))
+        lock.lock()
+        defer { lock.unlock() }
+        return own[Array(did.utf8)].map { now >= $0 } ?? false
+    }
+
+    public func revoke(_ did: String, effectiveFrom: Date?) {
+        lock.lock()
+        defer { lock.unlock() }
+        own[Array(did.utf8)] = effectiveFrom ?? Date.distantPast
+    }
+
+    public func reinstate(_ did: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        own[Array(did.utf8)] = nil
+    }
+}
+
 /// DIDs you revoked, and the lists that domains publish about their own agents.
 /// Give it to a guard with `Guard(policy, revocationRegistry: registry.isRevoked)`.
 public final class RevocationRegistry: @unchecked Sendable {
@@ -16,42 +60,38 @@ public final class RevocationRegistry: @unchecked Sendable {
     /// of its own.
     public typealias Fetch = (String) throws -> (status: Int, body: Data)
 
-    private let lock = NSLock()
-    /// By DID, the time from which the revocation counts.
-    private var own: [[UInt8]: Date] = [:]
+    private let own: any RevocationStore
     private let fetch: Fetch?
     private let clock: () -> Date
 
-    /// - Parameter domainLists: also asks the domain of a did:web or did:webvh for
-    ///   its list at `/.well-known/did-revocations.json`.
-    public convenience init(domainLists: Fetch? = nil) { self.init(domainLists: domainLists, clock: { Date() }) }
+    /// - Parameters:
+    ///   - domainLists: also asks the domain of a did:web or did:webvh for its
+    ///     list at `/.well-known/did-revocations.json`.
+    ///   - store: where your own revocations are kept: memory when left out.
+    public convenience init(domainLists: Fetch? = nil, store: (any RevocationStore)? = nil) {
+        self.init(domainLists: domainLists, store: store, clock: { Date() })
+    }
 
-    init(domainLists: Fetch?, clock: @escaping () -> Date) {
+    init(domainLists: Fetch?, store: (any RevocationStore)? = nil, clock: @escaping () -> Date) {
         fetch = domainLists
         self.clock = clock
+        own = store ?? MemoryRevocationStore(clock: clock)
     }
 
     /// Revoke a DID, at once or from a time on.
-    public func revoke(_ did: String, effectiveFrom: Date? = nil) {
-        lock.lock()
-        defer { lock.unlock() }
-        own[Array(did.utf8)] = effectiveFrom ?? Date.distantPast
+    public func revoke(_ did: String, effectiveFrom: Date? = nil) throws {
+        try own.revoke(did, effectiveFrom: effectiveFrom)
     }
 
     /// Take a DID off your own list. A domain's list is not changed.
-    public func reinstate(_ did: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        own[Array(did.utf8)] = nil
+    public func reinstate(_ did: String) throws {
+        try own.reinstate(did)
     }
 
     /// Whether a DID is revoked. It throws when nobody can say.
     public func isRevoked(_ did: String) throws -> Bool {
+        if try own.isRevoked(did) { return true }
         let now = Date(timeIntervalSince1970: clock().timeIntervalSince1970.rounded(.down))
-        lock.lock()
-        let from = own[Array(did.utf8)]
-        lock.unlock()
-        if let from = from, now >= from { return true }
         guard let fetch = fetch else { return false }
         let core = GuardCore()
         let address = try core.askGuard([Json.Member("fn", .string("registryAddress")), Json.Member("did", .string(did))])

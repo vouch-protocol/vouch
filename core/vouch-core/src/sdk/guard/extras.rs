@@ -164,19 +164,81 @@ impl HasuraWebhook {
 /// Gets one domain's revocation list: the HTTP status and the body.
 type FetchList = Box<dyn Fn(&str) -> Result<(u16, Vec<u8>), BoxError> + Send + Sync>;
 
+/// Where your own revocations are kept. [`MemoryRevocationStore`] keeps them
+/// in this process. Write your own over Redis or a database to share them
+/// between servers, or to keep them over a restart.
+pub trait RevocationStore: Send + Sync {
+    /// Whether `did` is revoked now. An error means the store cannot say, and
+    /// the guard then refuses the call.
+    fn is_revoked(&self, did: &str) -> Result<bool, BoxError>;
+    /// Revoke `did`, at once or from a time (seconds since 1970).
+    fn revoke(&self, did: &str, effective_from: Option<i64>) -> Result<(), BoxError>;
+    /// Take `did` off the list.
+    fn reinstate(&self, did: &str) -> Result<(), BoxError>;
+}
+
+/// Revocations kept in this process. They are gone after a restart.
+#[derive(Debug, Default)]
+pub struct MemoryRevocationStore {
+    /// By DID, the second from which the revocation counts.
+    own: Mutex<HashMap<String, Option<i64>>>,
+}
+
+impl MemoryRevocationStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl RevocationStore for MemoryRevocationStore {
+    fn is_revoked(&self, did: &str) -> Result<bool, BoxError> {
+        let now = protocol_time(std::time::SystemTime::now());
+        let seconds = crate::time::iso_to_epoch_seconds(&now)?;
+        let own = self.own.lock().map_err(|_| "the store cannot be read")?;
+        Ok(own
+            .get(did)
+            .is_some_and(|from| from.is_none_or(|from| seconds >= from)))
+    }
+
+    fn revoke(&self, did: &str, effective_from: Option<i64>) -> Result<(), BoxError> {
+        let mut own = self.own.lock().map_err(|_| "the store cannot be written")?;
+        own.insert(did.into(), effective_from);
+        Ok(())
+    }
+
+    fn reinstate(&self, did: &str) -> Result<(), BoxError> {
+        let mut own = self.own.lock().map_err(|_| "the store cannot be written")?;
+        own.remove(did);
+        Ok(())
+    }
+}
+
 /// DIDs you revoked, and the lists that domains publish about their own
 /// agents. Give it to a guard with
 /// `GuardOptions::new().revocation_registry(move |did| registry.is_revoked(did))`.
-#[derive(Default)]
 pub struct RevocationRegistry {
-    /// By DID, the second from which the revocation counts.
-    own: Mutex<HashMap<String, Option<i64>>>,
+    own: Box<dyn RevocationStore>,
     fetch: Option<FetchList>,
 }
 
+impl Default for RevocationRegistry {
+    fn default() -> Self {
+        Self::with_store(MemoryRevocationStore::new())
+    }
+}
+
 impl RevocationRegistry {
+    /// A registry that keeps your revocations in memory.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A registry that keeps your revocations in `store`.
+    pub fn with_store(store: impl RevocationStore + 'static) -> Self {
+        RevocationRegistry {
+            own: Box::new(store),
+            fetch: None,
+        }
     }
 
     /// Also ask the domain of a did:web or did:webvh for its list at
@@ -191,31 +253,20 @@ impl RevocationRegistry {
     }
 
     /// Revoke a DID, at once or from a time (seconds since 1970).
-    pub fn revoke(&self, did: impl Into<String>, effective_from: Option<i64>) {
-        if let Ok(mut own) = self.own.lock() {
-            own.insert(did.into(), effective_from);
-        }
+    pub fn revoke(&self, did: &str, effective_from: Option<i64>) -> Result<(), BoxError> {
+        self.own.revoke(did, effective_from)
     }
 
     /// Take a DID off your own list. A domain's list is not changed.
-    pub fn reinstate(&self, did: &str) {
-        if let Ok(mut own) = self.own.lock() {
-            own.remove(did);
-        }
+    pub fn reinstate(&self, did: &str) -> Result<(), BoxError> {
+        self.own.reinstate(did)
     }
 
     /// Whether `did` is revoked. An error means nobody knows.
     pub fn is_revoked(&self, did: &str) -> Result<bool, BoxError> {
-        let now = protocol_time(std::time::SystemTime::now());
-        let seconds = crate::time::iso_to_epoch_seconds(&now)?;
-        let own = self.own.lock().map_err(|_| "the registry cannot be read")?;
-        if own
-            .get(did)
-            .is_some_and(|from| from.is_none_or(|from| seconds >= from))
-        {
+        if self.own.is_revoked(did)? {
             return Ok(true);
         }
-        drop(own);
         let Some(fetch) = &self.fetch else {
             return Ok(false);
         };
@@ -223,6 +274,7 @@ impl RevocationRegistry {
             return Ok(false);
         };
         let (status, body) = fetch(&url)?;
+        let now = protocol_time(std::time::SystemTime::now());
         let answer = crate::did_registry::registry_read_json(&json!({
             "fn": "registryRead",
             "did": did,

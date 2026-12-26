@@ -1,5 +1,6 @@
 //! `AgentIdentity`: one value that signs and verifies.
 
+use super::telemetry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -266,6 +267,7 @@ impl AgentIdentity {
         valid_seconds: Option<i64>,
         parent_credential: Option<&str>,
     ) -> Result<String> {
+        let said = telemetry::enabled().then(|| intent.clone());
         let request = IssueRequest {
             issuer_did: self.did.clone(),
             intent,
@@ -280,7 +282,11 @@ impl AgentIdentity {
             },
             ..Default::default()
         };
-        Ok(issue_credential(&request, &self.key.seed())?.to_string())
+        let issued = issue_credential(&request, &self.key.seed()).map(|c| c.to_string());
+        if let Some(intent) = said {
+            telemetry::signed(&self.did, intent, issued.as_deref().ok());
+        }
+        issued
     }
 
     /// Accept what this DID signs, under this Ed25519 key.
@@ -312,6 +318,17 @@ impl AgentIdentity {
     }
 
     fn checked(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
+        let outcome = self.decided(credential, clock);
+        telemetry::verified(
+            outcome.valid,
+            outcome.reason.as_deref(),
+            outcome.passport.as_ref(),
+            credential,
+        );
+        outcome
+    }
+
+    fn decided(&self, credential: &str, clock: &dyn Fn() -> SystemTime) -> VerifyOutcome {
         let keys: serde_json::Map<String, Value> = self
             .keys()
             .into_iter()

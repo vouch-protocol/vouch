@@ -7,7 +7,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * DIDs you revoked, and the lists that domains publish about their own agents.
@@ -45,14 +44,23 @@ public final class RevocationRegistry {
         ListResponse get(String url) throws Exception;
     }
 
-    /** By DID, the time from which the revocation counts. */
-    private final Map<String, Instant> own = new ConcurrentHashMap<>();
+    private final RevocationStore own;
     private final Fetch fetch;
     private final Clock clock;
 
     /** A registry of your own list only. */
     public RevocationRegistry() {
         this(null, Clock.systemUTC());
+    }
+
+    /**
+     * A registry that keeps your revocations in your own store.
+     *
+     * @param domainLists how to get an address, or null to ask no domain
+     * @param store where your revocations are kept
+     */
+    public RevocationRegistry(Fetch domainLists, RevocationStore store) {
+        this(domainLists, Clock.systemUTC(), Objects.requireNonNull(store, "store"));
     }
 
     /**
@@ -66,6 +74,11 @@ public final class RevocationRegistry {
     }
 
     RevocationRegistry(Fetch fetch, Clock clock) {
+        this(fetch, clock, new MemoryRevocationStore(clock));
+    }
+
+    private RevocationRegistry(Fetch fetch, Clock clock, RevocationStore store) {
+        this.own = store;
         this.fetch = fetch;
         this.clock = clock;
     }
@@ -86,7 +99,7 @@ public final class RevocationRegistry {
      * @param effectiveFrom the time, or null for at once
      */
     public void revoke(String did, Instant effectiveFrom) {
-        own.put(did, effectiveFrom == null ? Instant.MIN : effectiveFrom);
+        own.revoke(did, effectiveFrom);
     }
 
     /**
@@ -95,7 +108,7 @@ public final class RevocationRegistry {
      * @param did the DID
      */
     public void reinstate(String did) {
-        own.remove(did);
+        own.reinstate(did);
     }
 
     /**
@@ -106,9 +119,7 @@ public final class RevocationRegistry {
      * @throws Exception when nobody can say
      */
     public boolean isRevoked(String did) throws Exception {
-        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-        Instant from = own.get(did);
-        if (from != null && !now.isBefore(from)) {
+        if (own.isRevoked(did)) {
             return true;
         }
         if (fetch == null) {
@@ -123,6 +134,7 @@ public final class RevocationRegistry {
             return false;
         }
         ListResponse got = fetch.get((String) url);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Map<String, Object> read = new LinkedHashMap<>();
         read.put("fn", "registryRead");
         read.put("did", did);

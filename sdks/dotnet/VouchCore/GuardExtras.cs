@@ -9,14 +9,60 @@ using System.Text.Json;
 namespace VouchProtocol.Core;
 
 /// <summary>
+/// Where your own revocations are kept. <see cref="MemoryRevocationStore"/> keeps them in this
+/// process. Write your own over Redis or a database to share them between servers, or to keep
+/// them over a restart.
+/// </summary>
+public interface IRevocationStore
+{
+    /// <summary>Whether <paramref name="did"/> is revoked now. Throw when the store cannot say: the guard then refuses the call.</summary>
+    bool IsRevoked(string did);
+
+    /// <summary>Revoke a DID, at once or from a time.</summary>
+    void Revoke(string did, DateTimeOffset? effectiveFrom);
+
+    /// <summary>Take a DID off the list.</summary>
+    void Reinstate(string did);
+}
+
+/// <summary>Revocations kept in this process. They are gone after a restart.</summary>
+public sealed class MemoryRevocationStore : IRevocationStore
+{
+    private readonly object _lock = new();
+    // By DID, the moment from which the revocation counts.
+    private readonly Dictionary<string, DateTimeOffset?> _own = new(StringComparer.Ordinal);
+    private readonly Func<DateTimeOffset> _clock;
+
+    /// <param name="clock">The time now. Leave it out for the computer's clock.</param>
+    public MemoryRevocationStore(Func<DateTimeOffset>? clock = null) => _clock = clock ?? (() => DateTimeOffset.UtcNow);
+
+    /// <inheritdoc/>
+    public bool IsRevoked(string did)
+    {
+        DateTimeOffset now = _clock();
+        lock (_lock) return _own.TryGetValue(did, out DateTimeOffset? from) && (from is null || now >= from);
+    }
+
+    /// <inheritdoc/>
+    public void Revoke(string did, DateTimeOffset? effectiveFrom)
+    {
+        lock (_lock) _own[did] = effectiveFrom;
+    }
+
+    /// <inheritdoc/>
+    public void Reinstate(string did)
+    {
+        lock (_lock) _own.Remove(did);
+    }
+}
+
+/// <summary>
 /// DIDs you revoked, and the lists that domains publish about their own agents.
 /// Give it to a guard as <c>new GuardOptions { RevocationRegistry = registry.IsRevoked }</c>.
 /// </summary>
 public sealed class RevocationRegistry
 {
-    private readonly object _lock = new();
-    // By DID, the moment from which the revocation counts.
-    private readonly Dictionary<string, DateTimeOffset?> _own = new(StringComparer.Ordinal);
+    private readonly IRevocationStore _own;
     private readonly Func<string, (int Status, byte[] Body)>? _fetch;
     private readonly Func<DateTimeOffset> _clock;
 
@@ -26,33 +72,27 @@ public sealed class RevocationRegistry
     /// time and the size, and throw when it cannot.
     /// </param>
     /// <param name="clock">The time now. Leave it out for the computer's clock.</param>
-    public RevocationRegistry(Func<string, (int Status, byte[] Body)>? domainLists = null, Func<DateTimeOffset>? clock = null)
+    /// <param name="store">Where your own revocations are kept. Leave it out to keep them in memory.</param>
+    public RevocationRegistry(Func<string, (int Status, byte[] Body)>? domainLists = null, Func<DateTimeOffset>? clock = null,
+        IRevocationStore? store = null)
     {
         _fetch = domainLists;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _own = store ?? new MemoryRevocationStore(_clock);
     }
 
     /// <summary>Revoke a DID, at once or from a time.</summary>
-    public void Revoke(string did, DateTimeOffset? effectiveFrom = null)
-    {
-        lock (_lock) _own[did] = effectiveFrom;
-    }
+    public void Revoke(string did, DateTimeOffset? effectiveFrom = null) => _own.Revoke(did, effectiveFrom);
 
     /// <summary>Take a DID off your own list. A domain's list is not changed.</summary>
-    public void Reinstate(string did)
-    {
-        lock (_lock) _own.Remove(did);
-    }
+    public void Reinstate(string did) => _own.Reinstate(did);
 
     /// <summary>Whether <paramref name="did"/> is revoked.</summary>
     /// <exception cref="Exception">Nobody knows: the list cannot be fetched or used.</exception>
     public bool IsRevoked(string did)
     {
+        if (_own.IsRevoked(did)) return true;
         DateTimeOffset now = _clock();
-        lock (_lock)
-        {
-            if (_own.TryGetValue(did, out DateTimeOffset? from) && (from is null || now >= from)) return true;
-        }
         if (_fetch is null) return false;
         JsonElement address = GuardNative.Parse(GuardNative.GuardRules(GuardNative.Request("registryAddress", w => w.WriteText("did", did))));
         if (address.GetProperty("url").GetString() is not string url) return false;

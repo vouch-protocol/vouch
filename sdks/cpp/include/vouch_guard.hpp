@@ -828,6 +828,47 @@ class RefusedError : public VouchError {
 
 // -- what a guard can be told to check beside the policy -------------------------
 
+// Where your own revocations are kept. MemoryRevocationStore keeps them in
+// this process. Write your own over Redis or a database to share them between
+// servers, or to keep them over a restart. is_revoked throws when the store
+// cannot say, and the guard then refuses the call.
+class RevocationStore {
+ public:
+  virtual ~RevocationStore() = default;
+  virtual bool is_revoked(const std::string& did) = 0;
+  // Revoke a DID, at once or from a time (seconds since 1970).
+  virtual void revoke(const std::string& did, std::optional<int64_t> effective_from) = 0;
+  virtual void reinstate(const std::string& did) = 0;
+};
+
+// Revocations kept in this process. They are gone after a restart.
+class MemoryRevocationStore : public RevocationStore {
+ public:
+  using Clock = std::function<std::chrono::system_clock::time_point()>;
+  explicit MemoryRevocationStore(Clock clock = nullptr) : clock_(std::move(clock)) {}
+
+  bool is_revoked(const std::string& did) override {
+    const auto now = clock_ ? clock_() : std::chrono::system_clock::now();
+    const auto seconds = std::chrono::floor<std::chrono::seconds>(now.time_since_epoch()).count();
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto own = own_.find(did);
+    return own != own_.end() && (!own->second || seconds >= *own->second);
+  }
+  void revoke(const std::string& did, std::optional<int64_t> effective_from) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    own_[did] = effective_from;
+  }
+  void reinstate(const std::string& did) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    own_.erase(did);
+  }
+
+ private:
+  Clock clock_;
+  std::mutex mutex_;
+  std::map<std::string, std::optional<int64_t>> own_;  // by DID, when the revocation counts
+};
+
 // DIDs you revoked, and the lists that domains publish about their own agents.
 // Give it to a guard as
 //   options.revocation_registry = [registry](const std::string& did) { return registry->is_revoked(did); };
@@ -840,31 +881,25 @@ class RevocationRegistry {
 
   // With `domain_lists`, the domain of a did:web or did:webvh is asked too, for
   // /.well-known/did-revocations.json.
-  explicit RevocationRegistry(Fetch domain_lists = nullptr, Clock clock = nullptr)
-      : fetch_(std::move(domain_lists)), clock_(std::move(clock)) {}
+  // `store` keeps your own revocations: memory when it is left out.
+  explicit RevocationRegistry(Fetch domain_lists = nullptr, Clock clock = nullptr,
+                              std::shared_ptr<RevocationStore> store = nullptr)
+      : fetch_(std::move(domain_lists)),
+        clock_(std::move(clock)),
+        own_(store ? std::move(store) : std::make_shared<MemoryRevocationStore>(clock_)) {}
 
   // Revoke a DID, at once or from a time (seconds since 1970).
   void revoke(const std::string& did, std::optional<int64_t> effective_from = std::nullopt) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    own_[did] = effective_from;
+    own_->revoke(did, effective_from);
   }
 
   // Take a DID off your own list. A domain's list is not changed.
-  void reinstate(const std::string& did) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    own_.erase(did);
-  }
+  void reinstate(const std::string& did) { own_->reinstate(did); }
 
   // Whether `did` is revoked. It throws when nobody knows.
   bool is_revoked(const std::string& did) const try {
     using guard_detail::Json;
-    const auto now = clock_ ? clock_() : std::chrono::system_clock::now();
-    const auto seconds = std::chrono::floor<std::chrono::seconds>(now.time_since_epoch()).count();
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      const auto own = own_.find(did);
-      if (own != own_.end() && (!own->second || seconds >= *own->second)) return true;
-    }
+    if (own_->is_revoked(did)) return true;
     if (!fetch_) return false;
     Json where = Json::object();
     where.set("did", Json::text(did));
@@ -872,6 +907,7 @@ class RevocationRegistry {
     const Json& url = address.at("url");
     if (url.is_null()) return false;
     const std::pair<int, std::string> got = fetch_(url.as_text());
+    const auto now = clock_ ? clock_() : std::chrono::system_clock::now();
     Json body = Json::object();
     body.set("b64", Json::text(detail::base64_encode(std::vector<uint8_t>(got.second.begin(), got.second.end()))));
     Json request = Json::object();
@@ -887,8 +923,7 @@ class RevocationRegistry {
  private:
   Fetch fetch_;
   Clock clock_;
-  mutable std::mutex mutex_;
-  std::map<std::string, std::optional<int64_t>> own_;  // by DID, when the revocation counts
+  std::shared_ptr<RevocationStore> own_;
 };
 
 // The highest authority epoch verified for each DID, from the AuthorityStates

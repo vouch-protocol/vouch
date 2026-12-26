@@ -377,7 +377,8 @@ impl GuardOptions {
 
 mod extras;
 pub use extras::{
-    AuthorityEpochs, HasuraResponse, HasuraWebhook, RevocationRegistry, SpiffeBindings,
+    AuthorityEpochs, HasuraResponse, HasuraWebhook, MemoryRevocationStore, RevocationRegistry,
+    RevocationStore, SpiffeBindings,
 };
 
 /// Decides whether a call may run, by one policy.
@@ -1858,10 +1859,10 @@ mod tests {
         let call = Call::new("read", "a/1");
         let sign = || agent.sign("read", "crm", "a/1").unwrap();
         assert!(gate.check(&sign(), &call).allowed);
-        registry.revoke(agent.did(), None);
+        registry.revoke(agent.did(), None).unwrap();
         let refused = gate.check(&sign(), &call);
         assert_eq!(refused.reason.as_deref(), Some("credential revoked"));
-        registry.reinstate(agent.did());
+        registry.reinstate(agent.did()).unwrap();
         assert!(gate.check(&sign(), &call).allowed);
 
         let web = RevocationRegistry::new().domain_lists(|_| Ok((500, Vec::new())));
@@ -1924,5 +1925,58 @@ mod tests {
         let spans = spans.lock().unwrap();
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0]["name"], "vouch.guard");
+    }
+
+    #[test]
+    fn your_own_store_and_the_domain_together() {
+        struct Said(Value, Arc<Mutex<Vec<&'static str>>>);
+        impl RevocationStore for Said {
+            fn is_revoked(&self, _: &str) -> Result<bool, BoxError> {
+                self.1.lock().unwrap().push("own");
+                self.0.as_bool().ok_or_else(|| "no answer".into())
+            }
+            fn revoke(&self, _: &str, _: Option<i64>) -> Result<(), BoxError> {
+                Ok(())
+            }
+            fn reinstate(&self, _: &str) -> Result<(), BoxError> {
+                Ok(())
+            }
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/did-registry/vector.json"
+        );
+        let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let did = "did:web:agent.example";
+        let cases = vector["together"].as_array().unwrap();
+        assert!(cases.len() >= 9);
+        for case in cases {
+            let asked: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+            let (domain, seen) = (case["domain"].clone(), asked.clone());
+            let registry = RevocationRegistry::with_store(Said(case["own"].clone(), asked.clone()))
+                .domain_lists(move |_| {
+                    seen.lock().unwrap().push("domain");
+                    match domain.as_bool() {
+                        Some(true) => Ok((
+                            200,
+                            br#"{"revocations":[{"did":"did:web:agent.example","revoked_at":1,"reason":"lost"}],"updated_at":1}"#.to_vec(),
+                        )),
+                        Some(false) => Ok((404, Vec::new())),
+                        None => Err("no answer".into()),
+                    }
+                });
+            assert_eq!(
+                registry.is_revoked(did).ok(),
+                case["revoked"].as_bool(),
+                "{}",
+                case["name"]
+            );
+            assert_eq!(
+                json!(*asked.lock().unwrap()),
+                case["asked"],
+                "{}",
+                case["name"]
+            );
+        }
     }
 }

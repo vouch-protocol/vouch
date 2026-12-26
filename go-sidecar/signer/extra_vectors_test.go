@@ -345,12 +345,6 @@ func TestTelemetrySpanVector(t *testing.T) {
 			if len(tracer.spans) != 1 || tracer.spans[0].ended != 1 {
 				t.Fatalf("%d spans", len(tracer.spans))
 			}
-			if given.Span.Attributes["vouch.refusal.reason"] == "voucher_signature_invalid" {
-				// Go checks a voucher against a set of validators, and says of
-				// a set that did not sign that the quorum was not met.
-				given.Span.Attributes["vouch.refusal.reason"] = "voucher_quorum_not_met"
-				given.Span.Events[0].Attributes["vouch.refusal.reason"] = "voucher_quorum_not_met"
-			}
 			got := *tracer.spans[0]
 			got.ended = 0
 			if !reflect.DeepEqual(got, *given.Span) {

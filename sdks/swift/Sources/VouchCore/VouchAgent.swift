@@ -102,13 +102,17 @@ public struct VouchAgent {
         let validFrom = VouchAgent.iso(now)
         let validUntil = VouchAgent.iso(now.addingTimeInterval(TimeInterval(validSeconds ?? defaultExpirySeconds)))
         let credentialId = "urn:uuid:\(UUID().uuidString.lowercased())"
+        var signed: String?
+        defer { Telemetry.signed(did: did, action: action, target: target, resource: resource, credential: signed) }
         let unsigned = try VouchCredentials.build(
             issuerDid: did, action: action, target: target, resource: resource,
             validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
-        return try Vouch.sign(
+        let credential = try Vouch.sign(
             unsigned, seed: seedData, verificationMethod: VouchAgent.signerMethod(did), created: validFrom
         )
+        signed = credential
+        return credential
     }
 
     /// Trust another issuer: its DID and its Ed25519 public key. Only this
@@ -173,10 +177,17 @@ public struct VouchAgent {
             "checkStatus": checkStatus,
         ] as [String: Any])
         do {
-            return accept(try Vouch.verifyDecision(
-                "\(request.dropLast()),\"statusLists\":{\(lists.joined(separator: ","))}}"))
+            let answer = try Vouch.verifyDecision(
+                "\(request.dropLast()),\"statusLists\":{\(lists.joined(separator: ","))}}")
+            let outcome = accept(answer)
+            Telemetry.verified(
+                answer: outcome.valid ? answer : nil, reason: outcome.reason, credential: credentialJson)
+            return outcome
         } catch {
-            if case CoreError.Core(let message) = error { return .refused(message) }
+            var message: String?
+            if case CoreError.Core(let said) = error { message = said }
+            Telemetry.verified(answer: nil, reason: message, credential: credentialJson)
+            if let message = message { return .refused(message) }
             return .refused()
         }
     }

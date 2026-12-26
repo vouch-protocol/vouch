@@ -632,7 +632,12 @@
         "RevocationRegistry.export_for_wellknown_async", "RevocationRegistry.get_revocation",
         "RevocationRegistry.is_revoked", "RevocationRegistry.list_local_revocations",
         "RevocationRegistry.reinstate", "RevocationRegistry.revoke", "vouch.status.registry.*",
-        "vouch.status.registry.guard_problem", "did_registry::*"
+        "vouch.status.registry.guard_problem", "did_registry::*", "RevocationStore",
+        "MemoryRevocationStore.reinstate", "MemoryRevocationStore.revoke",
+        "MemoryRevocationStore.reinstate(_:)", "MemoryRevocationStore.revoke(_:effectiveFrom:)",
+        "MemoryRevocationStore.Revoke", "MemoryRevocationStore.Reinstate",
+        "MemoryRevocationStore::new", "RevocationRegistry::with_store",
+        "RevocationStore::is_revoked", "RevocationStore::reinstate", "RevocationStore::revoke"
       ]
     },
     {
@@ -1430,7 +1435,10 @@
       },
       "also": [
         "disableTelemetry", "fixedReason", "showableAction", "telemetryEnabled",
-        "vouch.telemetry.*", "span::*", "log_digest"
+        "vouch.telemetry.*", "span::*", "log_digest", "Telemetry", "Telemetry.enable",
+        "Telemetry.disable", "Telemetry.enable(_:)", "Telemetry.disable()", "Telemetry.Enable",
+        "Telemetry.Disable", "vouch::telemetry::enable", "vouch::telemetry::disable", "enable",
+        "disable"
       ]
     },
     {

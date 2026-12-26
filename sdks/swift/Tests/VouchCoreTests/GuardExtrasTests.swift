@@ -245,6 +245,83 @@ final class GuardExtrasTests: XCTestCase {
         XCTAssertGreaterThan(ran, 80)
     }
 
+    /// Your own store, answering as the case says.
+    private struct SaidStore: RevocationStore {
+        let says: Json
+        let asked: Box<[String]>
+
+        func isRevoked(_ did: String) throws -> Bool {
+            asked.value.append("own")
+            guard case .bool(let yes) = says else { throw Boom() }
+            return yes
+        }
+        func revoke(_ did: String, effectiveFrom: Date?) throws {}
+        func reinstate(_ did: String) throws {}
+    }
+
+    func testYourOwnStoreAndTheDomainTogether() throws {
+        let did = "did:web:agent.example"
+        let cases = try JsonReader.read(sharedVector("did-registry/vector.json"))["together"]!.array
+        XCTAssertGreaterThanOrEqual(cases.count, 9)
+        for item in cases {
+            let asked = Box<[String]>([])
+            let registry = RevocationRegistry(
+                domainLists: { _ in
+                    asked.value.append("domain")
+                    let says = item["domain"]?.text
+                    if says == "false" { return (404, Data()) }
+                    if says != "true" { throw Boom() }
+                    let body =
+                        #"{"revocations":[{"did":"did:web:agent.example","revoked_at":1796119200,"reason":"lost"}],"updated_at":1796119200}"#
+                    return (200, Data(body.utf8))
+                }, store: SaidStore(says: item["own"] ?? .null, asked: asked))
+            let got = try? registry.isRevoked(did)
+            XCTAssertEqual(got.map { String($0) } ?? "null", item["revoked"]!.text, item["name"]!.string!)
+            XCTAssertEqual(asked.value, item["asked"]!.strings!, item["name"]!.string!)
+        }
+    }
+
+    private func object(_ text: String) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: Data(text.utf8)) as! NSDictionary
+    }
+
+    func testSpansOfSigningAndCheckingAsTheVectorSays() throws {
+        let spans = Box<[String]>([])
+        Telemetry.enable { spans.value.append($0) }
+        defer { Telemetry.disable() }
+        var ran = 0
+        for item in try JsonReader.read(sharedVector("telemetry-span/vector.json"))["spans"]!.array {
+            let kind = item["kind"]!.string!
+            spans.value = []
+            if kind == "sign" {
+                let intent = item["intent"]!
+                let credential = item["credential"].flatMap { $0.isNull ? nil : $0.text }
+                Telemetry.signed(
+                    did: item["did"]!.string!, action: intent["action"]!.string!, target: intent["target"]!.string!,
+                    resource: intent["resource"]!.string!, credential: credential)
+            } else if kind == "verify" {
+                var request = [Json.Member("credential", item["credential"]!), Json.Member("now", item["now"]!)]
+                if let roots = item["trustedRoots"], !roots.isNull {
+                    request.append(Json.Member("trustedRoots", roots))
+                }
+                let answer = try Vouch.verifyDecision(Json.object(request).text)
+                let said = try JsonReader.read(answer)
+                let valid = said["valid"]?.text == "true"
+                Telemetry.verified(
+                    answer: valid ? answer : nil, reason: said["reason"]?.string,
+                    credential: item["credential"]!.string!)
+            } else {
+                continue  // guard spans are checked through the guard; no delegate or voucher call here
+            }
+            ran += 1
+            XCTAssertEqual(spans.value.count, 1, item["name"]!.string!)
+            if let span = spans.value.first {
+                XCTAssertEqual(try object(span), try object(item["span"]!.text), item["name"]!.string!)
+            }
+        }
+        XCTAssertGreaterThan(ran, 10)
+    }
+
     // MARK: Ways round, on the real core
 
     private func rules(_ agent: AgentIdentity) throws -> Rules {
@@ -262,11 +339,11 @@ final class GuardExtrasTests: XCTestCase {
             rules(agent), replayStore: MemoryReplayStore(), revocationRegistry: registry.isRevoked, log: { _ in })
         let call = Call("read", "a/1")
         XCTAssertTrue(gate.check(try signed(agent), call).allowed)
-        registry.revoke(agent.did)
+        try registry.revoke(agent.did)
         XCTAssertEqual(gate.check(try signed(agent), call).reason, GuardReason.revoked)
-        registry.reinstate(agent.did)
+        try registry.reinstate(agent.did)
         XCTAssertTrue(gate.check(try signed(agent), call).allowed)
-        registry.revoke(agent.did, effectiveFrom: Date().addingTimeInterval(3600))
+        try registry.revoke(agent.did, effectiveFrom: Date().addingTimeInterval(3600))
         XCTAssertTrue(gate.check(try signed(agent), call).allowed)
         let asks: [(String) throws -> Bool?] = [{ _ in throw Boom() }, { _ in nil }]
         for ask in asks {
